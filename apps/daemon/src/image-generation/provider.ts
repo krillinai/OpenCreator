@@ -578,6 +578,17 @@ function manualImageParameters(request: CreateImageGenerationRequest, provider: 
   };
 }
 
+const GEMINI_BLOCKED_FINISH_REASONS = new Set([
+  'SAFETY',
+  'IMAGE_SAFETY',
+  'PROHIBITED_CONTENT',
+  'IMAGE_PROHIBITED_CONTENT',
+  'BLOCKLIST',
+  'SPII',
+  'RECITATION',
+  'IMAGE_RECITATION'
+]);
+
 function geminiNoImageMessage(payload: unknown): string {
   if (!isRecord(payload)) return 'Gemini returned no image data';
   const blockReason = readNestedString(payload, ['promptFeedback', 'blockReason']);
@@ -590,7 +601,7 @@ function geminiNoImageMessage(payload: unknown): string {
     if (!isRecord(candidate)) continue;
     const finishReason = typeof candidate.finishReason === 'string' ? candidate.finishReason : undefined;
     if (!finishReason || finishReason === 'STOP') continue;
-    if (finishReason !== 'SAFETY' && finishReason !== 'IMAGE_SAFETY') {
+    if (!GEMINI_BLOCKED_FINISH_REASONS.has(finishReason)) {
       return `Gemini returned no image data (${finishReason})`;
     }
     const parts = isRecord(candidate.content) && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];

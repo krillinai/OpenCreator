@@ -75,14 +75,20 @@ describe('image generation API', () => {
   });
 
   it.each([
-    ['prompt blocked', { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }, 'PROHIBITED_CONTENT'],
-    ['image safety finish', { candidates: [{ finishReason: 'IMAGE_SAFETY', content: { parts: [{ text: 'I cannot create that image.' }] } }] }, 'IMAGE_SAFETY']
-  ])('surfaces Gemini safety blocks instead of a generic no-image error (%s)', async (_name, payload, reason) => {
+    ['prompt blocked', { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }, 'Gemini blocked the prompt (PROHIBITED_CONTENT)'],
+    ['image safety finish', { candidates: [{ finishReason: 'IMAGE_SAFETY', content: { parts: [{ text: 'I cannot create that image.' }] } }] }, 'Gemini blocked the image (IMAGE_SAFETY): I cannot create that image.'],
+    ['prohibited image finish', {
+      candidates: [{
+        finishReason: 'IMAGE_PROHIBITED_CONTENT',
+        content: { parts: [{ text: 'I cannot create that image.' }] }
+      }]
+    }, 'Gemini blocked the image (IMAGE_PROHIBITED_CONTENT): I cannot create that image.']
+  ])('surfaces Gemini safety blocks instead of a generic no-image error (%s)', async (_name, payload, message) => {
     const config = createDefaultCreatorServicesConfig();
     config.image.gemini.apiKey = 'test-key';
     const fetchImpl = vi.fn(async () => Response.json(payload));
     await expect(generateImageContents({ prompt: 'A city', provider: 'gemini', size: '1024x1024', quality: 'medium', count: 1 }, config, { fetchImpl }))
-      .rejects.toThrow(new RegExp(`blocked.*${reason}`));
+      .rejects.toThrow(message);
   });
 
   it('reports a Gemini token limit as a no-image response', async () => {
