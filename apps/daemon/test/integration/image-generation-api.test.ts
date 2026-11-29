@@ -85,6 +85,14 @@ describe('image generation API', () => {
       .rejects.toThrow(new RegExp(`blocked.*${reason}`));
   });
 
+  it('reports a Gemini token limit as a no-image response', async () => {
+    const config = createDefaultCreatorServicesConfig();
+    config.image.gemini.apiKey = 'test-key';
+    const fetchImpl = vi.fn(async () => Response.json({ candidates: [{ finishReason: 'MAX_TOKENS' }] }));
+    await expect(generateImageContents({ prompt: 'A city', provider: 'gemini', size: '1024x1024', quality: 'medium', count: 1 }, config, { fetchImpl }))
+      .rejects.toThrow('Gemini returned no image data (MAX_TOKENS)');
+  });
+
   it('generates and serves native ChatGPT artifacts through the existing image API without HTTP fallback', async () => {
     const home = join(dataDir, 'codex');
     await mkdir(home);

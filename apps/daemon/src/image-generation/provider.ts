@@ -590,6 +590,9 @@ function geminiNoImageMessage(payload: unknown): string {
     if (!isRecord(candidate)) continue;
     const finishReason = typeof candidate.finishReason === 'string' ? candidate.finishReason : undefined;
     if (!finishReason || finishReason === 'STOP') continue;
+    if (finishReason !== 'SAFETY' && finishReason !== 'IMAGE_SAFETY') {
+      return `Gemini returned no image data (${finishReason})`;
+    }
     const parts = isRecord(candidate.content) && Array.isArray(candidate.content.parts) ? candidate.content.parts : [];
     const text = parts
       .map(part => (isRecord(part) && typeof part.text === 'string' ? part.text.trim() : ''))
