@@ -8,7 +8,7 @@ export async function validateSrtFile(path: string, options: ParseSrtOptions = {
 }
 
 export function parseSrt(content: string, options: ParseSrtOptions = {}): SrtCue[] {
-  const blocks = content.replace(/^\uFEFF/, '').trim().split(/\r?\n\r?\n+/);
+  const blocks = content.replace(/^\uFEFF/, '').trim().split(/(?:\r?\n){2,}/);
   if (blocks.length === 0 || (blocks.length === 1 && blocks[0] === '')) throw new Error('invalid_srt: empty subtitle');
   let previousEnd = -1;
   return blocks.map((block, offset) => {
