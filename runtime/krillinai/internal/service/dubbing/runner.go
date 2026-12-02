@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 type Result struct {
@@ -24,6 +25,45 @@ type Result struct {
 type Runner struct {
 	deps  Dependencies
 	cache segmentCache
+}
+
+const defaultRewriteConcurrency = 3
+
+type repairProgressTracker struct {
+	total   int
+	pending map[int]struct{}
+	report  func(completed, total int)
+}
+
+func newRepairProgressTracker(plan []PlanItem, report func(completed, total int)) *repairProgressTracker {
+	pending := make(map[int]struct{}, len(plan))
+	for _, item := range plan {
+		pending[item.Index] = struct{}{}
+	}
+	tracker := &repairProgressTracker{total: len(pending), pending: pending, report: report}
+	if report != nil {
+		report(0, tracker.total)
+	}
+	return tracker
+}
+
+func (t *repairProgressTracker) mark(cueID int) {
+	if t == nil || t.report == nil {
+		return
+	}
+	if _, ok := t.pending[cueID]; !ok {
+		return
+	}
+	delete(t.pending, cueID)
+	t.report(t.total-len(t.pending), t.total)
+}
+
+func (t *repairProgressTracker) finishWithFallback() {
+	if t == nil || t.report == nil || len(t.pending) == 0 {
+		return
+	}
+	clear(t.pending)
+	t.report(t.total, t.total)
 }
 
 func NewRunner(deps Dependencies) *Runner {
@@ -101,34 +141,31 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 			return Result{}, err
 		}
 	}
-
 	r.reportPhase("generating_voice")
-	plan, err = generateRawSegmentsWithProgress(
-		ctx,
-		r.deps.TTS,
-		plan,
-		r.deps.Voice,
-		segmentsDir,
-		r.deps.FFmpeg,
-		r.deps.Duration,
-		r.deps.ReportProgress,
-		r.cache,
-	)
+	estimator, preflight, err := r.synthesizeInitialPlan(ctx, plan, planner.estimator, optimizer, segmentsDir)
 	if err != nil {
 		return Result{}, err
 	}
 
-	plan, err = r.rewriteOverlongSegments(ctx, plan, planner.estimator, optimizer, segmentsDir)
+	repairPlan := make([]PlanItem, 0)
+	for _, index := range overlongPlanIndexes(plan) {
+		repairPlan = append(repairPlan, plan[index])
+	}
+	r.reportPhase("repairing_voice")
+	repairProgress := newRepairProgressTracker(repairPlan, r.deps.ReportRepairProgress)
+	plan, err = r.rewriteOverlongSegments(ctx, plan, estimator, optimizer, segmentsDir, repairProgress.mark)
 	if err != nil {
 		return Result{}, err
 	}
-	plan, err = r.mergeStubbornSegments(ctx, plan, planner.estimator, optimizer, segmentsDir)
+	plan, err = r.mergeStubbornSegments(ctx, plan, estimator, optimizer, segmentsDir, repairProgress.mark)
 	if err != nil {
 		return Result{}, err
 	}
+	repairProgress.finishWithFallback()
 
 	r.reportPhase("fitting_voice")
 	fitted, report, err := FitSegmentsWithConfig(plan, r.deps.Config)
+	report.Preflight = preflight
 	if err != nil {
 		// Preserve the measured mismatch so a failed job explains whether the
 		// source speech window or the target TTS duration caused the overflow.
@@ -187,97 +224,123 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 	}, nil
 }
 
-func (r *Runner) rewriteOverlongSegments(ctx context.Context, plan []PlanItem, estimator DurationEstimator, optimizer TextOptimizer, segmentsDir string) ([]PlanItem, error) {
+func (r *Runner) rewriteOverlongSegments(ctx context.Context, plan []PlanItem, estimator DurationEstimator, optimizer TextOptimizer, segmentsDir string, progress ...func(int)) ([]PlanItem, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var reportProgress func(int)
+	if len(progress) > 0 {
+		reportProgress = progress[0]
+	}
+	markProgress := func(cueID int) {
+		if reportProgress != nil {
+			reportProgress(cueID)
+		}
+	}
 	maxAttempts := r.deps.Config.RewriteMaxAttempts
 	if maxAttempts <= 0 {
 		maxAttempts = DefaultConfig().RewriteMaxAttempts
 	}
 	maxAcceptedRatio := 1 + normalizeTimingConfig(r.deps.Config).MaxTimingOverrunRatio
-
+	withinTolerance := func(item PlanItem) bool {
+		slot := item.OriginalEnd - item.OriginalStart
+		return slot > 0 && item.ActualDuration/slot <= maxAcceptedRatio+timelineComparisonEpsilon
+	}
+	for _, index := range overlongPlanIndexes(plan) {
+		item := plan[index]
+		if withinTolerance(item) {
+			markProgress(item.Index)
+		}
+	}
 	for {
 		overlong := overlongPlanIndexes(plan)
 		pending := make([]int, 0, len(overlong))
 		for _, index := range overlong {
 			item := plan[index]
 			slot := item.OriginalEnd - item.OriginalStart
-			ratio := item.ActualDuration / slot
-			// Once the bounded rewrite budget is exhausted, keep the last valid
-			// TTS result and let FitSegments apply the mandatory atempo fallback.
-			if item.RewriteAttempts >= maxAttempts {
+			if slot <= 0 || item.RewriteAttempts >= maxAttempts {
 				continue
 			}
-			// The first overrun must be sent to LLM. After a rewrite, a result
-			// within the configured tolerance is eligible for atempo fitting.
-			if item.RewriteAttempts > 0 && ratio <= maxAcceptedRatio+timelineComparisonEpsilon {
+			// Small measured overruns are fitted directly. The estimator must not
+			// turn an uncertain prediction into an unnecessary LLM request.
+			if withinTolerance(item) {
 				continue
 			}
 			pending = append(pending, index)
 		}
-		if len(pending) == 0 {
+		if len(pending) == 0 || !r.deps.Config.EnableTextRewrite || optimizer == nil {
 			return plan, nil
 		}
-		if !r.deps.Config.EnableTextRewrite || optimizer == nil {
-			return plan, nil
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 
-		for _, index := range pending {
-			if err := ctx.Err(); err != nil {
-				return nil, err
+		type rewriteResult struct {
+			index     int
+			rewritten string
+			err       error
+		}
+		workers := 1
+		if concurrent, ok := optimizer.(interface{ SupportsConcurrentRequests() bool }); ok && concurrent.SupportsConcurrentRequests() {
+			workers = defaultRewriteConcurrency
+		}
+		if workers > len(pending) {
+			workers = len(pending)
+		}
+		results := make(chan rewriteResult, len(pending))
+		jobs := make(chan int)
+		var wait sync.WaitGroup
+		wait.Add(workers)
+		for worker := 0; worker < workers; worker++ {
+			go func() {
+				defer wait.Done()
+				for index := range jobs {
+					item := plan[index]
+					slot := item.OriginalEnd - item.OriginalStart
+					attempt := item.RewriteAttempts + 1
+					reason := fmt.Sprintf("measured_too_long: actual_duration=%.3f, slot_duration=%.3f, quality_target_ratio=%.2f, rewrite_attempt=%d/%d", item.ActualDuration, slot, measuredRewriteQualityTargetRatio, attempt, maxAttempts)
+					rewritten, err := r.rewriteSegmentCandidate(ctx, plan, index, optimizer, slot, item.ActualDuration, reason, true)
+					select {
+					case results <- rewriteResult{index: index, rewritten: rewritten, err: err}:
+					case <-ctx.Done():
+						return
+					}
+				}
+			}()
+		}
+		go func() {
+			defer close(results)
+			defer wait.Wait()
+			defer close(jobs)
+			for _, index := range pending {
+				select {
+				case jobs <- index:
+				case <-ctx.Done():
+					return
+				}
 			}
+		}()
+		collected := make(map[int]rewriteResult, len(pending))
+		for result := range results {
+			collected[result.index] = result
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
+		changed := make([]int, 0, len(pending))
+		for _, index := range pending {
 			item := &plan[index]
-			slot := item.OriginalEnd - item.OriginalStart
-			if item.RewriteAttempts >= maxAttempts {
+			item.RewriteAttempts++
+			result := collected[index]
+			if result.err != nil {
 				continue
 			}
-			reason := fmt.Sprintf("measured_too_long: actual_duration=%.3f, slot_duration=%.3f", item.ActualDuration, slot)
-			previousTarget := item.SpokenText
-			if strings.TrimSpace(item.SourceText) != "" {
-				var rewritten string
-				var rewriteErr error
-				if contextualOptimizer, ok := optimizer.(ContextualMeasuredTextOptimizer); ok {
-					surrounding := RewriteContext{OriginalTarget: item.OriginalText}
-					if index > 0 {
-						surrounding.PreviousSource = plan[index-1].SourceText
-						surrounding.PreviousTarget = plan[index-1].OriginalText
-					}
-					if index+1 < len(plan) {
-						surrounding.NextSource = plan[index+1].SourceText
-						surrounding.NextTarget = plan[index+1].OriginalText
-					}
-					rewritten, rewriteErr = contextualOptimizer.OptimizeWithSourceMeasuredContext(ctx, item.SourceText, item.SpokenText, slot, item.ActualDuration, reason, surrounding)
-				} else if measuredOptimizer, ok := optimizer.(MeasuredSourceAwareTextOptimizer); ok {
-					rewritten, rewriteErr = measuredOptimizer.OptimizeWithSourceMeasured(ctx, item.SourceText, item.SpokenText, slot, item.ActualDuration, reason)
-				} else if sourceOptimizer, ok := optimizer.(SourceAwareTextOptimizer); ok {
-					rewritten, rewriteErr = sourceOptimizer.OptimizeWithSource(ctx, item.SourceText, item.SpokenText, slot, reason)
-				} else {
-					rewriteErr = fmt.Errorf("source-aware optimizer is unavailable")
-				}
-				rewritten = strings.TrimSpace(rewritten)
-				if rewriteErr != nil || rewritten == "" || rewritten == previousTarget {
-					if ctxErr := ctx.Err(); ctxErr != nil {
-						return nil, ctxErr
-					}
-					item.RewriteAttempts++
-					continue
-				}
-				item.SpokenText = rewritten
-			} else {
-				rewritten, rewriteErr := optimizer.Optimize(ctx, item.SpokenText, slot, reason)
-				if rewriteErr != nil {
-					if ctxErr := ctx.Err(); ctxErr != nil {
-						return nil, ctxErr
-					}
-					item.RewriteAttempts++
-					continue
-				}
-				rewritten = strings.TrimSpace(rewritten)
-				if rewritten == "" || rewritten == previousTarget {
-					item.RewriteAttempts++
-					continue
-				}
-				item.SpokenText = rewritten
+			rewritten := strings.TrimSpace(result.rewritten)
+			if rewritten == "" || rewritten == item.SpokenText {
+				continue
 			}
-			item.RewriteAttempts++
+			item.SpokenText = rewritten
 			if estimator != nil {
 				estimate, confidence, estimateErr := estimator.Estimate(item.SpokenText, r.deps.Language)
 				if estimateErr != nil {
@@ -286,11 +349,53 @@ func (r *Runner) rewriteOverlongSegments(ctx context.Context, plan []PlanItem, e
 				item.EstimatedDuration = estimate
 				item.EstimateConfidence = confidence
 			}
-			if err := generateRawSegment(ctx, r.deps.TTS, item, r.deps.Voice, segmentsDir, r.deps.FFmpeg, r.deps.Duration, r.cache); err != nil {
-				return nil, err
+			changed = append(changed, index)
+		}
+		if len(changed) == 0 {
+			continue
+		}
+		if err := generateRawSegmentIndexes(ctx, r.deps.TTS, plan, changed, r.deps.Voice, segmentsDir, r.deps.FFmpeg, r.deps.Duration, r.cache, func(index int) {
+			item := plan[index]
+			if withinTolerance(item) {
+				markProgress(item.Index)
 			}
+		}); err != nil {
+			return nil, err
 		}
 	}
+}
+
+func (r *Runner) rewriteSegmentCandidate(ctx context.Context, plan []PlanItem, index int, optimizer TextOptimizer, availableSeconds, actualSeconds float64, reason string, measured bool) (string, error) {
+	item := plan[index]
+	if strings.TrimSpace(item.SourceText) == "" {
+		return optimizer.Optimize(ctx, item.SpokenText, availableSeconds, reason)
+	}
+
+	if measured {
+		if contextualOptimizer, ok := optimizer.(ContextualMeasuredTextOptimizer); ok {
+			return contextualOptimizer.OptimizeWithSourceMeasuredContext(ctx, item.SourceText, item.SpokenText, availableSeconds, actualSeconds, reason, rewriteContextFor(plan, index))
+		}
+		if measuredOptimizer, ok := optimizer.(MeasuredSourceAwareTextOptimizer); ok {
+			return measuredOptimizer.OptimizeWithSourceMeasured(ctx, item.SourceText, item.SpokenText, availableSeconds, actualSeconds, reason)
+		}
+	}
+	if sourceOptimizer, ok := optimizer.(SourceAwareTextOptimizer); ok {
+		return sourceOptimizer.OptimizeWithSource(ctx, item.SourceText, item.SpokenText, availableSeconds, reason)
+	}
+	return "", fmt.Errorf("source-aware optimizer is unavailable")
+}
+
+func rewriteContextFor(plan []PlanItem, index int) RewriteContext {
+	surrounding := RewriteContext{OriginalTarget: plan[index].OriginalText}
+	if index > 0 {
+		surrounding.PreviousSource = plan[index-1].SourceText
+		surrounding.PreviousTarget = plan[index-1].OriginalText
+	}
+	if index+1 < len(plan) {
+		surrounding.NextSource = plan[index+1].SourceText
+		surrounding.NextTarget = plan[index+1].OriginalText
+	}
+	return surrounding
 }
 
 func attachSourceTexts(plan []PlanItem, sourcePath string) error {

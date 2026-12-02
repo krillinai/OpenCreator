@@ -51,7 +51,8 @@ describe('shared persistent task progress', () => {
     const view = mount();
     const bar = screen.getByRole('region', { name: '当前任务进度' });
     expect(bar).toHaveTextContent('生成配音');
-    expect(bar).toHaveTextContent('已完成 7 / 20 段');
+    expect(bar).toHaveTextContent('正在把字幕转成语音，接下来会让配音和字幕对齐。');
+    expect(bar).not.toHaveTextContent(/7\s*\/\s*20/);
     expect(within(bar).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '23');
     expect(bar).not.toHaveTextContent('界面预览');
     expect(view.applyAction).not.toHaveBeenCalled();
@@ -60,6 +61,47 @@ describe('shared persistent task progress', () => {
     fireEvent.click(within(bar).getByLabelText('更多任务操作'));
     fireEvent.click(within(bar).getByRole('button', { name: '终止当前任务' }));
     expect(view.onCancel).toHaveBeenCalledOnce();
+  });
+
+  it('shows what the dubbing task is doing without confusing segment counts with overall progress', () => {
+    const tts = stage('tts', { progress: { workflow: true, targetResultVersion: 2, phase: 'preparing_voice', percent: 10 } });
+    const initial = job([tts]);
+    const view = mount(initial);
+    const bar = screen.getByRole('region', { name: '当前任务进度' });
+    const track = within(bar).getByRole('progressbar');
+    expect(bar).toHaveTextContent('正在准备配音');
+    expect(track).toHaveAttribute('aria-valuenow', '5');
+
+    for (const [phase, percent, completed, total, text, overall] of [
+      ['planning_voice', 20, 0, 0, '正在准备配音', 10],
+      ['generating_voice', 38, 15, 58, '正在把字幕转成语音，接下来会让配音和字幕对齐。', 19],
+      ['generating_voice', 90, 58, 58, '正在把字幕转成语音，接下来会让配音和字幕对齐。', 45],
+      ['repairing_voice', 90, 8, 21, '正在调整过长的配音', 45],
+      ['fitting_voice', 91, 21, 21, '正在对齐配音和字幕', 46],
+      ['assembling_voice', 94, 21, 21, '正在生成完整音轨', 47],
+      ['muxing_voice', 96, 21, 21, '正在把配音加入原视频', 48],
+      ['collecting_outputs', 99, 21, 21, '正在整理输出文件', 50]
+    ] as const) {
+      view.push({ ...initial, stages: [{ ...tts, progress: { ...tts.progress, phase, percent, completed, total } }] });
+      expect(bar).toHaveTextContent(text);
+      expect(bar).not.toHaveTextContent(/\d+\s*\/\s*\d+\s*段|已就绪/);
+      expect(bar).toHaveTextContent(new RegExp(`整体进度\\s*${overall}%`));
+      expect(track).toHaveAttribute('aria-valuenow', String(overall));
+      expect(within(bar).getByText('生成配音').closest('li')).toHaveAttribute('aria-current', 'step');
+    }
+    expect(view.onCompleted).not.toHaveBeenCalled();
+  });
+
+  it('finishes at dubbing when video composition is disabled', () => {
+    const initial = job();
+    initial.state.composeVideo = false;
+    const view = mount(initial);
+    const bar = screen.getByRole('region', { name: '当前任务进度' });
+    expect(bar).not.toHaveTextContent('合成视频');
+    view.push({ ...initial, status: 'completed', stages: [stage('tts', { status: 'succeeded', progress: { workflow: true, percent: 100 } })] });
+    expect(bar).toHaveTextContent('配音已就绪');
+    expect(bar).not.toHaveTextContent('视频已就绪');
+    expect(within(bar).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
   });
 
   it('keeps the task progress monotonic between stages and completes only after the final render', () => {
@@ -74,6 +116,7 @@ describe('shared persistent task progress', () => {
     const horizontal = stage('render-horizontal', { id: 'render_1', progress: { workflow: true, workflowParentStageRunId: tts.id, targetResultVersion: 2, phase: 'rendering_video', percent: 12 } });
     const background = stage('preview-source-video', { id: 'download_1', progress: { backgroundSourceDownload: true, percent: 90, phase: 'downloading' } });
     view.push({ ...initial, stages: [tts, horizontal, background] });
+    expect(screen.getByRole('region', { name: '当前任务进度' })).toHaveTextContent('正在合成视频');
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '37');
     expect(screen.getByRole('region', { name: '当前任务进度' })).not.toHaveTextContent('下载原视频');
     const doneHorizontal = { ...horizontal, status: 'succeeded' as const };
@@ -83,7 +126,7 @@ describe('shared persistent task progress', () => {
     const vertical = stage('render-vertical', { id: 'render_2', progress: { workflow: true, workflowParentStageRunId: horizontal.id, targetResultVersion: 2 } });
     view.push({ ...initial, stages: [tts, doneHorizontal, vertical] });
     view.push({ ...initial, status: 'completed', stages: [tts, doneHorizontal, { ...vertical, status: 'succeeded' }] });
-    expect(screen.getByRole('region', { name: '当前任务进度' })).toHaveTextContent('视频合成完成');
+    expect(screen.getByRole('region', { name: '当前任务进度' })).toHaveTextContent('视频已就绪');
     expect(view.onCompleted).toHaveBeenCalledExactlyOnceWith(2, 'tts_1', 'render-vertical');
     fireEvent.click(screen.getByRole('button', { name: '查看成片' }));
     fireEvent.click(screen.getByRole('button', { name: '下载视频' }));
@@ -241,7 +284,7 @@ describe('shared persistent task progress', () => {
 
   it('does not resume or fire completion callbacks when reopening a finished task', () => {
     const view = mount({ ...job([stage('render-horizontal', { status: 'succeeded', progress: { workflow: true, resultVersion: 2 } })]), status: 'completed' });
-    expect(screen.getByText('视频合成完成')).toBeVisible();
+    expect(screen.getByText('视频已就绪')).toBeVisible();
     expect(view.onCompleted).not.toHaveBeenCalled();
     expect(view.applyAction).not.toHaveBeenCalled();
   });

@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "Inihahanda ang dubbing",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "Ginagawang pagsasalita ang mga subtitle. Susunod, itatapat ang tiyempo ng dubbing sa mga subtitle.",
+  "Adjusting dubbing that runs too long": "Inaayos ang mga bahaging masyadong mahaba",
+  "Aligning dubbing with subtitles": "Itinatapat ang tiyempo ng dubbing sa mga subtitle",
+  "Building the full audio track": "Binubuo ang kumpletong audio track",
+  "Adding dubbing to the source video": "Idinaragdag ang dubbing sa orihinal na video",
+  "Overall progress": "Kabuuang progreso",
+  "Dubbing is ready": "Handa na ang dubbing",
+  "Video is ready": "Handa na ang video",
   "Text to Speech": "Teksto tungo sa pananalita",
   "Text to Speech preview": "Preview ng Teksto tungo sa pananalita",
   "Text to Speech task": "Gawain sa Teksto tungo sa pananalita",

@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "Подготовка на дублажа",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "Преобразуваме субтитрите в реч. След това ще синхронизираме дублажа със субтитрите.",
+  "Adjusting dubbing that runs too long": "Коригиране на твърде дългите реплики",
+  "Aligning dubbing with subtitles": "Синхронизиране на дублажа със субтитрите",
+  "Building the full audio track": "Създаване на цялата аудиописта",
+  "Adding dubbing to the source video": "Добавяне на дублажа към оригиналното видео",
+  "Overall progress": "Общ напредък",
+  "Dubbing is ready": "Дублажът е готов",
+  "Video is ready": "Видеото е готово",
   "Text to Speech": "Текст в реч",
   "Text to Speech preview": "Преглед на преобразуването на текст в реч",
   "Text to Speech task": "Задача за Текст в реч",

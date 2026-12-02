@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "డబ్బింగ్‌కు సిద్ధం చేస్తోంది",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "సబ్‌టైటిళ్లను మాటలుగా మారుస్తోంది. ఆ తర్వాత డబ్బింగ్ సమయాన్ని సబ్‌టైటిళ్లతో సరిపోలుస్తుంది.",
+  "Adjusting dubbing that runs too long": "మరీ పొడవైన డబ్బింగ్ భాగాలను సరిచేస్తోంది",
+  "Aligning dubbing with subtitles": "డబ్బింగ్ సమయాన్ని సబ్‌టైటిళ్లతో సరిపోలుస్తోంది",
+  "Building the full audio track": "పూర్తి ఆడియో ట్రాక్‌ను రూపొందిస్తోంది",
+  "Adding dubbing to the source video": "అసలు వీడియోకు డబ్బింగ్‌ను జోడిస్తోంది",
+  "Overall progress": "మొత్తం పురోగతి",
+  "Dubbing is ready": "డబ్బింగ్ సిద్ధంగా ఉంది",
+  "Video is ready": "వీడియో సిద్ధంగా ఉంది",
   "Text to Speech": "వచనం నుండి ప్రసంగం",
   "Text to Speech preview": "వచనం నుండి ప్రసంగం ప్రివ్యూ",
   "Text to Speech task": "వచనం నుండి ప్రసంగం టాస్క్",

@@ -9,7 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
+
+const defaultTTSConcurrency = 3
+
+type concurrentTTS interface {
+	SupportsConcurrentRequests() bool
+}
 
 func GenerateRawSegments(ctx context.Context, tts types.Ttser, plan []PlanItem, voice, dir string, run CommandRunner, duration DurationProbe) ([]PlanItem, error) {
 	return GenerateRawSegmentsWithProgress(ctx, tts, plan, voice, dir, run, duration, nil)
@@ -39,21 +46,111 @@ func generateRawSegmentsWithProgress(ctx context.Context, tts types.Ttser, plan 
 	if reportProgress != nil {
 		reportProgress(0, len(plan))
 	}
-
-	for i := range plan {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-
-		if err := generateRawSegment(ctx, tts, &plan[i], voice, dir, run, duration, cache); err != nil {
-			return nil, err
-		}
+	completed := 0
+	if err := generateRawSegmentIndexes(ctx, tts, plan, allPlanIndexes(len(plan)), voice, dir, run, duration, cache, func(int) {
+		completed++
 		if reportProgress != nil {
-			reportProgress(i+1, len(plan))
+			reportProgress(completed, len(plan))
 		}
+	}); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+func generateRawSegmentIndexes(ctx context.Context, tts types.Ttser, plan []PlanItem, indexes []int, voice, dir string, run CommandRunner, duration DurationProbe, cache segmentCache, onCompleted func(int)) error {
+	return runSegmentJobs(ctx, tts, len(plan), indexes, func(index int) error {
+		return generateRawSegment(ctx, tts, &plan[index], voice, dir, run, duration, cache)
+	}, onCompleted)
+}
+
+func runSegmentJobs(ctx context.Context, tts types.Ttser, planSize int, indexes []int, generate func(int) error, onCompleted func(int)) error {
+	if len(indexes) == 0 {
+		return nil
+	}
+	workers := 1
+	if capable, ok := tts.(concurrentTTS); ok && capable.SupportsConcurrentRequests() {
+		workers = defaultTTSConcurrency
+	}
+	if workers > len(indexes) {
+		workers = len(indexes)
+	}
+	if workers <= 1 {
+		for _, index := range indexes {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if index < 0 || index >= planSize {
+				return fmt.Errorf("segment index %d out of range", index)
+			}
+			if err := generate(index); err != nil {
+				return err
+			}
+			if onCompleted != nil {
+				onCompleted(index)
+			}
+		}
+		return nil
 	}
 
-	return plan, nil
+	type jobResult struct {
+		index int
+		err   error
+	}
+	jobs := make(chan int)
+	results := make(chan jobResult, len(indexes))
+	var wait sync.WaitGroup
+	wait.Add(workers)
+	for worker := 0; worker < workers; worker++ {
+		go func() {
+			defer wait.Done()
+			for index := range jobs {
+				if index < 0 || index >= planSize {
+					results <- jobResult{index: index, err: fmt.Errorf("segment index %d out of range", index)}
+					continue
+				}
+				err := generate(index)
+				results <- jobResult{index: index, err: err}
+			}
+		}()
+	}
+	go func() {
+		defer close(results)
+		defer wait.Wait()
+		defer close(jobs)
+		for _, index := range indexes {
+			select {
+			case jobs <- index:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	var firstErr error
+	for result := range results {
+		if result.err != nil {
+			if firstErr == nil {
+				firstErr = result.err
+			}
+			continue
+		}
+		if onCompleted != nil {
+			onCompleted(result.index)
+		}
+	}
+	if firstErr != nil {
+		return firstErr
+	}
+	return ctx.Err()
+}
+
+func allPlanIndexes(length int) []int {
+	indexes := make([]int, length)
+	for index := range indexes {
+		indexes[index] = index
+	}
+	return indexes
 }
 
 func generateRawSegment(ctx context.Context, tts types.Ttser, item *PlanItem, voice, dir string, run CommandRunner, duration DurationProbe, cache segmentCache) error {

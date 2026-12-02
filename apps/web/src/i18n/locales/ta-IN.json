@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "டப்பிங் தயாராகிறது",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "வசன வரிகள் பேச்சாக மாற்றப்படுகின்றன. அடுத்து, டப்பிங் வசன வரிகளுடன் ஒத்திசைக்கப்படும்.",
+  "Adjusting dubbing that runs too long": "நீளமான டப்பிங் பகுதிகள் சரிசெய்யப்படுகின்றன",
+  "Aligning dubbing with subtitles": "டப்பிங் வசன வரிகளுடன் ஒத்திசைக்கப்படுகிறது",
+  "Building the full audio track": "முழு ஆடியோ டிராக் உருவாக்கப்படுகிறது",
+  "Adding dubbing to the source video": "அசல் வீடியோவில் டப்பிங் சேர்க்கப்படுகிறது",
+  "Overall progress": "மொத்த முன்னேற்றம்",
+  "Dubbing is ready": "டப்பிங் தயார்",
+  "Video is ready": "வீடியோ தயார்",
   "Text to Speech": "உரையிலிருந்து பேச்சு",
   "Text to Speech preview": "உரையிலிருந்து பேச்சு முன்னோட்டம்",
   "Text to Speech task": "உரையிலிருந்து பேச்சு பணி",

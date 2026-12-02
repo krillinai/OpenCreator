@@ -124,7 +124,7 @@ func RunClip(ctx context.Context, svc StageService, req ClipRequest) (Response, 
 			(subtitle.Error.Code == "platform_caption_failed" || subtitle.Error.Code == "platform_caption_invalid") {
 			return failClip(req, ErrorKindDependency, "clip_transcription_required", err), err
 		}
-		return failClip(req, ErrorKindRetryable, "clip_subtitle_failed", err), err
+		return failClipWithSource(req, ErrorKindRetryable, "clip_subtitle_failed", err, subtitle.Error), err
 	}
 	video, srt := subtitle.Outputs.OriginVideo, subtitle.Outputs.OriginSRT
 	if video == "" || srt == "" {
@@ -202,6 +202,10 @@ func RunClip(ctx context.Context, svc StageService, req ClipRequest) (Response, 
 }
 
 func failClip(req ClipRequest, kind ErrorKind, code string, err error) Response {
+	return failClipWithSource(req, kind, code, err, nil)
+}
+
+func failClipWithSource(req ClipRequest, kind ErrorKind, code string, err error, source *Error) Response {
 	if strings.TrimSpace(req.Workdir) != "" {
 		if manifest, loadErr := LoadManifest(req.Workdir); loadErr == nil {
 			manifest.Outputs.ClipIndex = ""
@@ -209,8 +213,15 @@ func failClip(req ClipRequest, kind ErrorKind, code string, err error) Response 
 			_ = manifest.Save()
 		}
 	}
+	pipelineErr := &Error{Kind: kind, Code: code, Message: err.Error(), Retryable: kind == ErrorKindRetryable}
+	if source != nil {
+		pipelineErr.HTTPStatus = source.HTTPStatus
+		pipelineErr.UpstreamCode = source.UpstreamCode
+		pipelineErr.RequestID = source.RequestID
+		pipelineErr.Transcription = source.Transcription
+	}
 	return Response{OK: false, Stage: StageClip, Workdir: req.Workdir, TaskID: req.TaskID,
-		Error: &Error{Kind: kind, Code: code, Message: err.Error(), Retryable: kind == ErrorKindRetryable}}
+		Error: pipelineErr}
 }
 
 func reportClip(req ClipRequest, phase string, percent int, message string, counts ...ProgressCounts) {

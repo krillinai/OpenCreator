@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "Προετοιμασία μεταγλώττισης",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "Οι υπότιτλοι μετατρέπονται σε ομιλία. Στη συνέχεια, η μεταγλώττιση θα συγχρονιστεί με τους υπότιτλους.",
+  "Adjusting dubbing that runs too long": "Προσαρμογή των τμημάτων που διαρκούν πολύ",
+  "Aligning dubbing with subtitles": "Συγχρονισμός μεταγλώττισης με τους υπότιτλους",
+  "Building the full audio track": "Δημιουργία του πλήρους κομματιού ήχου",
+  "Adding dubbing to the source video": "Προσθήκη της μεταγλώττισης στο αρχικό βίντεο",
+  "Overall progress": "Συνολική πρόοδος",
+  "Dubbing is ready": "Η μεταγλώττιση είναι έτοιμη",
+  "Video is ready": "Το βίντεο είναι έτοιμο",
   "Text to Speech": "Κείμενο σε ομιλία",
   "Text to Speech preview": "Προεπισκόπηση μετατροπής κειμένου σε ομιλία",
   "Text to Speech task": "Εργασία μετατροπής κειμένου σε ομιλία",

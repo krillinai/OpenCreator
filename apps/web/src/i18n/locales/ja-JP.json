@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "吹き替えを準備中",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "字幕を音声に変換しています。その後、吹き替え音声を字幕のタイミングに合わせます。",
+  "Adjusting dubbing that runs too long": "長すぎる吹き替え音声を調整中",
+  "Aligning dubbing with subtitles": "吹き替え音声を字幕のタイミングに合わせています",
+  "Building the full audio track": "音声トラックを作成中",
+  "Adding dubbing to the source video": "元の動画に吹き替え音声を追加中",
+  "Overall progress": "全体の進捗",
+  "Dubbing is ready": "吹き替えが準備できました",
+  "Video is ready": "動画が準備できました",
   "Text to Speech": "テキスト読み上げ",
   "Text to Speech preview": "テキスト読み上げプレビュー",
   "Text to Speech task": "テキスト読み上げタスク",

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import AutoClipWorkspaceV3 from './AutoClipWorkspaceV3.js';
+import AutoClipWorkspaceV3, { clipFailureRecovery } from './AutoClipWorkspaceV3.js';
 import type { CreatorWebService } from '../../services/creator-service.js';
 import { createLocalizedCopy, type LocalizeCopy } from '../../i18n/localized-copy.js';
 
@@ -35,6 +35,27 @@ beforeEach(() => {
 });
 
 describe('KrillinAI auto clip workspace', () => {
+  it.each([
+    ['zh-CN', '平台字幕不可用，备用语音转录请求受到频率限制。', '请稍后重试；如果仍然失败，请检查语音转录服务设置。'],
+    ['en-US', 'Platform captions were unavailable, and the speech transcription fallback was rate-limited.', 'Try again later. If it still fails, check the speech transcription service settings.'],
+    ['sv-SE', 'Plattformstextning var inte tillgänglig och reservtranskriberingen begränsades på grund av för många anrop.', 'Försök igen senare. Om det fortfarande misslyckas, kontrollera inställningarna för taltranskribering.']
+  ] as const)('explains caption and transcription failures in %s', (language, reason, nextStep) => {
+    const failure = clipFailureRecovery('clip_subtitle_failed', '', {
+      kind: 'rate-limited', httpStatus: 429, upstreamCode: 'rate_limit_exceeded'
+    }, createLocalizedCopy(language), true);
+    expect(failure.reason).toBe(reason);
+    expect(failure.nextStep).toBe(nextStep);
+  });
+
+  it('explains both failed caption paths without exposing the raw upstream message', () => {
+    const failure = clipFailureRecovery('clip_subtitle_failed', 'private upstream response', {
+      kind: 'http-rejected', httpStatus: 400, upstreamCode: 'upstream_rejected'
+    }, createLocalizedCopy('zh-CN'), true);
+    expect(failure.reason).toBe('平台字幕不可用，备用语音转录也失败了。');
+    expect(failure.nextStep).toBe('请检查语音转录服务设置后重试。');
+    expect(failure.reason).not.toContain('private upstream response');
+  });
+
   it('uses the embedded composer and preserves the clip stage callback', async () => {
     const onGenerated = vi.fn();
     const { container } = render(<AutoClipWorkspaceV3 embedded embeddedTabs={<span>视频</span>} onGenerated={onGenerated} onBack={() => undefined} />);

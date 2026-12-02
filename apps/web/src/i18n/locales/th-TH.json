@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "กำลังเตรียมเสียงพากย์",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "กำลังแปลงคำบรรยายเป็นเสียงพูด จากนั้นจะปรับเสียงพากย์ให้ตรงกับคำบรรยาย",
+  "Adjusting dubbing that runs too long": "กำลังปรับช่วงเสียงพากย์ที่ยาวเกินไป",
+  "Aligning dubbing with subtitles": "กำลังปรับเสียงพากย์ให้ตรงกับคำบรรยาย",
+  "Building the full audio track": "กำลังรวมเสียงเป็นแทร็กสมบูรณ์",
+  "Adding dubbing to the source video": "กำลังเพิ่มเสียงพากย์ลงในวิดีโอต้นฉบับ",
+  "Overall progress": "ความคืบหน้าโดยรวม",
+  "Dubbing is ready": "เสียงพากย์พร้อมแล้ว",
+  "Video is ready": "วิดีโอพร้อมแล้ว",
   "Text to Speech": "ข้อความเป็นเสียงพูด",
   "Text to Speech preview": "ตัวอย่างข้อความเป็นเสียงพูด",
   "Text to Speech task": "งานแปลงข้อความเป็นเสียงพูด",

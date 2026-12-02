@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "Đang chuẩn bị lồng tiếng",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "Đang chuyển phụ đề thành lời nói. Tiếp theo, lời lồng tiếng sẽ được đồng bộ với phụ đề.",
+  "Adjusting dubbing that runs too long": "Đang điều chỉnh các đoạn lồng tiếng quá dài",
+  "Aligning dubbing with subtitles": "Đang đồng bộ lời lồng tiếng với phụ đề",
+  "Building the full audio track": "Đang tạo bản âm thanh hoàn chỉnh",
+  "Adding dubbing to the source video": "Đang thêm lời lồng tiếng vào video gốc",
+  "Overall progress": "Tiến độ tổng thể",
+  "Dubbing is ready": "Bản lồng tiếng đã sẵn sàng",
+  "Video is ready": "Video đã sẵn sàng",
   "Text to Speech": "Chuyển văn bản thành giọng nói",
   "Text to Speech preview": "Xem trước chuyển văn bản thành giọng nói",
   "Text to Speech task": "Tác vụ chuyển văn bản thành giọng nói",

@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "A szinkron előkészítése",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "A feliratokat beszéddé alakítjuk. Ezután a szinkront a feliratokhoz igazítjuk.",
+  "Adjusting dubbing that runs too long": "A túl hosszú szinkronrészek igazítása",
+  "Aligning dubbing with subtitles": "A szinkron igazítása a feliratokhoz",
+  "Building the full audio track": "A teljes hangsáv összeállítása",
+  "Adding dubbing to the source video": "A szinkron hozzáadása az eredeti videóhoz",
+  "Overall progress": "Teljes folyamat",
+  "Dubbing is ready": "A szinkron elkészült",
+  "Video is ready": "A videó elkészült",
   "Text to Speech": "Szövegfelolvasás",
   "Text to Speech preview": "Szövegfelolvasási előnézet",
   "Text to Speech task": "Szövegfelolvasási feladat",

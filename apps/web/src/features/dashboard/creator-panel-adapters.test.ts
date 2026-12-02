@@ -1,6 +1,7 @@
 import type { CreatorActivity, CreatorStageRun } from '@opencreator/protocol';
 import { describe, expect, it } from 'vitest';
 import { createLocalizedCopy } from '../../i18n/localized-copy.js';
+import { loadLanguageCatalog } from '../../i18n/translated-copy.js';
 import {
   videoTranslationPanelAdapter,
   videoGenerationPanelAdapter,
@@ -238,12 +239,25 @@ describe('video translation component progress', () => {
     expect(progress.message).not.toMatch(/\p{Script=Han}/u);
   });
 
-  it('reports actual generated voice segments from standard fields', () => {
-    const running = { ...stage('tts', '', 'running', null, 'tts'), progress: { phase: 'generating_voice', percent: 45, completed: 7, total: 20, message: '已生成配音 7/20 段' } };
-    const progress = videoTranslationPanelAdapter.readStageProgress(running, en);
-    expect(progress).toMatchObject({ showTiming: true, showMessage: true, completed: 7, total: 20 });
-    expect(videoTranslationPanelAdapter.runningProgressText?.(running, progress, en)).toBe('Generating dubbing, 7/20 segments completed');
-    expect(progress.message).toContain('7/20');
+  it.each([
+    ['zh-CN', '正在生成配音', '正在把字幕转成语音，接下来会让配音和字幕对齐。', '正在调整过长的配音'],
+    ['en-US', 'Generating dubbing', 'Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.', 'Adjusting dubbing that runs too long'],
+    ['zh-TW', '正在產生配音', '正在把字幕轉成語音，接下來會讓配音和字幕對齊。', '正在調整過長的配音'],
+    ['sv-SE', 'Skapar dubbning', 'Gör om undertexterna till tal. Därefter synkas dubbningen med undertexterna.', 'Justerar dubbningsavsnitt som är för långa']
+  ] as const)('localizes user-facing dubbing progress without segment counts in %s', async (language, title, summary, repairTitle) => {
+    await loadLanguageCatalog(language);
+    const localize = createLocalizedCopy(language);
+    const running = stage('tts', '', 'running', null, 'tts');
+    const synthesis = videoTranslationPanelAdapter.readStageProgress({ ...running, progress: {
+      phase: 'generating_voice', percent: 38, completed: 15, total: 58, message: '已生成配音 15/58 段'
+    } }, localize);
+    expect(synthesis).toMatchObject({ title, summary, message: summary, percent: 38,
+      showTiming: true, completed: null, total: null });
+    const repair = videoTranslationPanelAdapter.readStageProgress({ ...running, progress: {
+      phase: 'repairing_voice', percent: 90, completed: 3, total: 8, message: '正在调整配音时间轴，已处理 3/8 段'
+    } }, localize);
+    expect(repair).toMatchObject({ title: repairTitle, summary: null, message: null, percent: 90,
+      showTiming: true, completed: null, total: null });
   });
 
   it.each(['zh-CN', 'en-US', 'sv-SE'] as const)('keeps caption fallback visible during preparation, transcription and after success in %s', language => {

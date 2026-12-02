@@ -99,6 +99,13 @@ func TestListVoicesUsesBuiltinQwenCatalogWithoutCredentials(t *testing.T) {
 	}
 }
 
+func TestTtsClientDisablesConcurrentRequestsForProviderQuota(t *testing.T) {
+	client := NewTtsClient("http://127.0.0.1:1", "unused-key", "", "")
+	if client.SupportsConcurrentRequests() {
+		t.Fatal("SupportsConcurrentRequests() = true, want serial requests for the provider quota")
+	}
+}
+
 func TestTranscodeAudioUsesPackagedFFmpegForFormatAndSpeed(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell fixture is POSIX-only")

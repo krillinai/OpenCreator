@@ -16,7 +16,8 @@ export type NormalizedCreatorActivity = {
 };
 
 export type CreatorStageProgressView = {
-  summary?: string;
+  title?: string;
+  summary?: string | null;
   detailsHref?: string;
   showMessage?: boolean;
   showTiming?: boolean;
@@ -64,6 +65,7 @@ export type CreatorTaskWorkflowView = {
   steps: Array<{ id: string; label: string }>;
   stepIndex: number;
   taskPercent: number | null;
+  percentLabel?: string;
   waitingForNext: boolean;
   resultVersion?: number;
   completionLabel: string;
@@ -194,6 +196,7 @@ export const videoTranslationPanelAdapter: CreatorPanelAdapter = {
       extracting_audio: l('提取视频音频', 'Extracting video audio'),
       preparing_render: l('准备视频画面和字幕', 'Preparing video and subtitles'),
       planning_voice: l('规划配音片段', 'Planning dubbing segments'),
+      repairing_voice: l('调整配音时间轴', 'Adjusting the dubbing timeline', 'Justerar dubbningens tidslinje'),
       fitting_voice: l('对齐配音时间轴', 'Aligning the dubbing timeline'),
       assembling_voice: l('拼接配音音频', 'Assembling dubbing audio'),
       muxing_voice: l('合并配音和视频', 'Combining dubbing and video'),
@@ -211,7 +214,6 @@ export const videoTranslationPanelAdapter: CreatorPanelAdapter = {
       if (progress.phase === 'processing_audio') return l(`处理音频，字幕翻译完成 ${amount} 段`, `Processing audio, ${amount} segments translated`);
       if (progress.phase === 'translating_audio') return l(`翻译音频字幕，已完成 ${amount} 段`, `Translating audio subtitles, ${amount} segments completed`, `Översätter ljudundertexter, ${amount} segment klara`);
       if (progress.phase === 'transcribing_audio') return l(`识别语音，已完成 ${amount} 段`, `Transcribing audio, ${amount} segments completed`);
-      if (progress.phase === 'generating_voice') return l(`生成配音，已完成 ${amount} 段`, `Generating dubbing, ${amount} segments completed`);
     }
     return null;
   },
@@ -287,6 +289,22 @@ export const videoTranslationPanelAdapter: CreatorPanelAdapter = {
     const detailed = phase !== null && videoTranslationDetailedPhases.has(phase);
     const rawMessage = standard.message ?? readString(legacy?.message);
     const localizedMessage = localizeVideoProgressMessage(rawMessage, localize);
+    const percent = standard.percent ?? normalizeProgressPercent(readFiniteNumber(legacy?.percent));
+    const dubbingTitle = stage.stageId === 'tts' ? videoTranslationDubbingTitle(phase, localize) : undefined;
+    if (dubbingTitle !== undefined) {
+      const summary = phase === 'generating_voice' ? localize(
+        '正在把字幕转成语音，接下来会让配音和字幕对齐。',
+        'Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.',
+        'Gör om undertexterna till tal. Därefter synkas dubbningen med undertexterna.'
+      ) : null;
+      const message = summary ?? (phase === 'assembling_voice' || phase === 'muxing_voice' ? localizedMessage : null);
+      return {
+        ...standard, percent, phase, title: dubbingTitle, summary, message,
+        showTiming: true, showMessage: message !== null, completed: null, failed: null, total: null
+      };
+    }
+    const renderTitle = stage.stageId.startsWith('render-') && (phase === 'preparing_render' || phase === 'rendering_video')
+      ? localize('正在合成视频', 'Rendering video', 'Renderar video') : undefined;
     const detailMessage = localizedMessage
       ? translatingAudio
         ? `${localizedMessage} ${localize('正在等待翻译服务返回结果。', 'Waiting for the translation service to return the next result.', 'Väntar på att översättningstjänsten ska returnera nästa resultat.')}`
@@ -297,9 +315,10 @@ export const videoTranslationPanelAdapter: CreatorPanelAdapter = {
           ? localize('正在等待翻译服务返回结果，进度随已完成的句子更新。', 'Waiting for the translation service. Progress updates as sentences are completed.')
           : phaseLabel);
     return {
+      title: renderTitle,
       summary: translating && localizedMessage !== null && /^初译 \d+\/\d+；字幕完成 \d+\/\d+；/.test(rawMessage ?? '')
         ? detailMessage ?? undefined : undefined,
-      percent: standard.percent ?? normalizeProgressPercent(readFiniteNumber(legacy?.percent)),
+      percent,
       phase,
       showTiming: detailed,
       showMessage: fallbackMessage !== null || detailed,
@@ -390,18 +409,34 @@ function videoTranslationTaskProgress(job: CreatorJob, l: CreatorPanelLocalize):
     steps: ids.map(id => ({ id, label: labels[id] ?? videoTranslationPanelAdapter.stageLabel(id, l) })),
     stepIndex,
     taskPercent: normalizedTaskPercent,
+    percentLabel: ids.some(id => id === 'tts' || id.startsWith('render-'))
+      ? l('整体进度', 'Overall progress', 'Totalt förlopp') : undefined,
     waitingForNext,
     resultVersion,
-    completionLabel: stage.stageId.startsWith('render-') ? l('视频合成完成', 'Video composition complete')
-      : stage.stageId === 'tts' ? l('配音生成完成', 'Dubbing complete') : l('原视频已就绪', 'Source video ready')
+    completionLabel: stage.stageId.startsWith('render-') ? l('视频已就绪', 'Video is ready', 'Videon är klar')
+      : stage.stageId === 'tts' ? l('配音已就绪', 'Dubbing is ready', 'Dubbningen är klar') : l('原视频已就绪', 'Source video ready')
   };
+}
+
+function videoTranslationDubbingTitle(phase: string | null, l: CreatorPanelLocalize): string | undefined {
+  switch (phase) {
+    case 'preparing_voice':
+    case 'planning_voice': return l('正在准备配音', 'Preparing dubbing', 'Förbereder dubbningen');
+    case 'generating_voice': return l('正在生成配音', 'Generating dubbing', 'Skapar dubbning');
+    case 'repairing_voice': return l('正在调整过长的配音', 'Adjusting dubbing that runs too long', 'Justerar dubbningsavsnitt som är för långa');
+    case 'fitting_voice': return l('正在对齐配音和字幕', 'Aligning dubbing with subtitles', 'Synkar dubbningen med undertexterna');
+    case 'assembling_voice': return l('正在生成完整音轨', 'Building the full audio track', 'Skapar det fullständiga ljudspåret');
+    case 'muxing_voice': return l('正在把配音加入原视频', 'Adding dubbing to the source video', 'Lägger till dubbningen i originalvideon');
+    case 'collecting_outputs': return l('正在整理输出文件', 'Collecting outputs', 'Färdigställer filerna');
+    default: return undefined;
+  }
 }
 
 const videoTranslationDetailedPhases = new Set([
   'preparing_source', 'reading_platform_captions', 'processing_platform_captions',
   'preparing_original_media', 'preparing_audio', 'downloading_media', 'extracting_audio',
   'transcribing_audio', 'processing_audio', 'translating_audio', 'translating_subtitles', 'recovering_translation', 'planning_voice',
-  'generating_voice', 'fitting_voice', 'assembling_voice', 'muxing_voice',
+  'generating_voice', 'repairing_voice', 'fitting_voice', 'assembling_voice', 'muxing_voice',
   'preparing_render', 'rendering_video'
 ]);
 

@@ -125,6 +125,21 @@ func TestAssembleAudioSavedTTSFixture(t *testing.T) {
 	if duration > want+0.25 || duration < want-0.5 {
 		t.Fatalf("assembled audio duration = %.3fs, want near %.3fs from plan", duration, want)
 	}
+	for _, item := range plan {
+		path := filepath.Join(dir, "fitted", fmt.Sprintf("%d.wav", item.Index))
+		probe, err := exec.Command(ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", path).Output()
+		if err != nil {
+			t.Fatalf("probe fitted segment %d: %v", item.Index, err)
+		}
+		segmentDuration, err := strconv.ParseFloat(strings.TrimSpace(string(probe)), 64)
+		if err != nil {
+			t.Fatalf("parse fitted segment %d duration: %v", item.Index, err)
+		}
+		slot := item.NewEnd - item.NewStart
+		if segmentDuration > slot+0.02 {
+			t.Fatalf("fitted segment %d duration = %.3fs, slot = %.3fs", item.Index, segmentDuration, slot)
+		}
+	}
 }
 
 func TestAssembleAudioWritesConcatListInFittedDir(t *testing.T) {
@@ -149,6 +164,31 @@ func TestAssembleAudioWritesConcatListInFittedDir(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "silence_1.wav") || !strings.Contains(string(data), "1.wav") {
 		t.Fatalf("concat list = %q", string(data))
+	}
+}
+
+func TestAssembleAudioCapsEachFittedSegmentAtScheduledDuration(t *testing.T) {
+	dir := t.TempDir()
+	rawDir := filepath.Join(dir, "raw")
+	if err := os.MkdirAll(rawDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rawDir, "1.wav"), []byte("raw"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var fittedArgs []string
+	err := AssembleAudio([]PlanItem{{Index: 1, NewStart: 0, NewEnd: 1, SpeedFactor: 1.5}}, dir, filepath.Join(dir, "out.wav"), func(args []string) error {
+		if strings.HasSuffix(args[len(args)-1], filepath.Join("fitted", "1.wav")) {
+			fittedArgs = append([]string(nil), args...)
+		}
+		return os.WriteFile(args[len(args)-1], []byte("media"), 0644)
+	})
+	if err != nil {
+		t.Fatalf("AssembleAudio() error = %v", err)
+	}
+	joined := strings.Join(fittedArgs, " ")
+	if !strings.Contains(joined, "-t 1.000000") || !strings.Contains(joined, "atrim=duration=1.000000") {
+		t.Fatalf("fitted ffmpeg args = %q, want hard one-second cap", joined)
 	}
 }
 

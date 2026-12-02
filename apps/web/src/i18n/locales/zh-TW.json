@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "正在準備配音",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "正在把字幕轉成語音，接下來會讓配音和字幕對齊。",
+  "Adjusting dubbing that runs too long": "正在調整過長的配音",
+  "Aligning dubbing with subtitles": "正在對齊配音和字幕",
+  "Building the full audio track": "正在產生完整音軌",
+  "Adding dubbing to the source video": "正在把配音加入原始影片",
+  "Overall progress": "整體進度",
+  "Dubbing is ready": "配音已就緒",
+  "Video is ready": "影片已就緒",
   "Text to Speech": "文字轉語音",
   "Text to Speech preview": "文字轉語音預覽",
   "Text to Speech task": "文字轉語音任務",

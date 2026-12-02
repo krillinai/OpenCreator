@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "Valmistellaan dubbausta",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "Tekstitykset muunnetaan puheeksi. Sen jälkeen dubbaus tahdistetaan tekstityksiin.",
+  "Adjusting dubbing that runs too long": "Säädetään liian pitkiä dubbausosuuksia",
+  "Aligning dubbing with subtitles": "Tahdistetaan dubbaus tekstityksiin",
+  "Building the full audio track": "Kootaan koko ääniraita",
+  "Adding dubbing to the source video": "Lisätään dubbaus alkuperäiseen videoon",
+  "Overall progress": "Kokonaisedistyminen",
+  "Dubbing is ready": "Dubbaus on valmis",
+  "Video is ready": "Video on valmis",
   "Text to Speech": "Teksti puheeksi",
   "Text to Speech preview": "Teksti puheeksi esikatselu",
   "Text to Speech task": "Teksti puheeksitehtävä",

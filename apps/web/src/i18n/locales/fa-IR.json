@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "در حال آماده‌سازی دوبله",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "زیرنویس‌ها به گفتار تبدیل می‌شوند. سپس دوبله با زیرنویس‌ها همگام می‌شود.",
+  "Adjusting dubbing that runs too long": "در حال اصلاح بخش‌های طولانی دوبله",
+  "Aligning dubbing with subtitles": "در حال همگام‌سازی دوبله با زیرنویس‌ها",
+  "Building the full audio track": "در حال ساخت ترک صوتی کامل",
+  "Adding dubbing to the source video": "در حال افزودن دوبله به ویدیوی اصلی",
+  "Overall progress": "پیشرفت کلی",
+  "Dubbing is ready": "دوبله آماده است",
+  "Video is ready": "ویدیو آماده است",
   "Text to Speech": "تبدیل متن به گفتار",
   "Text to Speech preview": "پیش نمایش تبدیل متن به گفتار",
   "Text to Speech task": "وظیفه تبدیل متن به گفتار",

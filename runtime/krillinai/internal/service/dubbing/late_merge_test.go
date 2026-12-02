@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -38,9 +39,15 @@ func TestLateMergeAllowsVeryShortDependentCommandAfterCompleteSentence(t *testin
 		{Index: 67, CueIndexes: []int{67}, OriginalStart: 152.568, OriginalEnd: 154.296, SpokenText: "然后休息5分钟。", SourceText: "then take a 5-minute break.", ActualDuration: 1.258},
 		{Index: 68, CueIndexes: []int{68}, OriginalStart: 154.296, OriginalEnd: 154.823, SpokenText: "重复。", SourceText: "Repeat.", ActualDuration: 0.716},
 	}
-	got, err := runner.mergeStubbornSegments(context.Background(), plan, nil, NewLLMOptimizer(chat, "zh_cn"), dir)
+	var resolved []int
+	got, err := runner.mergeStubbornSegments(context.Background(), plan, nil, NewLLMOptimizer(chat, "zh_cn"), dir, func(cueID int) {
+		resolved = append(resolved, cueID)
+	})
 	if err != nil || len(got) != 1 || len(got[0].CueIndexes) != 2 || chat.calls != 1 {
 		t.Fatalf("plan = %+v, calls = %d, error = %v; want measured semantic continuation", got, chat.calls, err)
+	}
+	if !slices.Equal(resolved, []int{67, 68}) {
+		t.Fatalf("merge resolved cue IDs = %v, want both original IDs [67 68]", resolved)
 	}
 	if !strings.Contains(chat.query, "极短的动作延续") || !strings.Contains(chat.query, "语法通顺、意思完整") || !strings.Contains(chat.query, "重复同一意思") || got[0].SpokenText != "然后休息5分钟。 重复。" {
 		t.Fatalf("merge prompt = %q, result = %+v; want preserved commands", chat.query, got[0])

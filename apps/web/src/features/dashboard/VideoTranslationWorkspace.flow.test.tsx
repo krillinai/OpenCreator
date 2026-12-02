@@ -324,7 +324,8 @@ describe('video translation two-step flow', () => {
       errorCode: null, errorMessage: null, startedAt: initial.createdAt, finishedAt: null }];
     const session = mount(initial);
     const bar = screen.getByRole('region', { name: '当前任务进度' });
-    expect(bar).toHaveTextContent('已完成 12 / 41 段');
+    expect(bar).toHaveTextContent('正在把字幕转成语音，接下来会让配音和字幕对齐。');
+    expect(bar).not.toHaveTextContent(/12\s*\/\s*41/);
     expect(bar).toHaveTextContent('V2');
     expect(within(bar).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '14');
     expect(screen.getByRole('progressbar', { name: '原视频下载进度' })).toHaveAttribute('aria-valuenow', '50');

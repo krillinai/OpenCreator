@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "Menyiapkan sulih suara",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "Subtitle sedang diubah menjadi ucapan. Setelah itu, sulih suara akan diselaraskan dengan subtitle.",
+  "Adjusting dubbing that runs too long": "Menyesuaikan bagian sulih suara yang terlalu panjang",
+  "Aligning dubbing with subtitles": "Menyelaraskan sulih suara dengan subtitle",
+  "Building the full audio track": "Menyusun trek audio lengkap",
+  "Adding dubbing to the source video": "Menambahkan sulih suara ke video asli",
+  "Overall progress": "Progres keseluruhan",
+  "Dubbing is ready": "Sulih suara siap",
+  "Video is ready": "Video siap",
   "Text to Speech": "Teks ke ucapan",
   "Text to Speech preview": "Pratinjau Teks ke ucapan",
   "Text to Speech task": "Tugas Teks ke ucapan",

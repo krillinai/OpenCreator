@@ -2,14 +2,17 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
   createDefaultCreatorServicesConfig,
+  type CreatorServicesCapabilitiesResponse,
   type CreatorActionRequest,
   type CreatorArtifact,
   type CreatorJob,
-  type CreatorJson
+  type CreatorJson,
+  type CreatorServicesConfig
 } from '@opencreator/protocol';
 import { LanguageProvider } from '../../i18n/LanguageProvider.js';
 import type { CreatorServicesSettingsService } from '../../services/creator-services-service.js';
 import { CreatorSessionProvider } from './creator-session-store.js';
+import DashboardGenerationAccess from './DashboardGenerationAccess.js';
 import TranscriptionWorkspace from './TranscriptionWorkspace.js';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -65,6 +68,72 @@ it('accepts a public video URL without uploading a local file', async () => {
     sourceType: 'url',
     sourceUrl: 'https://www.youtube.com/watch?v=transcription'
   });
+});
+
+it('starts local transcription while signed out without opening the sign-in gate', async () => {
+  const fixture = createFixture();
+  await renderWorkspace(fixture, undefined, true);
+  fireEvent.change(screen.getByRole('textbox', { name: '视频链接' }), {
+    target: { value: 'https://www.youtube.com/watch?v=local-transcription' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '继续' }));
+  fireEvent.click(screen.getByRole('button', { name: '开始转录' }));
+
+  await waitFor(() => expect(fixture.applyAction).toHaveBeenCalledWith('transcription-job', expect.objectContaining({
+    action: 'run-stage', input: { stageId: 'transcription' }
+  })));
+  expect(screen.queryByRole('dialog', { name: '登录后继续创作' })).not.toBeInTheDocument();
+});
+
+it('does not offer local transcription providers unavailable on the current Runtime', async () => {
+  const fixture = createFixture();
+  await renderWorkspace(fixture, undefined, true, {
+    platform: 'darwin',
+    arch: 'arm64',
+    transcription: {
+      providers: [
+        { provider: 'openai', kind: 'cloud', available: true, models: ['whisper-1'], gpuAcceleration: false },
+        { provider: 'faster-whisper', kind: 'local', available: false, models: ['tiny', 'medium', 'large-v2'], gpuAcceleration: true, unavailableReason: 'unsupported_platform' },
+        { provider: 'whisperkit', kind: 'local', available: true, models: ['large-v2'], gpuAcceleration: false },
+        { provider: 'whisper.cpp', kind: 'local', available: false, models: ['tiny', 'medium', 'large-v2', 'large-v3-turbo'], gpuAcceleration: false, unavailableReason: 'unsupported_platform' },
+        { provider: 'aliyun', kind: 'cloud', available: true, models: [], gpuAcceleration: false },
+        { provider: 'volcengine', kind: 'cloud', available: true, models: [], gpuAcceleration: false },
+        { provider: 'funasr', kind: 'cloud', available: true, models: ['sensevoice'], gpuAcceleration: false }
+      ]
+    }
+  } satisfies CreatorServicesCapabilitiesResponse, true);
+
+  fireEvent.change(screen.getByRole('textbox', { name: '视频链接' }), {
+    target: { value: 'https://www.youtube.com/watch?v=capabilities' }
+  });
+  fireEvent.click(screen.getByRole('combobox', { name: '语音识别模型' }));
+  await waitFor(() => expect(screen.getByRole('option', { name: 'WhisperKit · large-v2' })).toBeInTheDocument());
+  expect(screen.queryByRole('option', { name: /faster-whisper/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: /whisper\.cpp/i })).not.toBeInTheDocument();
+});
+
+it('repairs an unavailable local transcription selection before submitting', async () => {
+  const fixture = createFixture({ transcriptionProvider: 'faster-whisper', transcriptionModel: 'tiny' });
+  const rendered = await renderWorkspace(fixture, undefined, true, {
+    platform: 'darwin',
+    arch: 'arm64',
+    transcription: {
+      providers: [
+        { provider: 'openai', kind: 'cloud', available: true, models: ['whisper-1'], gpuAcceleration: false },
+        { provider: 'faster-whisper', kind: 'local', available: false, models: ['tiny', 'medium', 'large-v2'], gpuAcceleration: true, unavailableReason: 'unsupported_platform' },
+        { provider: 'whisperkit', kind: 'local', available: true, models: ['large-v2'], gpuAcceleration: false },
+        { provider: 'whisper.cpp', kind: 'local', available: false, models: ['tiny', 'medium', 'large-v2', 'large-v3-turbo'], gpuAcceleration: false, unavailableReason: 'unsupported_platform' },
+        { provider: 'aliyun', kind: 'cloud', available: true, models: [], gpuAcceleration: false },
+        { provider: 'volcengine', kind: 'cloud', available: true, models: [], gpuAcceleration: false },
+        { provider: 'funasr', kind: 'cloud', available: true, models: ['sensevoice'], gpuAcceleration: false }
+      ]
+    }
+  } satisfies CreatorServicesCapabilitiesResponse, true);
+
+  await waitFor(() => expect(screen.getByRole('combobox', { name: '语音识别模型' })).toHaveValue('whisperkit:large-v2'));
+  await waitFor(() => expect(rendered.saveConfig).toHaveBeenCalledWith(expect.objectContaining({
+    transcription: expect.objectContaining({ provider: 'whisperkit', whisperKit: { model: 'large-v2' } })
+  })));
 });
 
 it('shows the confirmed transcription rate limit instead of a generic configuration error', async () => {
@@ -210,13 +279,30 @@ function sourceArtifact(job: CreatorJob, file?: File): CreatorArtifact {
   };
 }
 
-async function renderWorkspace(fixture: ReturnType<typeof createFixture>, job = fixture.currentJob()) {
+async function renderWorkspace(
+  fixture: ReturnType<typeof createFixture>,
+  job = fixture.currentJob(),
+  accessGate = false,
+  capabilities?: CreatorServicesCapabilitiesResponse,
+  embedded = false
+) {
   fixture.setJob(job);
   const config = createDefaultCreatorServicesConfig();
-  const service = { getConfig: vi.fn(async () => ({ config, configuredCredentials: [] })) };
-  const view = render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={job} service={fixture}>
-    <TranscriptionWorkspace onBack={vi.fn()} creatorServicesService={service as unknown as CreatorServicesSettingsService} />
-  </CreatorSessionProvider></LanguageProvider>);
+  const saveConfig = vi.fn(async (nextConfig: CreatorServicesConfig) => ({ config: nextConfig, configuredCredentials: [] }));
+  const service = {
+    getConfig: vi.fn(async () => ({ config, configuredCredentials: [] })),
+    saveConfig,
+    ...(capabilities === undefined ? {} : { getCapabilities: vi.fn(async () => capabilities) })
+  };
+  const workspace = <CreatorSessionProvider initialJob={job} service={fixture}>
+    <TranscriptionWorkspace embedded={embedded} onBack={vi.fn()} creatorServicesService={service as unknown as CreatorServicesSettingsService} />
+  </CreatorSessionProvider>;
+  const view = render(<LanguageProvider initialPreference="zh-CN">
+    {accessGate ? <DashboardGenerationAccess gatewayState={{
+      source: 'manual', authState: 'signed_out', activationState: 'inactive', account: null,
+      bindingVersion: null, models: [], activationError: null
+    }}>{workspace}</DashboardGenerationAccess> : workspace}
+  </LanguageProvider>);
   await act(async () => { await Promise.resolve(); });
-  return view;
+  return { view, saveConfig };
 }

@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "Se pregătește dublajul",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "Subtitrările sunt transformate în vorbire. Apoi, dublajul va fi sincronizat cu subtitrările.",
+  "Adjusting dubbing that runs too long": "Se ajustează replicile prea lungi",
+  "Aligning dubbing with subtitles": "Se sincronizează dublajul cu subtitrările",
+  "Building the full audio track": "Se creează pista audio completă",
+  "Adding dubbing to the source video": "Se adaugă dublajul la videoclipul original",
+  "Overall progress": "Progres total",
+  "Dubbing is ready": "Dublajul este gata",
+  "Video is ready": "Videoclipul este gata",
   "Text to Speech": "Text în vorbire",
   "Text to Speech preview": "Previzualizare Text în vorbire",
   "Text to Speech task": "Sarcină de Text în vorbire",

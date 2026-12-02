@@ -442,9 +442,13 @@ export function createGatewayCreatorSource(input: {
                 headers['Content-Type'] = native.contentType;
                 body = Buffer.isBuffer(native.body) ? new Uint8Array(native.body) : JSON.stringify(native.body);
               }
-              const gatewayRequest = async (target: string, method = 'GET', payload?: typeof body): Promise<Response> => {
+              const gatewayRequest = async (target: string, method = 'GET', payload?: typeof body, options?: {
+                probeSignal?: AbortSignal;
+                recoverTransportError?: (error: unknown, resend: () => Promise<Response>) => Promise<Response>;
+              }): Promise<Response> => {
+                const requestSignal = options?.probeSignal ?? signal;
                 const requestOnce = () => {
-                  const send = (requestHeaders: Record<string, string>) => (input.fetcher ?? fetch)(`${credentials.baseUrl}/${target}`, { method, headers: requestHeaders, body: payload, redirect: 'error', signal });
+                  const send = (requestHeaders: Record<string, string>) => (input.fetcher ?? fetch)(`${credentials.baseUrl}/${target}`, { method, headers: requestHeaders, body: payload, redirect: 'error', signal: requestSignal });
                   const telemetry = input.telemetry;
                   let trace: Parameters<CreatorTelemetrySink['gatewayCall']>[0] | undefined;
                   try {
@@ -469,14 +473,19 @@ export function createGatewayCreatorSource(input: {
                       const id = response?.headers.get('x-request-id') ?? (target.startsWith('requests/') ? target.split('/')[1] : undefined);
                       telemetry?.gatewayCall({ ...facts, event_type: 'request_finished',
                         outcome: response?.ok ? 'succeeded' : 'failed', duration_ms: Math.round(performance.now() - started),
-                        ...(response ? { http_status: response.status } : { code: signal.aborted ? 'request_aborted' : 'transport_error' }),
+                        ...(response ? { http_status: response.status } : { code: requestSignal.aborted ? 'request_aborted' : 'transport_error' }),
                         ...(id && /^ocreq_[0-9a-f]{48}$/.test(id) ? { gateway_request_id: id } : {}) });
                     } catch { /* Telemetry is best effort. */ }
                   };
                   return send({ ...headers, 'X-OC-Call-ID': facts.call_id! }).then(response => { finish(response); return response; }, error => { finish(); throw error; });
                 };
-                let result = await requestOnce();
-                if (credentials.transport === 'gateway' && result.status === 401 && input.account.recoverModelCredentials) {
+                let result: Response;
+                try { result = await requestOnce(); }
+                catch (error) {
+                  if (!options?.recoverTransportError || requestSignal.aborted) throw error;
+                  return options.recoverTransportError(error, requestOnce);
+                }
+                if (!options?.probeSignal && credentials.transport === 'gateway' && result.status === 401 && input.account.recoverModelCredentials) {
                   await result.body?.cancel();
                   const updated = await input.account.recoverModelCredentials(credentials.keyVersion);
                   if (updated.accountId !== credentials.accountId || updated.baseUrl !== credentials.baseUrl) throw new GatewayError('supplier_binding_changed', 409);
@@ -489,8 +498,8 @@ export function createGatewayCreatorSource(input: {
               };
               const pendingTranscription = (id: string) => Response.json({ error: { code: 'request_outcome_unknown', message: 'Transcription request is pending verification' } },
                 { status: 409, headers: { 'X-Request-ID': id } });
-              const transcriptionStatus = async (id: string): Promise<'pending' | 'released' | Response> => {
-                const status = await gatewayRequest(`requests/${id}`);
+              const transcriptionStatus = async (id: string, probe?: Response): Promise<'pending' | 'released' | Response> => {
+                const status = probe ?? await gatewayRequest(`requests/${id}`);
                 if (!status.ok) { await status.body?.cancel(); return 'pending'; }
                 const value = await status.json() as { requestId?: string; state?: string; billingState?: string };
                 if (value.requestId !== id) throw new GatewayError('invalid_gateway_response');
@@ -512,8 +521,21 @@ export function createGatewayCreatorSource(input: {
                   }
                   return 'released';
                 }
-                if (!['submitting', 'waiting_upstream', 'outcome_unknown', 'failed', 'canceled'].includes(value.state ?? '')) throw new GatewayError('invalid_gateway_response');
+                if (!['reserved', 'submitting', 'waiting_upstream', 'outcome_unknown', 'failed', 'canceled'].includes(value.state ?? '')) throw new GatewayError('invalid_gateway_response');
                 return 'pending';
+              };
+              const recoverInitialTranscription = (requestKey: string) => async (error: unknown, resend: () => Promise<Response>) => {
+                const id = `ocreq_${createHash('sha256').update(`${credentials.accountId}:${requestKey}`).digest('hex').slice(0, 48)}`;
+                const probeSignal = AbortSignal.any([signal, AbortSignal.timeout(2_000)]);
+                const probe = await gatewayRequest(`requests/${id}`, 'GET', undefined, { probeSignal }).catch(() => undefined);
+                if (probe?.status === 404) {
+                  const failure = await probe.json().catch(() => null) as { error?: { code?: string } } | null;
+                  if (failure?.error?.code === 'request_not_found' && !probeSignal.aborted) return resend();
+                  throw error;
+                }
+                if (!probe?.ok) { await probe?.body?.cancel(); throw error; }
+                const status = await transcriptionStatus(id, probe);
+                return status instanceof Response ? status : pendingTranscription(id);
               };
               let resolvedTranscription: Response | undefined;
               if (priorTranscription && receipt && receipt.status !== 'registered') {
@@ -545,7 +567,8 @@ export function createGatewayCreatorSource(input: {
                   } });
               if (resumeSpeech) response = await speechResponse();
               else {
-                response = resolvedTranscription ?? await gatewayRequest(resource, request.method, body);
+                response = resolvedTranscription ?? await gatewayRequest(resource, request.method, body,
+                  gatewayTranscription && receipt && !priorTranscription ? { recoverTransportError: recoverInitialTranscription(receipt.requestKey) } : undefined);
                 if (credentials.transport === 'gateway' && resource === 'audio/speech' && request.method === 'POST' && response.status === 202) response = await speechResponse(response);
               }
               if (gatewayTranscription && (response.status === 202 || response.status === 503)) {

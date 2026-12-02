@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "Nasynchronisatie voorbereiden",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "De ondertitels worden omgezet in spraak. Daarna stemmen we de nasynchronisatie af op de ondertitels.",
+  "Adjusting dubbing that runs too long": "Te lange passages aanpassen",
+  "Aligning dubbing with subtitles": "Nasynchronisatie afstemmen op de ondertitels",
+  "Building the full audio track": "De volledige audiotrack samenstellen",
+  "Adding dubbing to the source video": "Nasynchronisatie toevoegen aan de oorspronkelijke video",
+  "Overall progress": "Totale voortgang",
+  "Dubbing is ready": "De nasynchronisatie is klaar",
+  "Video is ready": "De video is klaar",
   "Text to Speech": "Tekst naar spraak",
   "Text to Speech preview": "Preview van Tekst naar spraak",
   "Text to Speech task": "Taak voor tekst naar spraak",

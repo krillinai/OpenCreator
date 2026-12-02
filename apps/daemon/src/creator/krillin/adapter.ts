@@ -4,7 +4,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import type {
   CreatorArtifact,
   CreatorJson,
-  CreatorServicesConfig
+  CreatorServicesConfig,
+  PublicErrorFacts
 } from '@opencreator/protocol';
 import type { CreatorServicesConfigStore } from '../../creator-services/config-store.js';
 import type {
@@ -360,12 +361,18 @@ function combineKrillinFallbackFailures(platformFailure: KrillinCliError, fallba
   const message = `Platform captions failed: ${platformFailure.message}; audio transcription fallback failed: ${fallbackMessage}`;
   let combined: Error;
   if (fallbackFailure instanceof KrillinCliError) {
+    const fallbackFacts: PublicErrorFacts = fallbackFailure.publicFacts;
     combined = new KrillinCliError(
       fallbackFailure.code,
       message,
       fallbackFailure.kind,
       fallbackFailure.retryable,
-      { cause: fallbackFailure }
+      { cause: fallbackFailure },
+      {
+        ...(fallbackFacts.httpStatus === undefined ? {} : { http_status: fallbackFacts.httpStatus }),
+        ...(fallbackFacts.upstreamCode === undefined ? {} : { upstream_code: fallbackFacts.upstreamCode }),
+        ...(fallbackFacts.requestId === undefined ? {} : { request_id: fallbackFacts.requestId })
+      }
     );
   } else if (fallbackFailure instanceof CreatorExecutorError) {
     combined = new CreatorExecutorError(fallbackFailure.code, message, {},
