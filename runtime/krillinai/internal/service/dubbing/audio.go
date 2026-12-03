@@ -137,10 +137,13 @@ func assembleAudioWithBounds(plan []PlanItem, segmentsDir, outputAudio string, r
 			}
 			filter = fmt.Sprintf("atrim=start=%.6f:end=%.6f,asetpts=PTS-STARTPTS,%s", start, end, filter)
 		}
+		targetDuration := item.NewEnd - item.NewStart
+		filter = fmt.Sprintf("%s,atrim=duration=%.6f,asetpts=PTS-STARTPTS", filter, targetDuration)
 		if err := run([]string{
 			"-y",
 			"-i", raw,
 			"-filter:a", filter,
+			"-t", fmt.Sprintf("%.6f", targetDuration),
 			"-ar", "44100",
 			"-ac", "1",
 			"-c:a", "pcm_s16le",

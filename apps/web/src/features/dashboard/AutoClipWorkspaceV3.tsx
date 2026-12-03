@@ -1,4 +1,4 @@
-import { readCreatorResultSnapshots, safePublicErrorCode, safePublicErrorMessage, type CreatorArtifact, type CreatorJson } from '@opencreator/protocol';
+import { readCreatorResultSnapshots, safePublicErrorCode, safePublicErrorMessage, type CreatorArtifact, type CreatorJson, type PublicErrorFacts } from '@opencreator/protocol';
 import { Download, FileVideo, Link2, LoaderCircle, Plus, RefreshCw, Scissors, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatRoute, parseRoute } from '../../app/routes.js';
@@ -70,7 +70,7 @@ export default function AutoClipWorkspaceV3(props: {
   const failedStage = latestStage?.status === 'failed' ? latestStage : undefined;
   const issue = failedStage && session?.issues.find(candidate => candidate.stageRunId === failedStage.id && candidate.status !== 'resolved');
   const failure = failedStage && clipFailureRecovery(failedStage.errorCode,
-    [issue?.publicFacts?.upstreamMessage, failedStage.errorMessage].filter(Boolean).join('\n'), l, hasSpecificCopy);
+    [issue?.publicFacts?.upstreamMessage, failedStage.errorMessage].filter(Boolean).join('\n'), issue?.publicFacts, l, hasSpecificCopy);
   const errorCode = safePublicErrorCode(failedStage?.errorCode);
   const failureDetails = safePublicErrorMessage(issue?.technicalDetail) ?? safePublicErrorMessage(failedStage?.errorMessage);
   const canRetry = task && (issue === undefined || issue.repairActions.some(action =>
@@ -445,7 +445,7 @@ export default function AutoClipWorkspaceV3(props: {
   );
 }
 
-function clipFailureRecovery(code: string | null, message: string, l: LocalizeCopy, hasSpecificCopy: boolean) {
+export function clipFailureRecovery(code: string | null, message: string, publicFacts: PublicErrorFacts | undefined, l: LocalizeCopy, hasSpecificCopy: boolean) {
   const title = hasSpecificCopy ? l('视频切片失败', 'Video clips failed', 'Det gick inte att skapa videoklipp')
     : `${l('视频切片', 'Video Clips')} · ${l('失败', 'Failed')}`;
   if (code === 'clip_subtitle_failed' && /(?:downloadYouTubeSubtitle|\[youtube\])/i.test(message)
@@ -460,6 +460,47 @@ function clipFailureRecovery(code: string | null, message: string, l: LocalizeCo
         : `YouTube · ${l('重新连接', 'Reconnect')}`,
       settingsTab: 'platform-connections' as const,
       settingsLabel: l('平台连接', 'Platform connections')
+    };
+  }
+  if (code === 'clip_subtitle_failed') {
+    const upstreamCode = publicFacts?.upstreamCode;
+    const rateLimited = publicFacts?.kind === 'rate-limited'
+      || publicFacts?.httpStatus === 429
+      || upstreamCode === 'audio_transcription_rate_limited'
+      || upstreamCode === 'rate_limit'
+      || upstreamCode === 'rate_limit_exceeded';
+    if (rateLimited) {
+      return {
+        title,
+        reason: l('平台字幕不可用，备用语音转录请求受到频率限制。', 'Platform captions were unavailable, and the speech transcription fallback was rate-limited.', 'Plattformstextning var inte tillgänglig och reservtranskriberingen begränsades på grund av för många anrop.'),
+        nextStep: l('请稍后重试；如果仍然失败，请检查语音转录服务设置。', 'Try again later. If it still fails, check the speech transcription service settings.', 'Försök igen senare. Om det fortfarande misslyckas, kontrollera inställningarna för taltranskribering.')
+      };
+    }
+    if (publicFacts?.httpStatus === 402 || upstreamCode === 'credits_insufficient') {
+      return {
+        title,
+        reason: l('平台字幕不可用，备用语音转录服务的积分不足。', 'Platform captions were unavailable, and the speech transcription service does not have enough credits.', 'Plattformstextning var inte tillgänglig och taltranskriberingstjänsten har inte tillräckligt med krediter.'),
+        nextStep: l('请补充语音转录服务的积分后重试。', 'Top up the speech transcription service, then retry.', 'Fyll på krediterna för taltranskriberingstjänsten och försök igen.')
+      };
+    }
+    if (upstreamCode === 'audio_transcription_pending' || upstreamCode === 'request_outcome_unknown') {
+      return {
+        title,
+        reason: l('平台字幕不可用，备用语音转录请求仍在核对中。', 'Platform captions were unavailable, and the speech transcription request is still being verified.', 'Plattformstextning var inte tillgänglig och taltranskriberingsbegäran kontrolleras fortfarande.'),
+        nextStep: l('请稍后重试，客户端会先查询原请求。', 'Retry later. The app will check the original transcription request first.', 'Försök igen senare. Appen kontrollerar först den ursprungliga transkriberingsbegäran.')
+      };
+    }
+    if (upstreamCode === 'audio_no_speech' || upstreamCode === 'audio_transcription_empty') {
+      return {
+        title,
+        reason: l('平台字幕不可用，备用语音转录未检测到可用语音。', 'Platform captions were unavailable, and the speech transcription fallback found no usable speech.', 'Plattformstextning var inte tillgänglig och reservtranskriberingen hittade inget användbart tal.'),
+        nextStep: l('请检查视频音轨或导入字幕后重试。', 'Check the video audio track or import subtitles, then retry.', 'Kontrollera videons ljudspår eller importera undertexter och försök igen.')
+      };
+    }
+    return {
+      title,
+      reason: l('平台字幕不可用，备用语音转录也失败了。', 'Platform captions were unavailable, and the speech transcription fallback also failed.', 'Plattformstextning var inte tillgänglig och reservtranskriberingen misslyckades också.'),
+      nextStep: l('请检查语音转录服务设置后重试。', 'Check the speech transcription service settings, then retry.', 'Kontrollera inställningarna för taltranskribering och försök igen.')
     };
   }
   const fallback = l('视频切片未完成，请检查视频来源和服务设置后重试。', 'Video clipping did not complete. Check the source and service settings, then retry.');

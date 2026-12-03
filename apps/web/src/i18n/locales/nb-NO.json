@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "Forbereder dubbingen",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "Gjør undertekstene om til tale. Deretter synkroniseres dubbingen med undertekstene.",
+  "Adjusting dubbing that runs too long": "Justerer dubbingsegmenter som er for lange",
+  "Aligning dubbing with subtitles": "Synkroniserer dubbingen med undertekstene",
+  "Building the full audio track": "Setter sammen hele lydsporet",
+  "Adding dubbing to the source video": "Legger dubbingen til originalvideoen",
+  "Overall progress": "Samlet fremdrift",
+  "Dubbing is ready": "Dubbingen er klar",
+  "Video is ready": "Videoen er klar",
   "Text to Speech": "Tekst til tale",
   "Text to Speech preview": "Forhåndsvisning av Tekst til tale",
   "Text to Speech task": "Tekst til taleoppgave",

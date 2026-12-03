@@ -27,6 +27,7 @@
 .creator-task-progress-bar-summary { flex: 1; min-width: 0; display: grid; gap: 5px; }
 .creator-task-progress-bar-summary > div { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 11px; }
 .creator-task-progress-bar-summary > div > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creator-task-progress-bar-summary > div > span[data-wrap] { white-space: normal; overflow-wrap: anywhere; }
 .creator-task-progress-bar-timing { flex-shrink: 0; font-size: 10px; color: var(--subtle); font-variant-numeric: tabular-nums; }
 .creator-task-progress-bar-summary strong { font-size: 13px; font-weight: 600; color: var(--text); }
 .creator-task-progress-bar-version { color: var(--subtle); font-size: 11px; font-weight: 400; }
@@ -38,6 +39,8 @@
 .creator-task-progress-bar-stages li[aria-current="step"] > span { border-color: color-mix(in srgb, var(--accent) 30%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .creator-task-progress-bar-percent { margin-inline-start: 12px; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
 .creator-task-progress-bar-percent > span { margin-inline-start: 2px; font-size: 11px; font-weight: 400; color: var(--muted); }
+.creator-task-progress-bar-percent:has(> small) { flex-shrink: 0; max-inline-size: min(26%, 8rem); text-align: end; white-space: nowrap; }
+.creator-task-progress-bar-percent > small { display: block; font-size: 10px; font-weight: 400; color: var(--muted); white-space: normal; overflow-wrap: anywhere; }
 .creator-task-progress-bar-actions { display: flex; align-items: center; gap: 8px; padding-inline-start: 12px; border-inline-start: 1px solid var(--border); }
 .creator-task-progress-bar-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 3px; padding: 5px 3px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 11px; white-space: nowrap; }
 .creator-task-progress-bar-actions button:disabled { cursor: default; opacity: 0.75; }

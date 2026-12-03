@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "ڈبنگ کی تیاری ہو رہی ہے",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "سب ٹائٹلز کو آواز میں بدلا جا رہا ہے۔ پھر ڈبنگ کا وقت سب ٹائٹلز سے ملایا جائے گا۔",
+  "Adjusting dubbing that runs too long": "ڈبنگ کے زیادہ طویل حصوں کو درست کیا جا رہا ہے",
+  "Aligning dubbing with subtitles": "ڈبنگ کا وقت سب ٹائٹلز سے ملایا جا رہا ہے",
+  "Building the full audio track": "مکمل آڈیو ٹریک بنایا جا رہا ہے",
+  "Adding dubbing to the source video": "اصل ویڈیو میں ڈبنگ شامل کی جا رہی ہے",
+  "Overall progress": "مجموعی پیش رفت",
+  "Dubbing is ready": "ڈبنگ تیار ہے",
+  "Video is ready": "ویڈیو تیار ہے",
   "Text to Speech": "متن سے تقریر",
   "Text to Speech preview": "متن سے تقریر کا پیش نظارہ",
   "Text to Speech task": "متن سے تقریر کا کام",

@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "더빙 준비 중",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "자막을 음성으로 변환하고 있습니다. 다음으로 더빙과 자막의 타이밍을 맞춥니다.",
+  "Adjusting dubbing that runs too long": "너무 긴 더빙 구간 조정 중",
+  "Aligning dubbing with subtitles": "더빙과 자막 타이밍 조정 중",
+  "Building the full audio track": "전체 오디오 트랙 생성 중",
+  "Adding dubbing to the source video": "원본 영상에 더빙 추가 중",
+  "Overall progress": "전체 진행률",
+  "Dubbing is ready": "더빙이 준비되었습니다",
+  "Video is ready": "영상이 준비되었습니다",
   "Text to Speech": "텍스트 음성 변환",
   "Text to Speech preview": "텍스트 음성 변환 미리보기",
   "Text to Speech task": "텍스트 음성 변환 작업",

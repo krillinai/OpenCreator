@@ -17,7 +17,16 @@ type mergeCandidate struct {
 
 // Only a measured failure that survived the rewrite pass can spend a
 // neighboring subtitle's time. A very short continuation may follow a period.
-func (r *Runner) mergeStubbornSegments(ctx context.Context, plan []PlanItem, estimator DurationEstimator, optimizer *LLMOptimizer, segmentsDir string) ([]PlanItem, error) {
+func (r *Runner) mergeStubbornSegments(ctx context.Context, plan []PlanItem, estimator DurationEstimator, optimizer *LLMOptimizer, segmentsDir string, progress ...func(int)) ([]PlanItem, error) {
+	var reportProgress func(int)
+	if len(progress) > 0 {
+		reportProgress = progress[0]
+	}
+	markProgress := func(cueID int) {
+		if reportProgress != nil {
+			reportProgress(cueID)
+		}
+	}
 	if optimizer == nil || optimizer.chat == nil || len(plan) < 2 || r.deps.Config.MaxChunkSize == 1 {
 		return plan, nil
 	}
@@ -105,6 +114,8 @@ func (r *Runner) mergeStubbornSegments(ctx context.Context, plan []PlanItem, est
 			}
 			plan[choice.left] = combined
 			plan = append(plan[:choice.right], plan[choice.right+1:]...)
+			markProgress(left.Index)
+			markProgress(right.Index)
 			i = choice.left
 			break
 		}

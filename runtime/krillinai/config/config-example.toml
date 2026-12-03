@@ -82,9 +82,9 @@
     speed_min = 0.95 # 兼容旧配置；自然配音流程不再变速
     speed_accept = 1.15 # 兼容旧配置；自然配音流程不再变速
     speed_max = 1.30 # 兼容旧 chunk 配置
-    max_timing_overrun_ratio = 0.10 # LLM 最多改写3次后，允许目标音频比时间槽长10%并轻微加速
+    max_timing_overrun_ratio = 0.10 # 实测超出10%才触发LLM改写；最终仍由变速保证不超出时间槽
     enable_text_rewrite = true # 是否允许 LLM 改写为自然口播
-    rewrite_max_attempts = 3 # 单条字幕最多改写次数
+    rewrite_max_attempts = 3 # 实测配音修复阶段每段最多执行三轮改写，失败后使用提速兜底
     estimator = "statistical" # 估时器，当前支持 statistical
 
 [image] # 封面生图配置

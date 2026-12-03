@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "Dublaj hazırlanıyor",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "Altyazılar konuşmaya dönüştürülüyor. Ardından dublaj altyazılarla eşleştirilecek.",
+  "Adjusting dubbing that runs too long": "Çok uzun dublaj bölümleri düzenleniyor",
+  "Aligning dubbing with subtitles": "Dublaj altyazılarla eşleştiriliyor",
+  "Building the full audio track": "Tam ses parçası oluşturuluyor",
+  "Adding dubbing to the source video": "Dublaj orijinal videoya ekleniyor",
+  "Overall progress": "Genel ilerleme",
+  "Dubbing is ready": "Dublaj hazır",
+  "Video is ready": "Video hazır",
   "Text to Speech": "Metinden konuşmaya",
   "Text to Speech preview": "Metinden konuşmaya önizlemesi",
   "Text to Speech task": "Metinden konuşmaya görevi",

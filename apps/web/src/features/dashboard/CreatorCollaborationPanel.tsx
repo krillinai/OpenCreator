@@ -641,6 +641,7 @@ export function useCreatorTaskProgress(options: {
     : status === 'failed' ? l(`${label}失败`, `${label} failed`)
     : status === 'canceled' || status === 'interrupted' ? l(`${label}已${status === 'canceled' ? '终止' : '中断'}`, `${label} ${status === 'canceled' ? 'stopped' : 'interrupted'}`)
     : status === 'queued' ? l(`等待${label}`, `Waiting to ${label}`)
+    : progress?.title ? progress.title
     : progress?.phase ? l(`正在${adapter.phaseLabel(progress.phase, l) ?? label}`, adapter.phaseLabel(progress.phase, l) ?? label) : l(`正在${label}`, `${label} in progress`);
   const counted = progress?.completed != null && progress.total != null && progress.total > 0;
   const summary = starting ? l('正在检查配置并提交任务，请稍候', 'Checking settings and submitting the task')
@@ -650,7 +651,7 @@ export function useCreatorTaskProgress(options: {
     : status === 'succeeded' ? l('已有版本保留，可预览或下载最新产出', 'Previous versions are preserved. Preview or download the latest output.')
     : status === 'canceled' || status === 'interrupted' ? l('已有产出保留，继续时从当前阶段重新开始', 'Existing outputs are preserved. Resume to restart this stage.')
     : workflow?.waitingForNext ? l('前一阶段已完成，正在准备下一阶段', 'The previous stage is complete. Preparing the next stage.')
-    : progress?.summary ? progress.summary
+    : progress?.summary !== undefined ? progress.summary
     : counted ? l(`已完成 ${progress.completed} / ${progress.total} 段${progress.failed ? ` · ${progress.failed} 段失败` : ''}`, `Completed ${progress.completed} / ${progress.total} segments${progress.failed ? ` · ${progress.failed} failed` : ''}`)
     : progress?.message ?? l('任务正在后台执行，可继续查看字幕', 'The task runs in the background. You can continue reviewing subtitles.');
 
@@ -701,6 +702,8 @@ export function CreatorTaskProgressBar(props: {
   const stopped = task.status === 'canceled' || task.status === 'interrupted';
   const busy = task.retryPending || props.controlPending !== undefined;
   const phase = task.workflow?.stepIndex ?? 0;
+  const summary = task.controlError ?? task.summary;
+  const percentLabel = task.workflow?.percentLabel;
   return <section className="creator-task-progress-bar" data-state={task.status} aria-label={l('当前任务进度', 'Current task progress')}>
     <div className="creator-task-progress-bar-content">
       <span className="creator-task-progress-bar-icon" aria-hidden="true" data-spinning={task.active || undefined}>
@@ -708,7 +711,7 @@ export function CreatorTaskProgressBar(props: {
       </span>
       <div className="creator-task-progress-bar-summary">
         <strong role="status">{task.title}{!task.starting && task.workflow?.resultVersion ? <small className="creator-task-progress-bar-version"> · V{task.workflow.resultVersion}</small> : null}</strong>
-        <div><span title={task.controlError ?? task.summary}>{task.controlError ?? task.summary}</span>
+        <div>{summary !== null ? <span title={summary} data-wrap={Boolean(task.active && task.progress?.summary) || undefined}>{summary}</span> : null}
           {task.active && !task.starting && task.stage && task.progress ? <CreatorStageProgressDetails stage={task.stage} progress={task.progress} compact /> : null}
         </div>
         {task.progress?.phase === 'normalizing_media' && task.progress.phasePercent !== null && task.progress.phasePercent !== undefined
@@ -721,7 +724,9 @@ export function CreatorTaskProgressBar(props: {
           <span>{index < phase || success ? <CheckCircle2 size={12} /> : index + 1}</span>{step.label}
         </li>)}
       </ol> : null}
-      {task.percent !== null ? <strong className="creator-task-progress-bar-percent" title={l('当前任务进度', 'Current task progress')}>{task.percent}<span>%</span></strong> : null}
+      {task.percent !== null ? <strong className="creator-task-progress-bar-percent" title={percentLabel ?? l('当前任务进度', 'Current task progress')}>
+        {percentLabel ? <small>{percentLabel}</small> : null}{task.percent}<span>%</span>
+      </strong> : null}
       <div className="creator-task-progress-bar-actions">
         {failed ? <button type="button" disabled={busy || task.retryBlocked}
           title={task.retryBlocked ? l('当前还有阶段正在运行，请等待完成后重试', 'Wait for the active stage to finish before retrying') : undefined}
@@ -1135,6 +1140,7 @@ function stageProgressText(
   if (stage.status === 'canceled') return l('已终止，可继续', 'Stopped. Ready to resume');
   const formatted = adapter.runningProgressText?.(stage, progress, l);
   if (formatted) return formatted;
+  if (progress.title) return progress.title;
   if (progress.phase) {
     return adapter.phaseLabel(progress.phase, l) ?? l('执行中', 'Running');
   }

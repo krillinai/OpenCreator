@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "جارٍ تجهيز الدبلجة",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "جارٍ تحويل الترجمة إلى كلام. ستتم مزامنة الدبلجة مع الترجمة بعد ذلك.",
+  "Adjusting dubbing that runs too long": "جارٍ تعديل مقاطع الدبلجة الطويلة",
+  "Aligning dubbing with subtitles": "جارٍ مزامنة الدبلجة مع الترجمة",
+  "Building the full audio track": "جارٍ إنشاء المسار الصوتي الكامل",
+  "Adding dubbing to the source video": "جارٍ إضافة الدبلجة إلى الفيديو الأصلي",
+  "Overall progress": "التقدم الإجمالي",
+  "Dubbing is ready": "الدبلجة جاهزة",
+  "Video is ready": "الفيديو جاهز",
   "Text to Speech": "تحويل النص إلى كلام",
   "Text to Speech preview": "معاينة تحويل النص إلى كلام",
   "Text to Speech task": "مهمة تحويل النص إلى كلام",

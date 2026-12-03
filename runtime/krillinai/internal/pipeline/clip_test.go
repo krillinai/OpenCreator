@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"krillin-ai/internal/service"
 	"krillin-ai/internal/types"
+	"krillin-ai/pkg/whisper"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -190,6 +191,34 @@ func TestRunClipRequestsTranscriptionOnlyAfterYouTubeCaptionsFail(t *testing.T) 
 	}
 	if len(svc.calls) != 1 || svc.calls[0] != "download-youtube" {
 		t.Fatalf("transcription started before dependencies were ready: %v", svc.calls)
+	}
+}
+
+func TestRunClipPreservesTranscriptionDiagnostics(t *testing.T) {
+	cause := &whisper.TranscriptionError{
+		Code:         "audio_transcription_rate_limited",
+		Message:      "fixture failure",
+		HTTPStatus:   429,
+		UpstreamCode: "rate_limit_exceeded",
+		RequestID:    "ocreq_" + strings.Repeat("a", 48),
+	}
+	svc := &fakeStageService{
+		downloadErr: errors.New("no platform captions"),
+		audioErr:    fmt.Errorf("fallback: %w", cause),
+	}
+	response, err := RunClip(context.Background(), svc, ClipRequest{
+		Input:          "https://www.youtube.com/watch?v=diagnostics",
+		Workdir:        t.TempDir(),
+		Count:          2,
+		MinDurationSec: 30,
+		MaxDurationSec: 60,
+		CaptionSource:  CaptionSourceAny,
+	})
+	if err == nil || response.Error == nil || response.Error.Code != "clip_subtitle_failed" {
+		t.Fatalf("unexpected response: %+v, %v", response, err)
+	}
+	if response.Error.HTTPStatus != cause.HTTPStatus || response.Error.UpstreamCode != cause.UpstreamCode || response.Error.RequestID != cause.RequestID {
+		t.Fatalf("transcription diagnostics = %+v, want status=%d upstream=%q request=%q", response.Error, cause.HTTPStatus, cause.UpstreamCode, cause.RequestID)
 	}
 }
 

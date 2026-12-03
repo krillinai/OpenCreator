@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "Préparation du doublage",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "Les sous-titres sont convertis en voix. Le doublage sera ensuite synchronisé avec les sous-titres.",
+  "Adjusting dubbing that runs too long": "Ajustement des passages doublés trop longs",
+  "Aligning dubbing with subtitles": "Synchronisation du doublage avec les sous-titres",
+  "Building the full audio track": "Création de la piste audio complète",
+  "Adding dubbing to the source video": "Ajout du doublage à la vidéo d’origine",
+  "Overall progress": "Progression globale",
+  "Dubbing is ready": "Le doublage est prêt",
+  "Video is ready": "La vidéo est prête",
   "Text to Speech": "Synthèse vocale",
   "Text to Speech preview": "Aperçu de la synthèse vocale",
   "Text to Speech task": "Tâche de synthèse vocale",

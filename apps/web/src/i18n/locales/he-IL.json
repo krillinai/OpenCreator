@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "מכינים את הדיבוב",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "ממירים את הכתוביות לדיבור. לאחר מכן נסנכרן את הדיבוב עם הכתוביות.",
+  "Adjusting dubbing that runs too long": "מתאימים קטעי דיבוב ארוכים מדי",
+  "Aligning dubbing with subtitles": "מסנכרנים את הדיבוב עם הכתוביות",
+  "Building the full audio track": "מרכיבים את רצועת השמע המלאה",
+  "Adding dubbing to the source video": "מוסיפים את הדיבוב לסרטון המקורי",
+  "Overall progress": "התקדמות כוללת",
+  "Dubbing is ready": "הדיבוב מוכן",
+  "Video is ready": "הסרטון מוכן",
   "Text to Speech": "המרת טקסט לדיבור",
   "Text to Speech preview": "תצוגה מקדימה של המרת טקסט לדיבור",
   "Text to Speech task": "משימת המרת טקסט לדיבור",

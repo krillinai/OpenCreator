@@ -75,6 +75,7 @@ type PlanItem struct {
 	SpeedFactor          float64 `json:"speed_factor"`
 	ChunkID              int     `json:"chunk_id"`
 	RewriteAttempts      int     `json:"rewrite_attempts"`
+	PreflightRewritten   bool    `json:"preflight_rewritten,omitempty"`
 	Warning              string  `json:"warning,omitempty"`
 }
 
@@ -88,11 +89,12 @@ type Chunk struct {
 }
 
 type Report struct {
-	Warnings           []string `json:"warnings"`
-	FailedIndexes      []int    `json:"failed_indexes"`
-	MaxSpeedFactor     float64  `json:"max_speed_factor"`
-	RewriteCount       int      `json:"rewrite_count"`
-	SemanticMergeCount int      `json:"semantic_merge_count"`
+	Warnings           []string         `json:"warnings"`
+	FailedIndexes      []int            `json:"failed_indexes"`
+	MaxSpeedFactor     float64          `json:"max_speed_factor"`
+	RewriteCount       int              `json:"rewrite_count"`
+	SemanticMergeCount int              `json:"semantic_merge_count"`
+	Preflight          *PreflightReport `json:"preflight,omitempty"`
 }
 
 type CommandRunner func(args []string) error
@@ -100,23 +102,24 @@ type DurationProbe func(path string) (float64, error)
 type SpeechBoundsProbe func(path string) (float64, float64, error)
 
 type Dependencies struct {
-	TTS            types.Ttser
-	Chat           types.ChatCompleter
-	Language       types.StandardLanguageCode
-	SourceSRT      string
-	Voice          string
-	Workdir        string
-	InputSRT       string
-	InputVideo     string
-	AudioOnly      bool
-	OutputAudio    string
-	OutputVideo    string
-	Config         Config
-	FFmpeg         CommandRunner
-	Duration       DurationProbe
-	SpeechBounds   SpeechBoundsProbe
-	ReportProgress func(completed, total int)
-	ReportPhase    func(phase string)
+	TTS                  types.Ttser
+	Chat                 types.ChatCompleter
+	Language             types.StandardLanguageCode
+	SourceSRT            string
+	Voice                string
+	Workdir              string
+	InputSRT             string
+	InputVideo           string
+	AudioOnly            bool
+	OutputAudio          string
+	OutputVideo          string
+	Config               Config
+	FFmpeg               CommandRunner
+	Duration             DurationProbe
+	SpeechBounds         SpeechBoundsProbe
+	ReportProgress       func(completed, total int)
+	ReportRepairProgress func(completed, total int)
+	ReportPhase          func(phase string)
 }
 
 type TextOptimizer interface {

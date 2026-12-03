@@ -8,6 +8,7 @@ import {
   withCreatorTranscriptionChoice,
   type CreatorArtifact,
   type CreatorJson,
+  type CreatorServicesCapabilitiesResponse,
   type CreatorServicesConfig,
   type CreatorTranscriptionProvider
 } from '@opencreator/protocol';
@@ -94,6 +95,7 @@ export default function TranscriptionWorkspace(props: {
   const [currentStep, setCurrentStep] = useState<0 | 1>(() => readStep(session?.state.currentStep));
   const [furthestStep, setFurthestStep] = useState<0 | 1>(() => readStep(session?.state.furthestStep));
   const [config, setConfig] = useState<CreatorServicesConfig>();
+  const [capabilities, setCapabilities] = useState<CreatorServicesCapabilitiesResponse | null>();
   const [selectedProvider, setSelectedProvider] = useState<CreatorTranscriptionProvider>(() => (
     readTranscriptionProvider(session?.state.transcriptionProvider) ?? 'openai'
   ));
@@ -164,11 +166,13 @@ export default function TranscriptionWorkspace(props: {
         label: l('OpenCreator 官方服务', 'OpenCreator official service') + ` · ${official.model.id}`
       });
     }
-    if (config === undefined) return options;
+    if (config === undefined || (props.creatorServicesService?.getCapabilities !== undefined && capabilities === undefined)) return options;
     const providers: CreatorTranscriptionProvider[] = [
       'openai', 'faster-whisper', 'whisperkit', 'whisper.cpp', 'aliyun', 'volcengine', 'funasr', 'fonadalabs'
     ];
     return [...options, ...providers.flatMap(nextProvider => {
+      const capability = capabilities?.transcription.providers.find(candidate => candidate.provider === nextProvider);
+      if (capabilities !== null && capability?.available !== true) return [];
       const models = nextProvider === 'whisper.cpp'
         ? ['tiny', 'medium', 'large-v2', 'large-v3-turbo']
         : nextProvider === 'faster-whisper'
@@ -186,20 +190,42 @@ export default function TranscriptionWorkspace(props: {
         label: `${providerLabel(nextProvider, l)} · ${nextModel}`
       }));
     })];
-  }, [config, l, official.model, official.official]);
+  }, [capabilities, config, l, official.model, official.official, props.creatorServicesService]);
 
   useEffect(() => {
     let active = true;
     if (!props.creatorServicesService) return () => { active = false; };
-    void props.creatorServicesService.getConfig().then(response => {
+    setCapabilities(undefined);
+    const capabilitiesRequest = props.creatorServicesService.getCapabilities?.()
+      .then(value => value as CreatorServicesCapabilitiesResponse)
+      .catch(() => null)
+      ?? Promise.resolve(null);
+    void Promise.all([props.creatorServicesService.getConfig(), capabilitiesRequest]).then(([response, nextCapabilities]) => {
       if (!active) return;
-      setConfig(response.config);
-      const nextProvider = readTranscriptionProvider(session?.state.transcriptionProvider) ?? response.config.transcription.provider;
-      setSelectedProvider(nextProvider);
-      setSelectedModel(readString(session?.state.transcriptionModel) || creatorTranscriptionModel({
-        ...response.config,
-        transcription: { ...response.config.transcription, provider: nextProvider }
-      }));
+      setCapabilities(nextCapabilities);
+      const requestedProvider = readTranscriptionProvider(session?.state.transcriptionProvider) ?? response.config.transcription.provider;
+      const requestedModel = readString(session?.state.transcriptionModel);
+      const selection = resolveTranscriptionSelection(response.config, requestedProvider, requestedModel, nextCapabilities);
+      const nextConfig = { ...response.config, transcription: withCreatorTranscriptionChoice(response.config.transcription, selection.provider, selection.model) };
+      setConfig(nextConfig);
+      setSelectedProvider(selection.provider);
+      setSelectedModel(selection.model);
+      if (session && (readTranscriptionProvider(session.state.transcriptionProvider) !== selection.provider
+        || readString(session.state.transcriptionModel) !== selection.model)) {
+        session.updateDraft({
+          transcriptionProvider: selection.provider,
+          transcriptionModel: selection.model
+        }, { userEdited: false });
+      }
+      const configuredModel = creatorTranscriptionModel(response.config);
+      if ((response.config.transcription.provider !== selection.provider || configuredModel !== selection.model)
+        && props.creatorServicesService?.saveConfig !== undefined) {
+        void props.creatorServicesService.saveConfig(nextConfig)
+          .catch(cause => {
+            if (active) setError(l('模型配置保存失败，请前往设置检查当前 Runtime 支持的服务', 'Could not save the transcription model. Open Settings and choose a provider supported by the current Runtime.'));
+            session?.captureCreatorFailure('transcription.save-service-config', cause, l('模型配置保存失败，请稍后重试。', 'Could not save transcription settings. Try again.'), 'client');
+          });
+      }
     }).catch(cause => {
       if (!active) return;
       session?.captureCreatorFailure(
@@ -683,6 +709,32 @@ function creatorLanguageLabel(code: string): string {
 
 function readTranscriptionProvider(value: unknown): CreatorTranscriptionProvider | undefined {
   return isCreatorTranscriptionProvider(value) ? value : undefined;
+}
+
+function resolveTranscriptionSelection(
+  config: CreatorServicesConfig,
+  provider: CreatorTranscriptionProvider,
+  preferredModel: string,
+  capabilities: CreatorServicesCapabilitiesResponse | null
+): { provider: CreatorTranscriptionProvider; model: string } {
+  const configuredModel = preferredModel || creatorTranscriptionModel({
+    ...config,
+    transcription: { ...config.transcription, provider }
+  });
+  if (capabilities === null) return { provider, model: configuredModel };
+  const capability = capabilities?.transcription.providers.find(candidate => candidate.provider === provider);
+  if (capability?.available !== false || capability?.kind !== 'local') {
+    return { provider, model: configuredModel };
+  }
+  const fallback = capabilities.transcription.providers.find(candidate => candidate.kind === 'local' && candidate.available);
+  if (fallback === undefined) return { provider, model: configuredModel };
+  const model = fallback.models.includes(configuredModel)
+    ? configuredModel
+    : fallback.models[0] ?? creatorTranscriptionModel({
+      ...config,
+      transcription: { ...config.transcription, provider: fallback.provider }
+    });
+  return { provider: fallback.provider, model };
 }
 
 function providerLabel(provider: CreatorServicesConfig['transcription']['provider'] | undefined, l: (zh: string, en: string) => string): string {

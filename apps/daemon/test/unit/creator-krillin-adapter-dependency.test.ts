@@ -180,6 +180,7 @@ describe('KrillinAI configured transcription dependency', () => {
 
   it.each(['platform_caption_failed', 'platform_caption_invalid'])('preserves %s diagnostics when transcription fallback also fails', async code => {
     const fixture = setup();
+    const requestId = `ocreq_${'a'.repeat(48)}`;
     runKrillinCli
       .mockRejectedValueOnce(new KrillinCliError(
         code,
@@ -187,12 +188,17 @@ describe('KrillinAI configured transcription dependency', () => {
       ))
       .mockRejectedValueOnce(new KrillinCliError(
         'audio_transcription_failed',
-        'whisperkit-cli rejected the language option'
+        'whisperkit-cli rejected the language option',
+        'retryable',
+        true,
+        undefined,
+        { http_status: 503, upstream_code: 'server_error', request_id: requestId }
       ));
 
     await expect(fixture.executor.run(fixture.stage)).rejects.toMatchObject({
       code: 'audio_transcription_failed',
-      message: expect.stringMatching(/No original YouTube captions.*whisperkit-cli rejected/)
+      message: expect.stringMatching(/No original YouTube captions.*whisperkit-cli rejected/),
+      publicFacts: { httpStatus: 503, upstreamCode: 'server_error', requestId }
     });
   });
 

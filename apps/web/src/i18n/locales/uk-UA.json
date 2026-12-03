@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "Підготовка озвучення",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "Субтитри перетворюються на мовлення. Потім озвучення синхронізується із субтитрами.",
+  "Adjusting dubbing that runs too long": "Коригування задовгих реплік",
+  "Aligning dubbing with subtitles": "Синхронізація озвучення із субтитрами",
+  "Building the full audio track": "Створення повної звукової доріжки",
+  "Adding dubbing to the source video": "Додавання озвучення до вихідного відео",
+  "Overall progress": "Загальний прогрес",
+  "Dubbing is ready": "Озвучення готове",
+  "Video is ready": "Відео готове",
   "Text to Speech": "Текст у мовлення",
   "Text to Speech preview": "Попередній перегляд перетворення тексту в мовлення",
   "Text to Speech task": "Завдання перетворення тексту в мовлення",

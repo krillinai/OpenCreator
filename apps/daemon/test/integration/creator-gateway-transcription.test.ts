@@ -13,7 +13,10 @@ import { openRuntimeDatabase } from '../../src/storage/database.js';
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
 
-async function fixture(firstStatus: 503 | 202 | 400 | 402 = 503) {
+async function fixture(firstStatus: 503 | 202 | 400 | 402 | 'transport_error' = 503, recovery?: {
+  lookup?: 'not_found' | 'other_404' | 'unavailable' | 'transport_error';
+  resend?: 202 | 'transport_error';
+}) {
   const root = await mkdtemp(join(tmpdir(), 'oc-gateway-transcription-'));
   const db = openRuntimeDatabase(join(root, 'runtime.sqlite'));
   const repository = createCreatorRepository(db);
@@ -21,8 +24,9 @@ async function fixture(firstStatus: 503 | 202 | 400 | 402 = 503) {
   const stage = repository.createStageRun({ jobId: job.id, stageId: 'subtitle', executor: 'krillin', status: 'running' });
   const manual = createDefaultCreatorServicesConfig();
   const transcript = { text: 'Hello', language: 'en', segments: [{ start: 0, end: 1, text: 'Hello' }] };
-  let originalState: 'outcome_unknown' | 'waiting_upstream' | 'succeeded' | 'failed' = 'outcome_unknown';
+  let originalState: 'reserved' | 'outcome_unknown' | 'waiting_upstream' | 'succeeded' | 'failed' = 'outcome_unknown';
   let originalBillingState: 'reconciling' | 'released' = 'reconciling';
+  let lookup = recovery?.lookup;
   const postedKeys: string[] = [];
   const rejected = firstStatus === 400 || firstStatus === 402;
   const firstCode = firstStatus === 402 ? 'credits_insufficient' : firstStatus === 400 ? 'invalid_request' : 'request_outcome_unknown';
@@ -32,15 +36,31 @@ async function fixture(firstStatus: 503 | 202 | 400 | 402 = 503) {
       const key = new Headers(options.headers).get('idempotency-key')!;
       postedKeys.push(key);
       const id = `ocreq_${createHash('sha256').update(`a:${key}`).digest('hex').slice(0, 48)}`;
-      return postedKeys.length === 1
-        ? Response.json(firstStatus === 202 ? { requestId: id, state: 'outcome_unknown' }
-          : { error: { code: firstCode } },
-          { status: firstStatus, headers: rejected ? {} : { 'X-Request-ID': id } })
-        : Response.json(transcript, { headers: { 'X-Request-ID': id } });
+      if (postedKeys.length === 1) {
+        if (firstStatus === 'transport_error') throw new TypeError('offline POST disconnected');
+        return Response.json(firstStatus === 202 ? { requestId: id, state: 'outcome_unknown' } : { error: { code: firstCode } },
+          { status: firstStatus, headers: rejected ? {} : { 'X-Request-ID': id } });
+      }
+      if (recovery?.resend === 'transport_error') throw new TypeError('offline resend disconnected');
+      if (recovery?.resend === 202) {
+        lookup = undefined;
+        originalState = 'waiting_upstream';
+        return Response.json({ requestId: id, state: originalState }, { status: 202, headers: { 'X-Request-ID': id } });
+      }
+      if (id === originalId()) {
+        lookup = undefined;
+        originalState = 'succeeded';
+      }
+      return Response.json(transcript, { headers: { 'X-Request-ID': id } });
     }
     if (String(url).endsWith('/result')) return Response.json(transcript, { headers: { 'X-Request-ID': originalId() } });
     const id = String(url).split('/').at(-1)!;
-    if (rejected && id === originalId()) return Response.json({ error: { code: 'request_not_found' } }, { status: 404 });
+    if (id === originalId()) {
+      if (lookup === 'transport_error') throw new TypeError('offline GET disconnected');
+      if (lookup === 'other_404') return new Response('Not Found', { status: 404 });
+      if (lookup === 'unavailable') return Response.json({ error: { code: 'request_not_found' } }, { status: 503 });
+      if (rejected || lookup === 'not_found') return Response.json({ error: { code: 'request_not_found' } }, { status: 404 });
+    }
     return Response.json({ requestId: id, state: id === originalId() ? originalState : 'succeeded',
       billingState: id === originalId() ? originalState === 'succeeded' ? 'settled' : originalBillingState : 'settled' });
   });
@@ -69,9 +89,65 @@ async function fixture(firstStatus: 503 | 202 | 400 | 402 = 503) {
   });
   const retryStage = () => repository.createStageRun({ jobId: job.id, stageId: 'subtitle', executor: 'krillin', status: 'running',
     progress: { resumedFromStageRunId: stage.id } });
-  return { repository, job, stage, transcribe, retryStage, postedKeys,
+  return { repository, job, stage, transcribe, retryStage, postedKeys, fetcher, originalId,
     setOriginalState: (state: typeof originalState, billing: typeof originalBillingState = 'reconciling') => { originalState = state; originalBillingState = billing; } };
 }
+
+it('resends the same transcription once if the first POST disconnects and the gateway has no request', async () => {
+  const f = await fixture('transport_error', { lookup: 'not_found' });
+  const result = await f.transcribe();
+  expect(result.statusCode).toBe(200);
+  expect(result.json()).toMatchObject({ text: 'Hello' });
+  expect(f.postedKeys).toEqual([f.postedKeys[0], f.postedKeys[0]]);
+  const [first, status, resend] = f.fetcher.mock.calls;
+  expect(status).toEqual([`https://gateway.example/v1/requests/${f.originalId()}`, expect.objectContaining({ method: 'GET' })]);
+  expect(resend?.[0]).toBe(first?.[0]);
+  expect(resend?.[1]?.body).toBe(first?.[1]?.body);
+  expect(new Headers(resend?.[1]?.headers).get('authorization')).toBe(new Headers(first?.[1]?.headers).get('authorization'));
+});
+
+it('recovers a finished transcription without resending after a lost response', async () => {
+  const f = await fixture('transport_error');
+  f.setOriginalState('succeeded');
+  const result = await f.transcribe();
+  expect(result.statusCode).toBe(200);
+  expect(result.json()).toMatchObject({ text: 'Hello' });
+  expect(f.postedKeys).toHaveLength(1);
+});
+
+it('does not resend when the gateway has already reserved the original request', async () => {
+  const f = await fixture('transport_error');
+  f.setOriginalState('reserved');
+  const result = await f.transcribe();
+  expect(result.statusCode).toBe(409);
+  expect(result.json()).toMatchObject({ error: { code: 'request_outcome_unknown' } });
+  expect(f.postedKeys).toHaveLength(1);
+});
+
+it('treats a same-key resend receipt as pending rather than as subtitles', async () => {
+  const f = await fixture('transport_error', { lookup: 'not_found', resend: 202 });
+  const result = await f.transcribe();
+  expect(result.statusCode).toBe(409);
+  expect(result.json()).toMatchObject({ error: { code: 'request_outcome_unknown' } });
+  expect(f.postedKeys).toEqual([f.postedKeys[0], f.postedKeys[0]]);
+  f.setOriginalState('succeeded');
+  expect((await f.transcribe(f.retryStage().id)).json()).toMatchObject({ text: 'Hello' });
+  expect(f.postedKeys).toHaveLength(2);
+});
+
+it('does not resubmit again on a later subtitle attempt if its one resend also disconnects', async () => {
+  const f = await fixture('transport_error', { lookup: 'not_found', resend: 'transport_error' });
+  expect((await f.transcribe()).statusCode).toBe(503);
+  expect(f.postedKeys).toEqual([f.postedKeys[0], f.postedKeys[0]]);
+  expect((await f.transcribe(f.retryStage().id)).statusCode).toBe(409);
+  expect(f.postedKeys).toHaveLength(2);
+});
+
+it.each(['other_404', 'unavailable', 'transport_error'] as const)('does not resend when the status check returns %s', async lookup => {
+  const f = await fixture('transport_error', { lookup });
+  expect((await f.transcribe()).statusCode).toBe(503);
+  expect(f.postedKeys).toHaveLength(1);
+});
 
 it('logs the gateway transcription decision for an accepted pending request', async () => {
   const f = await fixture(202);

@@ -1,4 +1,13 @@
 {
+  "Preparing dubbing": "Příprava dabingu",
+  "Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.": "Převádíme titulky na řeč. Poté dabing synchronizujeme s titulky.",
+  "Adjusting dubbing that runs too long": "Úprava příliš dlouhých replik",
+  "Aligning dubbing with subtitles": "Synchronizace dabingu s titulky",
+  "Building the full audio track": "Vytváření celé zvukové stopy",
+  "Adding dubbing to the source video": "Přidávání dabingu do původního videa",
+  "Overall progress": "Celkový průběh",
+  "Dubbing is ready": "Dabing je připraven",
+  "Video is ready": "Video je připraveno",
   "Text to Speech": "Převod textu na řeč",
   "Text to Speech preview": "Náhled převodu textu na řeč",
   "Text to Speech task": "Úloha převodu textu na řeč",

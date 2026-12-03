@@ -86,6 +86,12 @@ func (c *TtsClient) Text2Speech(text, voice, outputFile string) error {
 	})
 }
 
+func (c *TtsClient) SupportsConcurrentRequests() bool {
+	// The DashScope deployment used by OpenCreator enforces a request-rate
+	// quota that rejects the three-request burst used by the generic runner.
+	return false
+}
+
 func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptions) error {
 	if c.APIKey == "" {
 		return fmt.Errorf("aliyun bailian tts api key is empty")
