@@ -1,7 +1,11 @@
 import {
   creatorLanguages,
   creatorTranscriptionModel,
+  fonadaKaptureV3LanguageCapability,
+  isCreatorTranscriptionProvider,
   normalizeVideoSourceUrl,
+  transcriptionLanguageSupport,
+  withCreatorTranscriptionChoice,
   type CreatorArtifact,
   type CreatorJson,
   type CreatorServicesConfig,
@@ -41,7 +45,7 @@ import {
   readCreatorArtifactText,
   useOptionalCreatorSession
 } from './creator-session-store.js';
-import { OfficialModelField, useOfficialServices } from './official-services.js';
+import { useOfficialServices } from './official-services.js';
 import './transcription-workspace.css';
 
 const sourceLanguages = creatorLanguages.filter(language => language.speech)
@@ -94,6 +98,9 @@ export default function TranscriptionWorkspace(props: {
     readTranscriptionProvider(session?.state.transcriptionProvider) ?? 'openai'
   ));
   const [selectedModel, setSelectedModel] = useState(() => readString(session?.state.transcriptionModel));
+  const [useCustomProvider, setUseCustomProvider] = useState(() => (
+    session?.state.transcriptionServiceSource === 'custom'
+  ));
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -140,14 +147,28 @@ export default function TranscriptionWorkspace(props: {
       ? formatTranscriptionError(session.error.code, l)
       : '';
   const visibleError = error || runtimeError;
-  const model = official.official ? official.model?.id ?? '' : selectedModel;
-  const provider = official.official ? 'openai' : selectedProvider;
+  const usingOfficialProvider = official.official && !useCustomProvider;
+  const model = usingOfficialProvider ? official.model?.id ?? '' : selectedModel;
+  const provider = usingOfficialProvider ? 'openai' : selectedProvider;
+  const supportedSourceLanguages = useMemo(() => provider === 'fonadalabs'
+    ? sourceLanguages.filter(language => transcriptionLanguageSupport(language.code, fonadaKaptureV3LanguageCapability()) === 'supported')
+    : sourceLanguages, [provider]);
+  const officialModelValue = official.model === undefined ? '' : `official:${official.model.id}`;
   const modelOptions = useMemo(() => {
-    if (config === undefined) return [];
+    const options: Array<{ provider: CreatorTranscriptionProvider; model: string; value: string; label: string }> = [];
+    if (official.official && official.model !== undefined) {
+      options.push({
+        provider: 'openai',
+        model: official.model.id,
+        value: `official:${official.model.id}`,
+        label: l('OpenCreator 官方服务', 'OpenCreator official service') + ` · ${official.model.id}`
+      });
+    }
+    if (config === undefined) return options;
     const providers: CreatorTranscriptionProvider[] = [
-      'openai', 'faster-whisper', 'whisperkit', 'whisper.cpp', 'aliyun', 'volcengine', 'funasr'
+      'openai', 'faster-whisper', 'whisperkit', 'whisper.cpp', 'aliyun', 'volcengine', 'funasr', 'fonadalabs'
     ];
-    return providers.flatMap(nextProvider => {
+    return [...options, ...providers.flatMap(nextProvider => {
       const models = nextProvider === 'whisper.cpp'
         ? ['tiny', 'medium', 'large-v2', 'large-v3-turbo']
         : nextProvider === 'faster-whisper'
@@ -164,8 +185,8 @@ export default function TranscriptionWorkspace(props: {
         value: `${nextProvider}:${nextModel}`,
         label: `${providerLabel(nextProvider, l)} · ${nextModel}`
       }));
-    });
-  }, [config, l]);
+    })];
+  }, [config, l, official.model, official.official]);
 
   useEffect(() => {
     let active = true;
@@ -263,22 +284,38 @@ export default function TranscriptionWorkspace(props: {
   }
 
   function changeModel(value: string) {
+    if (value === officialModelValue) {
+      selectOfficialProvider();
+      return;
+    }
     const choice = modelOptions.find(option => option.value === value);
     if (choice === undefined) return;
+    setUseCustomProvider(true);
     setSelectedProvider(choice.provider);
     setSelectedModel(choice.model);
     setError('');
+    if (choice.provider === 'fonadalabs' && !supportedSourceLanguages.some(language => language.code === sourceLanguage)) {
+      setNotice(l('FonadaLabs Kapture V3 支持有限的源语言，请选择支持的语言后再转录。', 'FonadaLabs Kapture V3 supports a limited source-language set. Select a supported language before transcribing.'));
+    }
     session?.updateDraft({
+      transcriptionServiceSource: 'custom',
       transcriptionProvider: choice.provider,
       transcriptionModel: choice.model,
       __creatorUserSelected: true
     });
-    if (config !== undefined && props.creatorServicesService?.saveConfig !== undefined) {
-      const nextConfig = withTranscriptionModel(config, choice.provider, choice.model);
+    // Signed in, the task carries the choice; the official service configuration is read-only.
+    if (!official.official && config !== undefined && props.creatorServicesService?.saveConfig !== undefined) {
+      const nextConfig = { ...config, transcription: withCreatorTranscriptionChoice(config.transcription, choice.provider, choice.model) };
       void props.creatorServicesService.saveConfig(nextConfig)
         .then(response => setConfig(response.config))
         .catch(() => setError(l('模型保存失败，请稍后重试', 'Could not save the model. Try again.')));
     }
+  }
+
+  function selectOfficialProvider() {
+    setUseCustomProvider(false);
+    setError('');
+    session?.updateDraft({ transcriptionServiceSource: 'official', __creatorUserSelected: true });
   }
 
   function openStep(step: 0 | 1) {
@@ -299,7 +336,7 @@ export default function TranscriptionWorkspace(props: {
 
   async function transcribe(): Promise<boolean> {
     if (busy || (!props.embedded && currentStep !== 1)) return false;
-    if (!requireGenerationAccess()) return false;
+    if (!requireGenerationAccess(!usingOfficialProvider)) return false;
     if (!session) {
       setError(l('视频转录服务暂不可用，请检查 Runtime 连接', 'Video transcription is unavailable. Check the Runtime connection.'));
       return false;
@@ -310,7 +347,7 @@ export default function TranscriptionWorkspace(props: {
         : l('请输入有效的 HTTP 或 HTTPS 视频链接', 'Enter a valid HTTP or HTTPS video URL'));
       return false;
     }
-    if (official.official && !official.ready) {
+    if (usingOfficialProvider && !official.ready) {
       setError(l('官方转录服务暂不可用，请检查账户与模型设置', 'Official transcription is unavailable. Check your account and model settings.'));
       return false;
     }
@@ -323,7 +360,7 @@ export default function TranscriptionWorkspace(props: {
       sourceLanguage,
       targetLanguage: sourceLanguage,
       preferPlatformCaptions: false,
-      ...(official.official ? official.draftPatch : {})
+      ...(usingOfficialProvider ? official.draftPatch : {})
     }, { semantic: true });
     try {
       await session.flush();
@@ -430,17 +467,15 @@ export default function TranscriptionWorkspace(props: {
               </div>
               <div className="image-generation-action-bar dashboard-translation-action-bar dashboard-transcription-action-bar">
                 <div className="image-generation-model-row dashboard-transcription-model">
-                  {official.official ? <OfficialModelField label={l('语音识别模型', 'Transcription model')} service={official} disabled={busy} /> : (
-                    <AppSelect
-                      aria-label={l('语音识别模型', 'Transcription model')}
-                      value={`${provider}:${model}`}
-                      disabled={busy || modelOptions.length === 0}
-                      renderOptionIcon={transcriptionModelIcon}
-                      onChange={event => changeModel(event.target.value)}
-                    >
-                      {modelOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                    </AppSelect>
-                  )}
+                  <AppSelect
+                    aria-label={l('语音识别模型', 'Transcription model')}
+                    value={usingOfficialProvider ? officialModelValue : `${provider}:${model}`}
+                    disabled={busy || modelOptions.length === 0}
+                    renderOptionIcon={transcriptionModelIcon}
+                    onChange={event => changeModel(event.target.value)}
+                  >
+                    {modelOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </AppSelect>
                 </div>
                 <DashboardVideoTranslationSettings
                   label={l('转录设置', 'Transcription settings')}
@@ -450,7 +485,8 @@ export default function TranscriptionWorkspace(props: {
                   <label className="creator-tool-field video-translation-field">
                     <span>{l('源语言', 'Source language')}</span>
                     <AppSelect aria-label={l('源语言', 'Source language')} value={sourceLanguage} disabled={busy} onChange={event => setSourceLanguage(event.target.value)}>
-                      {sourceLanguages.map(language => <option key={language.code} value={language.code}>{language.nativeName}</option>)}
+                      {!supportedSourceLanguages.some(language => language.code === sourceLanguage) ? <option value={sourceLanguage} disabled>{sourceLanguage}</option> : null}
+                      {supportedSourceLanguages.map(language => <option key={language.code} value={language.code}>{language.nativeName}</option>)}
                     </AppSelect>
                   </label>
                 </DashboardVideoTranslationSettings>
@@ -551,21 +587,24 @@ export default function TranscriptionWorkspace(props: {
               </div>
               <div className="transcription-settings">
                 <div className="transcription-setting-card">
-                  {official.official ? (
-                    <OfficialModelField label={l('语音识别模型', 'Transcription model')} service={official} disabled={busy} />
-                  ) : (
-                    <div className="transcription-configured-model">
-                      <Captions size={22} strokeWidth={1.6} aria-hidden="true" />
-                      <div>
-                        <span>{l('语音识别模型', 'Transcription model')}</span>
-                        <strong>{model || l('正在读取配置', 'Loading settings')}</strong>
-                        <small>{providerLabel(provider, l)}</small>
-                      </div>
-                      <a href="#/settings?tab=ai-services&section=transcription" aria-label={l('打开转录服务设置', 'Open transcription settings')} title={l('打开转录服务设置', 'Open transcription settings')}>
-                        <Settings2 size={17} aria-hidden="true" />
-                      </a>
+                  <div className="transcription-configured-model">
+                    <Captions size={22} strokeWidth={1.6} aria-hidden="true" />
+                    <div>
+                      <span>{l('语音识别模型', 'Transcription model')}</span>
+                      <AppSelect
+                        aria-label={l('语音识别模型', 'Transcription model')}
+                        value={usingOfficialProvider ? officialModelValue : `${provider}:${model}`}
+                        disabled={busy || modelOptions.length === 0}
+                        renderOptionIcon={transcriptionModelIcon}
+                        onChange={event => changeModel(event.target.value)}
+                      >
+                        {modelOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                      </AppSelect>
                     </div>
-                  )}
+                    <a href="#/settings?tab=ai-services&section=transcription" aria-label={l('打开转录服务设置', 'Open transcription settings')} title={l('打开转录服务设置', 'Open transcription settings')}>
+                      <Settings2 size={17} aria-hidden="true" />
+                    </a>
+                  </div>
                 </div>
                 <label className="transcription-language-field">
                   <span>{l('视频源语言', 'Source language')}</span>
@@ -574,8 +613,8 @@ export default function TranscriptionWorkspace(props: {
                     session?.updateDraft({ sourceLanguage: event.target.value });
                     setError('');
                   }}>
-                    {!sourceLanguages.some(language => language.code === sourceLanguage) ? <option value={sourceLanguage}>{sourceLanguage}</option> : null}
-                    {sourceLanguages.map(language => <option key={language.code} value={language.code} data-search={[language.englishName, language.chineseName, ...language.aliases].join(' ')}>{language.nativeName}</option>)}
+                    {!supportedSourceLanguages.some(language => language.code === sourceLanguage) ? <option value={sourceLanguage} disabled>{sourceLanguage}</option> : null}
+                    {supportedSourceLanguages.map(language => <option key={language.code} value={language.code} data-search={[language.englishName, language.chineseName, ...language.aliases].join(' ')}>{language.nativeName}</option>)}
                   </AppSelect>
                 </label>
                 <p className="transcription-language-hint">{l('请选择视频中的实际语言；转录结果保留原文，不会自动翻译。', 'Choose the language spoken in the media. The transcript stays in the original language.')}</p>
@@ -643,28 +682,7 @@ function creatorLanguageLabel(code: string): string {
 }
 
 function readTranscriptionProvider(value: unknown): CreatorTranscriptionProvider | undefined {
-  return value === 'openai' || value === 'faster-whisper' || value === 'whisperkit'
-    || value === 'whisper.cpp' || value === 'aliyun' || value === 'volcengine' || value === 'funasr'
-    ? value
-    : undefined;
-}
-
-function withTranscriptionModel(
-  current: CreatorServicesConfig,
-  provider: CreatorTranscriptionProvider,
-  model: string
-): CreatorServicesConfig {
-  const next = structuredClone(current);
-  next.transcription.provider = provider;
-  switch (provider) {
-    case 'openai': next.transcription.openai.model = model; break;
-    case 'faster-whisper': next.transcription.fasterWhisper.model = model as 'tiny' | 'medium' | 'large-v2'; break;
-    case 'whisperkit': next.transcription.whisperKit.model = 'large-v2'; break;
-    case 'whisper.cpp': next.transcription.whisperCpp.model = model as 'tiny' | 'medium' | 'large-v2' | 'large-v3-turbo'; break;
-    case 'volcengine': next.transcription.volcengine.resourceId = model; break;
-    case 'funasr': next.transcription.funasr.model = model; break;
-  }
-  return next;
+  return isCreatorTranscriptionProvider(value) ? value : undefined;
 }
 
 function providerLabel(provider: CreatorServicesConfig['transcription']['provider'] | undefined, l: (zh: string, en: string) => string): string {
@@ -674,6 +692,7 @@ function providerLabel(provider: CreatorServicesConfig['transcription']['provide
   if (provider === 'aliyun') return l('阿里云', 'Alibaba Cloud');
   if (provider === 'volcengine') return l('火山引擎', 'Volcengine');
   if (provider === 'funasr') return 'FunASR / SenseVoice';
+  if (provider === 'fonadalabs') return 'FonadaLabs Kapture V3';
   return provider === 'openai' ? 'OpenAI Whisper' : '—';
 }
 

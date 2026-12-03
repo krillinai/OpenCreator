@@ -129,11 +129,19 @@ export async function createCreatorArtifactObjectUrl(
   session: CreatorClientFailureSession,
   artifactId: string,
   operation: string,
-  fallbackMessage: string
+  fallbackMessage: string,
+  preferStream = false
 ): Promise<string> {
   const response = await session.openArtifact(artifactId);
   return captureCreatorClientFailure(session, operation, fallbackMessage, async () => {
     if (!response.ok) throw new Error(`Creator artifact request failed: ${response.status}`);
+    if (preferStream && typeof window !== 'undefined' && response.url) {
+      const url = new URL(response.url);
+      if (url.origin === window.location.origin && url.pathname.startsWith('/.opencreator/runtime/')) {
+        void response.body?.cancel().catch(() => undefined);
+        return url.href;
+      }
+    }
     return URL.createObjectURL(await response.blob());
   });
 }

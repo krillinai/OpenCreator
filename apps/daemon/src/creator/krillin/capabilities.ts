@@ -2,7 +2,8 @@ import type {
   CreatorServicesCapabilitiesResponse,
   CreatorTranscriptionProviderCapability
 } from '@opencreator/protocol';
-import { localWhisperLanguageCapability, unknownTranscriptionCapability } from '@opencreator/protocol';
+import { fonadaKaptureV3LanguageCapability, localWhisperLanguageCapability, unknownTranscriptionCapability } from '@opencreator/protocol';
+import type { TranscriptionLanguageCapability } from '@opencreator/protocol';
 
 export function createKrillinCreatorServicesCapabilities(
   platform: NodeJS.Platform = process.platform,
@@ -47,22 +48,24 @@ export function createKrillinCreatorServicesCapabilities(
         ),
         cloudProvider('aliyun', []),
         cloudProvider('volcengine', []),
-        cloudProvider('funasr', ['sensevoice', 'paraformer', 'fun-asr-nano'])
+        cloudProvider('funasr', ['sensevoice', 'paraformer', 'fun-asr-nano']),
+        cloudProvider('fonadalabs', ['Kapture V3'], fonadaKaptureV3LanguageCapability())
       ]
     }
   };
 }
 
 function cloudProvider(
-  provider: 'openai' | 'aliyun' | 'volcengine' | 'funasr',
-  models: string[]
+  provider: 'openai' | 'aliyun' | 'volcengine' | 'funasr' | 'fonadalabs',
+  models: string[],
+  languageCapability?: TranscriptionLanguageCapability
 ): CreatorTranscriptionProviderCapability {
   return {
     provider,
     kind: 'cloud',
     available: true,
     models,
-    languageCapabilities: Object.fromEntries(models.map(model => [model, unknownTranscriptionCapability()])),
+    languageCapabilities: Object.fromEntries(models.map(model => [model, languageCapability ?? unknownTranscriptionCapability()])),
     gpuAcceleration: false
   };
 }

@@ -80,6 +80,7 @@ export type SubtitleResultOutput = {
   fileName?: string;
   cues: SubtitleCue[];
   readOnly: boolean;
+  loading?: boolean;
   translationPosition?: 'top' | 'bottom';
 };
 
@@ -1112,7 +1113,9 @@ export default function VideoTranslationResultWorkspace(props: {
                     })}
                   </div>
                 ) : (
-                  <div className="video-result-subtitle-empty" role="status">{l('字幕文件中没有可显示的内容', 'The subtitle file contains no cues')}</div>
+                  <div className="video-result-subtitle-empty" role="status">{activeSubtitleOutput.loading
+                    ? l('正在加载字幕…', 'Loading subtitles…')
+                    : l('字幕文件中没有可显示的内容', 'The subtitle file contains no cues')}</div>
                 )}
               </section>
             </div>

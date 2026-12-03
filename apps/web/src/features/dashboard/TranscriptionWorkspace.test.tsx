@@ -5,11 +5,13 @@ import {
   type CreatorActionRequest,
   type CreatorArtifact,
   type CreatorJob,
-  type CreatorJson
+  type CreatorJson,
+  type GatewayAccountState
 } from '@opencreator/protocol';
 import { LanguageProvider } from '../../i18n/LanguageProvider.js';
 import type { CreatorServicesSettingsService } from '../../services/creator-services-service.js';
 import { CreatorSessionProvider } from './creator-session-store.js';
+import { OfficialServicesContext } from './official-services.js';
 import TranscriptionWorkspace from './TranscriptionWorkspace.js';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -149,6 +151,64 @@ it('only accepts video and audio uploads in the embedded composer', async () => 
   fireEvent.change(input, { target: { files: [new File(['subtitle'], 'source.srt')] } });
   expect(screen.getByRole('alert')).toHaveTextContent('请选择视频或音频文件');
   expect(fixture.applyAction).not.toHaveBeenCalled();
+});
+
+it('lists FonadaLabs Kapture V3 in the transcription model selector', async () => {
+  const fixture = createFixture();
+  const config = createDefaultCreatorServicesConfig();
+  config.transcription.provider = 'fonadalabs';
+  const service = { getConfig: vi.fn(async () => ({ config, configuredCredentials: [] })) };
+  render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={fixture.currentJob()} service={fixture}>
+    <TranscriptionWorkspace embedded onBack={vi.fn()} creatorServicesService={service as unknown as CreatorServicesSettingsService} />
+  </CreatorSessionProvider></LanguageProvider>);
+  await act(async () => { await Promise.resolve(); });
+
+  fireEvent.click(screen.getByRole('combobox', { name: '语音识别模型' }));
+  expect(screen.getByRole('option', { name: 'FonadaLabs Kapture V3 · Kapture V3' })).toBeInTheDocument();
+});
+
+it('shows only Kapture V3 source languages when FonadaLabs is selected', async () => {
+  const fixture = createFixture({ currentStep: 1, transcriptionProvider: 'fonadalabs', transcriptionModel: 'Kapture V3' });
+  const config = createDefaultCreatorServicesConfig();
+  config.transcription.provider = 'fonadalabs';
+  const service = { getConfig: vi.fn(async () => ({ config, configuredCredentials: [] })) };
+  render(<LanguageProvider initialPreference="en-US"><CreatorSessionProvider initialJob={fixture.currentJob()} service={fixture}>
+    <TranscriptionWorkspace onBack={vi.fn()} creatorServicesService={service as unknown as CreatorServicesSettingsService} />
+  </CreatorSessionProvider></LanguageProvider>);
+  await act(async () => { await Promise.resolve(); });
+
+  fireEvent.click(screen.getByRole('combobox', { name: 'Source language' }));
+  expect(screen.getByRole('option', { name: 'हिन्दी' })).toBeVisible();
+  expect(screen.queryByRole('option', { name: 'Simplified Chinese' })).not.toBeInTheDocument();
+});
+
+it('keeps a signed-in custom FonadaLabs choice on the task without saving the read-only official config', async () => {
+  const fixture = createFixture();
+  const official: GatewayAccountState = { source: 'gateway', authState: 'signed_in', activationState: 'ready', account: { id: 'a', email: 'a@test', verified: true },
+    bindingVersion: '1', activationError: null, models: [{ id: 'whisper-1', modality: 'transcription', capabilities: ['subtitle_timestamps'] }] };
+  const service = {
+    getConfig: vi.fn(async () => ({ config: createDefaultCreatorServicesConfig(), configuredCredentials: [] })),
+    saveConfig: vi.fn(async () => { throw Object.assign(new Error('read only'), { code: 'official_config_read_only' }); })
+  };
+  render(<LanguageProvider initialPreference="en-US"><CreatorSessionProvider initialJob={fixture.currentJob()} service={fixture}>
+    <OfficialServicesContext.Provider value={official}>
+      <TranscriptionWorkspace embedded onBack={vi.fn()} creatorServicesService={service as unknown as CreatorServicesSettingsService} />
+    </OfficialServicesContext.Provider>
+  </CreatorSessionProvider></LanguageProvider>);
+  await act(async () => { await Promise.resolve(); });
+
+  const selector = screen.getByRole('combobox', { name: 'Transcription model' });
+  expect(selector).toHaveTextContent('OpenCreator official service · whisper-1');
+  fireEvent.click(selector);
+  fireEvent.click(screen.getByRole('option', { name: 'FonadaLabs Kapture V3 · Kapture V3' }));
+  await act(async () => { await Promise.resolve(); });
+
+  expect(service.saveConfig).not.toHaveBeenCalled();
+  expect(screen.queryByText('Could not save the model. Try again.')).not.toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Transcription model' })).toHaveTextContent('FonadaLabs Kapture V3 · Kapture V3');
+  await waitFor(() => expect(fixture.currentJob().state).toMatchObject({
+    transcriptionServiceSource: 'custom', transcriptionProvider: 'fonadalabs', transcriptionModel: 'Kapture V3'
+  }));
 });
 
 function createFixture(state: Record<string, CreatorJson> = {}) {
