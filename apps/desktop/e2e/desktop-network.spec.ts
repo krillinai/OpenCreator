@@ -76,7 +76,8 @@ test('@package-smoke Desktop 网络在 Socket QoS 抛出 EINVAL 时仍可请求�
       // Electron rejects URL arguments followed by more arguments on Windows.
       // Pass test configuration through the environment on every platform.
       const result = await run(electronExecutable, [
-        resolve(e2eDir, 'fixtures/desktop-network.mjs')
+        resolve(e2eDir, 'fixtures/desktop-network.mjs'),
+        ...(process.env.OPENCREATOR_E2E_NO_SANDBOX === '1' ? ['--no-sandbox'] : [])
       ], { env, timeout: 30_000, windowsHide: true });
       stderr = result.stderr;
     } catch (error) { processFailure = error; }

@@ -23,8 +23,13 @@ export async function launchPackagedApp(input: {
 }): Promise<PackagedApp> {
   const timeoutMs = input.timeoutMs ?? 30_000;
   const port = await reservePort();
-  const launchArgs = [
+  const appArgs = [
     ...input.args,
+    ...(process.env.OPENCREATOR_E2E_NO_SANDBOX === '1' && !input.args.includes('--no-sandbox')
+      ? ['--no-sandbox'] : [])
+  ];
+  const launchArgs = [
+    ...appArgs,
     '--remote-debugging-address=127.0.0.1',
     `--remote-debugging-port=${port}`
   ];
@@ -50,7 +55,7 @@ export async function launchPackagedApp(input: {
       page,
       process: child,
       executablePath: input.executablePath,
-      launchArgs: input.args,
+      launchArgs: appArgs,
       env: input.env
     };
   } catch (error) {

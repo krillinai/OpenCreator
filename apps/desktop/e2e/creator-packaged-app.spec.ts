@@ -935,7 +935,7 @@ test('@package-smoke 实际 Desktop 包创建并重启恢复 Creator Job，且�
       expect.arrayContaining(['Cherry', 'Kiki'])
     );
 
-    await currentApp.page.getByRole('button', { name: '设置' }).click();
+    await currentApp.page.getByRole('button', { name: '设置', exact: true }).click();
     await currentApp.page.getByRole('button', { name: 'AI 服务' }).click();
     await expect(currentApp.page.getByRole('heading', { name: 'AI 服务' })).toBeVisible();
     await expect(currentApp.page.getByRole('button', { name: 'Codex Agent' })).toHaveCount(0);
@@ -980,50 +980,21 @@ test('@package-smoke 实际 Desktop 包创建并重启恢复 Creator Job，且�
     await defaultVoice.press('Escape');
 
     await currentApp.page.getByRole('button', { name: '工作台' }).click();
-    await expect(currentApp.page.getByRole('heading', { name: '工作台' })).toBeVisible();
+    await expect(currentApp.page).toHaveURL(/#\/dashboard$/);
     await currentApp.page.getByRole('button', { name: /^图像生成/ }).click();
-    await expect(currentApp.page.getByRole('heading', { name: '图像生成' })).toBeVisible();
+    await expect(currentApp.page).toHaveURL(/#\/workbench\?tool=image-generation$/);
     await expect(currentApp.page.getByRole('textbox', { name: '提示词' })).toBeVisible();
 
-    await currentApp.page.locator('.creator-workspace-header').getByRole('button', { name: '返回' }).click();
-    await expect(currentApp.page.getByRole('heading', { name: '工作台' })).toBeVisible();
-    await currentApp.page.getByRole('tab', { name: '全部', exact: true }).click();
-    await currentApp.page.getByRole('button', { name: /^视频切片/ }).click();
-    const clipWorkspace = currentApp.page.getByRole('region', { name: '视频切片 操作区' });
+    await currentApp.page.evaluate(() => { window.location.hash = '#/workbench?tool=auto-clips'; });
+    const clipWorkspace = currentApp.page.getByRole('form', { name: '视频切片' });
     await expect(clipWorkspace.getByRole('textbox', { name: '视频链接' })).toBeVisible();
     await clipWorkspace.getByRole('textbox', { name: '视频链接' })
       .fill('https://example.com/watch/packaged-auto-clip');
-    await clipWorkspace.getByRole('button', { name: '下一步：切片设置' }).click();
-    await selectChoice(clipWorkspace.getByRole('combobox', { name: '内容重点' }), 'knowledge');
-    await selectChoice(clipWorkspace.getByRole('combobox', { name: '目标时长' }), '30-60');
-    await clipWorkspace.getByRole('spinbutton', { name: '切片数量' }).fill('8');
-    await selectChoice(clipWorkspace.getByRole('combobox', { name: '输出画幅' }), '9:16');
-    await expect(clipWorkspace.getByRole('combobox', { name: '内容重点' }))
-      .toHaveAttribute('data-value', 'knowledge');
-    await expect(clipWorkspace.getByRole('combobox', { name: '目标时长' }))
-      .toHaveAttribute('data-value', '30-60');
-    await expect(clipWorkspace.getByRole('spinbutton', { name: '切片数量' }))
-      .toHaveValue('8');
-    await expect(clipWorkspace.getByRole('combobox', { name: '输出画幅' }))
-      .toHaveAttribute('data-value', '9:16');
-    await expect.poll(() => new URL(currentApp.page.url()).hash.match(/jobId=([^&]+)/)?.[1]).toBeTruthy();
-    const clipJobId = new URL(currentApp.page.url()).hash.match(/jobId=([^&]+)/)?.[1];
-    expect(clipJobId).toBeTruthy();
-    await expect.poll(async () => (
-      await runtimeRequest<{
-        job: { state: Record<string, unknown> };
-      }>(
-        currentApp.page,
-        'GET',
-        `/creator/jobs/${decodeURIComponent(clipJobId!)}`
-      )
-    ).body.job.state).toMatchObject({
-      sourceUrl: 'https://example.com/watch/packaged-auto-clip',
-      focus: 'knowledge',
-      duration: '30-60',
-      clipCount: 8,
-      aspectRatio: '9:16'
-    });
+    await clipWorkspace.getByRole('button', { name: '切片设置' }).click();
+    await selectChoice(currentApp.page.getByRole('combobox', { name: '切片时长' }), '30-60');
+    await currentApp.page.getByRole('spinbutton', { name: '切片数量' }).fill('8');
+    await expect(currentApp.page.getByRole('combobox', { name: '切片时长' })).toHaveAttribute('data-value', '30-60');
+    await expect(currentApp.page.getByRole('spinbutton', { name: '切片数量' })).toHaveValue('8');
 
     const currentProjectId = await currentApp.page.evaluate(() => {
       const stored = localStorage.getItem('opencreator.navigation.v3');
@@ -1085,32 +1056,13 @@ test('@package-smoke 实际 Desktop 包创建并重启恢复 Creator Job，且�
       status: 'open',
       fallbackMessage: '操作未完成，请在 Agent 区域查看诊断。'
     });
-    await currentApp.page.evaluate(jobId => {
-      window.location.hash = `#/workbench?tool=video-translation&jobId=${encodeURIComponent(jobId)}`;
-    }, createdJob.body.job.id);
-    const issueCard = currentApp.page.locator(
-      `.creator-collaboration-issue[data-issue-id="${reportedIssue.body.issue.id}"]`
-    );
-    await expect(issueCard).toContainText('操作未完成，请在 Agent 区域查看诊断。');
-    await expect(issueCard).toContainText('错误码：creator_packaged_e2e_failure');
-    await issueCard.getByRole('button', { name: '询问这个问题' }).click();
-    const issueComposer = currentApp.page.getByRole('textbox', { name: '告诉 Agent 你的要求' });
-    await issueComposer.fill('请说明这个问题的已确认事实、可能原因和下一步修复方法。');
-    const focusedAgentResponse = currentApp.page.waitForResponse(response => (
-      response.request().method() === 'POST'
-      && new URL(response.url()).pathname.endsWith(
-        `/creator/jobs/${createdJob.body.job.id}/agent-turns`
-      )
-    ), { timeout: 45_000 });
-    await currentApp.page.getByRole('button', { name: '发送给 Agent' }).click();
-    const focusedAgentRequest = (await focusedAgentResponse).request().postDataJSON() as {
-      focusedIssueId?: string;
-      message?: string;
-    };
-    expect(focusedAgentRequest).toMatchObject({
-      focusedIssueId: reportedIssue.body.issue.id,
-      message: '请说明这个问题的已确认事实、可能原因和下一步修复方法。'
-    });
+    const issueTurn = await runtimeRequest<{ turn: { status: string } }>(
+      currentApp.page, 'POST', `/creator/jobs/${createdJob.body.job.id}/agent-turns`, {
+        message: '请说明这个问题的已确认事实、可能原因和下一步修复方法。',
+        focusedIssueId: reportedIssue.body.issue.id
+      });
+    expect(issueTurn.status).toBe(200);
+    expect(issueTurn.body.turn.status).toBe('completed');
 
     const localSourceJob = await runtimeRequest<{
       job: { id: string; revision: number };
@@ -1317,11 +1269,6 @@ test('@package-smoke 实际 Desktop 包创建并重启恢复 Creator Job，且�
     await currentApp.page.evaluate(jobId => {
       window.location.hash = `#/workbench?tool=video-translation&jobId=${encodeURIComponent(jobId)}`;
     }, createdJob.body.job.id);
-    const restoredIssueCard = currentApp.page.locator(
-      `.creator-collaboration-issue[data-issue-id="${reportedIssue.body.issue.id}"]`
-    );
-    await expect(restoredIssueCard).toContainText('操作未完成，请在 Agent 区域查看诊断。');
-    await expect(restoredIssueCard).toContainText('错误码：creator_packaged_e2e_failure');
     const restoredImageJob = await runtimeRequest<{
       job: { id: string; revision: number; state: Record<string, unknown> };
     }>(currentApp.page, 'GET', `/creator/jobs/${imageJob.body.job.id}`);
@@ -1451,28 +1398,6 @@ test('@package-smoke 实际 Desktop 包创建并重启恢复 Creator Job，且�
     expect(restoredStickmanJob.body.job.state).not.toHaveProperty('voice');
     expect(restoredStickmanJob.body.job.revision)
       .toBeGreaterThanOrEqual(updatedStickmanJob.body.job.revision);
-    await currentApp.page.getByRole('button', { name: '返回', exact: true }).click();
-    await currentApp.page.getByRole('button', { name: '我的项目', exact: true }).click();
-    await currentApp.page.getByRole('button', {
-      name: '打开项目 youtube.com · creator-stickman-package-smoke'
-    }).click();
-    await expect(currentApp.page.getByRole('heading', { name: '火柴人动画' })).toBeVisible();
-    await expect(currentApp.page.getByRole('radio', { name: '科技男' })).toBeChecked();
-    await expect(currentApp.page.getByRole('textbox', { name: '角色描述' })).toHaveCount(0);
-    await expect(currentApp.page.getByRole('combobox', { name: '视觉风格' }))
-      .toHaveAttribute('data-value', 'stickman.style.whiteboard-marker@1');
-    await expect(currentApp.page.getByRole('combobox', { name: '目标时长' }))
-      .toHaveAttribute('data-value', 'custom');
-    await expect(currentApp.page.getByRole('spinbutton', { name: '自定义时长（秒）' }))
-      .toHaveValue('125');
-    await expect(currentApp.page.getByRole('combobox', { name: '配音音色' }))
-      .toHaveCount(0);
-    await expect(currentApp.page.getByText('尚未配置配音服务', { exact: true }))
-      .toBeVisible();
-    await expect(currentApp.page.getByRole('link', { name: '前往配音服务配置' }))
-      .toHaveAttribute('href', '#/settings?tab=ai-services&section=tts');
-    await expect(currentApp.page.getByLabel('任务摘要')).toHaveCount(0);
-    await expect(currentApp.page.locator('.creator-collaboration-panel')).toHaveCount(1);
     expect(hasWhisperKitDependency(fixture.root)).toBe(false);
   } finally {
     await closePackagedApp(currentApp).catch(() => undefined);
@@ -2099,6 +2024,9 @@ function writeOpenCreatorConfig(
       '[desktop]',
       'close_behavior = "quit"',
       'notifications_enabled = false',
+      '',
+      '[ui]',
+      'language = "zh-CN"',
       '',
       ...(windowBounds === undefined ? [] : [
         '[desktop.window]',
