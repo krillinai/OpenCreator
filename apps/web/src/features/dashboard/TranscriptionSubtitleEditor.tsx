@@ -71,7 +71,8 @@ export default function TranscriptionSubtitleEditor(props: {
       session,
       props.sourceArtifact.id,
       'transcription.load-source-preview',
-      l('原视频加载失败，仍可直接编辑字幕。', 'The source video failed to load. You can still edit the subtitles.')
+      l('原视频加载失败，仍可直接编辑字幕。', 'The source video failed to load. You can still edit the subtitles.'),
+      true
     ).then(url => {
       objectUrl = url;
       if (active) setPreviewUrl(url);
@@ -83,7 +84,7 @@ export default function TranscriptionSubtitleEditor(props: {
     return () => {
       active = false;
       setPreviewUrl('');
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      if (objectUrl.startsWith('blob:')) URL.revokeObjectURL(objectUrl);
     };
   }, [props.sourceArtifact?.id, session?.openArtifact, l]);
 
@@ -192,7 +193,8 @@ export default function TranscriptionSubtitleEditor(props: {
         artifactVersion: props.result.version,
         fileName: readString(props.result.metadata.fileName),
         cues,
-        readOnly: loading
+        readOnly: loading,
+        loading
       }]}
       subtitleExportMenu={{
         label: l('导出', 'Export'),

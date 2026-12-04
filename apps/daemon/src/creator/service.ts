@@ -307,10 +307,11 @@ export function createCreatorService(input: {
         if (
           current.templateId !== 'video-translation'
           && current.templateId !== 'auto-clip'
+          && current.templateId !== 'transcription'
         ) {
           throw new CreatorServiceError(
             'creator_source_upload_unsupported',
-            'Local source upload is only supported for video translation or video clip jobs'
+            'Local source upload is only supported for video translation, video clip, or transcription jobs'
           );
         }
         const duplicate = [...current.artifacts].reverse().find(artifact => (

@@ -59,6 +59,16 @@ export function unknownTranscriptionCapability(): TranscriptionLanguageCapabilit
   return { coverage: 'unknown', supportedLanguages: [], timestamps: 'unknown', profileVersion: 'unverified-v1' };
 }
 
+/** Kapture V3 accepts these product language codes as its multipart `language_id`. */
+export function fonadaKaptureV3LanguageCapability(): TranscriptionLanguageCapability {
+  return {
+    coverage: 'complete',
+    supportedLanguages: ['en', 'hi', 'bn', 'gu', 'kn', 'ml', 'mr', 'or', 'pa', 'ta', 'te'],
+    timestamps: 'segment',
+    profileVersion: 'fonada-kapture-v3'
+  };
+}
+
 export function creatorTranscriptionModel(config: import('./creator-services.js').CreatorServicesConfig, officialModel?: string): string {
   switch (config.transcription.provider) {
     case 'whisperkit': return 'large-v2'; // Current CLI model path is fixed.
@@ -66,6 +76,7 @@ export function creatorTranscriptionModel(config: import('./creator-services.js'
     case 'faster-whisper': return config.transcription.fasterWhisper.model;
     case 'openai': return officialModel || 'whisper-1';
     case 'funasr': return config.transcription.funasr.model;
+    case 'fonadalabs': return 'Kapture V3';
     case 'aliyun': return 'app-key-bound';
     case 'volcengine': return config.transcription.volcengine.resourceId;
   }

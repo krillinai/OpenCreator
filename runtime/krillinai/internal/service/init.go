@@ -7,6 +7,7 @@ import (
 	"krillin-ai/log"
 	"krillin-ai/pkg/aliyun"
 	"krillin-ai/pkg/fasterwhisper"
+	"krillin-ai/pkg/fonadalabs"
 	"krillin-ai/pkg/funasr"
 	pkgimage "krillin-ai/pkg/image"
 	"krillin-ai/pkg/localtts"
@@ -43,6 +44,8 @@ func NewService() *Service {
 		}
 	case "funasr":
 		transcriber = funasr.NewClient(config.Conf.Transcribe.FunASR.BaseUrl, config.Conf.Transcribe.FunASR.ApiKey, config.Conf.Transcribe.FunASR.Model, config.Conf.Transcribe.FunASR.TimeoutMs, config.Conf.App.Proxy)
+	case "fonadalabs":
+		transcriber = fonadalabs.NewClient(config.Conf.Transcribe.FonadaLabs.BaseUrl, config.Conf.Transcribe.FonadaLabs.ApiKey, config.Conf.Transcribe.FonadaLabs.TimeoutMs, config.Conf.App.Proxy)
 	case "fasterwhisper":
 		transcriber = fasterwhisper.NewFastwhisperProcessor(config.Conf.Transcribe.Fasterwhisper.Model)
 	case "whispercpp":

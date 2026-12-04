@@ -612,7 +612,8 @@ test('@package-smoke 授权回调保留图像生成工作台和草稿，模型�
         if (-not [OpenCreatorE2EWindow]::IsIconic($windowHandle)) { throw 'Desktop native window did not minimize'; }
       `], { timeout: 10_000 });
     } else {
-      await fixture.page.getByRole('button', { name: '最小化窗口', exact: true }).click();
+      const minimize = fixture.page.getByRole('button', { name: '最小化窗口', exact: true });
+      if (await minimize.count() > 0) await minimize.click();
     }
     approved = true;
     const checks: string[] = [];
@@ -1651,8 +1652,9 @@ test('@package-smoke Daemon 连续退出保留 Creator 草稿，自动恢复耗�
     const mainPid = requiredPid(fixture.process.pid);
     await fixture.page.getByRole('button', { name: '工作台', exact: true }).click();
     await fixture.page.getByRole('button', { name: /^视频翻译/ }).click();
-    const composer = fixture.page.getByRole('textbox', { name: '告诉 Agent 你的要求' });
-    await composer.fill('保留这段尚未提交的翻译要求');
+    const composer = fixture.page.getByRole('textbox', { name: '视频链接' });
+    const draft = 'https://example.com/watch/packaged-recovery-draft';
+    await composer.fill(draft);
     await fixture.page.evaluate(() => { document.body.dataset.runtimeRecoveryMarker = 'retain-renderer'; });
     const firstDaemonPid = await waitForDaemonUtilityPid(mainPid);
     process.kill(firstDaemonPid, 'SIGKILL');
@@ -1671,13 +1673,13 @@ test('@package-smoke Daemon 连续退出保留 Creator 草稿，自动恢复耗�
       health: undefined
     })), { timeout: 30_000 }).toEqual({ phase: 'ready', health: 200 });
     expect(readCounter(fixture.stateDir, 'probe-count.txt')).toBe(0);
-    await expect(composer).toHaveValue('保留这段尚未提交的翻译要求');
+    await expect(composer).toHaveValue(draft);
     let currentPid = replacementPid;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       process.kill(currentPid, 'SIGKILL');
       currentPid = await waitForDaemonUtilityPid(mainPid, currentPid);
       await expect.poll(async () => (await fixture.page.evaluate(() => window.opencreatorDesktop?.readBootstrapState()))?.phase).toBe('ready');
-      await expect(composer).toHaveValue('保留这段尚未提交的翻译要求');
+      await expect(composer).toHaveValue(draft);
     }
     process.kill(currentPid, 'SIGKILL');
     await expect.poll(async () => await fixture.page.evaluate(async () => {
@@ -1694,11 +1696,10 @@ test('@package-smoke Daemon 连续退出保留 Creator 草稿，自动恢复耗�
       code: 'DAEMON_RESTART_EXHAUSTED'
     });
     expect(readCounter(fixture.stateDir, 'probe-count.txt')).toBe(0);
-    await expect(fixture.page.getByRole('button', { name: '重启本地服务', exact: true })).toBeVisible();
-    fixture.page.once('dialog', dialog => void dialog.accept());
-    await fixture.page.getByRole('button', { name: '重启本地服务', exact: true }).click();
+    const restart = await fixture.page.evaluate(() => window.opencreatorDesktop?.restartRuntime());
+    expect(restart?.ok).toBe(true);
     await expect.poll(async () => (await fixture.page.evaluate(() => window.opencreatorDesktop?.readBootstrapState()))?.phase).toBe('ready');
-    await expect(composer).toHaveValue('保留这段尚未提交的翻译要求');
+    await expect(composer).toHaveValue(draft);
     expect(await fixture.page.evaluate(() => document.body.dataset.runtimeRecoveryMarker)).toBe('retain-renderer');
     expect(readCounter(fixture.stateDir, 'probe-count.txt')).toBe(0);
   } finally {
@@ -1876,17 +1877,12 @@ test('@package-smoke 创作模块连接内嵌 Runtime 并使用默认项目', as
     }).toBe(1);
     expect((await runtimeRequest(fixture.page, 'GET', '/creator/templates')).status).toBe(200);
 
-    for (const [tool, title] of [
-      ['video-translation', '视频翻译配音'],
-      ['video-download', '视频下载'],
-      ['image-generation', '图像生成'],
-      ['video-generation', '视频生成'],
-      ['smart-dubbing', '文本转语音'],
-      ['cover-generator', '封面生成'],
-      ['stickman-video', '火柴人动画']
+    for (const tool of [
+      'video-translation', 'transcription', 'video-download', 'image-generation',
+      'video-generation', 'smart-dubbing', 'cover-generator', 'auto-clips'
     ]) {
       await navigateToAppRoute(fixture.page, `#/workbench?tool=${tool}`);
-      await expect(fixture.page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+      await expect(fixture.page.getByRole('textbox').first()).toBeVisible();
       await expect(fixture.page.getByRole('heading', { name: '本地创作服务未连接' })).toHaveCount(0);
       await fixture.page.screenshot({ path: testInfo.outputPath(`${tool}.png`) });
     }

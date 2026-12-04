@@ -34,7 +34,7 @@ import { readStickmanRemotionRuntime } from './stickman/remotion-runtime.js';
 import type { RemotionComponentManager } from './stickman/remotion-component.js';
 import { validateBilibiliSource } from './templates/video-translation-actions.js';
 import type { VideoMetadataService } from '../video-metadata/service.js';
-import { CreatorGatewayNotReadyError, gatewayCreatorBinding } from '../gateway/creator-service-source.js';
+import { CreatorGatewayNotReadyError, gatewayCreatorBinding, gatewayTranscriptionBinding } from '../gateway/creator-service-source.js';
 import { stickmanShotSpecSchema } from './stickman/contracts.js';
 import { shouldUsePreviousShotReference } from './stickman/image-prompt.js';
 
@@ -177,14 +177,14 @@ export function createCreatorPreflight(input: {
       for (const check of ready) {
         if (check.id === 'llm') modalities.add('text');
         if (check.id === 'tts') modalities.add('speech');
-        if (check.id === 'transcription-config') modalities.add('transcription');
+        if (check.id === 'transcription-config' && !gateway.customTranscription) modalities.add('transcription');
         if (check.id === 'image-provider') modalities.add('image');
         if (check.id === 'video-provider') modalities.add('video');
       }
       // Translation starts a workflow; validate its downstream models before processing the video.
       if (job.templateId === 'video-translation' && ['download', 'subtitle'].includes(stage.id)) {
         modalities.add('text');
-        if (inputState.sourceType !== 'subtitle' && !hasImportedSubtitle({ ...job, state: inputState }) && !canTryPlatformCaptions({ ...job, state: inputState })) modalities.add('transcription');
+        if (!gateway.customTranscription && inputState.sourceType !== 'subtitle' && !hasImportedSubtitle({ ...job, state: inputState }) && !canTryPlatformCaptions({ ...job, state: inputState })) modalities.add('transcription');
         if (inputState.dubbing === true) modalities.add('speech');
       }
       for (const modality of modalities) {
@@ -494,7 +494,7 @@ async function checkProviderConfig(
       message: `Language coverage for ${assessment.provider} / ${assessment.model} is unverified. Confirm that the service supports ${assessment.productLanguage}.`, executionMode: languageExecutionMode
     }, repair);
     if (fallbackOnly) return;
-    const gateway = gatewayCreatorBinding(config);
+    const gateway = gatewayTranscriptionBinding(config);
     if (gateway && assessment.capability.timestamps === 'none') add('blocked', {
       id: 'transcription-timestamps', title: 'Subtitle timestamps unavailable', message: 'This speech recognition model returns text without timestamps. Select a transcription service with subtitle timestamps.', executionMode: 'remote'
     }, { label: 'Open speech recognition settings', deepLink: '#/settings?tab=ai-services&section=transcription' });
@@ -506,6 +506,8 @@ async function checkProviderConfig(
       add('blocked', { id: 'transcription-config', title: 'Speech recognition credentials missing', message: 'Complete the Aliyun speech recognition credentials.', executionMode: 'remote' }, { label: 'Open AI service settings', deepLink: '#/settings?tab=ai-services&section=transcription' });
     } else if (config.transcription.provider === 'funasr' && (!config.transcription.funasr.baseUrl.trim() || !config.transcription.funasr.model.trim())) {
       add('blocked', { id: 'transcription-config', title: 'Speech recognition configuration missing', message: 'Complete the FunASR Base URL and model.', executionMode: 'remote' }, { label: 'Open AI service settings', deepLink: '#/settings?tab=ai-services&section=transcription' });
+    } else if (config.transcription.provider === 'fonadalabs' && (!config.transcription.fonadalabs.baseUrl.trim() || !config.transcription.fonadalabs.apiKey.trim())) {
+      add('blocked', { id: 'transcription-config', title: 'Speech recognition configuration missing', message: 'Complete the FonadaLabs Base URL and API key.', executionMode: 'remote' }, { label: 'Open AI service settings', deepLink: '#/settings?tab=ai-services&section=transcription' });
     } else if (config.transcription.provider === 'volcengine' && !volcengineAsrCredentialsReady(config.transcription.volcengine)) {
       add('blocked', { id: 'transcription-config', title: 'Speech recognition credentials missing', message: 'Complete the Volcengine App ID and access token.', executionMode: 'remote' }, { label: 'Open AI service settings', deepLink: '#/settings?tab=ai-services&section=transcription' });
     } else add('ready', { id: 'transcription-config', title: 'Speech recognition', message: `${config.transcription.provider} is configured.`, executionMode: provider.kind === 'local' ? 'local' : 'remote' });

@@ -7,10 +7,18 @@ const CONNECTION_KEY = 'opencreator.web.connection.v1';
 const DEV_RUNTIME_CONFIG_PATH = '/.opencreator/runtime-config';
 let billingTabId: string | undefined;
 let authorizationTabId: string | undefined;
+function createTabNonce(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 function getAuthorizationTabId() {
   if (!authorizationTabId) {
     try { authorizationTabId = sessionStorage.getItem('opencreator:authorization-tab') ?? undefined; } catch { /* Tab memory is sufficient for the current return. */ }
-    authorizationTabId ||= crypto.randomUUID();
+    authorizationTabId ||= createTabNonce();
     try { sessionStorage.setItem('opencreator:authorization-tab', authorizationTabId); } catch { /* Optional reload recovery. */ }
   }
   return authorizationTabId;
@@ -18,7 +26,7 @@ function getAuthorizationTabId() {
 function getBillingTabId() {
   if (!billingTabId) {
     try { billingTabId = sessionStorage.getItem('opencreator:billing-tab') ?? undefined; } catch { /* Tab memory is sufficient for the current return. */ }
-    billingTabId ||= crypto.randomUUID();
+    billingTabId ||= createTabNonce();
     try { sessionStorage.setItem('opencreator:billing-tab', billingTabId); } catch { /* Optional reload recovery. */ }
   }
   return billingTabId;
@@ -35,7 +43,7 @@ export const browserBridge: HostBridge = {
     const returnTabId = params.get('tabId');
     const returning = window.location.hash.startsWith('#/account?') && params.get('login') === 'complete' && !!returnTabId;
     const tabId = getAuthorizationTabId();
-    const nonce = crypto.randomUUID();
+    const nonce = createTabNonce();
     channel.onmessage = event => {
       const value = event.data;
       if (returning) {
@@ -66,7 +74,7 @@ export const browserBridge: HostBridge = {
     const returnTabId = params.get('tabId');
     const returning = params.get('billing') === 'return' && !!returnTabId;
     const tabId = getBillingTabId();
-    const nonce = crypto.randomUUID();
+    const nonce = createTabNonce();
     channel.onmessage = event => {
       const value = event.data;
       if (returning) {

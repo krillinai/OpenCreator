@@ -1031,7 +1031,8 @@ function resultVersionFromSnapshot(
   persistedVersions: TranslationResultVersion[]
 ): TranslationResultVersion | undefined {
   const artifactRefs = resolvedSnapshotArtifactRefs(artifacts, snapshot);
-  const subtitleArtifact = artifactFromRefs(artifacts, artifactRefs, ['target_subtitle']);
+  const subtitleArtifact = artifactFromRefs(artifacts, artifactRefs, ['target_subtitle'])
+    ?? artifactFromRefs(artifacts, artifactRefs, ['source_subtitle']);
   const sourceArtifact = artifactFromRefs(artifacts, artifactRefs, ['source_video']);
   const videoArtifacts = videoArtifactKinds.flatMap(kind => {
     const artifact = artifactFromRefs(artifacts, artifactRefs, [kind]);
@@ -2117,6 +2118,9 @@ export default function VideoTranslationWorkspace(props: {
     return () => { canceled = true; clearTimeout(timeout); };
   }, [currentStep, sourceType, videoUrl, props.videoMetadataService, currentUrlMetadata, parsedVideoSource.kind, metadataRetry]);
 
+  const resultArtifactSignature = creatorSession?.job.artifacts.map(artifact =>
+    `${artifact.id}:${artifact.status}:${Array.isArray(artifact.metadata.cues) ? artifact.metadata.cues.length : 0}`
+  ).join('|');
   useEffect(() => {
     if (creatorSession === null) return;
     skipPersistRef.current = true;
@@ -2229,7 +2233,7 @@ export default function VideoTranslationWorkspace(props: {
         && creatorSession.job.stages.some(stage => ['subtitle', 'tts', 'render-horizontal', 'render-vertical'].includes(stage.stageId))
         ? 'result' : 'configure');
     }
-  }, [creatorSession?.job.id, creatorSession?.job.revision]);
+  }, [creatorSession?.job.id, creatorSession?.job.revision, resultArtifactSignature]);
 
   useEffect(() => {
     let active = true;
@@ -2835,7 +2839,8 @@ export default function VideoTranslationWorkspace(props: {
         session,
         artifact.id,
         'video-translation.load-video-preview',
-        localize('视频预览加载失败，请稍后重试。', 'The video preview failed to load. Try again later.')
+        localize('视频预览加载失败，请稍后重试。', 'The video preview failed to load. Try again later.'),
+        true
       )
         .then(objectUrl => {
           if (canceled) {
@@ -2907,7 +2912,11 @@ export default function VideoTranslationWorkspace(props: {
     };
   }, [canOpenMediaPreview, mediaPreviewJobId, resultTab, subtitleImmersive, selectedVoiceArtifactId, voicePreviewReload]);
   const selectedResultSource = selectedResult?.source;
-  const selectedSubtitleCues = selectedResult?.subtitleCues ?? [];
+  const selectedSubtitleCues = selectedResult?.subtitleCues.length
+    ? selectedResult.subtitleCues
+    : creatorSession?.job.templateId === 'transcription'
+      ? subtitleCuesFromArtifact(selectedSourceSubtitleArtifact)
+      : selectedResult?.subtitleCues ?? [];
   const horizontalSubtitleDraftKey = subtitleDraftKey(resultVersion, 'horizontal');
   const verticalSubtitleDraftKey = subtitleDraftKey(resultVersion, 'vertical');
   const baseHorizontalSubtitleCues = subtitleCuesWithSource(

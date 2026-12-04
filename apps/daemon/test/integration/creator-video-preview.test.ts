@@ -46,7 +46,17 @@ it('preflights and serves a draft Douyin preview without translation configurati
     const content = await server.inject({ method: 'GET', url: `${route}/artifacts/${source.id}/content`, headers });
     expect(content.statusCode).toBe(200);
     expect(content.headers['content-type']).toContain('video/mp4');
+    expect(content.headers['accept-ranges']).toBe('bytes');
+    expect(content.headers['content-disposition']).toBe('inline');
     expect(content.body).toBe('draft-preview-video');
+    const partial = await server.inject({ method: 'GET', url: `${route}/artifacts/${source.id}/content`,
+      headers: { ...headers, range: 'bytes=0-4' } });
+    expect(partial.statusCode).toBe(206);
+    expect(partial.headers['content-range']).toBe('bytes 0-4/19');
+    expect(partial.body).toBe('draft');
+    const invalidRange = await server.inject({ method: 'GET', url: `${route}/artifacts/${source.id}/content`,
+      headers: { ...headers, range: 'bytes=100-101' } });
+    expect(invalidRange.statusCode).toBe(416);
   } finally {
     await server.close();
     if (db.open) db.close();

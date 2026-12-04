@@ -98,7 +98,8 @@ export const creatorTranscriptionProviders = [
   'whisper.cpp',
   'aliyun',
   'volcengine',
-  'funasr'
+  'funasr',
+  'fonadalabs'
 ] as const;
 export type CreatorTranscriptionProvider = (typeof creatorTranscriptionProviders)[number];
 
@@ -127,6 +128,7 @@ export type CreatorServicesConfig = {
     };
     volcengine: VolcengineAsrConfig;
     funasr: OpenAiCompatibleConfig & { timeoutMs: number };
+    fonadalabs: { baseUrl: string; apiKey: string; timeoutMs: number };
   };
   tts: {
     provider: CreatorTtsProvider;
@@ -255,6 +257,7 @@ export type CreatorServicesCredentialField =
   | 'transcription.volcengine.appId'
   | 'transcription.volcengine.accessToken'
   | 'transcription.funasr.apiKey'
+  | 'transcription.fonadalabs.apiKey'
   | 'tts.openai.apiKey'
   | 'tts.minimax.apiKey'
   | 'tts.aliyun.apiKey'
@@ -289,6 +292,26 @@ export function volcengineAsrCredentialsReady(config: VolcengineAsrConfig): bool
   return config.accessToken.trim().length > 0;
 }
 
+/** Applies a task's transcription provider and model over configured settings, keeping credentials. */
+export function withCreatorTranscriptionChoice(
+  transcription: CreatorServicesConfig['transcription'],
+  provider: CreatorTranscriptionProvider,
+  model: string
+): CreatorServicesConfig['transcription'] {
+  const next: CreatorServicesConfig['transcription'] = JSON.parse(JSON.stringify(transcription));
+  next.provider = provider;
+  switch (provider) {
+    case 'openai': if (model) next.openai.model = model; break;
+    case 'faster-whisper': if (model === 'tiny' || model === 'medium' || model === 'large-v2') next.fasterWhisper.model = model; break;
+    case 'whisperkit': next.whisperKit.model = 'large-v2'; break;
+    case 'whisper.cpp': if (model === 'tiny' || model === 'medium' || model === 'large-v2' || model === 'large-v3-turbo') next.whisperCpp.model = model; break;
+    case 'volcengine': if (model) next.volcengine.resourceId = model; break;
+    case 'funasr': if (model) next.funasr.model = model; break;
+    case 'aliyun': case 'fonadalabs': break;
+  }
+  return next;
+}
+
 export function createDefaultCreatorServicesConfig(): CreatorServicesConfig {
   return {
     proxy: '',
@@ -315,6 +338,7 @@ export function createDefaultCreatorServicesConfig(): CreatorServicesConfig {
         speech: { accessKeyId: '', accessKeySecret: '', appKey: '' }
       },
       funasr: { baseUrl: 'http://127.0.0.1:8000/v1', apiKey: '', model: 'sensevoice', timeoutMs: 120000 },
+      fonadalabs: { baseUrl: 'https://api.fonada.ai', apiKey: '', timeoutMs: 120000 },
       volcengine: {
         appId: '',
         accessToken: '',

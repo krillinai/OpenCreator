@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -207,6 +208,9 @@ func originCuesFromTranscription(
 		}
 		return []originSubtitleCue{{Start: offset, End: segmentEnd, Text: text}}
 	}
+	if transcription.SegmentTimestamps {
+		return segmentOriginCues(words, offset, maxWords)
+	}
 	if types.LanguageUsesWordSpaces(language) {
 		if alignedWords, ok := alignTranscriptionWords(transcription.Text, words); ok {
 			words = alignedWords
@@ -253,6 +257,61 @@ func originCuesFromTranscription(
 		start = end
 	}
 	return cues
+}
+
+// segmentOriginCues splits provider-timed phrases into readable cues. Each segment keeps the
+// provider's own start and end; cue edges inside a segment are placed by character position,
+// the same estimate paired translation timing applies to this transcription.
+func segmentOriginCues(segments []types.Word, offset float64, maxWords int) []originSubtitleCue {
+	fits := func(text string) bool {
+		return subtitleTargetLength(text) <= subtitleTargetLimit() && len(strings.Fields(text)) <= maxWords
+	}
+	cues := make([]originSubtitleCue, 0, len(segments))
+	for _, segment := range segments {
+		var parts []string
+		for _, sentence := range splitSegmentSentences(strings.TrimSpace(segment.Text)) {
+			pieces, err := splitSubtitleText(sentence, fits)
+			if err != nil || len(pieces) == 0 {
+				pieces = []string{sentence}
+			}
+			parts = append(parts, pieces...)
+		}
+		total := 0
+		for _, part := range parts {
+			total += utf8.RuneCountInString(compactSubtitleText(part))
+		}
+		position, start := 0, segment.Start
+		for i, part := range parts {
+			position += utf8.RuneCountInString(compactSubtitleText(part))
+			end := segment.End
+			if i < len(parts)-1 && total > 0 {
+				end = segment.Start + (segment.End-segment.Start)*float64(position)/float64(total)
+			}
+			cues = append(cues, originSubtitleCue{Start: offset + start, End: offset + end, Text: part})
+			start = end
+		}
+	}
+	return cues
+}
+
+// splitSegmentSentences cuts after sentence-final punctuation, including the Devanagari danda.
+func splitSegmentSentences(text string) []string {
+	var sentences []string
+	start := 0
+	runes := []rune(text)
+	for i, r := range runes {
+		if !strings.ContainsRune(".?!।॥", r) || (i+1 < len(runes) && !unicode.IsSpace(runes[i+1])) {
+			continue
+		}
+		if sentence := strings.TrimSpace(string(runes[start : i+1])); sentence != "" {
+			sentences = append(sentences, sentence)
+		}
+		start = i + 1
+	}
+	if tail := strings.TrimSpace(string(runes[start:])); tail != "" {
+		sentences = append(sentences, tail)
+	}
+	return sentences
 }
 
 func transcriptionWordTextPositions(text string, words []types.Word) []int {

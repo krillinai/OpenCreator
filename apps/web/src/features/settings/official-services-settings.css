@@ -147,6 +147,15 @@
   border-top: 1px solid var(--border);
 }
 
+.official-services-custom-provider-note {
+  margin: 0;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .official-services-model-row {
   min-width: 0;
   min-height: 86px;
