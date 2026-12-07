@@ -298,16 +298,6 @@ Gere um vídeo com IA a partir de um prompt de texto ou de uma imagem de referê
 
 ![Geração de vídeos no OpenCreator com Seedance](../images/examples/video-generation-seedance-en.png)
 
-### Animação de bonecos palito
-
-O OpenCreator desenvolveu esta coleção de personagens originais em colaboração com o artista [Harbor Hsia](https://www.behance.net/xiaheyuan1), criador de [Stickman no Behance](https://www.behance.net/gallery/254715463/Stickman). Os personagens integrados mantêm identidades consistentes durante a animação.
-
-![Personagens de bonecos palito do OpenCreator desenvolvidos com artistas](../images/examples/stick-figure-characters.webp)
-
-Transforme texto ou conteúdo do YouTube em animação com revisão do roteiro, narração, ajuste de tempo, storyboard, legendas, renderização e vídeo para download.
-
-![Quadro de exemplo de animação de bonecos palito do OpenCreator](../images/examples/stick-figure-animation-frame.jpg)
-
 ## Início rápido
 
 ### Instalar o aplicativo Desktop

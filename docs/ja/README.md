@@ -298,16 +298,6 @@ Seedance を使用して、テキストプロンプトまたは参照画像か�
 
 ![OpenCreator の Seedance 動画生成](../images/examples/video-generation-seedance-en.png)
 
-### スティックフィギュアアニメーション
-
-OpenCreator は、[Stickman on Behance](https://www.behance.net/gallery/254715463/Stickman) の作者であるアーティスト [Harbor Hsia](https://www.behance.net/xiaheyuan1) と共同で、このオリジナルキャラクターコレクションを開発しました。内蔵のキャラクターにより、アニメーション制作を通じて一貫した人物像を保てます。
-
-![アーティストと共同開発した OpenCreator のスティックフィギュアキャラクター](../images/examples/stick-figure-characters.webp)
-
-テキストや YouTube コンテンツから、脚本の確認、ナレーション、タイミング調整、絵コンテ、字幕、レンダリングを経て、ダウンロードできるアニメーションを制作します。
-
-![OpenCreator スティックフィギュアアニメーションのサンプルフレーム](../images/examples/stick-figure-animation-frame.jpg)
-
 ## クイックスタート
 
 ### Desktop アプリをインストール

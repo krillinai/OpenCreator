@@ -344,18 +344,6 @@ Tạo video AI từ prompt văn bản hoặc ảnh tham chiếu bằng Seedance.
 
 ![Tạo video OpenCreator bằng Seedance](../images/examples/video-generation-seedance-en.png)
 
-<a id="stick-figure-animation"></a>
-
-### Hoạt hình người que
-
-OpenCreator phát triển bộ nhân vật gốc này cùng họa sĩ [Harbor Hsia](https://www.behance.net/xiaheyuan1), tác giả [Stickman trên Behance](https://www.behance.net/gallery/254715463/Stickman). Bộ nhân vật tích hợp giữ danh tính nhân vật nhất quán suốt quy trình hoạt hình.
-
-![Nhân vật người que OpenCreator hợp tác cùng họa sĩ](../images/examples/stick-figure-characters.webp)
-
-Biến văn bản hoặc nội dung YouTube thành hoạt hình hoàn chỉnh qua quy trình hướng dẫn: duyệt kịch bản, lời kể, thời gian, hình phân cảnh, phụ đề, kết xuất và video tải xuống.
-
-![Khung hình ví dụ hoạt hình người que OpenCreator](../images/examples/stick-figure-animation-frame.jpg)
-
 <a id="quick-start"></a>
 
 ## Bắt đầu nhanh

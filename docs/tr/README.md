@@ -278,16 +278,6 @@ Seedance ile metin istemi veya referans görselden video üretin; model, en-boy 
 
 ![Seedance ile OpenCreator video üretimi](../images/examples/video-generation-seedance-en.png)
 
-### Çöp Adam Animasyonu
-
-OpenCreator, bu özgün karakter koleksiyonunu [Stickman on Behance](https://www.behance.net/gallery/254715463/Stickman) eserinin yaratıcısı [Harbor Hsia](https://www.behance.net/xiaheyuan1) ile birlikte geliştirdi. Yerleşik karakter kadrosu, animasyon iş akışı boyunca karakter kimliklerini tutarlı tutar.
-
-![Sanatçılarla birlikte geliştirilen OpenCreator çöp adam karakterleri](../images/examples/stick-figure-characters.webp)
-
-Metin veya YouTube içeriğini; senaryo incelemesi, anlatım, zamanlama, storyboard görselleri, altyazılar, render ve indirilebilir video çıktısı içeren yönlendirmeli bir iş akışıyla eksiksiz animasyona dönüştürün.
-
-![OpenCreator çöp adam animasyonu örnek karesi](../images/examples/stick-figure-animation-frame.jpg)
-
 ## Hızlı Başlangıç
 
 ### Desktop Uygulamasını Kurma

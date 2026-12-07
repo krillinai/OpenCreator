@@ -298,16 +298,6 @@ Seedance를 사용해 텍스트 프롬프트 또는 참조 이미지에서 AI �
 
 ![OpenCreator Seedance 동영상 생성](../images/examples/video-generation-seedance-en.png)
 
-### 스틱 피겨 애니메이션
-
-OpenCreator는 [Behance의 Stickman](https://www.behance.net/gallery/254715463/Stickman)을 제작한 아티스트 [Harbor Hsia](https://www.behance.net/xiaheyuan1)와 협업하여 이 오리지널 캐릭터 컬렉션을 개발했습니다. 내장 캐릭터는 애니메이션 제작 과정에서 일관된 정체성을 유지합니다.
-
-![아티스트와 함께 개발한 OpenCreator 스틱 피겨 캐릭터](../images/examples/stick-figure-characters.webp)
-
-텍스트나 YouTube 콘텐츠에서 대본 검토, 내레이션, 타이밍, 스토리보드, 자막, 렌더링을 거쳐 다운로드 가능한 애니메이션을 만듭니다.
-
-![OpenCreator 스틱 피겨 애니메이션 예시 프레임](../images/examples/stick-figure-animation-frame.jpg)
-
 ## 빠른 시작
 
 ### Desktop 앱 설치

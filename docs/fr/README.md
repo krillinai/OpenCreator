@@ -298,16 +298,6 @@ Générez une vidéo par IA à partir d'un prompt textuel ou d'une image de réf
 
 ![Génération vidéo dans OpenCreator avec Seedance](../images/examples/video-generation-seedance-en.png)
 
-### Animation de bonshommes allumettes
-
-OpenCreator a développé cette collection de personnages originaux avec l’artiste [Harbor Hsia](https://www.behance.net/xiaheyuan1), créateur de [Stickman sur Behance](https://www.behance.net/gallery/254715463/Stickman). Les personnages intégrés conservent une identité cohérente tout au long de la création.
-
-![Personnages bonshommes allumettes d'OpenCreator développés avec des artistes](../images/examples/stick-figure-characters.webp)
-
-Transformez du texte ou du contenu YouTube en animation grâce à la révision du scénario, la narration, le minutage, le storyboard, les sous-titres, le rendu et le téléchargement de la vidéo.
-
-![Exemple d'image d'animation de bonshommes allumettes OpenCreator](../images/examples/stick-figure-animation-frame.jpg)
-
 ## Démarrage rapide
 
 ### Installer l’application Desktop

@@ -270,16 +270,6 @@ https://github.com/user-attachments/assets/c2c7b528-0ef8-4ba9-b8ac-f9f92f6d4e71
 
 ![การสร้างวิดีโอ OpenCreator ด้วย Seedance](../images/examples/video-generation-seedance-en.png)
 
-### แอนิเมชันตัวละครเส้น
-
-OpenCreator พัฒนาชุดตัวละครต้นฉบับนี้ร่วมกับศิลปิน [Harbor Hsia](https://www.behance.net/xiaheyuan1) ผู้สร้าง [Stickman บน Behance](https://www.behance.net/gallery/254715463/Stickman) ตัวละครที่รวมมาช่วยให้รูปลักษณ์ของแต่ละตัวสอดคล้องกันตลอดเวิร์กโฟลว์แอนิเมชัน
-
-![ตัวละครเส้น OpenCreator ที่พัฒนาร่วมกับศิลปิน](../images/examples/stick-figure-characters.webp)
-
-แปลงข้อความหรือเนื้อหา YouTube เป็นแอนิเมชันสมบูรณ์ผ่านเวิร์กโฟลว์ที่แนะนำการตรวจสคริปต์ การบรรยายเสียง การกำหนดเวลา ภาพสตอรีบอร์ด คำบรรยาย การเรนเดอร์ และวิดีโอที่ดาวน์โหลดได้
-
-![เฟรมตัวอย่างแอนิเมชันตัวละครเส้น OpenCreator](../images/examples/stick-figure-animation-frame.jpg)
-
 ## เริ่มต้นใช้งาน
 
 ### ติดตั้งแอป Desktop

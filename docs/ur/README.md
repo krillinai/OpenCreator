@@ -346,18 +346,6 @@ Seedance سے متنی پرامپٹ یا حوالہ تصویر پر AI ویڈی�
 
 ![Seedance سے OpenCreator ویڈیو تخلیق](../images/examples/video-generation-seedance-en.png)
 
-<a id="stick-figure-animation"></a>
-
-### اسٹک فگر اینیمیشن
-
-OpenCreator نے یہ اصل کرداروں کا مجموعہ مصور [Harbor Hsia](https://www.behance.net/xiaheyuan1)، [Behance پر Stickman](https://www.behance.net/gallery/254715463/Stickman) کے خالق، کے ساتھ تیار کیا۔ شامل کردار پورے اینیمیشن عمل میں یکساں شناخت رکھتے ہیں۔
-
-![مصور کے تعاون سے OpenCreator اسٹک فگر کردار](../images/examples/stick-figure-characters.webp)
-
-اسکرپٹ جائزے، بیان، وقت، اسٹوری بورڈ، سب ٹائٹل اور رینڈرنگ کے رہنما عمل سے متن یا YouTube مواد کو مکمل قابلِ ڈاؤن لوڈ اینیمیشن بنائیں۔
-
-![OpenCreator اسٹک فگر اینیمیشن کا فریم](../images/examples/stick-figure-animation-frame.jpg)
-
 <a id="quick-start"></a>
 
 ## فوری آغاز

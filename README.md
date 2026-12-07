@@ -300,16 +300,6 @@ Generate an AI video from a text prompt or reference image with Seedance. Config
 
 ![OpenCreator Video Generation with Seedance](./docs/images/examples/video-generation-seedance-en.png)
 
-### Stick Figure Animation
-
-OpenCreator developed this original character collection in collaboration with artist [Harbor Hsia](https://www.behance.net/xiaheyuan1), creator of [Stickman on Behance](https://www.behance.net/gallery/254715463/Stickman). The built-in cast keeps character identities consistent throughout the animation workflow.
-
-![OpenCreator stick figure characters developed with artists](./docs/images/examples/stick-figure-characters.webp)
-
-Turn text or YouTube content into a complete animation through a guided workflow for script review, narration, timing, storyboard visuals, subtitles, rendering, and downloadable video output.
-
-![OpenCreator stick figure animation example frame](./docs/images/examples/stick-figure-animation-frame.jpg)
-
 ## Quick Start
 
 ### Install the Desktop App

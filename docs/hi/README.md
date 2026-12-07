@@ -344,18 +344,6 @@ Seedance से पाठ प्रॉम्प्ट या संदर्भ 
 
 ![Seedance से OpenCreator वीडियो निर्माण](../images/examples/video-generation-seedance-en.png)
 
-<a id="stick-figure-animation"></a>
-
-### स्टिक-फिगर एनीमेशन
-
-OpenCreator ने यह मूल पात्र संग्रह कलाकार [Harbor Hsia](https://www.behance.net/xiaheyuan1), [Behance पर Stickman](https://www.behance.net/gallery/254715463/Stickman) के रचनाकार, के साथ बनाया। अंतर्निहित पात्र पूरे एनीमेशन कार्यप्रवाह में अपनी पहचान बनाए रखते हैं।
-
-![कलाकार के सहयोग से बने OpenCreator स्टिक-फिगर पात्र](../images/examples/stick-figure-characters.webp)
-
-स्क्रिप्ट समीक्षा, कथन, समय-निर्धारण, स्टोरीबोर्ड, उपशीर्षक और रेंडरिंग के मार्गदर्शित कार्यप्रवाह से पाठ या YouTube सामग्री को पूर्ण, डाउनलोड योग्य एनीमेशन में बदलें।
-
-![OpenCreator स्टिक-फिगर एनीमेशन का फ़्रेम](../images/examples/stick-figure-animation-frame.jpg)
-
 <a id="quick-start"></a>
 
 ## त्वरित शुरुआत

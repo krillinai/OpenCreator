@@ -298,16 +298,6 @@ Buat video AI dari prompt teks atau gambar referensi dengan Seedance. Atur model
 
 ![Pembuatan Video OpenCreator dengan Seedance](../images/examples/video-generation-seedance-en.png)
 
-### Animasi Figur Stik
-
-OpenCreator mengembangkan koleksi karakter orisinal ini bersama seniman [Harbor Hsia](https://www.behance.net/xiaheyuan1), kreator [Stickman di Behance](https://www.behance.net/gallery/254715463/Stickman). Karakter bawaan menjaga identitas karakter tetap konsisten selama pembuatan animasi.
-
-![Karakter figur stik OpenCreator yang dikembangkan bersama seniman](../images/examples/stick-figure-characters.webp)
-
-Ubah teks atau konten YouTube menjadi animasi melalui peninjauan naskah, narasi, pengaturan waktu, storyboard, subtitle, rendering, dan unduhan video.
-
-![Contoh frame animasi figur stik OpenCreator](../images/examples/stick-figure-animation-frame.jpg)
-
 ## Mulai Cepat
 
 ### Pasang Aplikasi Desktop

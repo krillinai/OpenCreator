@@ -298,16 +298,6 @@ https://github.com/user-attachments/assets/c2c7b528-0ef8-4ba9-b8ac-f9f92f6d4e71
 
 ![Генерация видео в OpenCreator с Seedance](../images/examples/video-generation-seedance-en.png)
 
-### Анимация стикменов
-
-OpenCreator разработал эту коллекцию оригинальных персонажей совместно с художником [Harbor Hsia](https://www.behance.net/xiaheyuan1), автором проекта [Stickman на Behance](https://www.behance.net/gallery/254715463/Stickman). Встроенные персонажи сохраняют свои образы на протяжении создания анимации.
-
-![Персонажи-стикмены OpenCreator, разработанные совместно с художниками](../images/examples/stick-figure-characters.webp)
-
-Превратите текст или контент YouTube в анимацию с проверкой сценария, озвучиванием, настройкой времени, раскадровкой, субтитрами, рендерингом и скачиваемым видео.
-
-![Пример кадра анимации стикменов в OpenCreator](../images/examples/stick-figure-animation-frame.jpg)
-
 ## Быстрый старт
 
 ### Установка приложения Desktop

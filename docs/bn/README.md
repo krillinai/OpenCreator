@@ -344,18 +344,6 @@ Seedance-এ টেক্সট প্রম্পট বা রেফারে�
 
 ![Seedance দিয়ে OpenCreator ভিডিও তৈরি](../images/examples/video-generation-seedance-en.png)
 
-<a id="stick-figure-animation"></a>
-
-### স্টিক-ফিগার অ্যানিমেশন
-
-এই মৌলিক চরিত্রসমষ্টি OpenCreator শিল্পী [Harbor Hsia](https://www.behance.net/xiaheyuan1)-এর সঙ্গে তৈরি করেছে, যিনি [Behance-এর Stickman](https://www.behance.net/gallery/254715463/Stickman)-এর স্রষ্টা। অন্তর্ভুক্ত চরিত্রগুলোর পরিচয় পুরো অ্যানিমেশন কর্মপ্রবাহে একই থাকে।
-
-![শিল্পীর সহযোগিতায় OpenCreator স্টিক-ফিগার চরিত্র](../images/examples/stick-figure-characters.webp)
-
-স্ক্রিপ্ট পর্যালোচনা, বর্ণনা, সময়, স্টোরিবোর্ড, সাবটাইটেল ও রেন্ডারিংয়ের নির্দেশিত ধাপ দিয়ে লেখা বা YouTube কনটেন্টকে পূর্ণ ডাউনলোডযোগ্য অ্যানিমেশনে রূপ দিন।
-
-![OpenCreator স্টিক-ফিগার অ্যানিমেশনের ফ্রেম](../images/examples/stick-figure-animation-frame.jpg)
-
 <a id="quick-start"></a>
 
 ## দ্রুত শুরু

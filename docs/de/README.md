@@ -298,16 +298,6 @@ Erstelle mit Seedance ein KI-Video aus einem Text-Prompt oder Referenzbild. Konf
 
 ![OpenCreator Videogenerierung mit Seedance](../images/examples/video-generation-seedance-en.png)
 
-### Strichmännchen-Animation
-
-OpenCreator hat diese Sammlung eigener Figuren gemeinsam mit dem Künstler [Harbor Hsia](https://www.behance.net/xiaheyuan1), dem Schöpfer von [Stickman auf Behance](https://www.behance.net/gallery/254715463/Stickman), entwickelt. Die integrierten Figuren bleiben während der Animation konsistent.
-
-![Gemeinsam mit Künstlern entwickelte OpenCreator Strichmännchen](../images/examples/stick-figure-characters.webp)
-
-Erstelle aus Text oder YouTube-Inhalten eine Animation mit Skriptprüfung, Erzählung, Timing, Storyboard, Untertiteln, Rendering und herunterladbarem Video.
-
-![Beispielbild einer OpenCreator Strichmännchen-Animation](../images/examples/stick-figure-animation-frame.jpg)
-
 ## Schnellstart
 
 ### Desktop-App installieren

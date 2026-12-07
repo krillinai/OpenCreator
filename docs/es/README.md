@@ -298,16 +298,6 @@ Genera un vídeo con IA a partir de una instrucción de texto o una imagen de re
 
 ![Generación de vídeos en OpenCreator con Seedance](../images/examples/video-generation-seedance-en.png)
 
-### Animación de figuras de palitos
-
-OpenCreator desarrolló esta colección de personajes originales en colaboración con el artista [Harbor Hsia](https://www.behance.net/xiaheyuan1), creador de [Stickman en Behance](https://www.behance.net/gallery/254715463/Stickman). Los personajes integrados mantienen su identidad durante la creación de la animación.
-
-![Personajes de figuras de palitos de OpenCreator desarrollados con artistas](../images/examples/stick-figure-characters.webp)
-
-Convierte texto o contenido de YouTube en una animación mediante revisión del guion, narración, tiempos, storyboard, subtítulos, renderizado y descarga del vídeo.
-
-![Fotograma de ejemplo de animación de figuras de palitos de OpenCreator](../images/examples/stick-figure-animation-frame.jpg)
-
 ## Inicio rápido
 
 ### Instalar la aplicación de escritorio

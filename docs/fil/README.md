@@ -344,18 +344,6 @@ Gumawa ng AI video mula sa text prompt o reference image gamit ang Seedance. Ita
 
 ![Pagbuo ng video sa OpenCreator gamit ang Seedance](../images/examples/video-generation-seedance-en.png)
 
-<a id="stick-figure-animation"></a>
-
-### Stick figure animation
-
-Binuo ng OpenCreator ang orihinal na koleksiyon ng karakter kasama ang artist na si [Harbor Hsia](https://www.behance.net/xiaheyuan1), gumawa ng [Stickman sa Behance](https://www.behance.net/gallery/254715463/Stickman). Pinananatili ng mga kasamang karakter ang pare-parehong pagkakakilanlan sa buong paggawa ng animation.
-
-![Mga karakter na binuo ng OpenCreator kasama ang artist](../images/examples/stick-figure-characters.webp)
-
-Gawing buong animation ang teksto o YouTube content sa gabay na daloy ng pagsusuri ng script, salaysay, timing, storyboard, subtitle, rendering, at nada-download na video.
-
-![Halimbawang frame ng stick figure animation](../images/examples/stick-figure-animation-frame.jpg)
-
 <a id="quick-start"></a>
 
 ## Mabilis na pagsisimula
