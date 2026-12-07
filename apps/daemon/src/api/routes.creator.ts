@@ -1004,8 +1004,9 @@ export async function registerCreatorRoutes(
     ) {
       return reply.code(404).send(apiError('creator_artifact_not_found', 'Creator artifact not found'));
     }
+    let info;
     try {
-      const info = await stat(artifact.path);
+      info = await stat(artifact.path);
       if (!info.isFile()) {
         return reply.code(404).send(apiError('creator_artifact_not_found', 'Creator artifact file not found'));
       }
@@ -1015,8 +1016,25 @@ export async function registerCreatorRoutes(
     const fileName = typeof artifact.metadata.fileName === 'string'
       ? artifact.metadata.fileName
       : basename(artifact.path);
+    const contentType = creatorArtifactContentType(fileName);
+    const previewable = contentType.startsWith('video/') || contentType.startsWith('audio/');
+    if (previewable) {
+      const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range : undefined;
+      const range = parseByteRange(rangeHeader, info.size);
+      if (rangeHeader !== undefined && range === undefined) {
+        return reply.header('Content-Range', `bytes */${info.size}`).code(416).send();
+      }
+      reply.type(contentType).header('Content-Disposition', 'inline').header('Accept-Ranges', 'bytes');
+      if (range !== undefined) {
+        return reply.code(206)
+          .header('Content-Length', String(range.end - range.start + 1))
+          .header('Content-Range', `bytes ${range.start}-${range.end}/${info.size}`)
+          .send(createReadStream(artifact.path, range));
+      }
+      return reply.header('Content-Length', String(info.size)).send(createReadStream(artifact.path));
+    }
     return reply
-      .type(creatorArtifactContentType(fileName))
+      .type(contentType)
       .header('Content-Disposition', creatorArtifactContentDisposition(fileName))
       .send(createReadStream(artifact.path));
   });

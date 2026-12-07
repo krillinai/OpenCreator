@@ -1,6 +1,6 @@
 import { gatewayModelIdMatches } from '@opencreator/protocol';
 import { isDirectTransport } from './supplier.js';
-import { createDefaultCreatorServicesConfig, gatewayDefaultVoiceId, gatewayModelReady, gatewayTranslationFlashModel, type CreatorServicesConfig, type CreatorProviderRequest, type CreatorStageRun, type CreatorJob, type GatewayModel } from '@opencreator/protocol';
+import { createDefaultCreatorServicesConfig, gatewayDefaultVoiceId, gatewayModelReady, gatewayTranslationFlashModel, isCreatorTranscriptionProvider, withCreatorTranscriptionChoice, type CreatorServicesConfig, type CreatorProviderRequest, type CreatorStageRun, type CreatorJob, type GatewayModel } from '@opencreator/protocol';
 import type { FastifyInstance } from 'fastify';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { CreatorTelemetrySink } from '../telemetry/creator.js';
@@ -44,9 +44,18 @@ export class CreatorGatewayNotReadyError extends GatewayError {
   }
 }
 
-export type GatewayCreatorBinding = { accountId: string; bindingVersion: string; baseUrl: string; apiKey: string; models: Record<string, string>; catalog?: GatewayModel[]; capabilities?: Record<string, string[]>; speechVoices?: string[]; logicalId?: string; stageRunId?: string };
+export type GatewayCreatorBinding = { accountId: string; bindingVersion: string; baseUrl: string; apiKey: string; models: Record<string, string>; catalog?: GatewayModel[]; capabilities?: Record<string, string[]>; speechVoices?: string[]; logicalId?: string; stageRunId?: string; customTranscription?: boolean };
 const bindings = new WeakMap<CreatorServicesConfig, GatewayCreatorBinding>();
 export function gatewayCreatorBinding(config: CreatorServicesConfig) { return bindings.get(config); }
+/** The official binding only when it also serves transcription; undefined for a task's custom transcription provider. */
+export function gatewayTranscriptionBinding(config: CreatorServicesConfig) {
+  const binding = bindings.get(config);
+  return binding?.customTranscription ? undefined : binding;
+}
+/** Signed-in transcription and translation tasks may opt into the Custom configuration transcription provider. */
+export function usesCustomTranscription(templateId: string | undefined, state: CreatorJob['state'] | undefined) {
+  return (templateId === 'transcription' || templateId === 'video-translation') && state?.transcriptionServiceSource === 'custom';
+}
 
 export function createGatewayCreatorSource(input: {
   account: Pick<GatewayAccountService, 'peekState' | 'modelCredentials'> & Partial<Pick<GatewayAccountService, 'beginModelUse' | 'recoverModelCredentials' | 'reportModelFailure' | 'reportModelSuccess'>>;
@@ -158,14 +167,26 @@ export function createGatewayCreatorSource(input: {
       const source = await binding(); if (!source) return input.manual.read();
       const config = createDefaultCreatorServicesConfig();
       const model = (modality: string) => ({ baseUrl: source.baseUrl, apiKey: source.apiKey, model: source.models[modality] ?? '' });
-      config.proxy = (await input.manual.read()).proxy;
+      const manual = await input.manual.read();
+      const jobId = context.getStore()?.jobId;
+      const jobState = jobId === undefined ? undefined : input.readJobState?.(jobId);
+      const customTranscription = jobId !== undefined && usesCustomTranscription(input.readJobTemplateId?.(jobId), jobState);
+      config.proxy = manual.proxy;
       config.llm = { ...model('text'), source: 'custom', jsonMode: true };
       config.image.provider = 'openai'; config.image.openai = model('image');
       config.tts.provider = 'openai'; config.tts.openai = { ...config.tts.openai, ...model('speech') };
       if (source.speechVoices?.length) config.tts.openai.defaultVoiceId = source.speechVoices[0]!;
       else if (source.capabilities?.speech?.includes('default_voice')) config.tts.openai.defaultVoiceId = gatewayDefaultVoiceId;
-      config.transcription.provider = 'openai'; config.transcription.openai = model('transcription');
-      bindings.set(config, source); return config;
+      // Only transcription leaves the gateway; translation text and dubbing speech stay official.
+      if (customTranscription) {
+        // The task's own provider choice runs on the Custom configuration's credentials.
+        const provider = jobState?.transcriptionProvider;
+        config.transcription = isCreatorTranscriptionProvider(provider)
+          ? withCreatorTranscriptionChoice(manual.transcription, provider, typeof jobState?.transcriptionModel === 'string' ? jobState.transcriptionModel : '')
+          : structuredClone(manual.transcription);
+      }
+      else { config.transcription.provider = 'openai'; config.transcription.openai = model('transcription'); }
+      bindings.set(config, customTranscription ? { ...source, customTranscription } : source); return config;
     },
     async write(config) { if (input.account.peekState().source !== 'manual') throw new GatewayError('official_config_read_only', 409); return input.manual.write(config); },
     async reset() { if (input.account.peekState().source !== 'manual') throw new GatewayError('official_config_read_only', 409); return input.manual.reset(); }

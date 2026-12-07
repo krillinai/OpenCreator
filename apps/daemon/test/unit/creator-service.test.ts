@@ -43,6 +43,22 @@ function setup() {
 }
 
 describe('creator service', () => {
+  it('registers a local source for a transcription job', () => {
+    const { db, service } = setup();
+    const job = service.createJob({ projectId: 'project_1', templateId: 'transcription', state: {} });
+
+    const result = service.registerSourceVideo(job.id, {
+      expectedRevision: job.revision,
+      path: join(tempDir, 'interview.mp4'), fileName: 'interview.mp4', mimeType: 'video/mp4',
+      size: 1024, sha256: 'transcription-source', lastModified: null,
+      media: { duration: 120, width: 1920, height: 1080, hasVideo: true, hasAudio: true }
+    });
+
+    expect(result.job.state).toMatchObject({ sourceType: 'file', sourceArtifactId: result.artifact.id, sourceUrl: '' });
+    expect(result.artifact.kind).toBe('source_video');
+    db.close();
+  });
+
   it('restores a deduplicated local clip source after switching to a URL', () => {
     const { db, service } = setup();
     const job = service.createJob({ projectId: 'project_1', templateId: 'auto-clip', state: {} });

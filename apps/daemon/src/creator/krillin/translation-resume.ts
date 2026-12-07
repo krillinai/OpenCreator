@@ -13,7 +13,7 @@ export function translationResumeStage(
 ): CreatorExecutorInput {
   if (stage.job.templateId !== 'video-translation' || stage.stageRun.stageId !== 'subtitle'
     || stage.job.state.sourceType === 'subtitle') return stage;
-  const { provider, openai, fasterWhisper, whisperKit, whisperCpp, funasr } = config.transcription;
+  const { provider, openai, fasterWhisper, whisperKit, whisperCpp, funasr, fonadalabs } = config.transcription;
   const llm = llmOverride ?? config.llm;
   const key = createHash('sha256').update(JSON.stringify({
     version: 1,
@@ -24,6 +24,7 @@ export function translationResumeStage(
     llm: [config.llm.source, llm.baseUrl, llm.model],
     transcription: [provider, provider === 'openai' ? [openai.baseUrl, openai.model]
       : provider === 'funasr' ? [funasr.baseUrl, funasr.model]
+      : provider === 'fonadalabs' ? [fonadalabs.baseUrl, 'Kapture V3']
       : provider === 'faster-whisper' ? fasterWhisper.model
       : provider === 'whisperkit' ? whisperKit.model : provider === 'whisper.cpp' ? whisperCpp.model
       : provider === 'volcengine' ? [config.transcription.volcengine.baseUrl, config.transcription.volcengine.resourceId] : provider]

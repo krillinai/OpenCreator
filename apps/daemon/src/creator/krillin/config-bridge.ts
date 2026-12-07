@@ -45,6 +45,7 @@ export function createKrillinConfigToml(
         speech: snakeAliyunSpeech(config.transcription.aliyun.speech)
       },
       funasr: { base_url: config.transcription.funasr.baseUrl, api_key: config.transcription.funasr.apiKey, model: config.transcription.funasr.model, timeout_ms: config.transcription.funasr.timeoutMs },
+      fonadalabs: { base_url: config.transcription.fonadalabs.baseUrl, api_key: config.transcription.fonadalabs.apiKey, timeout_ms: config.transcription.fonadalabs.timeoutMs },
       volcengine: {
         app_id: config.transcription.volcengine.appId,
         access_token: config.transcription.volcengine.accessToken,

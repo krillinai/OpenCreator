@@ -88,6 +88,8 @@ win:
   target:
     - nsis
   icon: resources/icon-win.png
+linux:
+  executableName: opencreator
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true

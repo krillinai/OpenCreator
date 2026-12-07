@@ -87,6 +87,32 @@ describe('creator preflight', () => {
     expect(get).not.toHaveBeenCalled();
     expect([...result.ready, ...result.blocked].map(item => item.id)).not.toContain('transcription-config');
   });
+  it('does not require an official transcription model when a signed-in translation uses custom transcription', async () => {
+    root = await mkdtemp(join(tmpdir(), 'creator-custom-asr-preflight-'));
+    const manual = createDefaultCreatorServicesConfig();
+    manual.transcription.provider = 'fonadalabs';
+    manual.transcription.fonadalabs.apiKey = 'fonada-key';
+    const path = join(root, 'source.mp4'); await writeFile(path, 'video');
+    const job = fakeJob('video-translation', { sourceType: 'file', sourceArtifactId: 'video', sourceLanguage: 'hi', preferPlatformCaptions: false, transcriptionServiceSource: 'custom' });
+    job.artifacts = [{ id: 'video', jobId: job.id, kind: 'source_video', version: 1, status: 'completed', path, scopeKey: null, inputFingerprint: null, sha256: null, sourceArtifactIds: [], metadata: {}, createdAt: job.createdAt }];
+    const models = [{ id: 'official-text', modality: 'text' as const, capabilities: ['chat'] }];
+    const source = createGatewayCreatorSource({
+      account: { peekState: () => ({ source: 'gateway', authState: 'signed_in', activationState: 'ready', account: { id: 'a', email: 'a@example.test', verified: true }, bindingVersion: 'a:1', models, activationError: null }),
+        modelCredentials: async () => ({ accountId: 'a', modelKey: 'customer-key', keyVersion: '1', bindingVersion: 'a:1', baseUrl: 'https://gateway.example/v1', defaults: { text: 'official-text' }, models }) },
+      manual: { read: async () => manual, write: async c => c, reset: async () => manual }, getLocalOrigin: () => 'http://127.0.0.1:39999',
+      readJobState: () => job.state, readJobTemplateId: () => job.templateId
+    });
+    const validateOfficialModel = vi.fn(async () => {});
+    const result = await createCreatorPreflight({ configStore: source.store, validateOfficialModel,
+      readConfigForJob: id => source.runForJob(id, `preflight:${id}`, () => source.store.read()),
+      readCapabilities: () => createKrillinCreatorServicesCapabilities('linux', 'x64'), resourceRoot: root,
+      jobsRoot: join(root, 'jobs'), executorIds: ['krillinai'], validateRuntimeAssets: false
+    }).check(job, createVideoTranslationTemplate().stages.find(stage => stage.id === 'subtitle')!);
+    expect(result.ready).toContainEqual(expect.objectContaining({ id: 'transcription-config', message: 'fonadalabs is configured.' }));
+    expect(result.blocked.filter(item => item.id.startsWith('official-model-catalog') || item.id.startsWith('transcription-'))).toEqual([]);
+    expect(validateOfficialModel).not.toHaveBeenCalledWith('transcription', expect.anything());
+    expect(validateOfficialModel).toHaveBeenCalledWith('text', 'official-text');
+  });
   it('validates only the official text model for subtitle-only translation', async () => {
     root = await mkdtemp(join(tmpdir(), 'creator-srt-official-preflight-'));
     const path = join(root, 'source.srt');

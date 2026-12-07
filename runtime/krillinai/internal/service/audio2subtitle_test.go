@@ -258,6 +258,78 @@ func TestOriginCuesFromTranscriptionUseWordTimingsWithoutTranslation(t *testing.
 	}
 }
 
+// Kapture V3 returned these three timed segments for a 60 s lecture clip.
+func TestOriginCuesFromSegmentTimestampsKeepGenuineSegmentBoundaries(t *testing.T) {
+	segments := []types.Word{
+		{Text: "Biology, genetics, neurology, and psychiatry to understand the normal and pathological functioning of the nervous system. It represents a rather unique position in the curricula of the biomedical sciences in that it addresses an organ of obvious importance, the brain, what organ could be more important.", Start: 0, End: 25.216},
+		{Text: "But neuroscience also addresses more philosophical questions like the physiological basis of mind or emotions and our interactions with the world in which we live. It's been said that neuroscience is one of the last disciplines of the biological sciences. So when we know everything there is to know about the heart and the lungs and the kidneys, we'll still just be scratching the surface in understanding the brain.", Start: 25.216, End: 51.008},
+		{Text: "Now this is not hopefully because people doing brain research don't have any, but rather it's because the brain research doesn't have any research.", Start: 51.008, End: 60},
+	}
+	parts := make([]string, 0, len(segments))
+	for _, segment := range segments {
+		parts = append(parts, segment.Text)
+	}
+	transcription := &types.TranscriptionData{Text: strings.Join(parts, " "), Words: segments, SegmentTimestamps: true}
+
+	cues := originCuesFromTranscription(transcription, 300, 360, 12, types.LanguageNameEnglish)
+	if len(cues) < 8 {
+		t.Fatalf("cue count = %d, want readable cues within each segment: %+v", len(cues), cues)
+	}
+	if cues[0].Start != 300 || cues[len(cues)-1].End != 360 {
+		t.Fatalf("cues span %.3f-%.3f, want 300-360", cues[0].Start, cues[len(cues)-1].End)
+	}
+	boundaries := map[float64]bool{}
+	var texts []string
+	for i, cue := range cues {
+		if len(strings.Fields(cue.Text)) > 12 || cue.End <= cue.Start || (i > 0 && cue.Start < cues[i-1].End) {
+			t.Fatalf("cue %d invalid: %+v", i, cue)
+		}
+		boundaries[cue.Start] = true
+		texts = append(texts, cue.Text)
+	}
+	for _, segment := range segments[1:] {
+		if !boundaries[300+segment.Start] {
+			t.Fatalf("no cue starts at the genuine segment boundary %.3f", 300+segment.Start)
+		}
+	}
+	if strings.Join(strings.Fields(strings.Join(texts, " ")), " ") != strings.Join(strings.Fields(transcription.Text), " ") {
+		t.Fatalf("cue text changed the transcript:\n%s", strings.Join(texts, "\n"))
+	}
+	path := filepath.Join(t.TempDir(), types.SubtitleTaskOriginLanguageSrtFileName)
+	if err := writeOriginSubtitleFile(path, cues); err != nil {
+		t.Fatal(err)
+	}
+	if err := NormalizeSRTFile(path, false); err != nil {
+		t.Fatalf("generated source subtitle is invalid: %v", err)
+	}
+}
+
+func TestPairedTimingAcceptsSegmentTimestamps(t *testing.T) {
+	segments := []types.Word{
+		{Text: "Biology and genetics help us understand the nervous system. It addresses the brain.", Start: 0, End: 25.216},
+		{Text: "But neuroscience also addresses philosophical questions.", Start: 25.216, End: 51.008},
+	}
+	blocks := []*util.SrtBlock{
+		{Index: 1, OriginLanguageSentence: "Biology and genetics help us understand the nervous system.", TargetLanguageSentence: "जीवविज्ञान और आनुवंशिकी तंत्रिका तंत्र को समझने में मदद करते हैं।"},
+		{Index: 2, OriginLanguageSentence: "It addresses the brain.", TargetLanguageSentence: "यह मस्तिष्क को संबोधित करता है।"},
+		{Index: 3, OriginLanguageSentence: "But neuroscience also addresses philosophical questions.", TargetLanguageSentence: "लेकिन तंत्रिका विज्ञान दार्शनिक प्रश्नों को भी संबोधित करता है।"},
+	}
+	timed, _, err := pairedAudioTiming(blocks, segments, types.LanguageNameEnglish, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// pairedAudioTiming formats through float32, so the final edge may land 1 ms early.
+	want := []string{"00:05:00,000 --> ", "", "00:05:25,216 --> 00:05:51,00"}
+	for i, block := range timed {
+		if !strings.HasPrefix(block.Timestamp, want[i]) {
+			t.Fatalf("block %d timestamp = %q, want prefix %q", i+1, block.Timestamp, want[i])
+		}
+	}
+	if !strings.HasSuffix(timed[1].Timestamp, "--> 00:05:25,216") {
+		t.Fatalf("second block must end at the genuine segment edge: %q", timed[1].Timestamp)
+	}
+}
+
 func TestOriginCuesFromTranscriptionAlignsSubwordTokensWithTranscript(t *testing.T) {
 	transcription := &types.TranscriptionData{
 		Text: `"Saying no" isn't social conformity in the 1950s.`,

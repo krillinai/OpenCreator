@@ -57,6 +57,12 @@ export function OfficialServicesSettingsView(props: { state: GatewayAccountState
     { id: 'transcription', label: l('转录模型', 'Transcription model'), icon: Mic },
   ];
   return <div className="official-services-models">
+    <p className="official-services-custom-provider-note">
+      {l(
+        'FonadaLabs Kapture V3 等自定义语音识别服务需要在自定义配置中设置。官方模型目录仅显示 OpenCreator 托管的服务。',
+        'Custom transcription services, including FonadaLabs Kapture V3, are configured in Custom configuration. This official model catalog only lists OpenCreator-managed services.'
+      )}
+    </p>
     {props.state.transport === 'gateway' ? <div className="official-catalog-toolbar">
       <a href={l('https://www.open-creator.ai/models?lang=zh', 'https://www.open-creator.ai/models')} target="_blank" rel="noreferrer">{l('模型目录', 'Model catalog')}</a>
       <button type="button" disabled={refreshing || pendingModality !== null} aria-label={l('刷新模型列表', 'Refresh model list')} title={l('刷新模型列表', 'Refresh model list')} onClick={() => void refreshModels()}>

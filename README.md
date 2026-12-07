@@ -481,6 +481,8 @@ Open **Settings → AI Services** to configure the model, transcription, voice, 
 
 Credentials are saved through the local Runtime's system credential storage and should never be committed to the repository. Some local or system-backed providers, such as Edge TTS, do not require an API Key.
 
+To use Kapture V3 for transcription, see [FonadaLabs transcription setup](./docs/fonadalabs-transcription.md).
+
 ### Account and Subscriptions
 
 The personal center displays your account, confirmed subscription and available

@@ -97,6 +97,12 @@ type FunASRConfig struct {
 	TimeoutMs int    `toml:"timeout_ms"`
 }
 
+type FonadaLabsConfig struct {
+	BaseUrl   string `toml:"base_url"`
+	ApiKey    string `toml:"api_key"`
+	TimeoutMs int    `toml:"timeout_ms"`
+}
+
 type Transcribe struct {
 	Provider              string                 `toml:"provider"`
 	EnableGpuAcceleration bool                   `toml:"enable_gpu_acceleration"`
@@ -107,6 +113,7 @@ type Transcribe struct {
 	Aliyun                AliyunTranscribeConfig `toml:"aliyun"`
 	Volcengine            VolcengineAsrConfig    `toml:"volcengine"`
 	FunASR                FunASRConfig           `toml:"funasr"`
+	FonadaLabs            FonadaLabsConfig       `toml:"fonadalabs"`
 }
 
 type AliyunTtsConfig struct {
@@ -192,7 +199,8 @@ var Conf = Config{
 		Whispercpp: LocalModelConfig{
 			Model: "large-v2",
 		},
-		FunASR: FunASRConfig{BaseUrl: "http://127.0.0.1:8000/v1", Model: "sensevoice", TimeoutMs: 120000},
+		FunASR:     FunASRConfig{BaseUrl: "http://127.0.0.1:8000/v1", Model: "sensevoice", TimeoutMs: 120000},
+		FonadaLabs: FonadaLabsConfig{BaseUrl: "https://api.fonada.ai", TimeoutMs: 120000},
 		Volcengine: VolcengineAsrConfig{
 			ResourceId: "volc.seedasr.auc",
 			BaseUrl:    "https://openspeech.bytedance.com",
@@ -274,6 +282,10 @@ func ValidateTranscriptionConfig() error {
 	case "funasr":
 		if Conf.Transcribe.FunASR.BaseUrl == "" || Conf.Transcribe.FunASR.Model == "" {
 			return errors.New("使用 FunASR 需要配置 Base URL 和模型")
+		}
+	case "fonadalabs":
+		if Conf.Transcribe.FonadaLabs.BaseUrl == "" || Conf.Transcribe.FonadaLabs.ApiKey == "" {
+			return errors.New("FonadaLabs Base URL and API key are required")
 		}
 	case "volcengine":
 		if Conf.Transcribe.Volcengine.AccessToken == "" {

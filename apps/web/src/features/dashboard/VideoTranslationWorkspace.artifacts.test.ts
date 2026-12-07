@@ -12,6 +12,22 @@ import {
 } from './VideoTranslationWorkspace.js';
 
 describe('video translation result artifact selection', () => {
+  it('restores cues from a transcription-only source subtitle snapshot', () => {
+    const source = artifact({ id: 'uploaded-video', kind: 'source_video', version: 1 });
+    const subtitle = artifact({
+      id: 'transcribed-srt', kind: 'source_subtitle', version: 1,
+      metadata: { cues: [{ id: 1, start: '00:00:00,000', end: '00:00:01,000', text: 'Sound wave.' }] }
+    });
+    const saved = { ...snapshot(1, { source_video: [source.id], source_subtitle: [subtitle.id] }, [subtitle.id]),
+      stageId: 'transcription' };
+    const versions = resultVersionsFromArtifacts([source, subtitle], {
+      ...fallbackState(), resultSnapshots: [saved]
+    });
+
+    expect(versions[0]?.subtitleCues).toEqual([{
+      id: 1, start: '00:00:00,000', end: '00:00:01,000', text: 'Sound wave.'
+    }]);
+  });
   it('shows persisted partial and layout results when reopening a version', () => {
     const l = (zh: string) => zh;
     const base = { id: 'translated', kind: 'target_subtitle', version: 1 };

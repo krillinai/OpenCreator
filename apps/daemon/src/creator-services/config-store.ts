@@ -139,7 +139,7 @@ export const creatorServicesConfigSchema = z.object({
   proxy: boundedString(2048),
   llm: llmConfigSchema,
   transcription: z.object({
-    provider: z.enum(['openai', 'faster-whisper', 'whisperkit', 'whisper.cpp', 'aliyun', 'volcengine', 'funasr']),
+    provider: z.enum(['openai', 'faster-whisper', 'whisperkit', 'whisper.cpp', 'aliyun', 'volcengine', 'funasr', 'fonadalabs']),
     enableGpuAcceleration: z.boolean(),
     openai: openAiCompatibleSchema,
     fasterWhisper: z.object({ model: z.enum(['tiny', 'medium', 'large-v2']) }).strict(),
@@ -147,7 +147,8 @@ export const creatorServicesConfigSchema = z.object({
     whisperCpp: z.object({ model: z.enum(['tiny', 'medium', 'large-v2', 'large-v3-turbo']) }).strict(),
     aliyun: aliyunSchema,
     volcengine: volcengineAsrSchema.default(creatorServicesDefaults.transcription.volcengine),
-    funasr: funasrSchema.default(creatorServicesDefaults.transcription.funasr)
+    funasr: funasrSchema.default(creatorServicesDefaults.transcription.funasr),
+    fonadalabs: z.object({ baseUrl: boundedString(2048), apiKey: boundedString(4096), timeoutMs: z.number().int().min(1000).max(3600000) }).strict().default(creatorServicesDefaults.transcription.fonadalabs)
   }).strict(),
   tts: ttsConfigSchema,
   image: z.union([imageConfigSchema, legacyImageConfigSchema]),
@@ -326,6 +327,7 @@ export const creatorCredentialPaths = [
   'transcription.volcengine.appId',
   'transcription.volcengine.accessToken',
   'transcription.funasr.apiKey',
+  'transcription.fonadalabs.apiKey',
   'tts.openai.apiKey',
   'tts.minimax.apiKey',
   'tts.aliyun.apiKey',
@@ -427,6 +429,9 @@ export function presentCreatorServicesConfig(
   redact('transcription.funasr.apiKey', redacted.transcription.funasr.apiKey, () => {
     redacted.transcription.funasr.apiKey = '';
   });
+  redact('transcription.fonadalabs.apiKey', redacted.transcription.fonadalabs.apiKey, () => {
+    redacted.transcription.fonadalabs.apiKey = '';
+  });
   redact('tts.openai.apiKey', redacted.tts.openai.apiKey, () => { redacted.tts.openai.apiKey = ''; });
   redact('tts.minimax.apiKey', redacted.tts.minimax.apiKey, () => { redacted.tts.minimax.apiKey = ''; });
   redact('tts.aliyun.apiKey', redacted.tts.aliyun.apiKey, () => { redacted.tts.aliyun.apiKey = ''; });
@@ -473,6 +478,13 @@ export function retainCreatorServicesCredentials(
       () => merged.transcription.funasr.apiKey,
       value => { merged.transcription.funasr.apiKey = value; },
       current.transcription.funasr.apiKey
+    );
+  }
+  if (merged.transcription.fonadalabs.baseUrl.replace(/\/+$/, '') === current.transcription.fonadalabs.baseUrl.replace(/\/+$/, '')) {
+    retainBlank(
+      () => merged.transcription.fonadalabs.apiKey,
+      value => { merged.transcription.fonadalabs.apiKey = value; },
+      current.transcription.fonadalabs.apiKey
     );
   }
   retainBlank(() => merged.tts.openai.apiKey, value => { merged.tts.openai.apiKey = value; }, current.tts.openai.apiKey);

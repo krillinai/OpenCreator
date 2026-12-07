@@ -1,17 +1,18 @@
 import {
-  localWhisperLanguageCapability, normalizeCreatorLanguage, transcriptionLanguageSupport,
+  fonadaKaptureV3LanguageCapability, localWhisperLanguageCapability, normalizeCreatorLanguage, transcriptionLanguageSupport,
   unknownTranscriptionCapability, whisperLanguageCode, creatorTranscriptionModel,
   type CreatorServicesConfig, type TranscriptionLanguageCapability
 } from '@opencreator/protocol';
-import { gatewayCreatorBinding } from '../../gateway/creator-service-source.js';
+import { gatewayTranscriptionBinding } from '../../gateway/creator-service-source.js';
 
 /** Must match createKrillinConfigToml and the client constructor, including legacy cpp mapping. */
 export function resolveKrillinTranscription(config: CreatorServicesConfig, officialModel?: string) {
   const provider = config.transcription.provider;
-  const gateway = gatewayCreatorBinding(config);
+  const gateway = gatewayTranscriptionBinding(config);
   const model = creatorTranscriptionModel(config, gateway ? officialModel ?? gateway.models.transcription : undefined);
   let capability: TranscriptionLanguageCapability = unknownTranscriptionCapability();
   if (['whisperkit', 'whisper.cpp', 'faster-whisper'].includes(provider)) capability = localWhisperLanguageCapability(model);
+  if (provider === 'fonadalabs') capability = fonadaKaptureV3LanguageCapability();
   // Gateway language coverage is unknown until its model catalog declares it.
   if (gateway) {
     const caps = gateway.catalog?.find(item => item.id === model && item.modality === 'transcription')?.capabilities

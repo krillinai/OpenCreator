@@ -14,7 +14,7 @@ import { spawnCreatorProcess } from '../process-tree.js';
 import { attachFailureDiagnostic, processFailureDiagnostic, sanitizeFailureDiagnostic } from '../../telemetry/diagnostic.js';
 import { createKrillinConfigToml } from './config-bridge.js';
 import { dubbingSegmentCacheDir } from './dubbing-resume.js';
-import { gatewayCreatorBinding } from '../../gateway/creator-service-source.js';
+import { gatewayCreatorBinding, gatewayTranscriptionBinding } from '../../gateway/creator-service-source.js';
 import { isYouTubeSource } from './execution-plan.js';
 import {
   resolveInside,
@@ -173,7 +173,7 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
   } : undefined;
   await writeFile(
     join(configDir, 'config.toml'),
-    createKrillinConfigToml(cliConfig, input.llmOverride, officialBinding?.models.transcription,
+    createKrillinConfigToml(cliConfig, input.llmOverride, gatewayTranscriptionBinding(input.config)?.models.transcription,
       officialTextModel?.name === undefined ? undefined : { id: cliConfig.llm.model, name: officialTextModel.name }, llmFallback),
     { mode: 0o600 }
   );

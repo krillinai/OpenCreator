@@ -465,6 +465,8 @@ type TranscriptionData struct {
 	Language string
 	Text     string
 	Words    []Word
+	// SegmentTimestamps marks Words as provider-timed phrases rather than single words.
+	SegmentTimestamps bool `json:",omitempty"`
 }
 
 type SrtBlock struct {

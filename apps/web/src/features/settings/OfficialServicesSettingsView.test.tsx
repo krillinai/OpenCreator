@@ -40,6 +40,11 @@ it('shows five modalities with unified text and transcription and no paid test c
   expect(f.client.post).not.toHaveBeenCalled();
 });
 
+it('explains that FonadaLabs is configured outside the official model catalog', () => {
+  fixture();
+  expect(screen.getByText('FonadaLabs Kapture V3 等自定义语音识别服务需要在自定义配置中设置。官方模型目录仅显示 OpenCreator 托管的服务。')).toBeVisible();
+});
+
 it('filters unsupported candidates and saves a manual model without inference', async () => {
   const f = fixture();
   await f.user.click(screen.getByRole('combobox', { name: '文本模型' }));

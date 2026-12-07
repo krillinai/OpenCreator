@@ -884,6 +884,26 @@ function TranscriptionSettings(props: SettingsGroupProps & {
       ) : null}
       {provider === 'funasr' ? <button type="button" className="secondary" onClick={() => { setFunasrTest('Testing…'); void props.service?.testTranscriptionConnection?.(props.config.transcription.funasr).then(result => setFunasrTest(`Connected · ${result.models.join(', ') || result.model}`)).catch(error => setFunasrTest(error instanceof Error ? error.message : 'Connection failed')); }}>Test connection</button> : null}
       {funasrTest ? <p className="creator-services-inline-note" role="status">{funasrTest}</p> : null}
+      {provider === 'fonadalabs' ? (
+        <>
+          <TextField
+            id="transcription-fonadalabs-base-url"
+            label={l('Base URL', 'Base URL')}
+            value={props.config.transcription.fonadalabs.baseUrl}
+            placeholder="https://api.fonada.ai"
+            onChange={baseUrl => props.update(config => { config.transcription.fonadalabs.baseUrl = baseUrl; })}
+            wide
+          />
+          <PasswordField
+            id="transcription-fonadalabs-api-key"
+            label="API Key"
+            value={props.config.transcription.fonadalabs.apiKey}
+            configured={props.configuredCredentials.has('transcription.fonadalabs.apiKey')}
+            onChange={apiKey => props.update(config => { config.transcription.fonadalabs.apiKey = apiKey; })}
+          />
+          <ReadonlyModelField label={l('模型', 'Model')} value="Kapture V3" />
+        </>
+      ) : null}
       {provider === 'volcengine' ? (
         <>
           <VolcengineAsrFields
@@ -1836,6 +1856,8 @@ function selectedTranscriptionModel(config: CreatorServicesConfig): string {
       return '';
     case 'funasr':
       return config.transcription.funasr.model;
+    case 'fonadalabs':
+      return 'Kapture V3';
     case 'volcengine':
       return config.transcription.volcengine.resourceId;
   }
@@ -1858,6 +1880,8 @@ function transcriptionProviderLabel(
       return l('阿里云百炼', 'Alibaba Cloud Model Studio');
     case 'funasr':
       return l('FunASR / SenseVoice', 'FunASR / SenseVoice');
+    case 'fonadalabs':
+      return 'FonadaLabs Kapture V3';
     case 'volcengine':
       return l('火山引擎', 'Volcengine');
   }
