@@ -394,8 +394,11 @@ export function createGatewayCreatorSource(input: {
                   if (receipt || typeof stage.progress.resumedFromStageRunId !== 'string') break;
                   stage = input.readStageRun(stage.progress.resumedFromStageRunId);
                 }
+                // Distinct segments in this run can progress while an earlier receipt is being reconciled.
                 if (!receipt && input.ledger.pendingForStage({ jobId: original.jobId, stageId: 'subtitle' })
-                  .some(entry => entry.provider === provider)) throw new GatewayError('request_outcome_unknown', 409);
+                  .some(entry => entry.provider === provider && entry.stageRunId !== original.stageRunId)) {
+                  throw new GatewayError('request_outcome_unknown', 409);
+                }
               }
               const requestKey = receipt?.requestKey ?? headers['Idempotency-Key']!;
               headers['Idempotency-Key'] = requestKey;

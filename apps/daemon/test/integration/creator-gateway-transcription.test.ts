@@ -13,9 +13,10 @@ import { openRuntimeDatabase } from '../../src/storage/database.js';
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
 
-async function fixture(firstStatus: 503 | 202 | 400 | 402 | 'transport_error' = 503, recovery?: {
+async function fixture(firstStatus: 503 | 200 | 202 | 400 | 402 | 'transport_error' = 503, recovery?: {
   lookup?: 'not_found' | 'other_404' | 'unavailable' | 'transport_error';
   resend?: 202 | 'transport_error';
+  waitForOriginalStatus?: Promise<void>;
 }) {
   const root = await mkdtemp(join(tmpdir(), 'oc-gateway-transcription-'));
   const db = openRuntimeDatabase(join(root, 'runtime.sqlite'));
@@ -38,6 +39,10 @@ async function fixture(firstStatus: 503 | 202 | 400 | 402 | 'transport_error' = 
       const id = `ocreq_${createHash('sha256').update(`a:${key}`).digest('hex').slice(0, 48)}`;
       if (postedKeys.length === 1) {
         if (firstStatus === 'transport_error') throw new TypeError('offline POST disconnected');
+        if (firstStatus === 200) {
+          originalState = 'succeeded';
+          return Response.json(transcript, { headers: { 'X-Request-ID': id } });
+        }
         return Response.json(firstStatus === 202 ? { requestId: id, state: 'outcome_unknown' } : { error: { code: firstCode } },
           { status: firstStatus, headers: rejected ? {} : { 'X-Request-ID': id } });
       }
@@ -56,6 +61,7 @@ async function fixture(firstStatus: 503 | 202 | 400 | 402 | 'transport_error' = 
     if (String(url).endsWith('/result')) return Response.json(transcript, { headers: { 'X-Request-ID': originalId() } });
     const id = String(url).split('/').at(-1)!;
     if (id === originalId()) {
+      if (recovery?.waitForOriginalStatus) await recovery.waitForOriginalStatus;
       if (lookup === 'transport_error') throw new TypeError('offline GET disconnected');
       if (lookup === 'other_404') return new Response('Not Found', { status: 404 });
       if (lookup === 'unavailable') return Response.json({ error: { code: 'request_not_found' } }, { status: 503 });
@@ -76,22 +82,54 @@ async function fixture(firstStatus: 503 | 202 | 400 | 402 | 'transport_error' = 
   const server = Fastify();
   await source.register(server);
   cleanup.push(async () => { await source.revoke(); await server.close(); db.close(); await rm(root, { recursive: true, force: true }); });
-  const transcribe = (stageId = stage.id) => source.runForJob(job.id, stageId, async () => {
+  const submitTranscription = async (audio = 'offline-audio') => {
     const config = await source.store.read();
     const form = new FormData();
     form.set('model', 'whisper-1');
     form.set('response_format', 'verbose_json');
-    form.set('file', new Blob(['offline-audio'], { type: 'audio/wav' }), 'segment.wav');
+    form.set('file', new Blob([audio], { type: 'audio/wav' }), 'segment.wav');
     const request = new Request('http://localhost', { method: 'POST', body: form });
     return server.inject({ method: 'POST', url: '/internal/krillin-llm/gateway/v1/audio/transcriptions',
       headers: { Authorization: `Bearer ${config.transcription.openai.apiKey}`, 'Content-Type': request.headers.get('content-type')! },
       payload: Buffer.from(await request.arrayBuffer()) });
-  });
+  };
+  const runTranscriptionStage = <T>(stageId: string, work: () => Promise<T>) => source.runForJob(job.id, stageId, work);
+  const transcribe = (stageId = stage.id) => runTranscriptionStage(stageId, submitTranscription);
   const retryStage = () => repository.createStageRun({ jobId: job.id, stageId: 'subtitle', executor: 'krillin', status: 'running',
     progress: { resumedFromStageRunId: stage.id } });
-  return { repository, job, stage, transcribe, retryStage, postedKeys, fetcher, originalId,
+  return { repository, job, stage, transcribe, runTranscriptionStage, submitTranscription, retryStage, postedKeys, fetcher, originalId,
     setOriginalState: (state: typeof originalState, billing: typeof originalBillingState = 'reconciling') => { originalState = state; originalBillingState = billing; } };
 }
+
+it('transcribes distinct segments in one subtitle run while the first receipt is still being reconciled', async () => {
+  let releaseOriginalStatus!: () => void;
+  const originalStatus = new Promise<void>(resolve => { releaseOriginalStatus = resolve; });
+  const f = await fixture(200, { waitForOriginalStatus: originalStatus });
+
+  await f.runTranscriptionStage(f.stage.id, async () => {
+    try {
+      const first = await f.submitTranscription('first audio segment');
+      expect(first.statusCode).toBe(200);
+      expect(first.json()).toMatchObject({ text: 'Hello' });
+      expect(f.repository.listProviderRequests(f.job.id)).toMatchObject([
+        { remoteTaskId: f.originalId(), status: 'waiting_remote' }
+      ]);
+
+      const second = await f.submitTranscription('second audio segment');
+      expect(second.statusCode).toBe(200);
+      expect(second.json()).toMatchObject({ text: 'Hello' });
+      expect(f.postedKeys).toHaveLength(2);
+      expect(f.postedKeys[0]).not.toBe(f.postedKeys[1]);
+    } finally {
+      releaseOriginalStatus();
+    }
+  });
+
+  expect(f.repository.listProviderRequests(f.job.id)).toMatchObject([
+    { stageRunId: f.stage.id, status: 'succeeded' },
+    { stageRunId: f.stage.id, status: 'succeeded' }
+  ]);
+});
 
 it('resends the same transcription once if the first POST disconnects and the gateway has no request', async () => {
   const f = await fixture('transport_error', { lookup: 'not_found' });
