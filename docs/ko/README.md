@@ -9,7 +9,7 @@
   크리에이터를 위한 오픈소스 AI 워크스페이스 & Skills
 </h1>
 
-<p>시각적 제작 도구, 재사용 가능한 Skills, Agent를 하나의 워크스페이스에 모아 스크립트, 동영상, 이미지, 음성, 아바타, 번역, 편집을 진행합니다.</p>
+<p>시각적 제작 도구, 재사용 가능한 Skills, Agent를 하나의 워크스페이스에 모아 스크립트, 동영상, 이미지, 음성, 번역, 편집을 진행합니다.</p>
 
 <p><strong>OpenCreator의 이전 이름은 KrillinAI였습니다.</strong></p>
 
@@ -35,7 +35,7 @@ OpenCreator는 창작 및 개발 작업을 로컬에서 계속 실행하고자 �
 
 OpenCreator는 서로 연결된 두 가지 작업 방식을 제공합니다.
 
-- **콘텐츠 워크스페이스**: 시각적 도구와 제작 템플릿을 사용해 동영상 번역과 다운로드, 썸네일 및 이미지 생성 등의 작업을 진행할 수 있습니다.
+- **콘텐츠 워크스페이스**: 시각적 도구와 제작 템플릿을 사용해 동영상 번역과 다운로드, 이미지 생성 등의 작업을 진행할 수 있습니다.
 - **Agent 대화**: 자연어로 제작이나 개발 작업을 시작하고 진행하며, 대화를 프로젝트별로 정리할 수 있습니다. Run을 백그라운드에서 계속 실행하면서 승인, 첨부 파일, 파일, Skills, MCP, 일정, 알림, 메모리, 진단을 한곳에서 관리할 수 있습니다.
 
 Web은 유일한 프런트엔드 구현입니다. Desktop은 동일한 Web 빌드를 불러오며 디렉터리 선택, 창 수명 주기, 트레이 동작, 네이티브 알림처럼 운영체제가 필요한 기능만 추가합니다. 동일한 데이터와 콘텐츠 뷰포트에서는 두 플랫폼이 같은 범용 UI와 Runtime 동작을 공유합니다.
@@ -68,9 +68,9 @@ Web은 유일한 프런트엔드 구현입니다. Desktop은 동일한 Web 빌�
 
 ## 제작 도구
 
-현재 릴리스에는 여섯 가지 제작 도구가 포함되어 있습니다. 사용할 수 있는 모델과 서비스는 로컬 Codex 환경 및 AI 서비스 설정에 따라 달라집니다.
+사용할 수 있는 모델과 서비스는 로컬 Codex 환경 및 AI 서비스 설정에 따라 달라집니다.
 
-Dashboard에서 동영상을 번역하거나 다운로드하고, 썸네일 또는 이미지를 생성하고, Text to Speech으로 음성 해설을 만들거나 Seedance로 동영상을 생성할 수 있습니다.
+Dashboard에서 동영상을 번역하거나 다운로드하고, 이미지를 생성하고, Text to Speech으로 음성 해설을 만들거나 Seedance로 동영상을 생성할 수 있습니다.
 
 ![OpenCreator 제작 Dashboard](../images/product/opencreator-dashboard-en.png)
 
@@ -97,16 +97,12 @@ Dashboard에서 동영상을 번역하거나 다운로드하고, 썸네일 또�
 <tbody>
 <tr><td valign="top">동영상 번역</td><td valign="top">✅ 사용 가능</td><td>로컬 또는 공개 동영상을 불러오고 클라우드나 로컬 Whisper 서비스로 음성을 텍스트로 변환합니다. LLM 컨텍스트를 활용해 자막 분할, 정렬, 용어 처리, 번역을 수행하고, 이중 언어 자막, 더빙 또는 사용자 지정 음성 샘플, 자막 스타일, 가로·세로 구성을 설정한 뒤 SRT, 오디오 또는 동영상으로 내보낼 수 있습니다</td></tr>
 <tr><td valign="top">동영상 다운로드</td><td valign="top">✅ 사용 가능</td><td>YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, Reddit의 개별 공개 동영상을 분석하고 사용 가능한 형식을 비교해 동영상 또는 오디오를 다운로드합니다. 일부 플랫폼에는 쿠키가 필요할 수 있습니다. 플랫폼 자막이 있으면 목록을 확인하고 SRT로 다운로드할 수 있습니다. 영어, 그다음 사용 가능한 인터페이스 언어 자막을 우선 표시합니다.</td></tr>
-<tr><td valign="top">썸네일 생성</td><td valign="top">✅ 사용 가능</td><td>주제, 동영상 링크, 선택적 참조 이미지를 조합해 여러 콘텐츠 썸네일 시안을 생성하고 비교할 수 있습니다</td></tr>
 <tr><td valign="top">이미지 생성</td><td valign="top">✅ 사용 가능</td><td>프롬프트와 선택적 참조 이미지로 GPT Image / Seedream / Kling Image / Gemini를 사용해 이미지를 생성하고, 화면 비율과 출력 수를 설정한 뒤 각 이미지를 미리 보고 다운로드할 수 있습니다</td></tr>
-<tr><td valign="top">기사 작성</td><td valign="top">✅ 사용 가능</td><td>주제, 링크, 동영상 또는 자료에서 편집 가능한 주제와 개요 및 기사를 만들고 이미지를 추가해 Markdown, HTML 또는 PDF로 내보냅니다.</td></tr>
 <tr><td valign="top">샤오홍슈 게시물</td><td valign="top">✅ 사용 가능</td><td>주제나 자료에서 대상 독자, 게시물 유형, 길이를 지정해 게시물을 만들고 복사하거나 다운로드합니다.</td></tr>
 <tr><td valign="top">쇼트 동영상 대본</td><td valign="top">✅ 사용 가능</td><td>주제나 자료를 대상, 플랫폼, 길이, 분위기에 맞는 촬영용 장면별 대본으로 만들고 편집하거나 내보냅니다.</td></tr>
 <tr><td valign="top">스틱 피겨 애니메이션</td><td valign="top">✅ 사용 가능</td><td>텍스트나 YouTube 콘텐츠에서 내레이션, 음성, 일관된 캐릭터의 스토리보드, 자막 및 다운로드 가능한 스틱 피겨 애니메이션을 만듭니다.</td></tr>
-<tr><td valign="top">자동 클립</td><td valign="top">개발 중</td><td>긴 동영상을 분석하고 주요 장면을 찾아 선택한 순간을 재사용 가능한 짧은 클립으로 만듭니다</td></tr>
 <tr><td valign="top">Text to Speech</td><td valign="top">✅ 사용 가능</td><td>음성, 속도, 감정 표현을 선택해 스크립트를 음성 해설로 변환합니다</td></tr>
 <tr><td valign="top">동영상 생성</td><td valign="top">✅ 사용 가능</td><td>Seedance / Kling / Veo를 사용해 프롬프트와 참조 이미지로 동영상을 생성하고 각 버전을 미리 보거나 다시 생성하거나 다운로드할 수 있습니다</td></tr>
-<tr><td valign="top">디지털 아바타</td><td valign="top">개발 중</td><td>스크립트, 음성, 아바타 표현을 결합해 말하는 인물 동영상을 제작합니다</td></tr>
 </tbody>
 </table>
 

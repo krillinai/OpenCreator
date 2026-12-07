@@ -37,7 +37,7 @@ OpenCreator is built for individuals and teams who want to keep creative and dev
 
 OpenCreator offers two connected ways to work:
 
-- **Content workspace**: use visual tools and creation templates for video translation and downloading, image and video generation, voiceovers, article and social post writing, short-video scripting, and stick figure animation.
+- **Content workspace**: use visual tools and creation templates for video translation and downloading, image and video generation, voiceovers, social post writing, short-video scripting, and stick figure animation.
 - **Agent conversation**: start and guide creative or development tasks in natural language, organize conversations by project, keep Runs working in the background, and manage approvals, attachments, files, Skills, MCP, schedules, notifications, memory, and diagnostics from one place.
 
 Web is the single frontend implementation. Desktop loads the same Web build and adds only capabilities that require the operating system, such as directory selection, window lifecycle, tray behavior, and native notifications. With the same data and content viewport, both platforms share the same general UI and Runtime behavior.
@@ -70,9 +70,9 @@ Web is the single frontend implementation. Desktop loads the same Web build and 
 
 ## Creator Tools
 
-The current release includes ten creator tools. Available models and services depend on your local Codex environment and AI service settings.
+Available models and services depend on your local Codex environment and AI service settings.
 
-Open the Dashboard to write articles, Xiaohongshu posts, or short-video scripts; create stick figure animations; translate or download videos; generate thumbnails, images, or videos; and create voiceovers with Text to Speech.
+Open the Dashboard to write Xiaohongshu posts or short-video scripts; create stick figure animations; translate or download videos; generate images or videos; and create voiceovers with Text to Speech.
 
 ![OpenCreator Creator Dashboard](./docs/images/product/opencreator-dashboard-en.png)
 
@@ -99,16 +99,12 @@ Open the Dashboard to write articles, Xiaohongshu posts, or short-video scripts;
 <tbody>
 <tr><td valign="top">Video Translation</td><td valign="top">✅ Available</td><td>Import local or public videos; transcribe with cloud or local Whisper services; use LLM context for subtitle segmentation, alignment, terminology, and translation; configure bilingual subtitles, dubbing or a custom voice sample, subtitle styles, landscape or portrait composition, and export SRT, audio, or video</td></tr>
 <tr><td valign="top">Video Downloader</td><td valign="top">✅ Available</td><td>Analyze individual public videos from YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, and Reddit; compare available formats and download video or audio. Some sources may require platform cookies. When platform captions are available, preview the subtitle list and download SRT; English appears first, followed by the interface language when available.</td></tr>
-<tr><td valign="top">Thumbnail Generator</td><td valign="top">✅ Available</td><td>Combine a topic, video link, and optional reference image to generate and compare multiple content-thumbnail variations</td></tr>
 <tr><td valign="top">Image Generation</td><td valign="top">✅ Available</td><td>Generate with GPT Image / Seedream / Kling Image / Gemini from a prompt and optional reference image, configure the aspect ratio and output count, then preview and download individual images</td></tr>
-<tr><td valign="top">Article Writer</td><td valign="top">✅ Available</td><td>Turn a topic, links, videos, or source documents into editable topic options, an outline, and a complete article; add generated images and export Markdown, HTML, or PDF</td></tr>
 <tr><td valign="top">Xiaohongshu Posts</td><td valign="top">✅ Available</td><td>Generate a complete Xiaohongshu post from a topic or source material, with controls for the target audience, post type, and length, then copy or download the result</td></tr>
 <tr><td valign="top">Short Video Script</td><td valign="top">✅ Available</td><td>Create a shoot-ready segmented script from a topic or source material, tailored to the audience, platform, duration, and tone, then edit, copy, or download it</td></tr>
 <tr><td valign="top">Stick Figure Animation</td><td valign="top">✅ Available</td><td>Turn text or YouTube content into narration, voice, consistent-character storyboard visuals, subtitles, and a downloadable stick figure animation</td></tr>
-<tr><td valign="top">Auto Clips</td><td valign="top">In development</td><td>Analyze long videos, identify highlights, and turn selected moments into reusable short clips</td></tr>
 <tr><td valign="top">Text to Speech</td><td valign="top">✅ Available</td><td>Turn scripts into voiceovers with selectable voices, pacing, and emotion controls</td></tr>
 <tr><td valign="top">Video Generation</td><td valign="top">✅ Available</td><td>Generate videos with Seedance / Kling / Veo from prompts and reference images, then preview, regenerate, and download each version</td></tr>
-<tr><td valign="top">Digital Avatar</td><td valign="top">In development</td><td>Combine scripts, voice, and avatar presentation to produce talking-head videos</td></tr>
 </tbody>
 </table>
 
@@ -145,8 +141,6 @@ OpenCreator supports local Codex Skills defined by `SKILL.md`, so you can add yo
 ## Conversation and workspace, moving together
 
 Describe tasks naturally, then step into visual tools whenever you need precise control.
-
-![OpenCreator conversation and visual workspace working together](./docs/images/examples/opencreator-auto-clips-en.png)
 
 ### Fine-grained workspace controls
 
