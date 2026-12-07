@@ -24,13 +24,6 @@ export const creatorProjectTypes: readonly CreatorProjectType[] = [
     englishDescription: 'Supports YouTube, Bilibili, and more'
   },
   {
-    workspace: 'stickman-video',
-    title: '火柴人动画',
-    englishTitle: 'Stick Figure Animation',
-    description: '角色、分镜与完整动画',
-    englishDescription: 'Characters, storyboards, and animation'
-  },
-  {
     workspace: 'auto-clips',
     title: '视频切片',
     englishTitle: 'Video Clips',

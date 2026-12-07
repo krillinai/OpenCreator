@@ -62,6 +62,7 @@ export function parseRoute(hash: string): AppRoute {
     const jobId = params.get('jobId');
     const returnTo = params.get('returnTo');
     if (tool === null || !isCreatorWorkspace(tool)) return { view: 'workbench' };
+    if (tool === 'stickman-video' && !jobId?.trim()) return { view: 'workbench' };
     return {
       view: 'workbench',
       tool,

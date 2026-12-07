@@ -1913,11 +1913,11 @@ describe('DashboardPage', () => {
     }
   });
 
-  it('hides the All tab and keeps every module available through categories', () => {
+  it('hides the All tab and keeps visible modules available through categories', () => {
     const { container } = render(<DashboardPage onSelectPrompt={vi.fn()} />);
     const titles: string[] = [];
     for (const [category, expected] of [
-      ['视频创作', ['视频生成', '火柴人动画']],
+      ['视频创作', ['视频生成']],
       ['视频编辑', ['视频下载', '视频翻译', '视频切片']],
       ['图像创作', ['图像生成', '封面生成']],
       ['文案创作', ['短视频脚本']],
@@ -1929,7 +1929,7 @@ describe('DashboardPage', () => {
       titles.push(...current);
     }
     expect([...titles].sort()).toEqual([
-      '视频下载', '视频翻译', '视频生成', '图像生成', '火柴人动画',
+      '视频下载', '视频翻译', '视频生成', '图像生成',
       '视频切片', '封面生成', '短视频脚本', '文本转语音', '视频转录'
     ].sort());
     expect(screen.queryByRole('tab', { name: '全部' })).not.toBeInTheDocument();
@@ -2317,23 +2317,36 @@ describe('DashboardPage', () => {
     }
   });
 
-  it('opens the runtime-backed stickman workspace from the dashboard', async () => {
+  it('keeps the stickman workspace available for a saved job', async () => {
     const creatorService = createInMemoryCreatorService();
+    const { job } = await creatorService.createJob({
+      projectId: 'project_1', templateId: 'stickman-video', templateVersion: 2
+    });
+    const createJob = vi.spyOn(creatorService, 'createJob');
     render(
       <DashboardPage
         onSelectPrompt={vi.fn()}
         creatorService={creatorService}
+        workspace="stickman-video"
+        jobId={job.id}
       />
     );
 
-    fireEvent.click(screen.getByRole('tab', { name: '视频创作' }));
-    fireEvent.click(screen.getByRole('button', { name: /^火柴人动画/ }));
-    expect(screen.getByRole('heading', { name: '火柴人动画' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '火柴人动画' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: '火柴人视频制作步骤' })).toBeInTheDocument();
     const characterPresets = screen.getByRole('radiogroup', { name: '角色预设' });
     expect(await within(characterPresets).findByRole('radio', { name: '默认角色' }))
       .toHaveAttribute('aria-checked', 'true');
     expect(creatorService.listVisualAssets).toHaveBeenCalledWith('stickman-video');
+    expect(createJob).not.toHaveBeenCalled();
+  });
+
+  it('hides stick figure animation from the English video creation category', () => {
+    render(<LanguageProvider initialPreference="en-US"><DashboardPage onSelectPrompt={vi.fn()} /></LanguageProvider>);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Video Creation' }));
+    expect(screen.getByText('Video Generation', { selector: '.dashboard-app-title strong' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Stick Figure Animation/ })).not.toBeInTheDocument();
   });
 
   it('previews an Auto Clips video from a link or local upload', async () => {

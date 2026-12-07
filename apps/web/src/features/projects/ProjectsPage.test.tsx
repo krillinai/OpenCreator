@@ -286,6 +286,8 @@ describe('ProjectsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '打开项目 youtube.com · launch-talk' }));
     expect(onOpenJob).toHaveBeenCalledWith(expect.objectContaining({ id: 'job_translation' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开项目 如何建立内容创作流程' }));
+    expect(onOpenJob).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'job_stickman' }));
   });
 
   it('confirms before deleting the exact creator project', async () => {

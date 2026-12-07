@@ -166,9 +166,7 @@ describe('OpenCreatorSidebar', () => {
     await user.click(screen.getByRole('menuitem', { name: '图生视频' }));
     expect(onOpenWorkspace).toHaveBeenCalledWith('video-generation', undefined);
     await user.hover(video);
-    await user.click(screen.getByRole('menuitem', { name: '火柴人动画' }));
-    expect(onOpenWorkspace).toHaveBeenCalledWith('stickman-video', undefined);
-    await user.hover(video);
+    expect(screen.queryByRole('menuitem', { name: '火柴人动画' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('menuitem', { name: '视频切片' }));
     expect(onOpenWorkspace).toHaveBeenCalledWith('auto-clips', 'clips');
 
@@ -202,13 +200,13 @@ describe('OpenCreatorSidebar', () => {
     expect(video).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('keeps additional creator workspaces highlighted after another generation mode', async () => {
+  it('does not expose a new stickman action when viewing an existing task in English', async () => {
     const user = userEvent.setup();
-    renderSidebar({ activeWorkspace: 'stickman-video', activeGenerationMode: 'translation' });
+    renderSidebar({ activeWorkspace: 'stickman-video' }, 'en-US');
 
-    await user.hover(screen.getByRole('button', { name: '视频' }));
-    expect(screen.getByRole('button', { name: '视频' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('menuitem', { name: '火柴人动画' })).toHaveAttribute('aria-current', 'page');
+    await user.hover(screen.getByRole('button', { name: 'Video' }));
+    expect(screen.getByRole('menuitem', { name: 'Text to Video' })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: 'Stickman Animation' })).not.toBeInTheDocument();
   });
 
   it('highlights only the first child when multiple entries open the same workspace', async () => {
