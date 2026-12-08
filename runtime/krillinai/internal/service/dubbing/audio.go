@@ -105,6 +105,21 @@ func AssembleAudio(plan []PlanItem, segmentsDir, outputAudio string, run Command
 	return assembleAudioWithBounds(plan, segmentsDir, outputAudio, run, util.GetSpeechBounds)
 }
 
+func fitAudioSegment(raw, fitted, filter string, duration float64, run CommandRunner, bounds SpeechBoundsProbe) error {
+	if bounds != nil {
+		start, end, err := bounds(raw)
+		if err != nil {
+			return fmt.Errorf("detect speech bounds: %w", err)
+		}
+		filter = fmt.Sprintf("atrim=start=%.6f:end=%.6f,asetpts=PTS-STARTPTS,%s", start, end, filter)
+	}
+	filter = fmt.Sprintf("%s,atrim=duration=%.6f,asetpts=PTS-STARTPTS", filter, duration)
+	return run([]string{
+		"-y", "-i", raw, "-filter:a", filter, "-t", fmt.Sprintf("%.6f", duration),
+		"-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", fitted,
+	})
+}
+
 func assembleAudioWithBounds(plan []PlanItem, segmentsDir, outputAudio string, run CommandRunner, bounds SpeechBoundsProbe) error {
 	if run == nil {
 		run = defaultFFmpegRunner
@@ -129,26 +144,11 @@ func assembleAudioWithBounds(plan []PlanItem, segmentsDir, outputAudio string, r
 		}
 
 		fitted := fittedSegmentPath(segmentsDir, item.Index)
-		filter := filters[i]
-		if bounds != nil && item.ActualDuration > 0 {
-			start, end, err := bounds(raw)
-			if err != nil {
-				return fmt.Errorf("detect speech bounds for segment %d: %w", item.Index, err)
-			}
-			filter = fmt.Sprintf("atrim=start=%.6f:end=%.6f,asetpts=PTS-STARTPTS,%s", start, end, filter)
+		speechBounds := bounds
+		if item.ActualDuration <= 0 {
+			speechBounds = nil
 		}
-		targetDuration := item.NewEnd - item.NewStart
-		filter = fmt.Sprintf("%s,atrim=duration=%.6f,asetpts=PTS-STARTPTS", filter, targetDuration)
-		if err := run([]string{
-			"-y",
-			"-i", raw,
-			"-filter:a", filter,
-			"-t", fmt.Sprintf("%.6f", targetDuration),
-			"-ar", "44100",
-			"-ac", "1",
-			"-c:a", "pcm_s16le",
-			fitted,
-		}); err != nil {
+		if err := fitAudioSegment(raw, fitted, filters[i], item.NewEnd-item.NewStart, run, speechBounds); err != nil {
 			return fmt.Errorf("fit segment %d: %w", item.Index, err)
 		}
 

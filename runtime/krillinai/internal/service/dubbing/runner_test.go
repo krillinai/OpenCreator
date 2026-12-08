@@ -2,6 +2,7 @@ package dubbing
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -344,6 +345,7 @@ func TestRunnerRequiresInputVideoForMux(t *testing.T) {
 }
 
 func TestRunnerRewritesOnlyMeasuredOverflowAndKeepsSubtitleWindow(t *testing.T) {
+	t.Setenv("OPENCREATOR_DUBBING_FIRST_PASS", "1")
 	dir := t.TempDir()
 	input := filepath.Join(dir, "target.srt")
 	if err := os.WriteFile(input, []byte("1\n00:00:00,000 --> 00:00:01,000\n一\n\n"), 0644); err != nil {
@@ -373,6 +375,21 @@ func TestRunnerRewritesOnlyMeasuredOverflowAndKeepsSubtitleWindow(t *testing.T) 
 	}
 	if len(result.Plan) != 1 || result.Plan[0].RewriteAttempts != 1 || result.Plan[0].SpeedFactor != 1 {
 		t.Fatalf("plan = %+v, want one rewrite and natural speed", result.Plan)
+	}
+	firstPass := filepath.Join(dir, DubbingDirName, "first_pass")
+	snapshot, err := os.ReadFile(filepath.Join(firstPass, "plan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var initial []PlanItem
+	if err := json.Unmarshal(snapshot, &initial); err != nil {
+		t.Fatal(err)
+	}
+	if len(initial) != 1 || initial[0].SpokenText != "一" || initial[0].ActualDuration != 1.8 {
+		t.Fatalf("first-pass plan = %+v, want the measured original before rewrite", initial)
+	}
+	if info, err := os.Stat(filepath.Join(firstPass, "1.wav")); err != nil || info.Size() == 0 {
+		t.Fatalf("first-pass audio is missing or empty: %v", err)
 	}
 	data, err := os.ReadFile(input)
 	if err != nil {

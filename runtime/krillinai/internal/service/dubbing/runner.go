@@ -9,6 +9,7 @@ import (
 	"krillin-ai/pkg/util"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -23,8 +24,9 @@ type Result struct {
 }
 
 type Runner struct {
-	deps  Dependencies
-	cache segmentCache
+	deps      Dependencies
+	cache     segmentCache
+	workbench *WorkbenchOptions
 }
 
 const defaultRewriteConcurrency = 3
@@ -117,6 +119,16 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 	if len(cues) == 0 {
 		return Result{}, errors.New("input srt has no cues")
 	}
+	r.workbench, err = ReadWorkbenchOptions(r.deps.Workdir)
+	if err != nil {
+		return Result{}, err
+	}
+	if r.workbench != nil {
+		if err := setWorkbenchWindows(cues, r.workbench.Duration); err != nil {
+			return Result{}, err
+		}
+		r.deps.Config.MaxTimingOverrunRatio = r.workbench.SpeedLimit - 1
+	}
 
 	dubbingDir := filepath.Join(r.deps.Workdir, DubbingDirName)
 	segmentsDir := filepath.Join(dubbingDir, "segments")
@@ -142,7 +154,16 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 		}
 	}
 	r.reportPhase("generating_voice")
-	estimator, preflight, err := r.synthesizeInitialPlan(ctx, plan, planner.estimator, optimizer, segmentsDir)
+	estimator := planner.estimator
+	var preflight *PreflightReport
+	if r.workbench != nil || os.Getenv("OPENCREATOR_DUBBING_FIRST_PASS") == "1" {
+		plan, err = generateRawSegmentsWithProgress(ctx, r.deps.TTS, plan, r.deps.Voice, segmentsDir, r.deps.FFmpeg, r.deps.Duration, r.deps.ReportProgress, r.cache)
+		if err == nil {
+			err = preserveFirstPass(dubbingDir, segmentsDir, plan)
+		}
+	} else {
+		estimator, preflight, err = r.synthesizeInitialPlan(ctx, plan, estimator, optimizer, segmentsDir)
+	}
 	if err != nil {
 		return Result{}, err
 	}
@@ -192,7 +213,12 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 		return Result{}, err
 	}
 	r.reportPhase("assembling_voice")
-	if err := assembleAudioWithBounds(fitted, segmentsDir, r.deps.OutputAudio, r.deps.FFmpeg, r.deps.SpeechBounds); err != nil {
+	if r.workbench != nil {
+		err = r.assembleWorkbench(fitted, segmentsDir, *r.workbench)
+	} else {
+		err = assembleAudioWithBounds(fitted, segmentsDir, r.deps.OutputAudio, r.deps.FFmpeg, r.deps.SpeechBounds)
+	}
+	if err != nil {
 		return Result{}, err
 	}
 	if err := ensureNonEmptyFile(r.deps.OutputAudio, "output audio"); err != nil {
@@ -222,6 +248,20 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 		Audio:  r.deps.OutputAudio,
 		Video:  r.deps.OutputVideo,
 	}, nil
+}
+
+func preserveFirstPass(dubbingDir, segmentsDir string, plan []PlanItem) error {
+	directory := filepath.Join(dubbingDir, "first_pass")
+	if err := os.MkdirAll(directory, 0755); err != nil {
+		return err
+	}
+	for _, item := range plan {
+		name := fmt.Sprintf("%d.wav", item.Index)
+		if err := util.CopyFile(filepath.Join(segmentsDir, "raw", name), filepath.Join(directory, name)); err != nil {
+			return fmt.Errorf("keep first-pass audio %d: %w", item.Index, err)
+		}
+	}
+	return writeJSON(filepath.Join(directory, "plan.json"), plan)
 }
 
 func (r *Runner) rewriteOverlongSegments(ctx context.Context, plan []PlanItem, estimator DurationEstimator, optimizer TextOptimizer, segmentsDir string, progress ...func(int)) ([]PlanItem, error) {
@@ -329,9 +369,16 @@ func (r *Runner) rewriteOverlongSegments(ctx context.Context, plan []PlanItem, e
 		}
 
 		changed := make([]int, 0, len(pending))
+		candidates := plan
+		candidateDir := segmentsDir
+		if r.workbench != nil {
+			candidates = slices.Clone(plan)
+			candidateDir = filepath.Join(segmentsDir, "rewrite_candidates")
+		}
 		for _, index := range pending {
-			item := &plan[index]
-			item.RewriteAttempts++
+			plan[index].RewriteAttempts++
+			item := &candidates[index]
+			item.RewriteAttempts = plan[index].RewriteAttempts
 			result := collected[index]
 			if result.err != nil {
 				continue
@@ -354,13 +401,24 @@ func (r *Runner) rewriteOverlongSegments(ctx context.Context, plan []PlanItem, e
 		if len(changed) == 0 {
 			continue
 		}
-		if err := generateRawSegmentIndexes(ctx, r.deps.TTS, plan, changed, r.deps.Voice, segmentsDir, r.deps.FFmpeg, r.deps.Duration, r.cache, func(index int) {
-			item := plan[index]
-			if withinTolerance(item) {
-				markProgress(item.Index)
-			}
-		}); err != nil {
+		if err := generateRawSegmentIndexes(ctx, r.deps.TTS, candidates, changed, r.deps.Voice, candidateDir, r.deps.FFmpeg, r.deps.Duration, r.cache, nil); err != nil {
 			return nil, err
+		}
+		for _, index := range changed {
+			if r.workbench != nil {
+				candidate := candidates[index]
+				if candidate.ActualDuration >= plan[index].ActualDuration {
+					continue
+				}
+				name := fmt.Sprintf("%d.wav", candidate.Index)
+				if err := os.Rename(filepath.Join(candidateDir, "raw", name), filepath.Join(segmentsDir, "raw", name)); err != nil {
+					return nil, err
+				}
+				plan[index] = candidate
+			}
+			if withinTolerance(plan[index]) {
+				markProgress(plan[index].Index)
+			}
 		}
 	}
 }
