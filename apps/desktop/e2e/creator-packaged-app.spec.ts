@@ -178,6 +178,54 @@ test('Remotion 组件不随 App 内嵌，首次渲染按需下载后自动继续
 
 function rootDirForFixture(): string { return resolve(desktopDir, '../..'); }
 
+test('@package-smoke 视频翻译草稿在退出 App 后保留本地视频', async ({}, testInfo) => {
+  const fixture = await launchCreatorDesktop();
+  let app = fixture.app;
+  try {
+    await waitForWorkspace(app.page);
+    const fileName = 'translation-draft.mp4';
+    const videoPath = join(fixture.root, fileName);
+    const ffmpeg = join(packagedRuntimeRoot(), 'bin', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+    execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=160x120:d=1',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', videoPath], { windowsHide: true });
+    await app.page.evaluate(() => { window.location.hash = '#/workbench?tool=video-translation'; });
+    const upload = app.page.waitForResponse(response =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/source-video'));
+    await app.page.getByLabel(/上传视频、音频或 SRT 字幕|Upload video, audio, or SRT subtitles/).setInputFiles(videoPath);
+    const response = await upload;
+    expect(response.status(), await response.text()).toBe(201);
+    const { job, artifact } = await response.json();
+    expect(job).toMatchObject({ status: 'draft', stages: [], state: { sourceType: 'file', sourceArtifactId: artifact.id } });
+    expect(artifact).toMatchObject({ kind: 'source_video', status: 'completed' });
+    expect(statSync(artifact.path).size).toBe(statSync(videoPath).size);
+
+    await closePackagedApp(app);
+    app = await relaunchPackagedApp(app, 45_000);
+    await waitForWorkspace(app.page);
+    await app.page.getByRole('button', { name: /^(生成历史|Generation History)$/ }).click();
+    await app.page.getByRole('link', { name: /^(待配置|Pending setup) translation-draft\.mp4$/ }).click();
+    const preview = app.page.getByRole('img', { name: /^(本地视频预览|Local video preview)$/ });
+    await expect(preview).toBeVisible();
+    await expect.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+    const pixel = await preview.evaluate((image: HTMLImageElement) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data];
+    });
+    expect(pixel[0]).toBeGreaterThan(200);
+    expect(pixel[1]).toBeLessThan(40);
+    expect(pixel[2]).toBeLessThan(40);
+    await preview.screenshot({ path: testInfo.outputPath('restored-draft-thumbnail.png') });
+    const reopened = await runtimeRequest(app.page, 'GET', `/creator/jobs/${job.id}`);
+    expect(reopened.body).toMatchObject({ job: { status: 'draft', stages: [], state: { sourceArtifactId: artifact.id } } });
+  } finally {
+    await closePackagedApp(app).catch(() => undefined);
+    rmSync(fixture.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 test('打包 App 的视频翻译支持多语言检索、保存和内置字体', async () => {
   const fixture = await launchCreatorDesktop({ width: 1180, height: 850 });
   let currentApp = fixture.app;

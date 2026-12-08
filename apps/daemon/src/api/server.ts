@@ -40,7 +40,7 @@ import { createCodexCreatorAdapter } from '../creator/agent/codex-adapter.js';
 import { createCreatorStageRunner } from '../creator/stage-runner.js';
 import { publishCreatorArtifacts } from '../creator/artifact-publisher.js';
 import { createCreatorStageScheduler } from '../creator/stage-scheduler.js';
-import { createCreatorCommandDispatcher } from '../creator/command-dispatcher.js';
+import { CreatorCommandError, createCreatorCommandDispatcher } from '../creator/command-dispatcher.js';
 import type { CreatorExecutor, CreatorExecutorInput } from '../creator/executor.js';
 import { creatorResultSnapshotForVersion } from '../creator/result-snapshots.js';
 import { createKrillinExecutor } from '../creator/krillin/adapter.js';
@@ -117,6 +117,7 @@ import {
   type CoverWorkflow
 } from '../creator/templates/cover-actions.js';
 import {
+  canSwitchVideoTranslationBinding,
   createVideoTranslationWorkflow,
   type VideoTranslationWorkflow
 } from '../creator/templates/video-translation-actions.js';
@@ -1750,6 +1751,39 @@ export async function buildServer(input: BuildServerInput) {
     agentService: creatorAgentService,
     coverWorkflow,
     videoTranslationWorkflow,
+    prepareOfficialTranslationStart(job, confirmedAccountId) {
+      const source = gatewayCreatorSource!;
+      const proposed = source.translationStartBinding(confirmedAccountId);
+      const original = creatorRepository.getServiceBinding(job.id);
+      if ((original.source === 'gateway' && original.accountId !== proposed.accountId)
+        || (original.source === 'manual' && !canSwitchVideoTranslationBinding(job))) {
+        throw new GatewayError('task_source_mismatch', 409);
+      }
+      return {
+        validate: check => original.source === 'manual'
+          ? source.withTranslationPreflightBinding(job.id, proposed, check) : check(),
+        commit(current) {
+          let latest: typeof proposed;
+          const serviceChanged = () => new CreatorCommandError('task_source_mismatch', 'The official account or service changed before translation started');
+          try {
+            latest = source.translationStartBinding(confirmedAccountId);
+          } catch (error) {
+            if (error instanceof GatewayError) throw serviceChanged();
+            throw error;
+          }
+          if (latest.bindingVersion !== proposed.bindingVersion || latest.supplier !== proposed.supplier) {
+            throw serviceChanged();
+          }
+          if (current.stages.some(stage => stage.stageId === 'subtitle' && ['queued', 'running'].includes(stage.status))) {
+            throw new CreatorCommandError('creator_stage_already_running', 'Subtitle translation is already in progress');
+          }
+          if (original.source === 'manual' && (!canSwitchVideoTranslationBinding(current)
+            || !creatorRepository.bindManualJobToGateway(job.id, proposed))) {
+            throw serviceChanged();
+          }
+        }
+      };
+    },
     stickmanVideoWorkflow,
     stickmanVisualAssets,
     projectCoverService: creatorProjectCoverService,

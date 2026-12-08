@@ -725,6 +725,10 @@
   width: 100%;
 }
 
+.creator-tool-embedded .dashboard-translation-file-preview > .dashboard-translation-source-thumbnail {
+  object-fit: contain;
+}
+
 .creator-tool-embedded .dashboard-translation-link-preview > span {
   height: 100%;
   min-height: 0;
