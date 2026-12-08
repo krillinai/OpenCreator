@@ -8,19 +8,23 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import Database from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
-import { createDefaultCreatorServicesConfig } from '@opencreator/protocol';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createDefaultCreatorServicesConfig, type CreatorJob, type GatewayAccountState } from '@opencreator/protocol';
 import { buildServer } from '../../src/api/server.js';
 import type { AgentRuntimeAdapter } from '../../src/creator/agent/runtime-adapter.js';
 import type { CreatorExecutor } from '../../src/creator/executor.js';
+import { createCreatorRepository } from '../../src/creator/repository.js';
+import * as gatewayAccounts from '../../src/gateway/account-service.js';
 import { createGatewayConfigStore } from '../../src/gateway/config-store.js';
 
 let server: FastifyInstance | undefined;
 let tempDir = '';
-type TestResponse = { statusCode: number; json(): any };
+type TestResponse = { statusCode: number; body: string; json(): any };
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await server?.close();
   server = undefined;
   if (tempDir) rmSync(tempDir, {
@@ -808,6 +812,125 @@ describe('creator api', () => {
       error: { preflight: { canStart: false } }
     });
     expect((await request('GET', `/creator/jobs/${job.id}`)).json().job.stages).toEqual([]);
+  });
+
+  it.each([
+    'fresh draft', 'previously blocked before execution', 'official services loading', 'failed model preflight', 'failed stage submission',
+    'account changed during preflight', 'already executed', 'unconfirmed provider request', 'bound to another official account'
+  ] as const)('starts an uploaded translation with official services only when safe (%s)', async scenario => {
+    const source = Buffer.from('uploaded-video');
+    const defaults = { text: 'vendor/text', transcription: 'vendor/asr' };
+    const official: GatewayAccountState = {
+      source: 'gateway', transport: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'account-a', email: 'a@example.test', verified: true }, bindingVersion: 'a:1',
+      models: [
+        { id: defaults.text, modality: 'text', capabilities: ['chat', 'responses'] },
+        { id: defaults.transcription, modality: 'transcription', capabilities: ['subtitle_timestamps'] }
+      ],
+      selectedModels: defaults, activationError: null
+    };
+    let state: GatewayAccountState = {
+      source: 'manual', authState: 'signed_out', activationState: 'inactive',
+      account: null, bindingVersion: null, models: [], activationError: null
+    };
+    const otherAccount = { ...official, account: { id: 'account-b', email: 'b@example.test', verified: true }, bindingVersion: 'b:1' };
+    const createAccount = gatewayAccounts.createGatewayAccountService;
+    vi.spyOn(gatewayAccounts, 'createGatewayAccountService').mockImplementationOnce(options => ({
+      ...createAccount(options),
+      peekState: () => state,
+      modelCredentials: async () => ({
+        accountId: official.account!.id, bindingVersion: official.bindingVersion!, keyVersion: '1',
+        modelKey: 'test-model-key', baseUrl: 'https://example.test/v1', transport: 'gateway',
+        defaults, models: official.models
+      }),
+      validateModel: async (modality, id) => {
+        if (scenario === 'failed model preflight') throw new Error('Model validation unavailable');
+        if (scenario === 'account changed during preflight') state = otherAccount;
+        return official.models.find(model => model.modality === modality && model.id === id)!;
+      }
+    }));
+    const run = vi.fn<CreatorExecutor['run']>(async stage => {
+      expect(readFileSync(stage.inputArtifacts.find(artifact => artifact.kind === 'source_video')!.path!)).toEqual(source);
+      const path = join(stage.workdir, 'translated.srt');
+      writeFileSync(path, '1\n00:00:02,000 --> 00:00:04,000\nHello\n');
+      return { outputs: [{ kind: 'target_subtitle', status: 'completed', path }] };
+    });
+    await setupServer({
+      creatorSourceMediaProbe: async () => ({ duration: 10, hasVideo: true, hasAudio: true }),
+      creatorExecutors: [{ id: 'krillinai', run }]
+    });
+    await server!.listen({ host: '127.0.0.1', port: 0 });
+    if (scenario === 'bound to another official account') state = official;
+    const created = await request('POST', '/creator/jobs', {
+      projectId: 'project_upload_then_login', templateId: 'video-translation',
+      state: { sourceType: 'file', sourceLanguage: 'zh_cn', targetLanguage: 'en', dubbing: false, composeVideo: false }
+    });
+    expect(created.statusCode).toBe(201);
+    const id = created.json().job.id;
+    const uploaded = await server!.inject({
+      method: 'POST', url: `/creator/jobs/${id}/source-video?expectedRevision=0&fileName=sample.mp4&mime=video%2Fmp4`,
+      headers: { authorization: 'Bearer secret', 'content-type': 'application/vnd.opencreator.creator-source' },
+      payload: source
+    });
+    expect(uploaded.statusCode).toBe(201);
+    const db = new Database(join(tempDir, 'app.sqlite'));
+    const repository = createCreatorRepository(db);
+    try {
+      const before = repository.getServiceBinding(id);
+      const existingStage = scenario === 'previously blocked before execution' || scenario === 'unconfirmed provider request'
+        || scenario === 'already executed';
+      if (existingStage) {
+        const prior = repository.createStageRun({ jobId: id, stageId: 'subtitle', executor: 'krillinai',
+          status: scenario === 'already executed' ? 'running' : 'queued' });
+        repository.updateStageRun({ id: prior.id, status: 'failed', errorCode: 'task_source_mismatch' });
+        if (scenario === 'unconfirmed provider request') {
+          repository.createProviderRequest({ jobId: id, stageRunId: prior.id, provider: 'test-provider',
+            requestKey: 'prior', requestHash: 'prior', billingSideEffect: true, status: 'unknown_remote_acceptance' });
+        }
+      }
+      state = official;
+      const url = `/creator/jobs/${id}/actions`;
+      const action = { action: 'run-stage', expectedRevision: uploaded.json().job.revision,
+        input: { stageId: 'subtitle', workflow: true } };
+      if (scenario === 'fresh draft') {
+        const withoutConsent = await request('POST', url, action);
+        expect(withoutConsent.statusCode).toBe(409);
+        expect(withoutConsent.body).toContain('task_source_mismatch');
+        expect(repository.getServiceBinding(id)).toEqual({ source: 'manual' });
+      }
+      if (scenario === 'official services loading') state = { ...official, activationState: 'loading', bindingVersion: null };
+      if (scenario === 'bound to another official account') state = otherAccount;
+      const confirmed = { ...action, idempotencyKey: 'official-start', input: { ...action.input, officialAccountId: state.account!.id,
+        ...(scenario === 'failed stage submission' ? { targetResultVersion: 999 } : {}) } };
+      if (scenario !== 'fresh draft' && scenario !== 'previously blocked before execution') {
+        const rejected = await request('POST', url, confirmed);
+        expect(rejected.statusCode, rejected.body).toBe(scenario === 'official services loading' ? 503
+          : scenario === 'failed model preflight' || scenario === 'failed stage submission' ? 400 : 409);
+        expect(rejected.body).toContain(scenario === 'official services loading' ? 'GATEWAY_SERVICES_NOT_READY'
+          : scenario === 'failed model preflight' ? 'official-model-catalog'
+          : scenario === 'failed stage submission' ? 'creator_result_version_not_found' : 'task_source_mismatch');
+        expect(repository.getServiceBinding(id)).toEqual(before);
+        expect(repository.listStageRuns(id)).toHaveLength(existingStage ? 1 : 0);
+        expect(run).not.toHaveBeenCalled();
+        return;
+      }
+      const [started, replayed] = await Promise.all([request('POST', url, confirmed), request('POST', url, confirmed)]);
+      expect(started.statusCode, started.body).toBe(200);
+      expect(started.json().job.id).toBe(id);
+      expect(replayed.statusCode, replayed.body).toBe(200);
+      expect(replayed.json().commandReceipt.stageRunId).toBe(started.json().commandReceipt.stageRunId);
+      const staleStart = await request('POST', url, { ...confirmed, idempotencyKey: 'another-click' });
+      expect(staleStart.statusCode, staleStart.body).toBe(409);
+      expect(staleStart.json().error.code).toBe('creator_revision_conflict');
+      const completed: CreatorJob = await waitForCreatorJob(id, candidate => candidate.status === 'completed');
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(completed.stages).toHaveLength(existingStage ? 2 : 1);
+      expect(completed.state).toMatchObject({ targetLanguage: 'en', sourceArtifactId: uploaded.json().artifact.id });
+      expect(completed.artifacts.some(artifact => artifact.id === uploaded.json().artifact.id)).toBe(true);
+      expect(repository.getServiceBinding(id)).toMatchObject({ source: 'gateway', accountId: 'account-a', bindingVersion: 'a:1' });
+    } finally {
+      db.close();
+    }
   });
 
   it('starts subtitles without requiring TTS configuration up front', async () => {

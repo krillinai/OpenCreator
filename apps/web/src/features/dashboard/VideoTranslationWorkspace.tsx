@@ -3,6 +3,7 @@ import { useGenerationAccess } from './DashboardGenerationAccess.js';
 import { gatewayModelIdMatches, gatewayModelReady, gatewayModelSupports, gatewayTranslationFlashModel, normalizeSubtitleRenderCues } from '@opencreator/protocol';
 import {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -38,7 +39,7 @@ import {
   X
 } from 'lucide-react';
 import { TtsVoicePicker } from '../../components/tts/TtsVoicePicker.js';
-import { OfficialModelField, useOfficialServices } from './official-services.js';
+import { OfficialModelField, OfficialServicesContext, useOfficialServices } from './official-services.js';
 import OfficialModelSelect from '../../components/forms/OfficialModelSelect.js';
 import type { RuntimeDependenciesController } from '../../app/use-runtime-dependencies.js';
 import { LocalTranscriptionNotice } from './LocalTranscriptionNotice.js';
@@ -1767,6 +1768,7 @@ export default function VideoTranslationWorkspace(props: {
   onGenerated?(jobId?: string): void;
   initialDubbing?: boolean;
   initialComposeVideo?: boolean;
+  openSourceCover?(jobId: string, sourceArtifactId: string): Promise<Response>;
   videoMetadataService?: VideoMetadataService;
   creatorServicesService?: CreatorServicesSettingsService | null;
   gatewayAccountService?: GatewayAccountSettingsService | null;
@@ -1782,6 +1784,7 @@ export default function VideoTranslationWorkspace(props: {
   );
   const creatorSession = useOptionalCreatorSession();
   const officialText = useOfficialServices('text');
+  const gatewayAccount = useContext(OfficialServicesContext);
   const officialSpeech = useOfficialServices('speech');
   const [textConfig, setTextConfig] = useState<CreatorServicesConfig['llm']>();
   const [textCredentialConfigured, setTextCredentialConfigured] = useState(false);
@@ -1983,6 +1986,8 @@ export default function VideoTranslationWorkspace(props: {
   }, [resultNoticeState]);
   const [voicePreviewReload, setVoicePreviewReload] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [sourceUploadPending, setSourceUploadPending] = useState(false);
+  const sourceUploadInFlight = useRef(false);
   const [subtitleImportPending, setSubtitleImportPending] = useState(false);
   const [submissionPhase, setSubmissionPhase] = useState<'uploading' | 'starting'>();
   const [startRevisionConflict, setStartRevisionConflict] = useState(false);
@@ -2460,7 +2465,7 @@ export default function VideoTranslationWorkspace(props: {
     && artifact.kind === 'source_subtitle' && artifact.status === 'completed');
   const hasSource = subtitleOnly ? importedSourceSubtitle !== undefined : sourceType === 'url'
     ? isValidVideoUrl(videoUrl)
-    : videoFile !== null || videoFileName !== null || registeredSourceArtifact !== undefined;
+    : videoFile !== null || registeredSourceArtifact !== undefined;
   const latestStage = creatorSession?.job.stages.filter(stage => !['preview-source-video', 'prepare-source-video'].includes(stage.stageId)).at(-1)
     ?? creatorSession?.job.stages.at(-1);
   const activeGenerationStage = [...(creatorSession?.job.stages ?? [])].reverse().find(stage => (
@@ -2551,6 +2556,15 @@ export default function VideoTranslationWorkspace(props: {
     || ((creatorSession.job.status === 'failed' || creatorSession.job.status === 'needs_input') && taskProgress?.stage?.status === 'failed'))
     && selectedResult === undefined
     && resultVersionsFromArtifacts(creatorSession.job.artifacts, creatorSession.state).length === 0;
+  const blockedBeforeSubtitle = failedWithoutResult && taskProgress?.stage?.stageId === 'subtitle'
+    && taskProgress.stage.errorCode === 'task_source_mismatch' && taskProgress.stage.startedAt === null
+    && creatorSession.job.providerRequests.length === 0;
+  const officialStartAccountId = draftBaseVersion === undefined && selectedResult === undefined
+    && (!failedWithoutResult || startupIssue || blockedBeforeSubtitle)
+    && gatewayAccount?.source === 'gateway' && gatewayAccount.authState === 'signed_in'
+    ? gatewayAccount.account?.id : undefined;
+  const officialStartLabel = officialStartAccountId === undefined ? undefined
+    : `${l('开始翻译', 'Start translation')} · ${l('官方服务', 'Official service')}`;
   const backgroundPreviewStage = failedWithoutResult ? [...(creatorSession?.job.stages ?? [])].reverse().find(stage =>
     stage.stageId === 'preview-source-video' && (stage.status === 'queued' || stage.status === 'running')) : undefined;
   const failureRecovery = startupIssue ? {
@@ -2608,6 +2622,29 @@ export default function VideoTranslationWorkspace(props: {
   }, [failedSourceArtifactId, canOpenMediaPreview, mediaPreviewJobId]);
   const currentFailedSourcePreview = failedSourcePreview?.artifactId === failedSourceArtifactId
     ? failedSourcePreview : undefined;
+  const thumbnailArtifactId = creatorSession?.job.status === 'draft' && workspacePhase === 'configure'
+    && !selectedResult && !failedWithoutResult && sourceType === 'file' && videoFile === null
+    && !registeredSourceIsAudio ? registeredSourceArtifact?.id : undefined;
+  const thumbnailKey = thumbnailArtifactId === undefined ? undefined : `${mediaPreviewJobId}:${thumbnailArtifactId}`;
+  const [sourceThumbnail, setSourceThumbnail] = useState<{ key: string; src: string }>();
+  const openSourceCover = props.openSourceCover;
+  useEffect(() => {
+    if (!thumbnailKey || !thumbnailArtifactId || !mediaPreviewJobId || !openSourceCover) return;
+    let active = true;
+    let objectUrl: string | undefined;
+    void openSourceCover(mediaPreviewJobId, thumbnailArtifactId)
+      .then(response => response.ok ? response.blob() : undefined)
+      .then(blob => {
+        if (!active || !blob?.size) return;
+        objectUrl = URL.createObjectURL(blob);
+        setSourceThumbnail({ key: thumbnailKey, src: objectUrl });
+      }).catch(() => undefined);
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [thumbnailKey, thumbnailArtifactId, mediaPreviewJobId, openSourceCover]);
+  const sourceThumbnailUrl = sourceThumbnail?.key === thumbnailKey ? sourceThumbnail?.src : undefined;
   const selectedSubtitleOnly = (selectedResult?.source.sourceType ?? sourceType) === 'subtitle';
   const selectedResultState = readCreatorResultSnapshots(creatorSession?.state.resultSnapshots)
     .find(snapshot => snapshot.version === selectedResult?.value)?.state;
@@ -3284,6 +3321,21 @@ export default function VideoTranslationWorkspace(props: {
   }
 
   function chooseVideo(file: File | null) {
+    if (sourceUploadInFlight.current || submitting || activeStage !== undefined) return;
+    if (file && initialTranslation && creatorSession?.job.status === 'draft') {
+      sourceUploadInFlight.current = true;
+      setSourceUploadPending(true);
+      setAttemptedContinue(false);
+      setResultNotice('');
+      void creatorSession.uploadSourceVideo(file)
+        .then(() => setVideoFile(file))
+        .catch(cause => setResultNotice(creatorErrorMessage(cause, l)))
+        .finally(() => {
+          sourceUploadInFlight.current = false;
+          setSourceUploadPending(false);
+        });
+      return;
+    }
     setVideoFile(file);
     setVideoFileName(file?.name ?? null);
     setVideoFileSize(file?.size ?? null);
@@ -3403,6 +3455,7 @@ export default function VideoTranslationWorkspace(props: {
   }
 
   function continueToSettings() {
+    if (sourceUploadInFlight.current) return;
     setAttemptedContinue(true);
     if (!hasSource || !sourceSelectionReady) return;
     openWizardStep(1);
@@ -3448,7 +3501,7 @@ export default function VideoTranslationWorkspace(props: {
   }
 
   async function submit() {
-    if (subtitleImportPending) return;
+    if (subtitleImportPending || submitting || sourceUploadInFlight.current) return;
     if (!requireGenerationAccess(!officialText.official && !pendingTextModelId)) return;
     if (importedSourceSubtitle && sourceLanguage === 'auto') {
       setCurrentStep(1);
@@ -3509,7 +3562,8 @@ export default function VideoTranslationWorkspace(props: {
         setDubbing(props.initialDubbing ?? false);
         await creatorSession.applyAction({
           action: 'run-stage',
-          input: { stageId: 'subtitle', workflow: true },
+          input: { stageId: 'subtitle', workflow: true,
+            ...(officialStartAccountId === undefined ? {} : { officialAccountId: officialStartAccountId }) },
           ...(startupIssue ? { repairIssueId: startupIssue.id } : {})
         }, { serverPreflight: true });
       }
@@ -4247,12 +4301,11 @@ export default function VideoTranslationWorkspace(props: {
   );
 
   if ((props.embedded && !selectedResult) || failedWithoutResult) {
-    const hasVideoSource = videoFile !== null || videoFileName !== null
-      || (sourceType === 'file' && registeredSourceArtifact !== undefined);
+    const hasVideoSource = sourceType === 'file' && hasSource;
     const hasSubtitleSource = importedSourceSubtitle !== undefined;
     const hasUrlSource = videoUrl.trim().length > 0;
     const sourceInvalid = attemptedContinue && (!hasSource || !sourceSelectionReady);
-    const sourceMessage = sourceInvalid
+    const sourceMessage = sourceUploadPending ? l('正在上传本地视频...', 'Uploading the local video...') : sourceInvalid
       ? sourceType === 'url' && videoUrl.trim() && !hasSource
         ? l('请输入一个有效的视频链接', 'Enter one valid video link')
         : !hasSource
@@ -4260,16 +4313,17 @@ export default function VideoTranslationWorkspace(props: {
           : l('请确认链接有效，并选择要翻译的分集后开始', 'Check the link and choose a part before starting')
       : resultNotice;
     const linkPreviewFallback = <span><Link2 size={23} strokeWidth={1.5} /><strong>{l('链接预览', 'Link preview')}</strong><small>{l('已添加链接', 'Link added')}</small></span>;
-    const retryDisabled = submitting || (!startupIssue && (taskProgress?.retryPending || taskProgress?.retryBlocked));
+    const retryDisabled = submitting || (!startupIssue && officialStartAccountId === undefined
+      && (taskProgress?.retryPending || taskProgress?.retryBlocked));
     const composer = (
         <div className="creator-tool-stack image-generation-studio">
           <form className="image-generation-composer dashboard-translation-composer" aria-label={l('视频翻译', 'Video Translation')} onSubmit={event => {
             event.preventDefault();
-            if (failedWithoutResult && !startupIssue) {
+            if (failedWithoutResult && !startupIssue && officialStartAccountId === undefined) {
               if (taskProgress && !retryDisabled) void taskProgress.retry().then(started => { if (started) props.onBack(); });
             } else void submit();
           }}>
-            <fieldset className="image-generation-fields" disabled={submitting}>
+            <fieldset className="image-generation-fields" disabled={submitting || sourceUploadPending}>
               <div className="image-generation-editor">
                 <div className="image-generation-composer-heading">{!failedWithoutResult && props.embeddedTabs ? props.embeddedTabs : <h2><FileVideo size={18} aria-hidden="true" />{l('视频翻译', 'Video Translation')}</h2>}</div>
                 <div className="image-generation-reference dashboard-translation-source" data-loaded={hasVideoSource || hasSubtitleSource || hasUrlSource} data-source-type={sourceType}>
@@ -4281,9 +4335,11 @@ export default function VideoTranslationWorkspace(props: {
                     <div className="dashboard-translation-link-preview dashboard-translation-file-preview">
                       <LocalVideoPreview file={videoFile} onDimensions={updateSourceOrientation} />
                     </div>
-                  ) : failedWithoutResult && sourceType === 'file' && registeredSourceArtifact !== undefined ? (
+                  ) : hasVideoSource && registeredSourceArtifact !== undefined ? (
                     <div className="dashboard-translation-link-preview dashboard-translation-file-preview" title={registeredSourceFile?.name}>
-                      {currentFailedSourcePreview?.src && !currentFailedSourcePreview.error
+                      {sourceThumbnailUrl
+                        ? <img className="dashboard-translation-source-thumbnail" src={sourceThumbnailUrl} alt={l('本地视频预览', 'Local video preview')} />
+                        : currentFailedSourcePreview?.src && !currentFailedSourcePreview.error
                         ? registeredSourceIsAudio
                           ? <audio controls src={currentFailedSourcePreview.src} aria-label={l('本地音频预览', 'Local audio preview')}
                             onError={() => setFailedSourcePreview({ artifactId: registeredSourceArtifact.id, error: true })} />
@@ -4445,10 +4501,10 @@ export default function VideoTranslationWorkspace(props: {
                     {failedWithoutResult ? <RefreshCw size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
                     {failedWithoutResult
                       ? submitting || taskProgress?.retryPending ? l('正在重试…', 'Retrying…')
-                        : startupIssue ? l('重试翻译', 'Retry translation', 'Försök översätta igen') : recoveryCopy.retryStage
+                        : officialStartLabel ?? (startupIssue ? l('重试翻译', 'Retry translation', 'Försök översätta igen') : recoveryCopy.retryStage)
                       : submitting
                         ? submissionPhase === 'uploading' ? l('正在上传...', 'Uploading...') : l('正在启动...', 'Starting...')
-                        : l('开始翻译', 'Translate')}
+                        : officialStartLabel ?? l('开始翻译', 'Translate')}
                   </button>
                 </div>
                 {failedWithoutResult && taskProgress?.controlError ? <p className="video-translation-failure-error" role="alert">{taskProgress.controlError}</p> : null}
@@ -4702,7 +4758,7 @@ export default function VideoTranslationWorkspace(props: {
                 { value: 'subtitle', label: l('翻译字幕', 'Translate subtitles'), icon: Captions }
               ] as const).map(({ value, label, icon: Icon }) => <button
                 key={value} type="button" role="tab" aria-selected={value === 'subtitle' ? subtitleOnly : !subtitleOnly}
-                disabled={submitting || subtitleImportPending || activeStage !== undefined}
+                disabled={submitting || sourceUploadPending || subtitleImportPending || activeStage !== undefined}
                 onClick={() => {
                   if ((value === 'subtitle') === subtitleOnly) return;
                   setSourceType(value);
@@ -4719,8 +4775,10 @@ export default function VideoTranslationWorkspace(props: {
               <VideoTranslationSubtitleImport sourceOnly sourceLanguage={sourceLanguage} targetLanguage={targetLanguage} disabled={submitting || activeGenerationStage !== undefined} onBusyChange={setSubtitleImportPending} />
             </section> : <VideoSourceInput
               showSupportedPlatforms
+              disabled={sourceUploadPending}
               file={videoFile}
               registeredFile={registeredSourceFile}
+              registeredThumbnail={sourceThumbnailUrl}
               sourceType={sourceType}
               url={videoUrl}
               hasSource={hasSource}
@@ -4808,7 +4866,7 @@ export default function VideoTranslationWorkspace(props: {
               {attemptedContinue && hasSource && !sourceSelectionReady ? (
                 <p className="video-translation-error" role="alert">{l('请确认链接有效，并选择要翻译的分集后继续', 'Check the link and choose a part before continuing')}</p>
               ) : null}
-              <button className="video-translation-primary-action" type="button" disabled={subtitleImportPending} onClick={continueToSettings}>
+              <button className="video-translation-primary-action" type="button" disabled={subtitleImportPending || sourceUploadPending} onClick={continueToSettings}>
                 {l('继续', 'Continue')}
                 <ArrowRight size={16} strokeWidth={1.8} aria-hidden="true" />
               </button>
@@ -4819,20 +4877,22 @@ export default function VideoTranslationWorkspace(props: {
               <ArrowRight size={16} strokeWidth={1.8} aria-hidden="true" />
             </button>
           ) : (
-            <button className="video-translation-primary-action" type="button" disabled={submitting} onClick={() => void submit()}>
+            <button className="video-translation-primary-action" type="button" disabled={submitting || sourceUploadPending} onClick={() => void submit()}>
               {submitting
                 ? submissionPhase === 'uploading'
                   ? l('正在上传...', 'Uploading...')
                   : l('正在启动...', 'Starting...')
                 : draftBaseVersion === undefined
-                  ? l('开始翻译', 'Start translation')
+                  ? officialStartLabel ?? l('开始翻译', 'Start translation')
                   : `${l('生成', 'Generate')} V${nextVersion}`}
               <Sparkles size={16} strokeWidth={1.8} aria-hidden="true" />
             </button>
           )}
         </footer>
         ) : null}
-        {resultNotice && !runIssueMessage ? (
+        {sourceUploadPending ? (
+          <div className="video-translation-run-notice" role="status">{l('正在上传本地视频...', 'Uploading the local video...')}</div>
+        ) : resultNotice && !runIssueMessage ? (
           <div className="video-translation-run-notice" role="status">{resultNotice}</div>
         ) : null}
         </div>
@@ -4875,7 +4935,7 @@ export default function VideoTranslationWorkspace(props: {
                     : l('终止任务', 'Stop task')
                   : resumableStage !== undefined
                     ? l('继续任务', 'Resume task')
-                    : l('开始翻译', 'Start translation'),
+                    : officialStartLabel ?? l('开始翻译', 'Start translation'),
                 kind: 'action',
                 disabled: taskControlPending !== undefined || activeStage?.progress.cancelRequested === true,
                 onAction: () => activeStage !== undefined

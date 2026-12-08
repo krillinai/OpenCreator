@@ -68,8 +68,10 @@ export function createCreatorCommandDispatcher(input: {
     return dispatchCommand(jobId, request, 'system', identity);
   }
 
-  async function dispatchAsync(jobId: string, request: CreatorCommandRequest, actor: CreatorActor): Promise<CreatorCommandDispatchResult> {
-    if (request.action !== 'resolve-provider-request' || request.input.decision !== 'query' || input.receipts.getReceiptByKey(jobId, request.idempotencyKey)) return dispatch(jobId, request, actor);
+  async function dispatchAsync(jobId: string, request: CreatorCommandRequest, actor: CreatorActor, beforeApply?: (job: CreatorJob) => void): Promise<CreatorCommandDispatchResult> {
+    if (request.action !== 'resolve-provider-request' || request.input.decision !== 'query' || input.receipts.getReceiptByKey(jobId, request.idempotencyKey)) {
+      return dispatchCommand(jobId, request, actor, undefined, false, beforeApply);
+    }
     const job = input.service.getJob(jobId);
     if (!job) throw new CreatorCommandError('creator_job_not_found', 'Creator job not found');
     if (job.revision !== request.expectedRevision) throw new CreatorCommandError('creator_revision_conflict', 'Creator job revision changed', job.revision);
@@ -95,7 +97,8 @@ export function createCreatorCommandDispatcher(input: {
       parentStageRunId?: string;
       resumedFromStageRunId?: string;
     },
-    queriedProvider = false
+    queriedProvider = false,
+    beforeApply?: (job: CreatorJob) => void
   ): CreatorCommandDispatchResult {
     if (request.action === 'resolve-provider-request' && request.input.decision === 'query' && !queriedProvider && !input.receipts.getReceiptByKey(jobId, request.idempotencyKey)) {
       throw new CreatorCommandError('creator_provider_query_required', 'Use asynchronous dispatch to query a provider request');
@@ -137,6 +140,7 @@ export function createCreatorCommandDispatcher(input: {
         const expectedRevision = canRebaseVideoDownloadQueue(current, request)
           ? current!.revision
           : request.expectedRevision;
+        if (current?.revision === expectedRevision) beforeApply?.(current);
         const actionResponse = input.service.applyAction(jobId, {
           actor,
           action: request.action,

@@ -287,11 +287,15 @@ function createInMemoryCreatorService(): CreatorWebService {
       return { job };
     },
     applyAction,
-    uploadSourceVideo: vi.fn(async (jobId, { file }) => {
+    uploadSourceVideo: vi.fn(async (jobId, { file, expectedRevision }) => {
       const current = jobs.get(jobId)!;
+      expect(current.revision).toBe(expectedRevision);
       const artifact = translationArtifact(current, { kind: 'source_video', version: 1, fileName: file.name });
+      artifact.metadata = { ...artifact.metadata, source: 'local-upload', size: file.size, mimeType: file.type, lastModified: file.lastModified };
       const job = { ...current, revision: current.revision + 1,
-        state: { ...current.state, sourceVideoArtifactId: artifact.id }, artifacts: [...current.artifacts, artifact] };
+        state: { ...current.state, sourceType: 'file', sourceUrl: '', sourceArtifactId: artifact.id,
+          sourceFileName: file.name, sourceFileSize: file.size, sourceFileLastModified: file.lastModified },
+        artifacts: [...current.artifacts, artifact] };
       jobs.set(jobId, job);
       return { job, artifact, deduplicated: false };
     }),
@@ -1825,8 +1829,9 @@ describe('DashboardPage', () => {
     expect(within(composer).getAllByRole('textbox')).toHaveLength(1);
     expect(screen.getByRole('textbox', { name: '视频链接' })).toHaveAttribute('type', 'url');
     expect(screen.getByLabelText('上传视频、音频或 SRT 字幕')).toHaveAttribute('type', 'file');
+    const startTranslation = () => screen.getByRole('button', { name: '开始翻译 · 官方服务' });
 
-    fireEvent.click(screen.getByRole('button', { name: '开始翻译' }));
+    fireEvent.click(startTranslation());
     expect(screen.getByRole('alert')).toHaveTextContent('请先上传视频、字幕或填写一个视频链接');
     const sourceUrl = 'https://www.youtube.com/watch?v=dashboard-translation';
     fireEvent.change(screen.getByRole('textbox', { name: '视频链接' }), { target: { value: sourceUrl } });
@@ -1839,7 +1844,7 @@ describe('DashboardPage', () => {
     expect(settings.querySelector('header')).toBeNull();
     expect(within(settings).queryByRole('button', { name: '关闭翻译设置' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '翻译设置' }));
-    fireEvent.click(screen.getByRole('button', { name: '开始翻译' }));
+    fireEvent.click(startTranslation());
 
     await waitFor(() => expect(onWorkspaceNavigate).toHaveBeenCalledWith('video-translation', expect.any(String)));
     const navigation = onWorkspaceNavigate.mock.calls.find(([workspace, jobId]) => workspace === 'video-translation' && typeof jobId === 'string');
@@ -2812,6 +2817,58 @@ describe('DashboardPage', () => {
 
     expect(screen.queryByRole('separator', { name: '调整操作区和对话区宽度' })).not.toBeInTheDocument();
     expect(document.querySelector('.video-translation-collab-layout')).toHaveAttribute('data-agent-panel', 'hidden');
+  });
+
+  it('reopens a video translation draft from history after sign-in without uploading the file again', async () => {
+    const service = createInMemoryCreatorService();
+    service.openProjectCover = vi.fn(async () => new Response('thumbnail', { headers: { 'Content-Type': 'image/jpeg' } }));
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(blob =>
+      'type' in blob && blob.type === 'image/jpeg' ? 'blob:draft-frame' : 'blob:local-video');
+    const start = vi.spyOn(service, 'applyAction');
+    const video = new File(['draft video'], 'draft-video.mp4', { type: 'video/mp4' });
+    const view = render(<DashboardPage onSelectPrompt={vi.fn()} creatorService={service} />);
+    openBlankWorkspace('视频翻译', '空白视频翻译');
+    changeControl(screen.getByLabelText('上传视频、音频或 SRT 字幕'), { target: { files: [video] } });
+    await waitFor(() => expect(service.uploadSourceVideo).toHaveBeenCalledTimes(1));
+    expect(start.mock.calls.some(([, request]) => request.action === 'run-stage')).toBe(false);
+    const [saved] = (await service.listJobs('project_1')).jobs;
+    expect(saved).toMatchObject({ status: 'draft', state: { sourceType: 'file', sourceFileName: video.name },
+      artifacts: [expect.objectContaining({ kind: 'source_video', status: 'completed' })] });
+    view.unmount();
+
+    render(<DashboardPage onSelectPrompt={vi.fn()} creatorService={service}
+      historyView={{ initialType: 'video', onBackCreation: vi.fn() }}
+      gatewayState={{
+        source: 'gateway', authState: 'signed_in', activationState: 'ready',
+        account: { id: 'official-account', email: 'test@example.test', verified: true }, bindingVersion: '1',
+        models: [{ id: 'vendor/text', modality: 'text', capabilities: ['chat', 'responses'] }],
+        selectedModels: { text: 'vendor/text' }, activationError: null
+      }} />);
+    fireEvent.click(await screen.findByRole('link', { name: `待配置 ${video.name}` }));
+    const workspace = within(await screen.findByRole('region', { name: '视频翻译操作区' }));
+    expect(await workspace.findByRole('img', { name: '本地视频预览' })).toHaveAttribute('src', 'blob:draft-frame');
+    expect(service.openProjectCover).toHaveBeenCalledWith(saved!.id, saved!.state.sourceArtifactId);
+    expect(workspace.getByRole('region', { name: '视频预览' })).toHaveTextContent(video.name);
+    expect(start.mock.calls.some(([, request]) => request.action === 'run-stage')).toBe(false);
+    fireEvent.click(workspace.getByRole('button', { name: '继续' }));
+    fireEvent.click(workspace.getByRole('button', { name: '开始翻译 · 官方服务' }));
+    await waitFor(() => expect(start).toHaveBeenCalledWith(saved!.id, expect.objectContaining({
+      action: 'run-stage', input: { stageId: 'subtitle', workflow: true, officialAccountId: 'official-account' }
+    })));
+    expect(service.uploadSourceVideo).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a metadata-only video translation draft select the original file again', async () => {
+    const service = createInMemoryCreatorService();
+    await service.createJob({ projectId: 'project_1', templateId: 'video-translation', state: {
+      sourceType: 'file', sourceFileName: 'missing-video.mp4', sourceFileSize: 100, __creatorUserEdited: true
+    } });
+    render(<DashboardPage onSelectPrompt={vi.fn()} creatorService={service}
+      historyView={{ initialType: 'video', onBackCreation: vi.fn() }} />);
+    fireEvent.click(await screen.findByRole('link', { name: '待配置 missing-video.mp4' }));
+    expect(await screen.findByRole('button', { name: '选择本地视频' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: '继续' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('请先添加需要翻译的视频');
   });
 
   it('supports local video, dubbing and vertical output options', async () => {

@@ -15,6 +15,20 @@ import { VideoMetadataError, type VideoMetadataService } from '../../video-metad
 
 export type VideoTranslationWorkflow = ReturnType<typeof createVideoTranslationWorkflow>;
 
+export function canSwitchVideoTranslationBinding(job: CreatorJob): boolean {
+  return job.templateId === 'video-translation'
+    && ['draft', 'failed', 'needs_input'].includes(job.status)
+    && job.providerRequests.length === 0
+    && job.stages.every(stage => stage.dispatchStatus === 'finished' && (
+      (stage.stageId === 'preview-source-video' && !['queued', 'running'].includes(stage.status))
+      // The runner checks the binding before it sets startedAt or invokes the executor.
+      || (stage.stageId === 'subtitle' && stage.status === 'failed'
+        && stage.errorCode === 'task_source_mismatch' && stage.startedAt === null)
+    ))
+    && job.artifacts.every(artifact => artifact.kind === 'source_video'
+      || (['source_subtitle', 'target_subtitle'].includes(artifact.kind) && artifact.metadata.source === 'local-upload'));
+}
+
 export function createVideoTranslationWorkflow(input: {
   creator: CreatorService;
   dispatcher: Pick<CreatorCommandDispatcher, 'dispatch'>;

@@ -130,6 +130,7 @@ function PreviewVideo(props: { src: string; label: string; poster?: string; onRe
 export default function VideoSourcePreview(props: {
   file: File | null;
   registeredFile?: { name: string; size: number; mime: string };
+  registeredThumbnail?: string;
   sourceType: 'url' | 'file';
   url: string;
   onChooseFile(): void;
@@ -269,13 +270,15 @@ export default function VideoSourcePreview(props: {
         style={mediaDimensions ? { aspectRatio: `${mediaDimensions.width} / ${mediaDimensions.height}` } : undefined}
       >
         {localFile ? <LocalVideoPreview file={localFile} onDimensions={updateMediaDimensions} /> : null}
-        {!localFile && registeredFile ? (
+        {!localFile && registeredFile ? (props.registeredThumbnail ? (
+          <img className="video-source-registered-thumbnail" src={props.registeredThumbnail} alt={l('本地视频预览', 'Local video preview')} />
+        ) : (
           <div className="video-source-link-preview">
             <span><FileVideo size={34} strokeWidth={1.5} aria-hidden="true" /></span>
             <strong>{l('本地视频已上传', 'Local video uploaded')}</strong>
             <p>{sourceDetail}</p>
           </div>
-        ) : null}
+        )) : null}
         {!isLocal && source.kind === 'youtube' && !showYouTubePlayer ? (
           <button
             className="video-source-youtube-poster"

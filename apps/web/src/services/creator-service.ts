@@ -216,9 +216,10 @@ export function createCreatorService(client: ClientLike) {
         request
       ) as Promise<CreatorArtifactImportResponse>;
     },
-    openProjectCover(jobId: string): Promise<Response> {
+    openProjectCover(jobId: string, sourceArtifactId?: string): Promise<Response> {
       if (client.rawGet === undefined) throw new Error('Creator project cover transport is unavailable');
-      return client.rawGet(`/creator/jobs/${encodeURIComponent(jobId)}/cover`);
+      const query = sourceArtifactId === undefined ? '' : `?${new URLSearchParams({ sourceArtifactId })}`;
+      return client.rawGet(`/creator/jobs/${encodeURIComponent(jobId)}/cover${query}`);
     },
     openArtifact(jobId: string, artifactId: string): Promise<Response> {
       if (client.rawGet === undefined) throw new Error('Creator artifact transport is unavailable');

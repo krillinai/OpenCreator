@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultCreatorServicesConfig, type CodexProviderConfig, type CreatorArtifact, type CreatorJob, type CreatorJson, type CreatorTtsProvider, type GatewayAccountState } from '@opencreator/protocol';
 import { LanguageProvider } from '../../i18n/LanguageProvider.js';
+import type { AppLanguagePreference } from '../../i18n/language.js';
 import { CreatorSessionProvider, useCreatorSession } from './creator-session-store.js';
 import { readTranslationContinuation, saveTranslationContinuation } from './video-translation-continuation.js';
 import VideoTranslationWorkspace from './VideoTranslationWorkspace.js';
@@ -28,7 +29,8 @@ function initialJob(state: Record<string, CreatorJson> = {}, artifacts = [subtit
   return value;
 }
 function mount(initial = initialJob(), beforeAction?: (action: string) => Promise<void>, services = configuredSpeech(), gateway?: GatewayAccountState | null,
-  catalogService?: { getTextCatalog(): Promise<unknown>; getCachedTextCatalog?(): unknown; getState?(options?: { refreshModels?: boolean }): Promise<GatewayAccountState>; cancel?(): Promise<GatewayAccountState> }, accessGate = false) {
+  catalogService?: { getTextCatalog(): Promise<unknown>; getCachedTextCatalog?(): unknown; getState?(options?: { refreshModels?: boolean }): Promise<GatewayAccountState>; cancel?(): Promise<GatewayAccountState> },
+  accessGate = false, language: AppLanguagePreference = 'zh-CN') {
   let current = initial;
   const applyAction = vi.fn(async (_id: string, request: { action: string; input: Record<string, CreatorJson> }) => {
     await beforeAction?.(request.action);
@@ -46,7 +48,7 @@ function mount(initial = initialJob(), beforeAction?: (action: string) => Promis
   let push!: (job: CreatorJob) => void;
   function Remote() { push = useCreatorSession().applyRemoteSnapshot; return null; }
   const content = () => <><Remote /><VideoTranslationWorkspace embedded={accessGate} onBack={onBack} creatorServicesService={services as never} gatewayAccountService={catalogService as never} /></>;
-  const workspace = (account: GatewayAccountState | null | undefined) => <StrictMode><LanguageProvider initialPreference="zh-CN"><OfficialServicesContext.Provider value={account}><CreatorSessionProvider initialJob={initial} service={{ applyAction, runAgentTurn: vi.fn() } as never}>
+  const workspace = (account: GatewayAccountState | null | undefined) => <StrictMode><LanguageProvider initialPreference={language}><OfficialServicesContext.Provider value={account}><CreatorSessionProvider initialJob={initial} service={{ applyAction, runAgentTurn: vi.fn() } as never}>
     {accessGate ? <DashboardGenerationAccess gatewayState={account} gatewayAccountService={catalogService as never} onGatewayStateChange={onGatewayStateChange}>{content()}</DashboardGenerationAccess> : content()}
   </CreatorSessionProvider></OfficialServicesContext.Provider></LanguageProvider></StrictMode>;
   const view = render(workspace(gateway));
@@ -127,6 +129,25 @@ describe('video translation two-step flow', () => {
     fireEvent.click(screen.getByRole('button', { name: '开始翻译' }));
     await waitFor(() => expect(stageCalls(session.applyAction)).toHaveLength(1));
     expect(screen.queryByRole('dialog', { name: '登录后继续创作' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['zh-CN', '开始翻译 · 官方服务'], ['zh-TW', '開始翻譯 · 官方服務'],
+    ['en-US', 'Start translation · Official service'], ['fr-FR', 'Commencer la traduction · Service officiel']
+  ] as const)('confirms the official account in the first start after sign-in (%s)', async (language, label) => {
+    const signedOut: GatewayAccountState = { source: 'manual', authState: 'signed_out', activationState: 'inactive', account: null, bindingVersion: null, models: [], activationError: null };
+    const session = mount(initialJob({}, []), undefined, configuredSpeech(), signedOut, undefined, true, language);
+    expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
+    session.updateGateway({
+      ...signedOut, source: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'official-account', email: 'test@example.test', verified: true }, bindingVersion: '1',
+      models: [{ id: 'vendor/text', modality: 'text', capabilities: ['chat', 'responses'] }]
+    });
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: label }));
+    await waitFor(() => expect(stageCalls(session.applyAction)).toEqual([
+      { action: 'run-stage', expectedRevision: expect.any(Number), input: { stageId: 'subtitle', workflow: true, officialAccountId: 'official-account' } }
+    ]));
   });
 
   it('offers model settings when the selected local Codex runtime is unavailable', async () => {
@@ -269,7 +290,7 @@ describe('video translation two-step flow', () => {
     expect(model).toHaveValue('deepseek-v4-pro');
     expect(screen.queryByText('请选择可用的翻译模型后开始。')).not.toBeInTheDocument();
     expect(stageCalls(session.applyAction)).toHaveLength(0);
-    fireEvent.click(within(screen.getByRole('region', { name: '视频翻译操作区' })).getByRole('button', { name: '开始翻译' }));
+    fireEvent.click(within(screen.getByRole('region', { name: '视频翻译操作区' })).getByRole('button', { name: '开始翻译 · 官方服务' }));
     await waitFor(() => expect(stageCalls(session.applyAction)).toHaveLength(1));
     expect(session.current().state.officialModels).toEqual({ speech: 'grok-tts', text: 'oc_b093cbfcc00519d1' });
     expect(gateway.selectedModels).toEqual({ speech: 'grok-tts' });
@@ -363,6 +384,24 @@ describe('video translation two-step flow', () => {
       expect(screen.queryByRole('log', { name: '协作时间线' })).not.toBeInTheDocument();
     }
     expect(stageCalls(session.applyAction)).toHaveLength(0);
+  });
+
+  it('offers an official start when the saved subtitle attempt was blocked before execution', async () => {
+    const initial = initialJob({}, []);
+    initial.status = 'failed';
+    initial.stages = [{ id: 'blocked_subtitle', jobId: initial.id, stageId: 'subtitle', executor: 'krillinai',
+      status: 'failed', dispatchStatus: 'finished', claimOwner: null, claimExpiresAt: null, attempt: 1,
+      idempotencyKey: null, scopeKey: null, inputFingerprint: null, progress: { workflow: true },
+      errorCode: 'task_source_mismatch', errorMessage: null, startedAt: null, finishedAt: initial.updatedAt }];
+    const session = mount(initial, undefined, configuredSpeech(), {
+      source: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'official-account', email: 'test@example.test', verified: true }, bindingVersion: '1',
+      models: [{ id: 'vendor/text', modality: 'text', capabilities: ['chat', 'responses'] }], activationError: null
+    }, undefined, true);
+    fireEvent.click(screen.getByRole('button', { name: '开始翻译 · 官方服务' }));
+    await waitFor(() => expect(stageCalls(session.applyAction)[0]?.input).toEqual({
+      stageId: 'subtitle', workflow: true, officialAccountId: 'official-account'
+    }));
   });
 
   it('keeps a failed subtitle task visible while a later source preview runs', async () => {

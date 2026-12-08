@@ -12991,7 +12991,8 @@
   color: rgba(255, 255, 255, 0.5);
 }
 
-.video-source-preview-media video {
+.video-source-preview-media video,
+.video-source-preview-media > .video-source-registered-thumbnail {
   width: 100%;
   height: 100%;
   max-width: 100%;

@@ -155,6 +155,7 @@ type CreateProviderRequestInput = {
 export type CreatorRepository = {
   getServiceBinding(jobId: string): CreatorServiceBinding;
   finalizeServiceBinding(jobId: string, binding: CreatorServiceBinding): void;
+  bindManualJobToGateway(jobId: string, binding: Extract<CreatorServiceBinding, { source: 'gateway' }>): boolean;
   transaction<T>(operation: () => T): T;
   createJob(input: CreateJobInput): CreatorJob;
   getJob(id: string): CreatorJob | undefined;
@@ -503,6 +504,11 @@ export function createCreatorRepository(
       db.prepare(`UPDATE creator_jobs SET service_binding_json = ? WHERE id = ?
         AND json_extract(service_binding_json, '$.source') = 'gateway'
         AND json_type(service_binding_json, '$.bindingVersion') = 'null'`).run(JSON.stringify(binding), jobId);
+    },
+    bindManualJobToGateway(jobId, binding) {
+      return db.prepare(`UPDATE creator_jobs SET service_binding_json = ?
+        WHERE id = ? AND template_id = 'video-translation'
+        AND json_extract(service_binding_json, '$.source') = 'manual'`).run(JSON.stringify(binding), jobId).changes === 1;
     },
     getJobByCreationKey(creationKey: string): CreatorJob | undefined {
       const row = db.prepare(`

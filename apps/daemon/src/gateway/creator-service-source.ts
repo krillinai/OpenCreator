@@ -45,6 +45,7 @@ export class CreatorGatewayNotReadyError extends GatewayError {
 }
 
 export type GatewayCreatorBinding = { accountId: string; bindingVersion: string; baseUrl: string; apiKey: string; models: Record<string, string>; catalog?: GatewayModel[]; capabilities?: Record<string, string[]>; speechVoices?: string[]; logicalId?: string; stageRunId?: string };
+type OfficialServiceBinding = Extract<CreatorServiceBinding, { source: 'gateway' }>;
 const bindings = new WeakMap<CreatorServicesConfig, GatewayCreatorBinding>();
 export function gatewayCreatorBinding(config: CreatorServicesConfig) { return bindings.get(config); }
 
@@ -64,6 +65,7 @@ export function createGatewayCreatorSource(input: {
 }) {
   const capabilities = new Map<string, { token: string; accountId: string; bindingVersion: string; supplierBase: string; logicalId?: string; stageRunId?: string; jobId?: string }>();
   const context = new AsyncLocalStorage<{ snapshot: CreatorServiceBinding; logicalId: string; stageRunId: string; jobId: string; allowManualSource: boolean }>();
+  const translationPreflight = new AsyncLocalStorage<{ jobId: string; binding: OfficialServiceBinding }>();
   const inFlight = new Map<AbortController, { stageRunId?: string; done: Promise<void> }>();
   const remoteTasks = new Set<string>();
   const prefix = `${KRILLIN_LLM_ROUTE_PREFIX}/gateway/v1`;
@@ -131,16 +133,32 @@ export function createGatewayCreatorSource(input: {
   }
   function assertJob(jobId: string) {
     if (input.readJobTemplateId?.(jobId) === 'video-download' || videoSource(jobId)) return;
-    if (input.readJobBinding) assertSnapshot(input.readJobBinding(jobId), false, false, input.readJobTemplateId?.(jobId) === 'video-translation');
+    const current = prospectiveTranslationBinding(jobId) ?? input.readJobBinding?.(jobId);
+    if (current) assertSnapshot(current, false, false, input.readJobTemplateId?.(jobId) === 'video-translation');
+  }
+  function prospectiveTranslationBinding(jobId: string) {
+    const scope = translationPreflight.getStore();
+    return scope?.jobId === jobId ? scope.binding : undefined;
+  }
+  function translationStartBinding(confirmedAccountId: string): OfficialServiceBinding {
+    const state = input.account.peekState();
+    if (state.authState !== 'signed_in') throw new GatewayError('auth_required', 401);
+    if (state.source !== 'gateway' || state.account?.id !== confirmedAccountId) throw new GatewayError('task_source_mismatch', 409);
+    if (state.activationState !== 'ready' || !state.bindingVersion) throw new CreatorGatewayNotReadyError(state.activationError);
+    const current = snapshot('video-translation');
+    if (current.source !== 'gateway') throw new GatewayError('task_source_mismatch', 409);
+    return current;
   }
   async function binding(): Promise<GatewayCreatorBinding | undefined> {
     const scope = context.getStore();
     if (scope) assertSnapshot(scope.snapshot, false, scope.allowManualSource);
     if (scope?.snapshot.source === 'manual' || (!scope && input.account.peekState().source === 'manual')) return undefined;
     const credentials = await input.account.modelCredentials();
+    const original = scope?.snapshot.source === 'gateway' ? scope.snapshot : undefined;
+    if (scope && original && input.readJobTemplateId?.(scope.jobId) === 'video-translation'
+      && original.accountId !== credentials.accountId) throw new GatewayError('task_source_mismatch', 409);
     const local = input.getLocalOrigin();
     if (!local) throw new GatewayError('services_not_ready');
-    const original = scope?.snapshot.source === 'gateway' ? scope.snapshot : undefined;
     const bindingVersion = original?.bindingVersion ?? credentials.bindingVersion;
     let capability = [...capabilities.values()].find(value => value.accountId === credentials.accountId && value.bindingVersion === bindingVersion && value.supplierBase === credentials.baseUrl && value.logicalId === scope?.logicalId && value.stageRunId === scope?.stageRunId);
     if (!capability) {
@@ -236,6 +254,10 @@ export function createGatewayCreatorSource(input: {
   }
   return {
     store, binding, snapshot, assertJob, queryProviderRequest,
+    translationStartBinding,
+    withTranslationPreflightBinding<T>(jobId: string, binding: OfficialServiceBinding, check: () => Promise<T>): Promise<T> {
+      return translationPreflight.run({ jobId, binding }, check);
+    },
     async runForJob<T>(jobId: string, stageRunId: string, work: () => Promise<T>): Promise<T> {
       const stage = input.readStageRun?.(stageRunId);
       const resumed = typeof stage?.progress.resumedFromStageRunId === 'string';
@@ -243,7 +265,8 @@ export function createGatewayCreatorSource(input: {
       const source = input.readJobTemplateId?.(jobId) === 'video-download' ? 'manual'
         : pinned === 'manual' || pinned === 'gateway' ? pinned
         : resumed ? input.readJobBinding?.(jobId).source : videoSource(jobId);
-      const jobBinding = input.readJobBinding?.(jobId);
+      const jobBinding = (stageRunId === `preflight:${jobId}` ? prospectiveTranslationBinding(jobId) : undefined)
+        ?? input.readJobBinding?.(jobId);
       let original = source === 'manual' ? { source: 'manual' as const }
         : source === 'gateway' ? resumed && jobBinding?.source === 'gateway' ? jobBinding : snapshot('video-generation')
           : jobBinding ?? snapshot();

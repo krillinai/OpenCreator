@@ -594,6 +594,7 @@ export default function DashboardPage(props: {
         initialDubbing={mode === 'voiceover' ? true : mode === 'translation-subtitles' ? false : undefined}
         initialComposeVideo={mode === 'voiceover' ? true : mode === 'translation-subtitles' ? false : undefined}
         runtimeDependencies={props.runtimeDependencies}
+        openSourceCover={props.creatorService?.openProjectCover}
         videoMetadataService={props.videoMetadataService}
         creatorServicesService={props.creatorServicesService}
         gatewayAccountService={props.gatewayAccountService}
@@ -751,6 +752,7 @@ export default function DashboardPage(props: {
       <VideoTranslationWorkspace
         runtimeDependencies={props.runtimeDependencies}
         promptHint={activePromptHint}
+        openSourceCover={props.creatorService?.openProjectCover}
         videoMetadataService={props.videoMetadataService}
         creatorServicesService={props.creatorServicesService}
         gatewayAccountService={props.gatewayAccountService}
