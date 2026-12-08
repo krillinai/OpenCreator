@@ -681,7 +681,8 @@ export function useCreatorTaskProgress(options: {
     } finally { retryingRef.current = false; }
   }
   return { workflow, stage, status, active, starting, canceling, retryBlocked, progress, percent, title, summary,
-    retry, retryPending: retryState?.id === stage?.id && retryState?.pending === true,
+    retry, retryLabel: stage ? adapter.stageRetryLabel?.(stage, l) : undefined,
+    retryPending: retryState?.id === stage?.id && retryState?.pending === true,
     controlError: retryState?.id === stage?.id ? retryState?.error : undefined,
     dismiss: () => { if (workflow && status === 'succeeded') setDismissed(workflow.key); } };
 }
@@ -730,7 +731,7 @@ export function CreatorTaskProgressBar(props: {
       <div className="creator-task-progress-bar-actions">
         {failed ? <button type="button" disabled={busy || task.retryBlocked}
           title={task.retryBlocked ? l('当前还有阶段正在运行，请等待完成后重试', 'Wait for the active stage to finish before retrying') : undefined}
-          onClick={() => void task.retry()}>{task.retryPending ? l('正在重试…', 'Retrying…') : l('重试当前阶段', 'Retry stage')}</button> : null}
+          onClick={() => void task.retry()}>{task.retryPending ? l('正在重试…', 'Retrying…') : task.retryLabel ?? l('重试当前阶段', 'Retry stage')}</button> : null}
         {stopped && props.onResume ? <button type="button" disabled={busy} onClick={props.onResume}>{props.controlPending === 'resuming' ? l('正在继续…', 'Resuming…') : l('继续任务', 'Resume task')}</button> : null}
         {success && props.onPreview ? <button type="button" onClick={props.onPreview}>{l('查看成片', 'View video')}</button> : null}
         {success && props.onDownload ? <button type="button" onClick={props.onDownload}>{l('下载视频', 'Download video')}</button> : null}

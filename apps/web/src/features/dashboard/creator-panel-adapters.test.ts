@@ -41,6 +41,17 @@ describe('video translation failures', () => {
     expect(creatorSystemIssueText('audio_transcription_pending', createLocalizedCopy('sv-SE'))).toContain('kontrolleras');
   });
   it.each([
+    ['zh-CN', '重试失败分片', '查询状态', '本地未保存结果'],
+    ['en-US', 'Retry failed segments', 'Check status', 'no local result was saved'],
+    ['sv-SE', 'Försök igen med misslyckade segment', 'Kontrollera status', 'inget lokalt resultat sparades']
+  ] as const)('distinguishes missing, uncertain and expired transcription in %s', (language, retry, check, expired) => {
+    const l = createLocalizedCopy(language);
+    const failed = stage('subtitle', '', 'failed', null, 'subtitle');
+    expect(videoTranslationPanelAdapter.stageRetryLabel?.({ ...failed, errorCode: 'audio_transcription_submission_unconfirmed' }, l)).toBe(retry);
+    expect(videoTranslationPanelAdapter.stageRetryLabel?.({ ...failed, errorCode: 'audio_transcription_pending' }, l)).toBe(check);
+    expect(videoTranslationPanelAdapter.failedProgressText?.({ ...failed, errorCode: 'audio_transcription_result_expired' }, l)).toContain(expired);
+  });
+  it.each([
     ['zh-CN', '语音转录请求频率受限。请稍后重试当前阶段。'],
     ['en-US', 'The transcription request was rate-limited. Try this stage again later.'],
     ['sv-SE', 'Transkriptionsbegäran begränsades på grund av för många anrop. Försök igen med det här steget senare.']

@@ -50,6 +50,12 @@ func (c *Client) Transcription(audioFile, language, workDir string) (*types.Tran
 			if classified.UpstreamCode == "request_outcome_unknown" {
 				classified.Code = "audio_transcription_pending"
 				classified.Message = "transcription request is pending verification; retry this stage later"
+			} else if c.official && classified.UpstreamCode == "transcription_submission_unconfirmed" {
+				classified.Code = "audio_transcription_submission_unconfirmed"
+				classified.Message = "The transcription submission could not be confirmed"
+			} else if c.official && classified.UpstreamCode == "transcription_result_expired" {
+				classified.Code = "audio_transcription_result_expired"
+				classified.Message = "The stored transcription result has expired"
 			} else if c.official && apiError.HTTPStatusCode == http.StatusTooManyRequests && apiError.Code == "upstream_rejected" {
 				classified.Code = "audio_transcription_rate_limited"
 				classified.Message = "The transcription request was rate-limited. Try this stage again later."

@@ -49,7 +49,7 @@ import type { CreatorServicesSettingsService } from '../../services/creator-serv
 import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
 import type { VideoMetadataService } from '../../services/video-metadata-service.js';
 import { CreatorTaskProgressBar, CreatorTaskProgressNotice, useCreatorTaskProgress } from './CreatorCollaborationPanel.js';
-import { creatorStageProgressPercent } from './creator-panel-adapters.js';
+import { creatorStageProgressPercent, videoTranslationTranscriptionRecovery } from './creator-panel-adapters.js';
 import { isYtDlpCaptionConnectionRefused, isYtDlpCaptionExtractorFailure, isYtDlpCaptionTimeout } from '../issues/issue-catalog.js';
 import { clearTranslationContinuation, readTranslationContinuation, saveTranslationContinuation, ttsServiceConfigured, type TranslationEditorContext } from './video-translation-continuation.js';
 import VideoTranslationAgentPanel from './VideoTranslationAgentPanel.js';
@@ -4445,7 +4445,7 @@ export default function VideoTranslationWorkspace(props: {
                     {failedWithoutResult ? <RefreshCw size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
                     {failedWithoutResult
                       ? submitting || taskProgress?.retryPending ? l('正在重试…', 'Retrying…')
-                        : startupIssue ? l('重试翻译', 'Retry translation', 'Försök översätta igen') : recoveryCopy.retryStage
+                        : startupIssue ? l('重试翻译', 'Retry translation', 'Försök översätta igen') : taskProgress?.retryLabel ?? recoveryCopy.retryStage
                       : submitting
                         ? submissionPhase === 'uploading' ? l('正在上传...', 'Uploading...') : l('正在启动...', 'Starting...')
                         : l('开始翻译', 'Translate')}
@@ -5164,6 +5164,8 @@ function stageResumeDescription(
 }
 
 function stageErrorMessage(code: string | null, message: string | null, l: LocalizeCopy): string {
+  const transcription = videoTranslationTranscriptionRecovery(code, l);
+  if (transcription) return transcription.reason;
   if (isYtDlpCaptionTimeout(code, message)) return l(
     '视频平台连接超时，字幕读取未完成。请检查网络或代理设置后重试。',
     'The video platform connection timed out, so captions could not be read. Check the network or proxy settings and retry.',
@@ -5195,6 +5197,8 @@ function translationFailureRecovery(code: string | null, message: string | null,
   settingsSection?: 'text' | 'transcription' | 'tts';
   settingsLabel?: string;
 } {
+  const transcription = videoTranslationTranscriptionRecovery(code, l);
+  if (transcription) return transcription;
   if (code === 'creator_translation_output_language_mismatch') return {
     title: l('译文语言不符合目标语言', 'Translation language does not match the target', 'Översättningens språk matchar inte målspråket'),
     reason: l('目标语言是中文，但生成的字幕主要仍是英文，未通过检查。', 'The target language is Chinese, but the generated subtitles were mostly English and did not pass validation.', 'Målspråket är kinesiska, men de genererade undertexterna var mestadels på engelska och klarade inte kontrollen.'),

@@ -365,6 +365,24 @@ describe('video translation two-step flow', () => {
     expect(stageCalls(session.applyAction)).toHaveLength(0);
   });
 
+  it.each([
+    ['audio_transcription_pending', '查询状态'],
+    ['audio_transcription_submission_unconfirmed', '重试失败分片']
+  ] as const)('continues the original subtitle stage for %s', async (errorCode, action) => {
+    const initial = initialJob({ currentStage: 'subtitle', currentStep: 1, workspacePhase: 'result' }, []);
+    initial.status = 'failed';
+    initial.stages = [{ id: 'failed_transcription', jobId: initial.id, stageId: 'subtitle', executor: 'krillinai',
+      status: 'failed', dispatchStatus: 'finished', claimOwner: null, claimExpiresAt: null, attempt: 1,
+      idempotencyKey: null, scopeKey: null, inputFingerprint: null, progress: { workflow: true },
+      errorCode, errorMessage: null, startedAt: initial.createdAt, finishedAt: initial.updatedAt }];
+    const session = mount(initial);
+    const failure = screen.getByRole('region', { name: '视频翻译 操作区' });
+    fireEvent.click(within(failure).getByRole('button', { name: action }));
+    await waitFor(() => expect(stageCalls(session.applyAction)[0]?.input).toMatchObject({
+      stageId: 'subtitle', resumedFromStageRunId: 'failed_transcription', workflow: true
+    }));
+  });
+
   it('keeps a failed subtitle task visible while a later source preview runs', async () => {
     const initial = initialJob({ currentStage: 'preview-source-video', currentStep: 1, workspacePhase: 'result' }, []);
     initial.status = 'failed';
