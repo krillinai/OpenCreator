@@ -691,6 +691,14 @@ func subtitlePositionTime(spans []subtitleTimingSpan, position int, ending bool)
 // BatchTranslateSrtBlocks 按完整句子翻译，以两侧单行长度重新生成成对字幕和共享时间轴。
 // 有词级时间时沿用词时间；仅有 cue 时间时在原 cue 内按原文字符位置估算边界。
 func (t *Translator) BatchTranslateSrtBlocks(ctx context.Context, blocks []*util.SrtBlock, originLang, targetLang string, taskPtr *types.SubtitleTask, wordTimings ...[]VttWord) ([]*util.SrtBlock, error) {
+	var words []VttWord
+	if len(wordTimings) > 0 {
+		words = wordTimings[0]
+	}
+	return t.batchTranslateSrtBlocks(ctx, blocks, originLang, targetLang, taskPtr, words, nil, "")
+}
+
+func (t *Translator) batchTranslateSrtBlocks(ctx context.Context, blocks []*util.SrtBlock, originLang, targetLang string, taskPtr *types.SubtitleTask, wordTimings []VttWord, transcript *sourceTranscript, workdir string) ([]*util.SrtBlock, error) {
 	var texts []string
 	var spans []subtitleTimingSpan
 	position := 0
@@ -713,13 +721,32 @@ func (t *Translator) BatchTranslateSrtBlocks(ctx context.Context, blocks []*util
 	if len(texts) > 0 {
 		texts = []string{strings.Join(texts, " ")}
 	}
-	if len(wordTimings) > 0 && len(wordTimings[0]) > 0 {
-		wordSpans, err := subtitleWordTimingSpans(wordTimings[0], strings.Join(texts, ""))
+	matchedTranscript := transcript != nil && len(texts) > 0 && compactSubtitleText(transcript.Text) == compactSubtitleText(texts[0])
+	if matchedTranscript {
+		texts[0] = strings.Join(strings.Fields(transcript.Text), " ")
+		wordTimings = transcript.Words
+	}
+	if len(wordTimings) > 0 {
+		wordTiming := subtitleWordTimingSpans
+		if matchedTranscript {
+			wordTiming = whisperSentenceTimingSpans
+		}
+		wordSpans, err := wordTiming(wordTimings, strings.Join(texts, ""))
 		if err != nil {
 			t.translationNotice("词级时间无法完整匹配，已保留全部字幕并改用原字幕时间区间")
 		} else {
 			spans = wordSpans
 			timingEstimated = false
+		}
+	}
+	var comparison sourceSentenceComparison
+	if matchedTranscript {
+		comparison = t.groupChineseSentences(ctx, texts[0], spans, timingEstimated)
+		if len(comparison.After) > 0 {
+			texts = texts[:0]
+			for _, sentence := range comparison.After {
+				texts = append(texts, sentence.Text)
+			}
 		}
 	}
 	batchSize := config.Conf.App.VttBatchSize
@@ -769,6 +796,11 @@ func (t *Translator) BatchTranslateSrtBlocks(ctx context.Context, blocks []*util
 	if t.durationShorteningEnabled {
 		output, err = t.shortenTimedSubtitleBlocks(ctx, output, originLang, targetLang)
 		if err != nil {
+			return nil, err
+		}
+	}
+	if matchedTranscript {
+		if err := writeSourceSentenceComparison(workdir, comparison); err != nil {
 			return nil, err
 		}
 	}

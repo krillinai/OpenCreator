@@ -110,6 +110,14 @@ func (s Service) audioToOriginSubtitle(ctx context.Context, stepParam *types.Sub
 		return err
 	}
 	cues := make([]originSubtitleCue, 0)
+	var transcript sourceTranscript
+	retainTranscript := usesChineseSentenceGrouping(stepParam.OriginLanguage, stepParam.TargetLanguage) && config.Conf.Transcribe.Provider == "whispercpp"
+	transcriptEnd := timePoints[len(timePoints)-1]
+	if retainTranscript && stepParam.InputVideoPath != "" {
+		if duration, err := util.GetAudioDuration(stepParam.InputVideoPath); err == nil && duration > 0 {
+			transcriptEnd = math.Min(transcriptEnd, duration)
+		}
+	}
 	segmentCount := len(timePoints) - 1
 	report := func(index, percent int) {
 		fraction := float64(index) + clampFraction(float64(percent)/100)
@@ -170,10 +178,22 @@ func (s Service) audioToOriginSubtitle(ctx context.Context, stepParam *types.Sub
 			stepParam.MaxWordOneLine,
 			stepParam.OriginLanguage,
 		)...)
+		if retainTranscript && transcription != nil {
+			transcript.append(transcription, timePoints[segmentIndex], math.Min(timePoints[segmentIndex+1], transcriptEnd))
+		}
 		report(segmentIndex+1, 0)
 	}
 	if len(cues) == 0 {
 		return errors.New("transcription produced no subtitle cues")
+	}
+	if len(transcript.Words) > 0 {
+		data, err := json.Marshal(transcript)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(stepParam.TaskBasePath, sourceTranscriptFile), data, 0600); err != nil {
+			return err
+		}
 	}
 	return writeOriginSubtitleFile(
 		filepath.Join(stepParam.TaskBasePath, types.SubtitleTaskOriginLanguageSrtFileName),
