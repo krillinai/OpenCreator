@@ -79,8 +79,9 @@ func (c *Client) ChatCompletionContextWithMaxTokens(ctx context.Context, query s
 }
 
 func usesMaxCompletionTokens(model string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(model))
 	for _, prefix := range []string{"o1", "o3", "o4", "gpt-5"} {
-		if strings.HasPrefix(model, prefix) {
+		if strings.HasPrefix(normalized, prefix) {
 			return true
 		}
 	}

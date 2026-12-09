@@ -257,6 +257,7 @@ func TestChatCompletionUsesMaxCompletionTokensForReasoningModels(t *testing.T) {
 		completion bool
 	}{
 		{"gpt-5", true}, {"gpt-5-mini", true}, {"o3-mini", true}, {"o4-mini", true}, {"o1", true},
+		{"GPT-5", true}, {" gpt-5", true},
 		{"gpt-4o", false}, {"deepseek-chat", false}, {"qwen-max", false},
 	}
 	for _, tc := range cases {
