@@ -295,6 +295,7 @@ function queueNextStage(
       stageId: nextStageId,
       workflow: true,
       workflowParentStageRunId: completed.id,
+      ...(completed.progress.segmentedDubbing === true ? { segmentedDubbing: true } : {}),
       ...(resultVersion === undefined
         ? {}
         : {

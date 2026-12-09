@@ -66,7 +66,7 @@
   grid-template-rows: minmax(0, 1fr) auto;
 }
 .video-result-workspace[data-immersive="true"] > .video-result-subtitle-pane { grid-column: 1; grid-row: 1; min-width: 0; }
-.video-result-workspace[data-immersive="true"] > .subtitle-timeline { grid-column: 1 / -1; grid-row: 2; }
+.video-result-workspace[data-immersive="true"] > .subtitle-editor-timeline-area { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
 .video-result-workspace[data-immersive="true"][data-settings-open="true"] .video-result-subtitle-preview-layout[data-editor-settings="true"] {
   grid-template-columns: minmax(0, var(--subtitle-editor-width, 45%)) 7px minmax(0, 1fr);
 }
@@ -340,6 +340,7 @@ body:has(.video-translation-page[data-subtitle-immersive="true"]) .tts-voice-lib
 }
 
 .subtitle-timeline[data-collapsed="true"] { height: auto; min-height: 0; }
+.subtitle-timeline[data-collapsed="false"][data-dubbing="true"] { height: max(var(--subtitle-timeline-height), 240px); }
 .subtitle-timeline-resizer { display: flex; align-items: center; justify-content: center; height: 6px; flex: 0 0 6px; cursor: ns-resize; touch-action: none; }
 .subtitle-timeline-resizer::after { content: ''; width: 32px; height: 2px; border-radius: 2px; background: var(--border-strong); }
 .subtitle-timeline-resizer:hover, .subtitle-timeline-resizer:focus-visible { background: color-mix(in srgb, var(--accent) 30%, transparent); }
@@ -347,6 +348,7 @@ body:has(.video-translation-page[data-subtitle-immersive="true"]) .tts-voice-lib
 .subtitle-timeline button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 5px 7px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text); font: inherit; font-size: 11px; cursor: pointer; }
 .subtitle-timeline button:hover:not(:disabled) { background: var(--surface-3); border-color: var(--border); }
 .subtitle-timeline button:disabled { opacity: .4; cursor: default; }
+.subtitle-timeline .subtitle-timeline-dubbing-action { border-color: var(--border-strong); color: var(--accent); }
 .subtitle-timeline-time { font-size: 11px; font-variant-numeric: tabular-nums; }
 .subtitle-timeline-time > span { color: var(--muted); }
 .subtitle-timeline-tools, .subtitle-timeline-timing, .subtitle-timeline-zoom { display: flex; align-items: center; gap: 6px; }
@@ -355,7 +357,10 @@ body:has(.video-translation-page[data-subtitle-immersive="true"]) .tts-voice-lib
 .subtitle-timeline-time-field { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; }
 .subtitle-timeline-time-field input { width: 78px; min-width: 0; padding: 5px 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); font: inherit; font-variant-numeric: tabular-nums; }
 .subtitle-timeline-error { margin: 4px 18px; font-size: 11px; color: var(--text); }
-.subtitle-timeline-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.subtitle-timeline-scroll { display: grid; grid-template-columns: 132px minmax(0, 1fr); flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.subtitle-timeline-track-labels { position: sticky; left: 0; z-index: 1; box-sizing: border-box; background: var(--surface); border-right: 1px solid var(--border); }
+.subtitle-timeline-track-label { position: absolute; inset-inline: 0; height: 32px; padding: 0 8px; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; line-height: 1.25; overflow-wrap: anywhere; }
+.subtitle-timeline-track-label svg { flex: none; }
 .subtitle-timeline-track { position: relative; height: 100%; overflow: hidden; }
 .subtitle-timeline-seek { position: absolute; top: 0; left: 0; width: 100%; height: 92px; cursor: crosshair; touch-action: none; user-select: none; }
 .subtitle-timeline-seek:hover { background: var(--state-hover-bg); }
@@ -374,6 +379,18 @@ body:has(.video-translation-page[data-subtitle-immersive="true"]) .tts-voice-lib
 .subtitle-timeline-clip-start { left: 0; }
 .subtitle-timeline-clip-end { right: 0; }
 .subtitle-timeline-clip[data-selected="true"][data-focused="true"] .subtitle-timeline-clip-handle { background: var(--accent); opacity: .7; }
+.subtitle-timeline-dubbing { border-style: dashed; }
+.subtitle-timeline-dubbing[data-ready="true"] { border-style: solid; }
+.subtitle-timeline .subtitle-timeline-dubbing .subtitle-timeline-clip-body { cursor: pointer; touch-action: auto; }
+.subtitle-dubbing-panel { flex: 0 1 auto; overflow: auto; max-height: min(36vh, 280px); padding: 8px 18px; border-top: 1px solid var(--border); background: var(--surface); font-size: 12px; overflow-wrap: anywhere; }
+.subtitle-dubbing-panel p { margin: 5px 0; }
+.subtitle-dubbing-actions { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.subtitle-dubbing-actions button { display: inline-flex; align-items: center; gap: 5px; }
+.subtitle-dubbing-selected { display: grid; gap: 6px; margin-top: 8px; }
+.subtitle-dubbing-selected > div:first-child > span { margin-inline-start: 10px; color: var(--muted); }
+.subtitle-dubbing-selected label { display: grid; gap: 4px; }
+.subtitle-dubbing-selected textarea { width: 100%; resize: vertical; border: 1px solid var(--border); border-radius: 4px; background: var(--surface); color: var(--text); font: inherit; padding: 6px; }
+.subtitle-dubbing-selected audio { width: min(100%, 420px); }
 .subtitle-timeline-playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent); pointer-events: none; }
 .subtitle-timeline-playhead::before { content: ''; position: absolute; top: 0; left: -4px; width: 9px; height: 8px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 45%, 50% 100%, 0 45%); }
 .subtitle-timeline :focus-visible, .subtitle-editor-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -387,6 +404,7 @@ body:has(.video-translation-page[data-subtitle-immersive="true"]) .tts-voice-lib
 }
 
 @media (max-width: 760px) {
+  .subtitle-timeline-scroll { grid-template-columns: 98px minmax(0, 1fr); }
   .subtitle-editor-find-row[data-replacement="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .subtitle-editor-find-row[data-replacement="true"] input { grid-column: 1 / -1; }
   .video-result-workspace[data-immersive="true"][data-settings-open="true"] { grid-template-columns: minmax(0, 1fr); }

@@ -1,6 +1,6 @@
 import { createDefaultCreatorServicesConfig } from '@opencreator/protocol';
 import type { CreatorExecutorInput } from '../../src/creator/executor.js';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +33,44 @@ afterEach(() => {
 });
 
 describe('KrillinAI configured transcription dependency', () => {
+  it('reads uploaded media and registers subtitles when the jobs directory has a path alias', async () => {
+    const fixture = setup(true);
+    const stage = fixture.stage as CreatorExecutorInput;
+    stage.job.templateId = 'video-translation';
+    stage.job.state.sourceType = 'file';
+    stage.job.state.sourceUrl = '';
+    stage.job.state.sourceArtifactId = 'source-video';
+    runKrillinCli.mockImplementation(async input => {
+      const subtitle = writeTargetSubtitle(join(tempDir, 'jobs'));
+      const outputPath = join(tempDir, 'jobs', subtitle.relativePath);
+      return ['source_subtitle', 'target_subtitle', 'vertical_subtitle'].map(kind => ({
+        ...subtitle, kind, relativePath: relative(input.jobsRoot, outputPath)
+      }));
+    });
+
+    const result = await fixture.executor.run(stage);
+
+    expect(runKrillinCli).toHaveBeenCalledWith(expect.objectContaining({
+      jobsRoot: join(tempDir, 'jobs'),
+      source: `local:${realpathSync(stage.inputArtifacts[0]!.path!)}`
+    }));
+    expect(result.outputs).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'target_subtitle' })]));
+  });
+
+  it('rejects an imported artifact whose destination points outside the job', async () => {
+    const fixture = setup(true);
+    const stage = fixture.stage as CreatorExecutorInput;
+    const outside = join(tempDir, 'outside.mp4');
+    writeFileSync(outside, 'video');
+    stage.inputArtifacts[0]!.path = outside;
+    const imports = join(tempDir, 'jobs', stage.job.id, 'imports', 'source-video');
+    mkdirSync(imports, { recursive: true });
+    symlinkSync(outside, join(imports, 'outside.mp4'));
+
+    await expect(fixture.executor.run(stage)).rejects.toMatchObject({ code: 'creator_artifact_path_escape' });
+    expect(runKrillinCli).not.toHaveBeenCalled();
+  });
+
   it('uses YouTube captions for clipping without preparing transcription', async () => {
     const fixture = setup();
     const stage = clipStage(fixture.stage, 'url');
@@ -363,10 +401,15 @@ describe('KrillinAI configured transcription dependency', () => {
   });
 });
 
-function setup() {
+function setup(useJobsAlias = false) {
   tempDir = realpathSync(mkdtempSync(join(tmpdir(), 'creator-krillin-caption-plan-')));
   const resourceRoot = join(tempDir, 'runtime');
-  const jobsRoot = join(tempDir, 'jobs');
+  const realJobsRoot = join(tempDir, 'jobs');
+  const jobsRoot = useJobsAlias ? join(tempDir, 'jobs-alias') : realJobsRoot;
+  if (useJobsAlias) {
+    mkdirSync(realJobsRoot);
+    symlinkSync(realJobsRoot, jobsRoot, 'dir');
+  }
   const sourcePath = join(jobsRoot, 'auto-clip-job', 'inputs', 'source.mp4');
   const ffprobePath = join(resourceRoot, 'bin', 'ffprobe');
   mkdirSync(join(resourceRoot, 'bin'), { recursive: true });

@@ -58,6 +58,45 @@ function EditingHarness(props: { preview?: boolean; readOnly?: boolean; saving?:
 }
 
 describe('VideoTranslationResultWorkspace', () => {
+  it('submits only the selected dubbing script and waits for an explicit adoption', async () => {
+    const segments = [
+      { id: 'first', cueIndex: 1, startMs: 0, endMs: 1000, text: 'First', adopted: { id: 'old-first', text: 'First', durationMs: 500 } },
+      { id: 'second', cueIndex: 2, startMs: 1000, endMs: 2000, text: 'Second', adopted: { id: 'old-second', text: 'Second', durationMs: 500 } }
+    ];
+    const candidate = { id: 'new-second', text: 'New script', durationMs: 500 };
+    const service = {
+      list: vi.fn(async () => ({ segments })),
+      generate: vi.fn(async () => ({ segment: { ...segments[1]!, candidate } })),
+      decide: vi.fn(async () => ({ segment: { ...segments[1]!, adopted: candidate } })),
+      open: vi.fn()
+    };
+    render(<LanguageProvider initialPreference="en-US"><VideoTranslationResultWorkspace
+      {...baseProps} activeTab="subtitles" immersive
+      subtitleOutputs={[{ ...baseProps.subtitleOutputs[0]!, cues: [
+        { id: 1, start: '00:00:00,000', end: '00:00:01,000', text: 'First' },
+        { id: 2, start: '00:00:01,000', end: '00:00:02,000', text: 'Second' }
+      ] }]}
+      timelineDubbing={{ service, jobId: 'job', version: 1, subtitleId: 'subtitle', speech: {}, disabled: false, legacy: false }}
+    /></LanguageProvider>);
+    const timeline = within(screen.getByRole('region', { name: 'Subtitle timeline' }));
+    fireEvent.click(timeline.getByRole('button', { name: 'Second' }));
+    fireEvent.click(timeline.getByRole('button', { name: 'Edit segment dubbing' }));
+    expect(await screen.findByRole('textbox', { name: 'Spoken script' })).toHaveValue('Second');
+    fireEvent.click(timeline.getByRole('button', { name: 'Dubbing segment 1: Adopted' }));
+    expect(screen.getByRole('textbox', { name: 'Spoken script' })).toHaveValue('First');
+    fireEvent.click(timeline.getByRole('button', { name: 'Second' }));
+    const script = screen.getByRole('textbox', { name: 'Spoken script' });
+    expect(script).toHaveValue('Second');
+    fireEvent.change(script, { target: { value: 'New script' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Regenerate segment' }));
+    const adopt = await screen.findByRole('button', { name: 'Adopt candidate' });
+    expect(service.generate).toHaveBeenCalledExactlyOnceWith('job', 1, 'second', { text: 'New script' }, expect.any(AbortSignal));
+    expect(service.decide).not.toHaveBeenCalled();
+    fireEvent.click(adopt);
+    await screen.findByRole('button', { name: 'Dubbing segment 2: Adopted' });
+    expect(service.decide).toHaveBeenCalledExactlyOnceWith('job', 1, 'second', candidate.id, true, expect.any(AbortSignal));
+  });
+
   it('switches between the burned video and live subtitles over the dubbed video', () => {
     const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
     const props = { ...baseProps, activeTab: 'subtitles' as const, workbench: true, immersive: true,

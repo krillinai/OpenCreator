@@ -3043,6 +3043,9 @@ export default function VideoTranslationWorkspace(props: {
     vertical: !sameSubtitleCues(baseVerticalSubtitleCues, displayedVerticalSubtitleCues)
   };
   const subtitleDirty = subtitleDirtyByVariant.horizontal === true;
+  const dubbingSubtitleArtifact = latestArtifactForResultVersion(
+    jobArtifacts, resultVersion, ['target_subtitle'], creatorSession?.state.resultSnapshots
+  );
   const subtitleNeedsRegeneration = !selectedSubtitleOnly && selectedResult
     ? JSON.stringify(stripSubtitleSourceText(displayedHorizontalSubtitleCues))
       !== selectedResult.generatedSubtitleSnapshot
@@ -4677,6 +4680,28 @@ export default function VideoTranslationWorkspace(props: {
               previewPreparation={{ pending: Boolean(sourcePreviewPending), blocked: activeStage !== undefined, error: sourcePreviewError, errorDetail: sourcePreviewErrorDetail, progress: selectedPreviewStage ? <CreatorTaskProgressNotice stage={selectedPreviewStage} /> : undefined }}
               onPrepareSourceVideo={canPrepareSourcePreview ? () => void prepareSourcePreview() : undefined}
               voiceOutput={voiceOutput}
+              timelineDubbing={creatorSession?.dubbing && dubbingSubtitleArtifact ? {
+                service: creatorSession.dubbing,
+                jobId: creatorSession.job.id,
+                version: resultVersion,
+                subtitleId: dubbingSubtitleArtifact.id,
+                speech: { provider: ttsProvider, model: ttsModel || undefined, voiceId: voiceCode || undefined },
+                disabled: submitting || speechSyncing || subtitleSaving || Object.values(subtitleDirtyByVariant).some(Boolean) || Boolean(activeStage),
+                legacy: hasVoiceArtifact || selectedVideoArtifacts.dubbed !== undefined,
+                onRender: selectedSubtitleOnly ? undefined : async () => {
+                  setResultNotice('');
+                  await creatorSession.applyAction({
+                    action: 'run-stage',
+                    input: {
+                      stageId: videoFormat === 'vertical' ? 'render-vertical' : 'render-horizontal',
+                      workflow: true,
+                      segmentedDubbing: true,
+                      baseResultVersion: resultVersion,
+                      inputResultVersion: resultVersion
+                    }
+                  });
+                }
+              } : undefined}
               subtitleDirty={subtitleDirty}
               subtitleDirtyByVariant={subtitleDirtyByVariant}
               subtitleSavePending={subtitleSaving}
@@ -5259,6 +5284,11 @@ function translationFailureRecovery(code: string | null, message: string | null,
 } {
   const transcription = videoTranslationTranscriptionRecovery(code, l);
   if (transcription) return transcription;
+  if (code === 'creator_artifact_path_escape' && !urlSource) return {
+    title: l('无法读取源视频', 'Unable to read the source video', 'Det gick inte att läsa källvideon'),
+    reason: l('字幕阶段无法访问项目中的源视频文件。', 'The subtitle stage could not access the source video file in this project.', 'Undertextsteget kunde inte komma åt källvideofilen i projektet.'),
+    nextStep: l('请重试当前阶段；若仍失败，请重新选择源视频文件。', 'Retry this stage. If it still fails, select the source video file again.', 'Försök med steget igen. Om det fortfarande misslyckas, välj källvideofilen på nytt.')
+  };
   if (code === 'creator_translation_output_language_mismatch') return {
     title: l('译文语言不符合目标语言', 'Translation language does not match the target', 'Översättningens språk matchar inte målspråket'),
     reason: l('目标语言是中文，但生成的字幕主要仍是英文，未通过检查。', 'The target language is Chinese, but the generated subtitles were mostly English and did not pass validation.', 'Målspråket är kinesiska, men de genererade undertexterna var mestadels på engelska och klarade inte kontrollen.'),

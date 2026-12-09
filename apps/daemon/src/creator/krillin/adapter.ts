@@ -34,12 +34,14 @@ import type { YtDlpRuntime } from '../yt-dlp/runtime.js';
 import { embeddedYtDlpFailure } from '../yt-dlp/failure.js';
 import { assessKrillinTranscription } from './transcription-language.js';
 import { translationResumeStage } from './translation-resume.js';
+import { dubbingSubtitle, type DubbingSegments } from './dubbing-segments.js';
 
 export function createKrillinExecutor(input: {
   resourceRoot: string;
   jobsRoot: string;
   dependencyLoader: KrillinDependencyLoader;
   configStore: Pick<CreatorServicesConfigStore, 'read'>;
+  dubbingSegments?: DubbingSegments;
   getYtDlpRuntime?(sourceUrl?: string): YtDlpRuntime | undefined;
   verificationCachePath?: string;
   ensureRuntimeReady?(): Promise<void>;
@@ -59,7 +61,23 @@ export function createKrillinExecutor(input: {
       const llmOverride = preflight.config.llm.source === 'codex' ? input.getCodexLlmConfig?.() : undefined;
       stage = translationResumeStage(stage, options, preflight.config, llmOverride);
       await mkdir(stage.workdir, { recursive: true });
-      const materializedArtifacts = await writeArtifactIndex(input.jobsRoot, stage);
+      if (stage.stageRun.progress.segmentedDubbing === true) {
+        const version = stage.stageRun.progress.inputResultVersion;
+        if (!input.dubbingSegments || typeof version !== 'number') {
+          throw new CreatorExecutorError('unsupported_capability', 'Segmented dubbing is unavailable');
+        }
+        const { artifact, path, scope } = dubbingSubtitle(stage.job, version);
+        const segments = await input.dubbingSegments.list(stage.job.id, path, scope);
+        const audio = join(stage.workdir, 'timeline-dubbing.wav');
+        await input.dubbingSegments.assemble(stage.job.id, segments, audio, stage.signal);
+        stage = {
+          ...stage,
+          inputArtifacts: [...stage.inputArtifacts.filter(item => item.kind !== 'dubbed_audio' && item.kind !== 'dubbed_video'),
+            { ...artifact, id: stage.stageRun.id, kind: 'dubbed_audio', path: audio }]
+        };
+      }
+      const jobsRoot = await realpath(input.jobsRoot);
+      const materializedArtifacts = await writeArtifactIndex(jobsRoot, stage);
       let artifacts: KrillinResultArtifact[];
       let captionFallbackProgress: Record<string, CreatorJson> = {};
       let transcriptionMetadata: Record<string, CreatorJson> | undefined;
@@ -111,7 +129,7 @@ export function createKrillinExecutor(input: {
             }
             completed = await runKrillinCli({
               resourceRoot: input.resourceRoot,
-              jobsRoot: input.jobsRoot,
+              jobsRoot,
               dependencyRoot: input.dependencyLoader.root,
               manifest: preflight.manifest,
               stage: attemptStage,
@@ -177,7 +195,7 @@ export function createKrillinExecutor(input: {
         : artifacts;
       const outputs = await validateResultArtifacts({
         stage,
-        jobsRoot: input.jobsRoot,
+        jobsRoot,
         artifacts: relevantArtifacts,
         ffprobe
       });
@@ -327,7 +345,7 @@ export function buildKrillinStageOptions(input: CreatorExecutorInput): Record<st
     voiceCode: typeof state.voiceCode === 'string' ? state.voiceCode : undefined,
     verticalTitle: typeof state.verticalTitle === 'string' ? state.verticalTitle : undefined,
     verticalSubtitle: typeof state.verticalSubtitle === 'string' ? state.verticalSubtitle : undefined,
-    dubbed: state.dubbing === true || state.dubbed === true,
+    dubbed: input.stageRun.progress.segmentedDubbing === true || state.dubbing === true || state.dubbed === true,
     subtitleStyle: buildKrillinSubtitleStyle(state.subtitleStyle ?? (
       input.job.templateId === 'video-translation' ? compactObject({
         fontPreset: state.subtitleFont ?? 'sans',
@@ -501,8 +519,9 @@ async function writeArtifactIndex(
   jobsRoot: string,
   input: CreatorExecutorInput
 ): Promise<Array<{ id: string; kind: string; path: string }>> {
-  const jobRoot = resolve(jobsRoot, input.job.id);
-  await mkdir(jobRoot, { recursive: true });
+  const jobDirectory = resolve(jobsRoot, input.job.id);
+  await mkdir(jobDirectory, { recursive: true });
+  const jobRoot = await realpath(jobDirectory);
   const entries: Array<{ id: string; kind: string; relativePath: string; path: string }> = [];
   for (const artifact of input.inputArtifacts) {
     if (artifact.path === null) continue;

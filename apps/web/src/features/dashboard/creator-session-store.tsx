@@ -77,6 +77,7 @@ export type CreatorSessionContextValue = {
   openSubtitlePreview?: CreatorWebService['openSubtitlePreview'];
   prepareSubtitleRender?: CreatorWebService['prepareSubtitleRender'];
   openSubtitleFont?: CreatorWebService['openSubtitleFont'];
+  dubbing?: CreatorWebService['dubbing'];
   openArtifactJson<T = unknown>(artifactId: string): Promise<T>;
   agentSession: CreatorAgentSession | null;
   turns: CreatorAgentTurn[];
@@ -176,6 +177,7 @@ export function CreatorSessionProvider(props: {
     | 'openSubtitlePreview'
     | 'prepareSubtitleRender'
     | 'openSubtitleFont'
+    | 'dubbing'
     | 'uploadReferenceImage'
     | 'uploadVideoReference'
     | 'uploadArticleImage'
@@ -1058,6 +1060,7 @@ export function CreatorSessionProvider(props: {
     openSubtitlePreview: props.service.openSubtitlePreview,
     prepareSubtitleRender: props.service.prepareSubtitleRender,
     openSubtitleFont: props.service.openSubtitleFont,
+    dubbing: props.service.dubbing,
     openArtifactJson,
     agentSession,
     turns,
@@ -1068,7 +1071,7 @@ export function CreatorSessionProvider(props: {
     steerAgentTurn,
     interruptAgentTurn,
     respondAgentApproval
-  }), [connection, reconnect, agentBusy, agentSession, askPendingIssue, applyAction, applyRemoteSnapshot, approvals, cancelJob, captureCreatorFailure, clearError, confirmedJob, controlDownload, conflictedFields, draft, error, flush, focusIssue, focusedIssue, interruptAgentTurn, issues, items, openArtifact, openDownloadThumbnail, openArtifactJson, preflight, props.service.controlDownload, props.service.openSubtitlePreview, props.service.prepareSubtitleRender, props.service.openSubtitleFont, props.service.uploadVideoReference, repairIssue, respondAgentApproval, resumeJob, runAgentTurn, runPreflight, steerAgentTurn, turns, updateDraft, uploadArticleImage, uploadReferenceImage, uploadSourceDocument, uploadSourceVideo]);
+  }), [connection, reconnect, agentBusy, agentSession, askPendingIssue, applyAction, applyRemoteSnapshot, approvals, cancelJob, captureCreatorFailure, clearError, confirmedJob, controlDownload, conflictedFields, draft, error, flush, focusIssue, focusedIssue, interruptAgentTurn, issues, items, openArtifact, openDownloadThumbnail, openArtifactJson, preflight, props.service.controlDownload, props.service.dubbing, props.service.openSubtitlePreview, props.service.prepareSubtitleRender, props.service.openSubtitleFont, props.service.uploadVideoReference, repairIssue, respondAgentApproval, resumeJob, runAgentTurn, runPreflight, steerAgentTurn, turns, updateDraft, uploadArticleImage, uploadReferenceImage, uploadSourceDocument, uploadSourceVideo]);
 
   return (
     <CreatorSessionContext.Provider value={value}>

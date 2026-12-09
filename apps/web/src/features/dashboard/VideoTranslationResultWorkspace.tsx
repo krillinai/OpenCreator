@@ -35,6 +35,7 @@ import type { TranslationEditorContext } from './video-translation-continuation.
 import CreatorResultVersionMenu from './CreatorResultVersionMenu.js';
 import { OriginalErrorDetails } from '../issues/OriginalErrorDetails.js';
 import SubtitleTimeline from './SubtitleTimeline.js';
+import { TimelineDubbingPanel, useTimelineDubbing, type TimelineDubbingOptions } from './TimelineDubbing.js';
 import SubtitleFindReplace from './SubtitleFindReplace.js';
 import { sameSubtitleCues, subtitleSeconds } from './subtitle-editing.js';
 import { beginPaneResize, paneInlineDirection } from '../../components/layout/pane-resize-2026-07-29.js';
@@ -146,6 +147,7 @@ export default function VideoTranslationResultWorkspace(props: {
   subtitleVideoPreviews: Partial<Record<SubtitleResultVariant, SubtitleVideoPreview>>;
   previewPreparation?: { pending: boolean; blocked?: boolean; error?: string; errorDetail?: string; progress?: ReactNode };
   voiceOutput?: VoiceResultOutput;
+  timelineDubbing?: TimelineDubbingOptions;
   subtitleDirty: boolean;
   subtitleDirtyByVariant: Partial<Record<SubtitleResultVariant, boolean>>;
   subtitleSavePending?: boolean;
@@ -183,6 +185,14 @@ export default function VideoTranslationResultWorkspace(props: {
   const availableSubtitleVariants = props.subtitleOutputs.map(output => output.variant);
   const availableSubtitleVariantKey = availableSubtitleVariants.join('|');
   const [selectedSubtitleVariant, setSelectedSubtitleVariant] = useState<SubtitleResultVariant>('horizontal');
+  const [dubbingOpen, setDubbingOpen] = useState(false);
+  const [segmentedVoice, setSegmentedVoice] = useState<string>();
+  const timelineDubbing = useTimelineDubbing(dubbingOpen && props.immersive ? props.timelineDubbing : undefined);
+  const voicePreviewSrc = segmentedVoice ?? props.voiceOutput?.src;
+  useEffect(() => () => { if (segmentedVoice) URL.revokeObjectURL(segmentedVoice); }, [segmentedVoice]);
+  useEffect(() => {
+    setSegmentedVoice(undefined);
+  }, [props.version, props.timelineDubbing?.jobId, props.timelineDubbing?.subtitleId]);
   const [subtitlePlaybackTime, setSubtitlePlaybackTime] = useState(props.initialEditorContext?.time ?? 0);
   const [subtitleDuration, setSubtitleDuration] = useState(0);
   const [subtitlePlaying, setSubtitlePlaying] = useState(false);
@@ -221,6 +231,9 @@ export default function VideoTranslationResultWorkspace(props: {
       ? 'horizontal'
       : availableSubtitleVariants[0];
   const activeSubtitleOutput = props.subtitleOutputs.find(output => output.variant === activeSubtitleVariant);
+  const selectedDubbingCue = activeSubtitleOutput?.cues.find(cue => cue.id === selectedCueId);
+  const selectedDubbingSegment = selectedDubbingCue && timelineDubbing.segments.find(segment =>
+    matchesDubbingWindow(selectedDubbingCue, segment));
   const historyKey = `${props.version}:${activeSubtitleVariant}`;
   const currentHistory = history.current.get(historyKey);
   const editReadOnly = props.subtitleReadOnly === true || activeSubtitleOutput?.readOnly === true || (!props.subtitleAutosave && props.subtitleSavePending === true)
@@ -349,7 +362,7 @@ export default function VideoTranslationResultWorkspace(props: {
     setSettingsCollapsed(false);
   }
 
-  useEffect(() => { setAuditionVoice(false); setVoicePlaybackFailed(false); }, [props.voiceOutput?.src, props.version]);
+  useEffect(() => { setAuditionVoice(Boolean(segmentedVoice)); setVoicePlaybackFailed(false); }, [voicePreviewSrc, segmentedVoice, props.version]);
 
   useLayoutEffect(() => {
     if (!findOpen) return;
@@ -392,11 +405,11 @@ export default function VideoTranslationResultWorkspace(props: {
 
   useEffect(() => {
     const video = subtitleVideoRef.current;
-    if (!props.immersive || !auditionVoice || !props.voiceOutput?.src || !video) return;
+    if (!props.immersive || !auditionVoice || !voicePreviewSrc || !video) return;
     const muted = video.muted;
     video.muted = true;
     return () => { video.muted = muted; };
-  }, [props.immersive, auditionVoice, props.voiceOutput?.src, activeSubtitleVideo?.src, activeSubtitleVariant, props.version]);
+  }, [props.immersive, auditionVoice, voicePreviewSrc, activeSubtitleVideo?.src, activeSubtitleVariant, props.version]);
 
   useEffect(() => {
     const audio = subtitleAudioRef.current;
@@ -408,7 +421,7 @@ export default function VideoTranslationResultWorkspace(props: {
       void audio.play().catch(() => { if (active) { setVoicePlaybackFailed(true); setAuditionVoice(false); } });
     } else audio.pause();
     return () => { active = false; audio.pause(); };
-  }, [props.immersive, auditionVoice, subtitlePlaying, props.voiceOutput?.src, activeSubtitleVideo?.src, activeSubtitleVariant, props.version]);
+  }, [props.immersive, auditionVoice, subtitlePlaying, voicePreviewSrc, activeSubtitleVideo?.src, activeSubtitleVariant, props.version]);
 
   useEffect(() => {
     if (!props.immersive) return;
@@ -441,8 +454,8 @@ export default function VideoTranslationResultWorkspace(props: {
   }, [activeSubtitleCueKey]);
 
   useEffect(() => {
-    if (subtitlePlaying) setSelectedCueId(activeSubtitleCues[0]?.id);
-  }, [subtitlePlaying, activeSubtitleCueKey]);
+    if (subtitlePlaying && !dubbingOpen) setSelectedCueId(activeSubtitleCues[0]?.id);
+  }, [subtitlePlaying, activeSubtitleCueKey, dubbingOpen]);
 
   const seekToSubtitleCue = (cue: SubtitleCue) => {
     setSelectedCueId(cue.id);
@@ -548,7 +561,7 @@ export default function VideoTranslationResultWorkspace(props: {
 
   const subtitleVideoPreview = activeSubtitleOutput && !props.subtitleOnly ? (
     <section className={props.activeTab === 'video' ? 'video-result-output-column' : 'video-result-subtitle-video'} aria-label={l('同步视频预览', 'Synchronized video preview')}>
-      {props.immersive && props.voiceOutput?.src ? <audio ref={subtitleAudioRef} src={props.voiceOutput.src} preload="metadata" hidden
+      {props.immersive && voicePreviewSrc ? <audio ref={subtitleAudioRef} src={voicePreviewSrc} preload="metadata" hidden
         onLoadedMetadata={() => syncVoiceTime(subtitlePlaybackTime, true)}
         onError={() => { setVoicePlaybackFailed(true); setAuditionVoice(false); }} /> : null}
       <div
@@ -1002,7 +1015,7 @@ export default function VideoTranslationResultWorkspace(props: {
                     <ChevronRight size={16} aria-hidden="true" />
                   </button>;
                 })}
-                {props.voiceOutput?.src && !generatedPreview ? <button type="button" className="subtitle-editor-voice-toggle" aria-pressed={auditionVoice}
+                {voicePreviewSrc && !generatedPreview ? <button type="button" className="subtitle-editor-voice-toggle" aria-pressed={auditionVoice}
                   title={l('目标语言配音试听', 'Target-language dubbing preview')} aria-label={l('目标语言配音试听', 'Target-language dubbing preview')}
                   onClick={() => { setVoicePlaybackFailed(false); setAuditionVoice(value => !value); }}>
                   <Headphones size={17} aria-hidden="true" /><span>{l('目标语言配音', 'Target-language dubbing')}</span>
@@ -1125,13 +1138,43 @@ export default function VideoTranslationResultWorkspace(props: {
         </div>
       ) : null}
 
-      {props.immersive && props.activeTab === 'subtitles' && activeSubtitleOutput ? <SubtitleTimeline
+      {props.immersive && props.activeTab === 'subtitles' && activeSubtitleOutput ? <div className="subtitle-editor-timeline-area">
+        {dubbingOpen && activeSubtitleVariant === 'horizontal' && props.timelineDubbing ? <TimelineDubbingPanel
+          options={props.timelineDubbing} controller={timelineDubbing}
+          segment={selectedDubbingSegment}
+          cues={activeSubtitleOutput.cues}
+          onPreviewTrack={url => { setGeneratedPreviewId(null); setSegmentedVoice(url); }}
+          onTrackChanged={() => setSegmentedVoice(undefined)}
+          onAudition={() => { subtitleVideoRef.current?.pause(); }}
+        /> : null}
+        <SubtitleTimeline
         key={`${props.version}-${activeSubtitleVariant}`}
         defaultCollapsed={timelineLayoutRef.current.collapsed}
         defaultHeight={timelineLayoutRef.current.height}
         onLayoutChange={layout => { timelineLayoutRef.current = layout; }}
         cues={activeSubtitleOutput.cues} src={sourceSubtitleVideo?.src ?? activeSubtitleVideo?.src}
-        voiceSrc={props.voiceOutput?.src}
+        renderedAudio={!sourceSubtitleVideo?.src && generatedPreview !== undefined}
+        voiceSrc={voicePreviewSrc}
+        dubbing={activeSubtitleVariant === 'horizontal' && props.timelineDubbing ? {
+          visible: dubbingOpen, segments: timelineDubbing.segments, selectedId: selectedDubbingSegment?.id,
+          onToggle: () => {
+            if (!dubbingOpen) {
+              subtitleVideoRef.current?.pause();
+              setSelectedCueId((selectedDubbingCue ?? activeSubtitleCues[0] ?? activeSubtitleOutput.cues[0])?.id);
+            }
+            setDubbingOpen(!dubbingOpen);
+          },
+          onSelect: id => {
+            const segment = timelineDubbing.segments.find(item => item.id === id);
+            const cue = segment && activeSubtitleOutput.cues.find(item => matchesDubbingWindow(item, segment));
+            subtitleVideoRef.current?.pause();
+            setGeneratedPreviewId(null);
+            if (cue) {
+              setSelectedCueId(cue.id);
+              subtitleCueRefs.current.get(cue.id)?.scrollIntoView?.({ block: 'nearest' });
+            }
+          }
+        } : undefined}
         currentTime={subtitlePlaybackTime} duration={subtitleDuration} playing={subtitlePlaying}
         selectedId={selectedCueId} readOnly={editReadOnly || !props.onSubtitleCuesChange}
         onSelect={id => { setSelectedCueId(id); subtitleCueRefs.current.get(id)?.scrollIntoView?.({ block: 'nearest' }); }}
@@ -1148,7 +1191,8 @@ export default function VideoTranslationResultWorkspace(props: {
           if (video.paused) void video.play().catch(() => setSubtitlePlaying(false));
           else video.pause();
         }}
-      /> : null}
+        />
+      </div> : null}
 
       {props.activeTab === 'voice' ? (
         <div className="video-result-pane">
@@ -1369,6 +1413,11 @@ function emptyResultTitle(
 
 function subtitleTimestampSeconds(value: string): number {
   return subtitleSeconds(value);
+}
+
+function matchesDubbingWindow(cue: SubtitleCue, segment: { startMs: number; endMs: number }): boolean {
+  return Math.round(subtitleSeconds(cue.start) * 1000) === segment.startMs
+    && Math.round(subtitleSeconds(cue.end) * 1000) === segment.endMs;
 }
 
 function subtitleCueShortTime(value: string): string {

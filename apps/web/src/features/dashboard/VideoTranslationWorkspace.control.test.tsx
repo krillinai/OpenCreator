@@ -265,6 +265,28 @@ describe('VideoTranslationWorkspace task controls', () => {
     expect(screen.getByRole('link', { name: 'Third-party Components' }).getAttribute('href')).toContain('tab=local-components');
   });
 
+  it.each([
+    ['zh-CN', '无法读取源视频', '字幕阶段无法访问项目中的源视频文件。', '请重试当前阶段；若仍失败，请重新选择源视频文件。'],
+    ['en-US', 'Unable to read the source video', 'The subtitle stage could not access the source video file in this project.', 'Retry this stage. If it still fails, select the source video file again.'],
+    ['sv-SE', 'Det gick inte att läsa källvideon', 'Undertextsteget kunde inte komma åt källvideofilen i projektet.', 'Försök med steget igen. Om det fortfarande misslyckas, välj källvideofilen på nytt.']
+  ] as const)('explains a source artifact path error in %s', async (language, title, reason, nextStep) => {
+    const failed = job({ status: 'failed', revision: 1, state: {
+      sourceType: 'file', sourceUrl: '', workspacePhase: 'result'
+    }, stages: [{
+      ...stage({ id: 'subtitle_path_failure', status: 'failed', dispatchStatus: 'finished', progress: { phase: 'failed', workflow: true } }),
+      errorCode: 'creator_artifact_path_escape', errorMessage: 'Artifact source-video escaped the Job root'
+    }] });
+    render(<LanguageProvider initialPreference={language}><CreatorSessionProvider initialJob={failed}
+      service={{ applyAction: vi.fn(), runAgentTurn: vi.fn() } as never}>
+      <VideoTranslationWorkspace embedded onBack={vi.fn()} />
+    </CreatorSessionProvider></LanguageProvider>);
+
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent(title);
+    expect(notice).toHaveTextContent(reason);
+    expect(notice).toHaveTextContent(nextStep);
+  });
+
   it('does not offer proxy settings for an unrelated file-source failure', async () => {
     const failed = job({ status: 'failed', revision: 1, state: {
       sourceType: 'file', sourceUrl: '', workspacePhase: 'result'

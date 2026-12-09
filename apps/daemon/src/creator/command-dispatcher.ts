@@ -333,6 +333,13 @@ function stageRequestProgress(
   stageId: string,
   input: Record<string, CreatorJson>
 ): Record<string, CreatorJson> {
+  if (input.segmentedDubbing === true && job.templateId === 'video-translation'
+    && (stageId === 'render-horizontal' || stageId === 'render-vertical')) {
+    if (typeof input.inputResultVersion !== 'number') {
+      throw new CreatorCommandError('creator_action_invalid', 'A subtitle result version is required for segmented dubbing');
+    }
+    return { segmentedDubbing: true };
+  }
   if (job.templateId === 'video-translation' && stageId === 'preview-source-video') {
     const sourceUrl = job.state.sourceUrl;
     if (job.state.sourceType === 'file' || typeof sourceUrl !== 'string' || videoSourceIdentity(sourceUrl) === null) {

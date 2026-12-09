@@ -41,7 +41,7 @@ import { createCreatorStageRunner } from '../creator/stage-runner.js';
 import { publishCreatorArtifacts } from '../creator/artifact-publisher.js';
 import { createCreatorStageScheduler } from '../creator/stage-scheduler.js';
 import { CreatorCommandError, createCreatorCommandDispatcher } from '../creator/command-dispatcher.js';
-import type { CreatorExecutor, CreatorExecutorInput } from '../creator/executor.js';
+import { CreatorExecutorError, type CreatorExecutor, type CreatorExecutorInput } from '../creator/executor.js';
 import { creatorResultSnapshotForVersion } from '../creator/result-snapshots.js';
 import { createKrillinExecutor } from '../creator/krillin/adapter.js';
 import { createKrillinDependencyLoader } from '../creator/krillin/dependency-loader.js';
@@ -51,6 +51,9 @@ import {
   startKrillinRuntimeVerification
 } from '../creator/krillin/runtime-verifier.js';
 import { createKrillinTtsService } from '../creator/krillin/tts-service.js';
+import { createDubbingSegments, type DubbingSegments } from '../creator/krillin/dubbing-segments.js';
+import { registerCreatorDubbingRoutes } from './routes.creator-dubbing.js';
+import { randomUUID as dubbingRequestId } from 'node:crypto';
 import { createSubtitlePreviewService } from '../creator/krillin/subtitle-preview.js';
 import { createSubtitleRenderService } from '../creator/krillin/subtitle-render.js';
 import {
@@ -955,6 +958,7 @@ export async function buildServer(input: BuildServerInput) {
     );
   }
   let creatorFfmpegPath: string | undefined;
+  let dubbingSegments: DubbingSegments | undefined;
   let creatorFfprobePath: string | undefined;
   let creatorYtDlpUpdateManager = input.creatorYtDlpUpdateManager;
   let bundledYtDlp: ReturnType<typeof resolveYtDlpRuntime>;
@@ -990,6 +994,23 @@ export async function buildServer(input: BuildServerInput) {
     };
     creatorFfmpegPath = executable(/(?:^|\/)ffmpeg(?:\.exe)?$/i);
     creatorFfprobePath = executable(/(?:^|\/)ffprobe(?:\.exe)?$/i);
+    if (creatorFfmpegPath) {
+      dubbingSegments = createDubbingSegments({
+        jobsRoot: creatorJobsRoot,
+        ffmpeg: creatorFfmpegPath,
+        async synthesize(jobId, request, signal) {
+          await ensureKrillinRuntimeReady();
+          const id = dubbingRequestId();
+          const owner = creatorService.getJob(jobId)?.stages.find(stage =>
+            stage.stageId === 'subtitle' && stage.status === 'succeeded');
+          if (!owner && creatorRepository.getServiceBinding(jobId).source === 'gateway') {
+            throw new CreatorExecutorError('creator_stage_input_missing', 'A completed translation run is required for official dubbing');
+          }
+          return gatewayCreatorSource!.runForJob(jobId, owner?.id ?? id, async () =>
+            (await krillinTtsService.synthesize({ ...request, logicalId: id, signal })).content);
+        }
+      });
+    }
     const ytDlp = resolveYtDlpRuntime({
       resourceRoot: creatorRuntimeRoot,
       manifest: runtimeManifest,
@@ -1021,6 +1042,7 @@ export async function buildServer(input: BuildServerInput) {
       creatorExecutors.push(createKrillinExecutor({
         resourceRoot: creatorRuntimeRoot,
         jobsRoot: creatorJobsRoot,
+        dubbingSegments,
         dependencyLoader: krillinDependencyLoader,
         configStore: creatorServicesConfigStore,
         getYtDlpRuntime,
@@ -1745,6 +1767,7 @@ export async function buildServer(input: BuildServerInput) {
     readConfig: () => creatorServicesConfigStore.read()
   });
   await registerImageGenerationRoutes(server, imageGenerationService);
+  registerCreatorDubbingRoutes(server, creatorService.getJob, dubbingSegments);
   await registerCreatorRoutes(server, creatorService, creatorEvents, {
     sseHeartbeatMs: input.sseHeartbeatMs,
     jobsRoot: creatorJobsRoot,

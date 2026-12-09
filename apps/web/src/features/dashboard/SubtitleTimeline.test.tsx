@@ -34,6 +34,25 @@ async function setup(playing = false, src = 'blob:video') {
 }
 
 describe('SubtitleTimeline playback controls', () => {
+  it('selects and seeks to a dubbing segment without moving its subtitle', () => {
+    const onSelect = vi.fn();
+    const onSeek = vi.fn();
+    const onChange = vi.fn();
+    render(<SubtitleTimeline cues={[{ id: 3, start: '00:00:03,000', end: '00:00:04,000', text: 'Third' }]}
+      currentTime={0} duration={10} playing={false} readOnly={false} onSelect={vi.fn()}
+      onSeek={onSeek} onChange={onChange} onTogglePlay={vi.fn()} onPlaybackChange={vi.fn()}
+      dubbing={{ visible: true, segments: [{ id: 'third', cueIndex: 3, startMs: 3000, endMs: 4000, text: 'Third' }],
+        onToggle: vi.fn(), onSelect }} />);
+    const segment = screen.getByRole('button', { name: '配音第 1 段：未生成' });
+    fireEvent.click(segment);
+    fireEvent.pointerDown(segment, { clientX: 300 });
+    fireEvent.pointerMove(segment, { clientX: 400 });
+    fireEvent.pointerUp(segment, { clientX: 400 });
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('third');
+    expect(onSeek).toHaveBeenCalledExactlyOnceWith(3);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('seeks directly on the waveform and scrubs across a scrolled track while paused', async () => {
     const ui = await setup();
     fireEvent.pointerDown(ui.waveform, { button: 2, clientX: 150 });
@@ -127,6 +146,8 @@ describe('SubtitleTimeline playback controls', () => {
     const props = { cues: [{ id: 1, start: '00:00:00,000', end: '00:00:01,000', text: 'Hello' }],
       src: 'blob:source', currentTime: 0, duration: 20, playing: false, readOnly: true, ...callbacks };
     const { container, rerender } = render(<SubtitleTimeline {...props} voiceSrc="blob:dub" />);
+    expect(screen.getByText('配音音频')).toBeVisible();
+    expect(screen.getByText('译文字幕')).toBeVisible();
     await waitFor(() => expect(container.querySelector('.subtitle-timeline-waveform svg')).not.toBeNull());
     expect(fetchMedia).toHaveBeenCalledExactlyOnceWith('blob:dub', { signal: expect.any(AbortSignal) });
     expect(container.querySelectorAll('.subtitle-timeline-waveform svg')).toHaveLength(1);
@@ -134,6 +155,7 @@ describe('SubtitleTimeline playback controls', () => {
     expect(container.querySelector('.subtitle-timeline-clip')).toHaveStyle({ top: '98px' });
 
     rerender(<SubtitleTimeline {...props} />);
+    expect(screen.getByText('源音频')).toBeVisible();
     await waitFor(() => expect(fetchMedia).toHaveBeenCalledTimes(2));
     expect(fetchMedia).toHaveBeenLastCalledWith('blob:source', { signal: expect.any(AbortSignal) });
     await waitFor(() => expect(container.querySelector('.subtitle-timeline-waveform svg')).not.toBeNull());

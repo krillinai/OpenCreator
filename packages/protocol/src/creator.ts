@@ -217,6 +217,24 @@ export type CreatorArtifact = {
   createdAt: string;
 };
 
+export type CreatorDubbingSynthesis = {
+  text: string;
+  provider?: 'openai' | 'aliyun' | 'minimax' | 'volcengine' | 'edge-tts';
+  model?: string;
+  voiceId?: string;
+};
+
+export type CreatorDubbingTake = { id: string; text: string; durationMs: number };
+export type CreatorDubbingSegment = {
+  id: string;
+  cueIndex: number;
+  startMs: number;
+  endMs: number;
+  text: string;
+  adopted?: CreatorDubbingTake;
+  candidate?: CreatorDubbingTake;
+};
+
 export type CreatorResultSnapshot = {
   version: number;
   createdAt: string;
