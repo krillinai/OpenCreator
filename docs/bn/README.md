@@ -23,13 +23,35 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[বিশেষত্ব](#project-highlights) · [নির্মাণ টুল](#creator-tools) · [Skills](#skills) · [উদাহরণ](#examples) · [শুরু করুন](#quick-start) · [Desktop](#desktop) · [নথি](#documentation) · [কমিউনিটি](#community)
+[বিশেষত্ব](#project-highlights) · [নির্মাণ টুল](#creator-tools) · [Skills](#skills) · [উদাহরণ](#examples) · [শুরু করুন](#quick-start) · [Desktop](#desktop) · [নথি](#documentation) · [কমিউনিটি](#community) · [স্পনসর](#স্পনসর)
 
 </div>
 
 ![OpenCreator Agent কর্মক্ষেত্র](../images/opencreator-home-en.png)
 
 <a id="project-overview"></a>
+
+## স্পনসর
+
+> স্পনসরড প্লেসমেন্ট। Metaso এবং Swiftproxy হলো OpenCreator-এর পেইড স্পনসর।
+
+### MiniMax H3 ভিডিও জেনারেশন API — Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[Metaso-র MiniMax H3 ভিডিও জেনারেশন API](https://metaso.cn/minimax-h3/?s=opcre)** — 8,000টি GPU দ্বারা চালিত উচ্চ-পারফরম্যান্স ভিডিও জেনারেশন সার্ভিস: **768P-এর জন্য ¥0.01/সেকেন্ড** এবং **1080P-এর জন্য ¥0.016/সেকেন্ড** থেকে শুরু। OpenAI-সম্পর্কিত API এবং ComfyUI সমর্থনসহ সরাসরি 30 সেকেন্ড পর্যন্ত ভিডিও তৈরি করুন—লোকাল ডিপ্লয়মেন্টের চেয়েও সাশ্রয়ী। [এক্সক্লুসিভ লিংক দিয়ে রেজিস্টার করুন](https://metaso.cn/minimax-h3/?s=opcre) এবং বোনাস ক্রেডিট ও এক্সক্লুসিভ ছাড় উপভোগ করুন।
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** 220-এর বেশি লোকেশনে রোটেটিং ও স্ট্যাটিক রেসিডেনশিয়াল প্রক্সি সরবরাহ করে, যা ক্রিয়েটরদের গ্লোবাল কনটেন্ট অ্যাক্সেস, মিডিয়া ডাউনলোড ও অঞ্চল-নির্দিষ্ট অনলাইন ওয়ার্কফ্লো পরিচালনায় সহায়তা করে। নমনীয় জিও-টার্গেটিং, মেয়াদ না ফুরিয়ে যাওয়া ট্রাফিক এবং ফ্রি টেস্টিং উপভোগ করুন।
 
 ## প্রকল্প পরিচিতি
 

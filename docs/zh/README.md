@@ -25,11 +25,33 @@
 [![QQ Group](https://img.shields.io/badge/QQ-Join%20Group-12B7F5?logo=qq&logoColor=white)](https://qm.qq.com/q/kc2cNpQ42A)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/wnzKcJntQ)
 
-[项目特色](#项目特色) · [创作工具](#创作工具) · [Skills](#skills-技能) · [案例](#案例展示) · [快速开始](#快速开始) · [Desktop](#desktop) · [文档](#文档) · [社区](#社区)
+[项目特色](#项目特色) · [创作工具](#创作工具) · [Skills](#skills-技能) · [案例](#案例展示) · [快速开始](#快速开始) · [Desktop](#desktop) · [文档](#文档) · [社区](#社区) · [赞助商](#赞助商)
 
 </div>
 
 ![OpenCreator Agent 工作台](../images/opencreator-home-en.png)
+
+## 赞助商
+
+> 以下为付费赞助位。秘塔科技与 Swiftproxy 是 OpenCreator 的付费赞助商。
+
+### MiniMax H3 视频生成 API — 秘塔科技
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[秘塔科技 MiniMax H3 视频生成 API](https://metaso.cn/minimax-h3/?s=opcre)** — 高性价比视频生成服务：**768P 低至 0.01 元/秒**、**1080P 低至 0.016 元/秒**，由 8,000 张 GPU 支撑。支持直出最长 30 秒视频，兼容 OpenAI API 协议和 ComfyUI，成本比本地部署更低。[通过专属链接注册](https://metaso.cn/minimax-h3/?s=opcre)，即可享受赠送额度及专属优惠。
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** 在 220 多个地区提供动态和静态住宅代理，帮助创作者访问全球内容、下载媒体并处理具有区域限制的在线工作流。支持灵活的地域定向、永不过期的流量，并可免费测试。
 
 ## 项目介绍
 

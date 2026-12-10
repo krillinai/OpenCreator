@@ -23,11 +23,33 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[Destacados](#características-principales) · [Herramientas](#herramientas-de-creación) · [Skills](#skills) · [Ejemplos](#ejemplos) · [Inicio](#inicio-rápido) · [Desktop](#desktop) · [Docs](#documentación) · [Comunidad](#comunidad)
+[Destacados](#características-principales) · [Herramientas](#herramientas-de-creación) · [Skills](#skills) · [Ejemplos](#ejemplos) · [Inicio](#inicio-rápido) · [Desktop](#desktop) · [Docs](#documentación) · [Comunidad](#comunidad) · [Patrocinadores](#patrocinadores)
 
 </div>
 
 ![Espacio de trabajo Agent de OpenCreator](../images/opencreator-home-en.png)
+
+## Patrocinadores
+
+> Espacios patrocinados. Metaso y Swiftproxy son patrocinadores de pago de OpenCreator.
+
+### API de generación de video MiniMax H3 — Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[API de generación de video MiniMax H3 de Metaso](https://metaso.cn/minimax-h3/?s=opcre)** — servicio de generación de video de alto rendimiento desde **¥0,01/s para 768P** y **¥0,016/s para 1080P**, respaldado por 8.000 GPU. Permite generar videos de hasta 30 segundos directamente, es compatible con la API de OpenAI y ComfyUI, y resulta más económico que un despliegue local. [Regístrate mediante el enlace exclusivo](https://metaso.cn/minimax-h3/?s=opcre) para disfrutar de créditos de regalo y descuentos exclusivos.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** ofrece proxies residenciales rotativos y estáticos en más de 220 ubicaciones, ayudando a los creadores a acceder a contenido global, descargar medios y gestionar flujos de trabajo en línea específicos por región. Disfruta de geolocalización flexible, tráfico sin caducidad y pruebas gratuitas.
 
 ## Descripción del proyecto
 

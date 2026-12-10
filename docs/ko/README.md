@@ -23,11 +23,33 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[특징](#주요-특징) · [도구](#제작-도구) · [Skills](#skills) · [사례](#활용-사례) · [시작](#빠른-시작) · [Desktop](#desktop) · [문서](#문서) · [커뮤니티](#커뮤니티)
+[특징](#주요-특징) · [도구](#제작-도구) · [Skills](#skills) · [사례](#활용-사례) · [시작](#빠른-시작) · [Desktop](#desktop) · [문서](#문서) · [커뮤니티](#커뮤니티) · [스폰서](#스폰서)
 
 </div>
 
 ![OpenCreator Agent 워크스페이스](../images/opencreator-home-en.png)
+
+## 스폰서
+
+> 유료 스폰서십 배치입니다. Metaso와 Swiftproxy는 OpenCreator의 유료 스폰서입니다.
+
+### MiniMax H3 동영상 생성 API — Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[Metaso MiniMax H3 동영상 생성 API](https://metaso.cn/minimax-h3/?s=opcre)** — 8,000장의 GPU로 구동되는 고성능 동영상 생성 서비스로, 768P는 초당 **0.01위안**, 1080P는 초당 **0.016위안**부터 제공됩니다. 최대 30초 동영상을 바로 생성할 수 있으며 OpenAI 호환 API와 ComfyUI를 지원해 로컬 배포보다 저렴합니다. [전용 링크로 가입](https://metaso.cn/minimax-h3/?s=opcre)하면 증정 크레딧과 전용 할인을 받을 수 있습니다.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)**는 220개 이상의 지역에서 로테이션형 및 정적 주거용 프록시를 제공하여 크리에이터가 전 세계 콘텐츠에 액세스하고, 미디어를 다운로드하고, 지역별 온라인 워크플로를 관리할 수 있도록 돕습니다. 유연한 지역 타기팅, 만료되지 않는 트래픽, 비용 없는 테스트를 제공합니다.
 
 ## 프로젝트 소개
 

@@ -23,11 +23,33 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[Öne Çıkanlar](#proje-özellikleri) · [İçerik Üretim Araçları](#içerik-üretim-araçları) · [Skills](#skills) · [Örnekler](#örnekler) · [Hızlı Başlangıç](#hızlı-başlangıç) · [Desktop](#desktop) · [Belgeler](#belgeler) · [Topluluk](#topluluk)
+[Öne Çıkanlar](#proje-özellikleri) · [İçerik Üretim Araçları](#içerik-üretim-araçları) · [Skills](#skills) · [Örnekler](#örnekler) · [Hızlı Başlangıç](#hızlı-başlangıç) · [Desktop](#desktop) · [Belgeler](#belgeler) · [Topluluk](#topluluk) · [Sponsorlar](#sponsorlar)
 
 </div>
 
 ![OpenCreator Agent çalışma alanı](../images/opencreator-home-en.png)
+
+## Sponsorlar
+
+> Sponsorlu yerleşimler. Metaso ve Swiftproxy, OpenCreator'ın ücretli sponsorlarıdır.
+
+### MiniMax H3 Video Üretim API'si — Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[Metaso tarafından MiniMax H3 Video Üretim API'si](https://metaso.cn/minimax-h3/?s=opcre)** — 8.000 GPU ile desteklenen yüksek performanslı video üretim hizmeti; **768P için ¥0,01/saniye** ve **1080P için ¥0,016/saniye** fiyatlarla. OpenAI uyumlu API ve ComfyUI desteğiyle doğrudan 30 saniyeye kadar video üretebilir; yerel kurulumdan daha ekonomiktir. [Özel bağlantı üzerinden kayıt olun](https://metaso.cn/minimax-h3/?s=opcre); hediye bakiye ve özel indirimlerden yararlanın.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)**, 220'den fazla konumda döner ve statik konut vekilleri sunar; yaratıcıların küresel içeriğe erişmesine, medya indirmesine ve bölgeye özgü çevrimiçi iş akışlarını yönetmesine yardımcı olur. Esnek coğrafi hedefleme, süresi dolmayan trafik ve ücretsiz test avantajlarını sunar.
 
 ## Proje Özeti
 

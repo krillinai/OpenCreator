@@ -23,11 +23,33 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[Highlights](#projekt-highlights) · [Werkzeuge](#kreativwerkzeuge) · [Skills](#skills) · [Beispiele](#beispiele) · [Start](#schnellstart) · [Desktop](#desktop) · [Doku](#dokumentation) · [Community](#community)
+[Highlights](#projekt-highlights) · [Werkzeuge](#kreativwerkzeuge) · [Skills](#skills) · [Beispiele](#beispiele) · [Start](#schnellstart) · [Desktop](#desktop) · [Doku](#dokumentation) · [Community](#community) · [Sponsoren](#sponsoren)
 
 </div>
 
 ![OpenCreator Agent-Arbeitsbereich](../images/opencreator-home-en.png)
+
+## Sponsoren
+
+> Gesponserte Plätze. Metaso und Swiftproxy sind bezahlte Sponsoren von OpenCreator.
+
+### MiniMax H3 Video-Generierungs-API — Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[MiniMax H3 Video-Generierungs-API von Metaso](https://metaso.cn/minimax-h3/?s=opcre)** — leistungsstarke Videogenerierung ab **¥0,01/s für 768P** und **¥0,016/s für 1080P**, unterstützt von 8.000 GPUs. Erzeugen Sie direkt Videos mit bis zu 30 Sekunden, kompatibel mit der OpenAI-API und ComfyUI – günstiger als eine lokale Bereitstellung. [Registrieren Sie sich über den exklusiven Link](https://metaso.cn/minimax-h3/?s=opcre) für Gratiskontingent und exklusive Rabatte.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** bietet rotierende und statische Residential-Proxys in über 220 Regionen und hilft Kreativen dabei, auf globale Inhalte zuzugreifen, Medien herunterzuladen und regionsspezifische Online-Workflows zu verwalten. Profitieren Sie von flexiblem Geo-Targeting, nicht ablaufendem Datenverkehr und kostenlosen Tests.
 
 ## Projektüberblick
 

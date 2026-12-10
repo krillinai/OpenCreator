@@ -23,13 +23,35 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[Mga tampok](#project-highlights) · [Mga tool](#creator-tools) · [Skills](#skills) · [Mga halimbawa](#examples) · [Pagsisimula](#quick-start) · [Desktop](#desktop) · [Dokumentasyon](#documentation) · [Komunidad](#community)
+[Mga tampok](#project-highlights) · [Mga tool](#creator-tools) · [Skills](#skills) · [Mga halimbawa](#examples) · [Pagsisimula](#quick-start) · [Desktop](#desktop) · [Dokumentasyon](#documentation) · [Komunidad](#community) · [Mga sponsor](#mga-sponsor)
 
 </div>
 
 ![Agent workspace ng OpenCreator](../images/opencreator-home-en.png)
 
 <a id="project-overview"></a>
+
+## Mga sponsor
+
+> Mga bayad na sponsor na paglalagay. Ang Metaso at Swiftproxy ay mga bayad na sponsor ng OpenCreator.
+
+### MiniMax H3 Video Generation API — Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[MiniMax H3 Video Generation API ng Metaso](https://metaso.cn/minimax-h3/?s=opcre)** — mataas na pagganap na serbisyong paggawa ng video na may presyong **¥0.01/segundo para sa 768P** at **¥0.016/segundo para sa 1080P**, na sinusuportahan ng 8,000 GPU. Gumawa nang diretso ng video na hanggang 30 segundo gamit ang OpenAI-compatible API at ComfyUI support—mas mura kaysa sa lokal na deployment. [Magrehistro gamit ang eksklusibong link](https://metaso.cn/minimax-h3/?s=opcre) para sa bonus na credit at eksklusibong diskwento.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** nag-aalok ng rotating at static residential proxies sa mahigit 220 lokasyon, na tumutulong sa mga creator na mag-access ng global content, mag-download ng media, at mag-manage ng mga online workflow ayon sa rehiyon. Mag-enjoy ng flexible na geo-targeting, non-expiring traffic, at libreng testing.
 
 ## Pangkalahatang ideya ng proyekto
 

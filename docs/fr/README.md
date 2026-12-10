@@ -23,11 +23,33 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[Points forts](#points-forts) · [Outils](#outils-de-création) · [Skills](#skills) · [Exemples](#exemples) · [Démarrer](#démarrage-rapide) · [Desktop](#desktop) · [Docs](#documentation) · [Communauté](#communauté)
+[Points forts](#points-forts) · [Outils](#outils-de-création) · [Skills](#skills) · [Exemples](#exemples) · [Démarrer](#démarrage-rapide) · [Desktop](#desktop) · [Docs](#documentation) · [Communauté](#communauté) · [Sponsors](#sponsors)
 
 </div>
 
 ![Espace de travail Agent d'OpenCreator](../images/opencreator-home-en.png)
+
+## Sponsors
+
+> Emplacements sponsorisés. Metaso et Swiftproxy sont des sponsors payants d'OpenCreator.
+
+### API de génération vidéo MiniMax H3 — Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[API de génération vidéo MiniMax H3 par Metaso](https://metaso.cn/minimax-h3/?s=opcre)** — service performant de génération vidéo dès **0,01 ¥/s en 768P** et **0,016 ¥/s en 1080P**, soutenu par 8 000 GPU. Générez directement des vidéos jusqu’à 30 secondes avec une API compatible OpenAI et la prise en charge de ComfyUI, à moindre coût qu’un déploiement local. [Inscrivez-vous via le lien exclusif](https://metaso.cn/minimax-h3/?s=opcre) pour bénéficier de crédits offerts et de réductions exclusives.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** propose des proxys résidentiels rotatifs et statiques dans plus de 220 emplacements, aidant les créateurs à accéder à des contenus mondiaux, télécharger des médias et gérer des flux de travail en ligne propres à chaque région. Profitez d’un ciblage géographique flexible, d’un trafic sans expiration et d’un essai gratuit.
 
 ## Présentation du projet
 

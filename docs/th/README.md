@@ -23,11 +23,33 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[จุดเด่น](#จุดเด่นของโครงการ) · [เครื่องมือสร้างสรรค์](#เครื่องมือสร้างสรรค์) · [Skills](#skills) · [ตัวอย่าง](#ตัวอย่าง) · [เริ่มต้นใช้งาน](#เริ่มต้นใช้งาน) · [Desktop](#desktop) · [เอกสาร](#เอกสาร) · [ชุมชน](#ชุมชน)
+[จุดเด่น](#จุดเด่นของโครงการ) · [เครื่องมือสร้างสรรค์](#เครื่องมือสร้างสรรค์) · [Skills](#skills) · [ตัวอย่าง](#ตัวอย่าง) · [เริ่มต้นใช้งาน](#เริ่มต้นใช้งาน) · [Desktop](#desktop) · [เอกสาร](#เอกสาร) · [ชุมชน](#ชุมชน) · [ผู้สนับสนุน](#ผู้สนับสนุน)
 
 </div>
 
 ![พื้นที่ทำงาน OpenCreator Agent](../images/opencreator-home-en.png)
+
+## ผู้สนับสนุน
+
+> พื้นที่สปอนเซอร์ Metaso และ Swiftproxy เป็นผู้สนับสนุนแบบเสียค่าใช้จ่ายของ OpenCreator
+
+### API สร้างวิดีโอ MiniMax H3 — Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[API สร้างวิดีโอ MiniMax H3 โดย Metaso](https://metaso.cn/minimax-h3/?s=opcre)** — บริการสร้างวิดีโอประสิทธิภาพสูงเริ่มต้นที่ **¥0.01/วินาทีสำหรับ 768P** และ **¥0.016/วินาทีสำหรับ 1080P** รองรับด้วย GPU 8,000 ตัว สามารถสร้างวิดีโอได้สูงสุด 30 วินาทีโดยตรง รองรับ OpenAI API และ ComfyUI ซึ่งถูกกว่าการติดตั้งแบบโลคอล [ลงทะเบียนผ่านลิงก์พิเศษ](https://metaso.cn/minimax-h3/?s=opcre)เพื่อรับเครดิตฟรีและส่วนลดพิเศษ
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** ให้บริการพร็อกซีแบบเรซิเดนเชียลแบบหมุนเวียนและคงที่ในพื้นที่มากกว่า 220 แห่ง ช่วยให้ครีเอเตอร์เข้าถึงเนื้อหาระดับโลก ดาวน์โหลดสื่อ และจัดการเวิร์กโฟลว์ออนไลน์ตามภูมิภาค รองรับการกำหนดเป้าหมายทางภูมิศาสตร์ที่ยืดหยุ่น ปริมาณข้อมูลที่ไม่หมดอายุ และการทดสอบฟรี
 
 ## ภาพรวมโครงการ
 

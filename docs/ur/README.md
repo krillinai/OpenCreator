@@ -25,13 +25,35 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[نمایاں خصوصیات](#project-highlights) · [تخلیقی ٹولز](#creator-tools) · [Skills](#skills) · [مثالیں](#examples) · [آغاز](#quick-start) · [Desktop](#desktop) · [دستاویزات](#documentation) · [کمیونٹی](#community)
+[نمایاں خصوصیات](#project-highlights) · [تخلیقی ٹولز](#creator-tools) · [Skills](#skills) · [مثالیں](#examples) · [آغاز](#quick-start) · [Desktop](#desktop) · [دستاویزات](#documentation) · [کمیونٹی](#community) · [سپانسرز](#سپانسرز)
 
 </div>
 
 ![OpenCreator کا Agent ورک اسپیس](../images/opencreator-home-en.png)
 
 <a id="project-overview"></a>
+
+## سپانسرز
+
+> اسپانسر شدہ پلیسمنٹ۔ Metaso اور Swiftproxy، OpenCreator کے معاوضہ شدہ سپانسرز ہیں۔
+
+### MiniMax H3 ویڈیو جنریشن API — Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[Metaso کی MiniMax H3 ویڈیو جنریشن API](https://metaso.cn/minimax-h3/?s=opcre)** — 8,000 GPU کی معاونت سے اعلیٰ کارکردگی والی ویڈیو جنریشن سروس: **768P کے لیے ¥0.01/سیکنڈ** اور **1080P کے لیے ¥0.016/سیکنڈ** سے شروع۔ OpenAI کے مطابق API اور ComfyUI سپورٹ کے ساتھ براہ راست 30 سیکنڈ تک کی ویڈیو بنائیں—مقامی ڈپلائمنٹ سے بھی کم لاگت۔ [خصوصی لنک سے رجسٹر کریں](https://metaso.cn/minimax-h3/?s=opcre) اور بونس کریڈٹ اور خصوصی رعایات حاصل کریں۔
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** 220 سے زائد مقامات پر گھومنے والے اور جامد رہائشی پروکسیاں فراہم کرتی ہے، تخلیق کاروں کو عالمی مواد تک رسائی، میڈیا ڈاؤن لوڈ اور علاقائی آن لائن ورک فلوز کو منظم کرنے میں مدد کرتی ہے۔ لچکدار جغرافیائی ٹارگٹنگ، بغیر میعاد ختم ہونے والا ٹریفک اور مفت ٹیسٹنگ کا لطف اٹھائیں۔
 
 ## منصوبے کا تعارف
 

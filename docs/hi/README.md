@@ -23,13 +23,35 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[विशेषताएँ](#project-highlights) · [रचना उपकरण](#creator-tools) · [Skills](#skills) · [उदाहरण](#examples) · [शुरुआत](#quick-start) · [Desktop](#desktop) · [दस्तावेज़](#documentation) · [समुदाय](#community)
+[विशेषताएँ](#project-highlights) · [रचना उपकरण](#creator-tools) · [Skills](#skills) · [उदाहरण](#examples) · [शुरुआत](#quick-start) · [Desktop](#desktop) · [दस्तावेज़](#documentation) · [समुदाय](#community) · [प्रायोजक](#प्रायोजक)
 
 </div>
 
 ![OpenCreator Agent कार्यक्षेत्र](../images/opencreator-home-en.png)
 
 <a id="project-overview"></a>
+
+## प्रायोजक
+
+> स्पॉन्सर्ड प्लेसमेंट। Metaso और Swiftproxy, OpenCreator के भुगतान किए गए प्रायोजक हैं।
+
+### MiniMax H3 वीडियो जनरेशन API — Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[Metaso द्वारा MiniMax H3 वीडियो जनरेशन API](https://metaso.cn/minimax-h3/?s=opcre)** — 8,000 GPU द्वारा संचालित उच्च-प्रदर्शन वीडियो जनरेशन सेवा: **768P के लिए ¥0.01/सेकंड** और **1080P के लिए ¥0.016/सेकंड** से शुरू। OpenAI-कंपेटिबल API और ComfyUI समर्थन के साथ सीधे 30 सेकंड तक का वीडियो बनाएं—स्थानीय डिप्लॉयमेंट से भी कम खर्च। [विशेष लिंक से रजिस्टर करें](https://metaso.cn/minimax-h3/?s=opcre) और बोनस क्रेडिट व विशेष छूट पाएं।
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** 220 से अधिक स्थानों में रोटेटिंग और स्टैटिक रेसिडेंशियल प्रॉक्सी उपलब्ध कराता है, जिससे क्रिएटर्स वैश्विक सामग्री तक पहुँच, मीडिया डाउनलोड और क्षेत्र-विशिष्ट ऑनलाइन वर्कफ़्लो प्रबंधित कर सकते हैं। लचीला जियो-टार्गेटिंग, न समाप्त होने वाला ट्रैफ़िक और मुफ़्त टेस्टिंग का लाभ लें।
 
 ## परियोजना परिचय
 

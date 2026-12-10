@@ -23,11 +23,33 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[Sorotan](#sorotan-proyek) · [Alat](#alat-kreasi) · [Skills](#skills) · [Contoh](#contoh) · [Mulai](#mulai-cepat) · [Desktop](#desktop) · [Dokumen](#dokumentasi) · [Komunitas](#komunitas)
+[Sorotan](#sorotan-proyek) · [Alat](#alat-kreasi) · [Skills](#skills) · [Contoh](#contoh) · [Mulai](#mulai-cepat) · [Desktop](#desktop) · [Dokumen](#dokumentasi) · [Komunitas](#komunitas) · [Sponsor](#sponsor)
 
 </div>
 
 ![Ruang kerja Agent OpenCreator](../images/opencreator-home-en.png)
+
+## Sponsor
+
+> Penempatan berbayar. Metaso dan Swiftproxy adalah sponsor berbayar OpenCreator.
+
+### API Generasi Video MiniMax H3 — Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[API Generasi Video MiniMax H3 oleh Metaso](https://metaso.cn/minimax-h3/?s=opcre)** — layanan generasi video berperforma tinggi mulai dari **¥0,01/detik untuk 768P** dan **¥0,016/detik untuk 1080P**, didukung oleh 8.000 GPU. Menghasilkan video hingga 30 detik secara langsung, kompatibel dengan protokol API OpenAI dan ComfyUI, serta lebih murah daripada deployment lokal. [Daftar melalui tautan khusus](https://metaso.cn/minimax-h3/?s=opcre) untuk menikmati bonus kredit dan diskon eksklusif.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** menyediakan proxy residensial rotatif dan statis di lebih dari 220 lokasi, membantu kreator mengakses konten global, mengunduh media, dan mengelola alur kerja online khusus wilayah. Nikmati penargetan geografis yang fleksibel, trafik tanpa kedaluwarsa, dan pengujian gratis.
 
 ## Ikhtisar Proyek
 

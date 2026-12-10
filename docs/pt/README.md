@@ -23,11 +23,33 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[Destaques](#destaques-do-projeto) · [Ferramentas](#ferramentas-de-criação) · [Skills](#skills) · [Exemplos](#exemplos) · [Começar](#início-rápido) · [Desktop](#desktop) · [Docs](#documentação) · [Comunidade](#comunidade)
+[Destaques](#destaques-do-projeto) · [Ferramentas](#ferramentas-de-criação) · [Skills](#skills) · [Exemplos](#exemplos) · [Começar](#início-rápido) · [Desktop](#desktop) · [Docs](#documentação) · [Comunidade](#comunidade) · [Patrocinadores](#patrocinadores)
 
 </div>
 
 ![Espaço de trabalho Agent do OpenCreator](../images/opencreator-home-en.png)
+
+## Patrocinadores
+
+> Espaços patrocinados. Metaso e Swiftproxy são patrocinadores pagos do OpenCreator.
+
+### API de geração de vídeo MiniMax H3 — Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[API de geração de vídeo MiniMax H3 pela Metaso](https://metaso.cn/minimax-h3/?s=opcre)** — geração de vídeo de alto desempenho a partir de **¥0,01/s para 768P** e **¥0,016/s para 1080P**, com suporte de 8.000 GPUs. Gere vídeos de até 30 segundos diretamente, com API compatível com OpenAI e suporte ao ComfyUI, a um custo inferior ao de implantação local. [Registre-se pelo link exclusivo](https://metaso.cn/minimax-h3/?s=opcre) para receber créditos de bônus e descontos exclusivos.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** oferece proxies residenciais rotativos e estáticos em mais de 220 localidades, ajudando criadores a acessar conteúdo global, baixar mídia e gerenciar fluxos de trabalho online específicos por região. Aproveite segmentação geográfica flexível, tráfego que não expira e testes gratuitos.
 
 ## Visão geral do projeto
 
