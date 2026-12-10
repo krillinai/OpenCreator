@@ -350,6 +350,16 @@ pnpm daemon:dev
 
 The daemon listens only on a loopback address and prints its connection address and temporary token to stdout once.
 
+## Sponsors
+
+> Sponsored placement. Swiftproxy is a paid monthly sponsor of OpenCreator.
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="./docs/images/sponsors/swiftproxy-banner.png" alt="Swiftproxy — Power Your Creative Workflows" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** offers rotating and static residential proxies across 220+ locations, helping creators access global content, download media, and manage region-specific online workflows. Enjoy flexible geo-targeting, non-expiring traffic, and free testing.
+
 ## Desktop
 
 Desktop and the browser use the same React frontend from `apps/web`. General project, conversation, task, and settings behavior calls the same Daemon/API. Electron adds only real system paths, window controls, tray behavior, and native notifications.
