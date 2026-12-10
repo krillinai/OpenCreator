@@ -25,11 +25,33 @@
 [![QQ Group](https://img.shields.io/badge/QQ-Join%20Group-12B7F5?logo=qq&logoColor=white)](https://qm.qq.com/q/kc2cNpQ42A)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/wnzKcJntQ)
 
-[Highlights](#project-highlights) · [Creator Tools](#creator-tools) · [Skills](#skills) · [Examples](#examples) · [Quick Start](#quick-start) · [Desktop](#desktop) · [Docs](#documentation) · [Community](#community)
+[Highlights](#project-highlights) · [Creator Tools](#creator-tools) · [Skills](#skills) · [Examples](#examples) · [Quick Start](#quick-start) · [Desktop](#desktop) · [Docs](#documentation) · [Community](#community) · [Sponsors](#sponsors)
 
 </div>
 
 ![OpenCreator Agent workspace](./docs/images/opencreator-home-en.png)
+
+## Sponsors
+
+> Sponsored placements. Metaso and Swiftproxy are paid sponsors of OpenCreator.
+
+### MiniMax H3 Video Generation API — Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="./docs/images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+</a>
+
+**[MiniMax H3 Video Generation API by Metaso](https://metaso.cn/minimax-h3/?s=opcre)** — high-performance video generation at **¥0.01/s for 768P** and **¥0.016/s for 1080P**, backed by 8,000 GPUs. Generate up to 30-second videos with an OpenAI-compatible API and ComfyUI support—cheaper than self-hosting. [Sign up via our partner link](https://metaso.cn/minimax-h3/?s=opcre) for bonus credits and exclusive discounts.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="./docs/images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** offers rotating and static residential proxies across 220+ locations, helping creators access global content, download media, and manage region-specific online workflows. Enjoy flexible geo-targeting, non-expiring traffic, and free testing.
 
 ## Project Overview <a href="https://www.open-creator.ai/"><img src="https://img.shields.io/badge/Without%20A%20Key%3F-Try%20Our%20Models-EA580C?style=for-the-badge" height="28" alt="Without A Key? Try Our Models" /></a>
 
@@ -349,16 +371,6 @@ pnpm daemon:dev
 ```
 
 The daemon listens only on a loopback address and prints its connection address and temporary token to stdout once.
-
-## Sponsors
-
-> Sponsored placement. Swiftproxy is a paid monthly sponsor of OpenCreator.
-
-<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
-  <img src="./docs/images/sponsors/swiftproxy-banner.png" alt="Swiftproxy — Power Your Creative Workflows" width="640" />
-</a>
-
-**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** offers rotating and static residential proxies across 220+ locations, helping creators access global content, download media, and manage region-specific online workflows. Enjoy flexible geo-targeting, non-expiring traffic, and free testing.
 
 ## Desktop
 
