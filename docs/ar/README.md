@@ -33,13 +33,16 @@
 
 > مواضع إعلانية مدفوعة. Metaso وSwiftproxy راعيان مدفوعان لـ OpenCreator.
 
-### واجهة برمجة تطبيقات توليد الفيديو MiniMax H3 — Metaso
+### واجهة برمجة تطبيقات توليد الفيديو | Metaso
 
 <a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
-  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
 </a>
 
-**[واجهة برمجة تطبيقات توليد الفيديو MiniMax H3 من Metaso](https://metaso.cn/minimax-h3/?s=opcre)** — خدمة عالية الأداء لتوليد الفيديو بسعر يبدأ من **¥0.01/ثانية لدقة 768P** و**¥0.016/ثانية لدقة 1080P**، مدعومة بـ 8,000 وحدة GPU. تتيح إنتاج فيديوهات تصل مدتها إلى 30 ثانية مباشرةً، مع توافق مع بروتوكول OpenAI API ودعم ComfyUI، بتكلفة أقل من النشر المحلي. [سجّل عبر الرابط الخاص](https://metaso.cn/minimax-h3/?s=opcre) للاستفادة من رصيد مجاني وخصومات حصرية.
+- **MiniMax H3**: توليد الفيديو ابتداءً من **¥0.01/ثانية** بدعم من 8,000 وحدة GPU — **دقة 768P ابتداءً من ¥0.01/ثانية**، و**دقة 1080P ابتداءً من ¥0.016/ثانية**. تتيح إنتاج فيديوهات تصل مدتها إلى 30 ثانية مباشرةً، مع توافق مع بروتوكول OpenAI API ودعم ComfyUI، بتكلفة أقل من النشر المحلي.
+- **HappyWan**: خصم لفترة محدودة — **خصم 42%**!
+
+[سجّل عبر الرابط الخاص](https://metaso.cn/minimax-h3/?s=opcre) للاستفادة من رصيد مجاني وخصومات حصرية.
 
 ---
 

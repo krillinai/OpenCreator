@@ -33,13 +33,16 @@
 
 > Рекламные размещения. Metaso и Swiftproxy являются платными спонсорами OpenCreator.
 
-### API генерации видео MiniMax H3 — Metaso
+### API генерации видео | Metaso
 
 <a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
-  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
 </a>
 
-**[API генерации видео MiniMax H3 от Metaso](https://metaso.cn/minimax-h3/?s=opcre)** — высокопроизводительная генерация видео по цене от **¥0,01/с для 768P** и **¥0,016/с для 1080P** на базе 8 000 GPU. Создавайте видео длительностью до 30 секунд напрямую: поддерживаются API, совместимый с OpenAI, и ComfyUI — это дешевле локального развёртывания. [Зарегистрируйтесь по специальной ссылке](https://metaso.cn/minimax-h3/?s=opcre), чтобы получить бонусный кредит и эксклюзивные скидки.
+- **MiniMax H3**: Генерация видео от **¥0,01/с** на базе 8 000 GPU — **768P от ¥0,01/с**, **1080P от ¥0,016/с**. Создавайте видео длительностью до 30 секунд напрямую: поддерживаются API, совместимый с OpenAI, и ComfyUI — это дешевле локального развёртывания.
+- **HappyWan**: Ограниченная по времени акция — **скидка 42%**!
+
+[Зарегистрируйтесь по специальной ссылке](https://metaso.cn/minimax-h3/?s=opcre), чтобы получить бонусный кредит и эксклюзивные скидки.
 
 ---
 

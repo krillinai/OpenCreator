@@ -33,13 +33,16 @@
 
 > 유료 스폰서십 배치입니다. Metaso와 Swiftproxy는 OpenCreator의 유료 스폰서입니다.
 
-### MiniMax H3 동영상 생성 API — Metaso
+### 동영상 생성 API | Metaso
 
 <a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
-  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
 </a>
 
-**[Metaso MiniMax H3 동영상 생성 API](https://metaso.cn/minimax-h3/?s=opcre)** — 8,000장의 GPU로 구동되는 고성능 동영상 생성 서비스로, 768P는 초당 **0.01위안**, 1080P는 초당 **0.016위안**부터 제공됩니다. 최대 30초 동영상을 바로 생성할 수 있으며 OpenAI 호환 API와 ComfyUI를 지원해 로컬 배포보다 저렴합니다. [전용 링크로 가입](https://metaso.cn/minimax-h3/?s=opcre)하면 증정 크레딧과 전용 할인을 받을 수 있습니다.
+- **MiniMax H3**: 초당 **0.01위안**부터 시작하는 동영상 생성, 8,000장의 GPU로 구동 — **768P 초당 0.01위안부터**, **1080P 초당 0.016위안부터**. 최대 30초 동영상을 바로 생성할 수 있으며 OpenAI 호환 API와 ComfyUI를 지원해 로컬 배포보다 저렴합니다.
+- **HappyWan**: 기간 한정 할인 — **42% 할인**!
+
+[전용 링크로 가입](https://metaso.cn/minimax-h3/?s=opcre)하면 증정 크레딧과 전용 할인을 받을 수 있습니다.
 
 ---
 

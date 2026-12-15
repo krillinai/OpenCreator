@@ -35,13 +35,16 @@
 
 > স্পনসরড প্লেসমেন্ট। Metaso এবং Swiftproxy হলো OpenCreator-এর পেইড স্পনসর।
 
-### MiniMax H3 ভিডিও জেনারেশন API — Metaso
+### ভিডিও জেনারেশন API | Metaso
 
 <a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
-  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
 </a>
 
-**[Metaso-র MiniMax H3 ভিডিও জেনারেশন API](https://metaso.cn/minimax-h3/?s=opcre)** — 8,000টি GPU দ্বারা চালিত উচ্চ-পারফরম্যান্স ভিডিও জেনারেশন সার্ভিস: **768P-এর জন্য ¥0.01/সেকেন্ড** এবং **1080P-এর জন্য ¥0.016/সেকেন্ড** থেকে শুরু। OpenAI-সম্পর্কিত API এবং ComfyUI সমর্থনসহ সরাসরি 30 সেকেন্ড পর্যন্ত ভিডিও তৈরি করুন—লোকাল ডিপ্লয়মেন্টের চেয়েও সাশ্রয়ী। [এক্সক্লুসিভ লিংক দিয়ে রেজিস্টার করুন](https://metaso.cn/minimax-h3/?s=opcre) এবং বোনাস ক্রেডিট ও এক্সক্লুসিভ ছাড় উপভোগ করুন।
+- **MiniMax H3**: মাত্র **¥0.01/সেকেন্ড** থেকে ভিডিও জেনারেশন, 8,000টি GPU দ্বারা চালিত — **768P মাত্র ¥0.01/সেকেন্ড থেকে**, **1080P মাত্র ¥0.016/সেকেন্ড থেকে**। OpenAI-সামঞ্জস্যপূর্ণ API এবং ComfyUI সমর্থনসহ সরাসরি 30 সেকেন্ড পর্যন্ত ভিডিও তৈরি করুন—লোকাল ডিপ্লয়মেন্টের চেয়েও সাশ্রয়ী।
+- **HappyWan**: সীমিত সময়ের ছাড় — **42% ছাড়**!
+
+[এক্সক্লুসিভ লিংক দিয়ে রেজিস্টার করুন](https://metaso.cn/minimax-h3/?s=opcre) এবং বোনাস ক্রেডিট ও এক্সক্লুসিভ ছাড় উপভোগ করুন।
 
 ---
 

@@ -35,13 +35,16 @@
 
 > 以下为付费赞助位。秘塔科技与 Swiftproxy 是 OpenCreator 的付费赞助商。
 
-### MiniMax H3 视频生成 API — 秘塔科技
+### 视频生成 API｜秘塔科技
 
 <a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
-  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — MiniMax H3" width="280" />
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
 </a>
 
-**[秘塔科技 MiniMax H3 视频生成 API](https://metaso.cn/minimax-h3/?s=opcre)** — 高性价比视频生成服务：**768P 低至 0.01 元/秒**、**1080P 低至 0.016 元/秒**，由 8,000 张 GPU 支撑。支持直出最长 30 秒视频，兼容 OpenAI API 协议和 ComfyUI，成本比本地部署更低。[通过专属链接注册](https://metaso.cn/minimax-h3/?s=opcre)，即可享受赠送额度及专属优惠。
+- **【MiniMax H3】** 视频生成 1 分钱一秒，配备 8,000 张 GPU 支撑服务：**768P 低至 0.01 元/秒**，**1080P 低至 0.016 元/秒**。支持直出 30 秒视频、API 兼容 OpenAI 协议与 ComfyUI，比本地部署还便宜。
+- **【HappyWan】** 限时折扣：**5.8 折**！
+
+通过 [专属链接注册](https://metaso.cn/minimax-h3/?s=opcre)，即可享受赠送额度及专属优惠。
 
 ---
 
