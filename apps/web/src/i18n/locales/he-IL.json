@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "זמין כאשר הדיבוב מופעל",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "הווידאו המיוצא יכלול דיבוב ללא כתוביות צרובות. קובצי SRT יישארו זמינים להורדה.",
   "Replace the audio track with dubbing without burning subtitles": "החלפת רצועת השמע בדיבוב ללא צריבת כתוביות",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "עיבוד וידאו מדובב ללא כתוביות צרובות. הקבצים הקודמים יישמרו בהיסטוריית הגרסאות."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "עיבוד וידאו מדובב ללא כתוביות צרובות. הקבצים הקודמים יישמרו בהיסטוריית הגרסאות.",
+  "Insufficient credits. Add credits and try again.": "אין מספיק קרדיטים. הוסף קרדיטים ונסה שוב.",
+  "The official service connection expired. Sign in again.": "החיבור לשירות הרשמי פג תוקף. התחבר מחדש.",
+  "The official service is temporarily unavailable. Try again later.": "השירות הרשמי אינו זמין זמנית. נסה שוב מאוחר יותר.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "השירות הרשמי אינו זמין זמנית. נסה שוב מאוחר יותר (מזהה בקשה: {{0}}).",
+  "The request timed out. Try again later.": "תם הזמן הקצוב לבקשה. נסה שוב מאוחר יותר.",
+  "The service is temporarily unavailable. Try again later.": "השירות אינו זמין זמנית. נסה שוב מאוחר יותר.",
+  "This model does not support these settings. Adjust them and try again.": "מודל זה אינו תומך בהגדרות אלה. שנה אותן ונסה שוב.",
+  "Too many requests. Try again later.": "יותר מדי בקשות. נסה שוב מאוחר יותר.",
+  "The official service could not confirm the generation result. Try again.": "השירות הרשמי לא הצליח לאשר את תוצאת היצירה. נסה שוב.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "השירות הרשמי לא הצליח לאשר את תוצאת היצירה. נסה שוב (מזהה בקשה: {{0}})."
 }

@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "더빙이 켜져 있을 때 사용할 수 있습니다",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "내보낸 영상에는 자막을 삽입하지 않고 더빙 오디오만 적용됩니다. SRT 자막 파일은 계속 다운로드할 수 있습니다.",
   "Replace the audio track with dubbing without burning subtitles": "자막을 입히지 않고 오디오 트랙을 더빙으로 교체",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "자막이 없는 더빙 영상을 생성합니다. 이전 파일은 버전 기록에 유지됩니다."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "자막이 없는 더빙 영상을 생성합니다. 이전 파일은 버전 기록에 유지됩니다.",
+  "Insufficient credits. Add credits and try again.": "크레딧이 부족합니다. 크레딧을 충전한 후 다시 시도하세요.",
+  "The official service connection expired. Sign in again.": "공식 서비스 연결이 만료되었습니다. 다시 로그인하세요.",
+  "The official service is temporarily unavailable. Try again later.": "공식 서비스를 일시적으로 이용할 수 없습니다. 나중에 다시 시도하세요.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "공식 서비스를 일시적으로 이용할 수 없습니다. 나중에 다시 시도하세요(요청 ID: {{0}}).",
+  "The request timed out. Try again later.": "요청 시간이 초과되었습니다. 나중에 다시 시도하세요.",
+  "The service is temporarily unavailable. Try again later.": "서비스를 일시적으로 이용할 수 없습니다. 나중에 다시 시도하세요.",
+  "This model does not support these settings. Adjust them and try again.": "이 모델은 이 설정을 지원하지 않습니다. 설정을 변경한 후 다시 시도하세요.",
+  "Too many requests. Try again later.": "요청이 너무 많습니다. 나중에 다시 시도하세요.",
+  "The official service could not confirm the generation result. Try again.": "공식 서비스에서 생성 결과를 확인하지 못했습니다. 다시 시도하세요.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "공식 서비스에서 생성 결과를 확인하지 못했습니다. 다시 시도하세요(요청 ID: {{0}})."
 }

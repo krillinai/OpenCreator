@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Bekapcsolt szinkronizálással érhető el",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Az exportált videó beégetett feliratok nélkül fogja tartalmazni a szinkront. Az SRT fájlok továbbra is letölthetők maradnak.",
   "Replace the audio track with dubbing without burning subtitles": "Hangsáv cseréje szinkronnal, feliratok beégetése nélkül",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Szinkronizált videó készítése beégetett feliratok nélkül. A korábbi fájlok megmaradnak a verzióelőzményekben."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Szinkronizált videó készítése beégetett feliratok nélkül. A korábbi fájlok megmaradnak a verzióelőzményekben.",
+  "Insufficient credits. Add credits and try again.": "Nincs elegendő kredit. Töltsön fel kreditet, és próbálja újra.",
+  "The official service connection expired. Sign in again.": "A hivatalos szolgáltatás kapcsolata lejárt. Jelentkezzen be újra.",
+  "The official service is temporarily unavailable. Try again later.": "A hivatalos szolgáltatás átmenetileg nem érhető el. Próbálja újra később.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "A hivatalos szolgáltatás átmenetileg nem érhető el. Próbálja újra később (Kérelem azonosítója: {{0}}).",
+  "The request timed out. Try again later.": "A kérelem időtúllépés miatt megszakadt. Próbálja újra később.",
+  "The service is temporarily unavailable. Try again later.": "A szolgáltatás átmenetileg nem érhető el. Próbálja újra később.",
+  "This model does not support these settings. Adjust them and try again.": "Ez a modell nem támogatja ezeket a beállításokat. Módosítsa őket, és próbálja újra.",
+  "Too many requests. Try again later.": "Túl sok kérelem. Próbálja újra később.",
+  "The official service could not confirm the generation result. Try again.": "A hivatalos szolgáltatás nem tudta megerősíteni a generálás eredményét. Próbálja újra.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "A hivatalos szolgáltatás nem tudta megerősíteni a generálás eredményét. Próbálja újra (Kérelem azonosítója: {{0}})."
 }

@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "डबिंग सुरू असताना उपलब्ध",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "निर्यात केलेल्या व्हिडिओमध्ये बर्न केलेल्या सबटायटलशिवाय डबिंग असेल. SRT फाइल्स डाउनलोडसाठी उपलब्ध राहतील.",
   "Replace the audio track with dubbing without burning subtitles": "सबटायटल्स न जोडता ऑडिओ ट्रॅक डबिंगने बदला",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "बर्न केलेल्या सबटायटलशिवाय डब केलेला व्हिडिओ रेंडर करा. मागील फाइल्स आवृत्ती इतिहासात राहतील."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "बर्न केलेल्या सबटायटलशिवाय डब केलेला व्हिडिओ रेंडर करा. मागील फाइल्स आवृत्ती इतिहासात राहतील.",
+  "Insufficient credits. Add credits and try again.": "पुरेसे क्रेडिट नाहीत. क्रेडिट जोडून पुन्हा प्रयत्न करा.",
+  "The official service connection expired. Sign in again.": "अधिकृत सेवेचे कनेक्शन कालबाह्य झाले आहे. पुन्हा साइन इन करा.",
+  "The official service is temporarily unavailable. Try again later.": "अधिकृत सेवा तात्पुरती अनुपलब्ध आहे. नंतर पुन्हा प्रयत्न करा.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "अधिकृत सेवा तात्पुरती अनुपलब्ध आहे. नंतर पुन्हा प्रयत्न करा (विनंती आयडी: {{0}}).",
+  "The request timed out. Try again later.": "विनंतीची वेळ संपली. नंतर पुन्हा प्रयत्न करा.",
+  "The service is temporarily unavailable. Try again later.": "सेवा तात्पुरती अनुपलब्ध आहे. नंतर पुन्हा प्रयत्न करा.",
+  "This model does not support these settings. Adjust them and try again.": "हे मॉडेल या सेटिंग्जना सपोर्ट करत नाही. त्या बदलून पुन्हा प्रयत्न करा.",
+  "Too many requests. Try again later.": "खूप जास्त विनंत्या आल्या आहेत. नंतर पुन्हा प्रयत्न करा.",
+  "The official service could not confirm the generation result. Try again.": "अधिकृत सेवा जनरेशन निकालाची पुष्टी करू शकली नाही. पुन्हा प्रयत्न करा.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "अधिकृत सेवा जनरेशन निकालाची पुष्टी करू शकली नाही. पुन्हा प्रयत्न करा (विनंती आयडी: {{0}})."
 }

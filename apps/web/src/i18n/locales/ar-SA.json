@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "متاح عند تفعيل الدبلجة",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "سيتضمن الفيديو المُصدَّر الدبلجة بدون ترجمة مدمجة. تبقى ملفات SRT متاحة للتنزيل.",
   "Replace the audio track with dubbing without burning subtitles": "استبدال المسار الصوتي بالدبلجة دون دمج الترجمة",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "إنشاء فيديو مدبلج بدون ترجمة مدمجة. تبقى الملفات السابقة محفوظة في سجل الإصدارات."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "إنشاء فيديو مدبلج بدون ترجمة مدمجة. تبقى الملفات السابقة محفوظة في سجل الإصدارات.",
+  "Insufficient credits. Add credits and try again.": "الرصيد غير كافٍ. أضف رصيدًا وحاول مرة أخرى.",
+  "The official service connection expired. Sign in again.": "انتهت صلاحية اتصال الخدمة الرسمية. سجّل الدخول مرة أخرى.",
+  "The official service is temporarily unavailable. Try again later.": "الخدمة الرسمية غير متوفرة مؤقتًا. حاول مرة أخرى لاحقًا.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "الخدمة الرسمية غير متوفرة مؤقتًا. حاول مرة أخرى لاحقًا (معرف الطلب: {{0}}).",
+  "The request timed out. Try again later.": "انتهت مهلة الطلب. حاول مرة أخرى لاحقًا.",
+  "The service is temporarily unavailable. Try again later.": "الخدمة غير متوفرة مؤقتًا. حاول مرة أخرى لاحقًا.",
+  "This model does not support these settings. Adjust them and try again.": "هذا النموذج لا يدعم هذه الإعدادات. عدّلها وحاول مرة أخرى.",
+  "Too many requests. Try again later.": "طلبات كثيرة جدًا. حاول مرة أخرى لاحقًا.",
+  "The official service could not confirm the generation result. Try again.": "تعذّر على الخدمة الرسمية تأكيد نتيجة التوليد. حاول مرة أخرى.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "تعذّر على الخدمة الرسمية تأكيد نتيجة التوليد. حاول مرة أخرى (معرف الطلب: {{0}})."
 }

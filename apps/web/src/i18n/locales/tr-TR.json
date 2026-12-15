@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Dublaj etkinleştirildiğinde kullanılabilir",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Dışa aktarılan video, gömülü altyazı olmadan dublajı içerecektir. SRT dosyaları indirilmeye devam edilebilir.",
   "Replace the audio track with dubbing without burning subtitles": "Altyazı gömmeden ses izini dublajla değiştir",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Gömülü altyazı olmadan dublajlı video oluştur. Önceki dosyalar sürüm geçmişinde kalır."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Gömülü altyazı olmadan dublajlı video oluştur. Önceki dosyalar sürüm geçmişinde kalır.",
+  "Insufficient credits. Add credits and try again.": "Yetersiz kredi. Kredi ekleyip tekrar deneyin.",
+  "The official service connection expired. Sign in again.": "Resmî hizmet bağlantısının süresi doldu. Tekrar oturum açın.",
+  "The official service is temporarily unavailable. Try again later.": "Resmî hizmet geçici olarak kullanılamıyor. Daha sonra tekrar deneyin.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Resmî hizmet geçici olarak kullanılamıyor. Daha sonra tekrar deneyin (İstek kimliği: {{0}}).",
+  "The request timed out. Try again later.": "İstek zaman aşımına uğradı. Daha sonra tekrar deneyin.",
+  "The service is temporarily unavailable. Try again later.": "Hizmet geçici olarak kullanılamıyor. Daha sonra tekrar deneyin.",
+  "This model does not support these settings. Adjust them and try again.": "Bu model bu ayarları desteklemiyor. Ayarları değiştirip tekrar deneyin.",
+  "Too many requests. Try again later.": "Çok fazla istek gönderildi. Daha sonra tekrar deneyin.",
+  "The official service could not confirm the generation result. Try again.": "Resmî hizmet oluşturma sonucunu doğrulayamadı. Tekrar deneyin.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Resmî hizmet oluşturma sonucunu doğrulayamadı. Tekrar deneyin (İstek kimliği: {{0}})."
 }

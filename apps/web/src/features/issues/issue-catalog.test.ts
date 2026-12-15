@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildIssueAgentPrompt, issueConversationText, issueDiagnosticText, presentIssue, publicErrorReason, ytDlpRecoveryTarget } from './issue-catalog.js';
+import { createLocalizedCopy } from '../../i18n/localized-copy.js';
+import { buildIssueAgentPrompt, issueConversationText, issueDiagnosticText, officialGatewayWorkspaceError, presentIssue, publicErrorReason, ytDlpRecoveryTarget } from './issue-catalog.js';
 import { normalizePageIssue } from './page-issue-state.js';
 
 const raw = '后台原文：操作无法完成';
@@ -328,5 +329,110 @@ describe('localized issue copy', () => {
     expect(prompt).not.toContain('private-user');
     expect(prompt).toContain('Min fråga: Varför misslyckades nedladdningen?');
     expect(issueDiagnosticText({ ...issue, fallbackMessage: '' }, 'sv-SE')).toBe('Åtgärden slutfördes inte. Försök igen.');
+  });
+
+  it.each([
+    ['zh-CN', '官方服务暂时不可用，请稍后重试。'],
+    ['en-US', 'The official service is temporarily unavailable. Try again later.'],
+    ['sv-SE', 'Den officiella tjänsten är tillfälligt otillgänglig. Försök igen senare.']
+  ] as const)('hides internal official gateway supplier quota details and raw Chinese in %s', (language, nextStep) => {
+    const technicalDetail = 'Image generation provider rejected the request with status 502 (pre_consume_token_quota_failed): 令牌额度不足：该令牌剩余 ¥0.07，本次需要预留 ¥0.21。请在控制台「API 密钥」页提高该令牌的额度或设为无限配额。';
+    const next = {
+      ...issue,
+      code: 'creator_provider_request_failed',
+      source: 'provider' as const,
+      summaryKey: 'issue.provider',
+      technicalDetail,
+      publicFacts: {
+        kind: 'unavailable' as const,
+        provider: 'opencreator-gateway-image',
+        httpStatus: 502,
+        upstreamCode: 'pre_consume_token_quota_failed',
+        upstreamMessage: '令牌额度不足：该令牌剩余 ¥0.07，本次需要预留 ¥0.21。请在控制台「API 密钥」页提高该令牌的额度或设为无限配额。(request id: [redacted])',
+        requestId: 'ocreq_f457f0de0d3fc15ad51e9a28a2c01517ca436d433c80c41b'
+      }
+    };
+    const reason = publicErrorReason(next.publicFacts, language);
+    const presentation = presentIssue(next, language);
+    const conversation = issueConversationText(next, language);
+    for (const text of [reason, presentation.description, conversation.message]) {
+      expect(text).toContain('HTTP 502');
+      expect(text).toContain('ocreq_f457f0de0d3fc15ad51e9a28a2c01517ca436d433c80c41b');
+      expect(text).not.toMatch(/pre_consume_token_quota_failed|令牌额度不足|¥0\.07|API 密钥/);
+      if (language !== 'zh-CN') expect(text).not.toMatch(/\p{Script=Han}/u);
+    }
+    expect(conversation.nextStep).toContain(nextStep);
+    expect(issueDiagnosticText(next, language)).toContain('pre_consume_token_quota_failed');
+  });
+
+  it.each(['zh-CN', 'en-US', 'sv-SE'] as const)('hides internal official gateway channel details on 4xx in %s', language => {
+    const facts = {
+      kind: 'http-rejected' as const,
+      provider: 'opencreator-gateway-chat/completions',
+      httpStatus: 400,
+      upstreamCode: 'model_not_in_group',
+      upstreamMessage: '令牌分组「Deepseek官转」不提供模型「deepseek-v4-pro」，请改用 Deepseek开源。'
+    };
+    const reason = publicErrorReason(facts, language);
+    expect(reason).toContain('HTTP 400');
+    expect(reason).not.toMatch(/令牌分组|Deepseek官转/);
+    if (language !== 'zh-CN') expect(reason).not.toMatch(/\p{Script=Han}/u);
+  });
+
+  it.each(['zh-CN', 'en-US', 'sv-SE'] as const)('keeps Chinese upstream message only in Chinese locales for non-official providers (%s)', language => {
+    const facts = {
+      kind: 'http-rejected' as const,
+      provider: 'seedance',
+      httpStatus: 400,
+      upstreamCode: 'InvalidParam',
+      upstreamMessage: '参考图不符合规范',
+      requestId: 'req-123'
+    };
+    const reason = publicErrorReason(facts, language);
+    expect(reason).toContain('HTTP 400');
+    expect(reason).toContain('InvalidParam');
+    expect(reason).toContain('req-123');
+    if (language === 'zh-CN') {
+      expect(reason).toContain('参考图不符合规范');
+    } else {
+      expect(reason).not.toContain('参考图不符合规范');
+      expect(reason).not.toMatch(/\p{Script=Han}/u);
+    }
+  });
+
+  it.each(['zh-CN', 'zh-TW', 'en-US', 'sv-SE', 'ja-JP'] as const)('respects LocalizeCopy language when stripping non-Chinese upstreamMessage (%s)', language => {
+    const facts = {
+      kind: 'http-rejected' as const,
+      provider: 'seedance',
+      httpStatus: 400,
+      upstreamCode: 'InvalidParam',
+      upstreamMessage: '参考图不符合规范'
+    };
+    const localize = createLocalizedCopy(language);
+    const reason = publicErrorReason(facts, localize);
+    if (language === 'zh-CN' || language === 'zh-TW') {
+      expect(reason).toContain('参考图不符合规范');
+    } else {
+      expect(reason).not.toContain('参考图不符合规范');
+      if (language === 'ja-JP') expect(reason).toContain('確認された情報');
+      else expect(reason).not.toMatch(/\p{Script=Han}/u);
+    }
+  });
+
+  it.each([
+    ['zh-CN', '官方服务未能确认本次生成结果，请重试（请求编号：ocreq_pending_123）。'],
+    ['en-US', 'The official service could not confirm the generation result. Try again (Request ID: ocreq_pending_123).'],
+    ['sv-SE', 'Den officiella tjänsten kunde inte bekräfta genereringsresultatet. Försök igen (Begärans-ID: ocreq_pending_123).']
+  ] as const)('formats official request_outcome_unknown into concise retry guidance in %s', (language, expected) => {
+    const result = officialGatewayWorkspaceError({
+      kind: 'provider-failed',
+      provider: 'opencreator-gateway-image',
+      upstreamCode: 'request_outcome_unknown',
+      requestId: 'ocreq_pending_123'
+    }, createLocalizedCopy(language));
+    expect(result).toBe(expected);
+    expect(result).toContain('ocreq_pending_123');
+    expect(result).not.toContain('Confirmed information');
+    if (language !== 'zh-CN') expect(result).not.toMatch(/\p{Script=Han}/u);
   });
 });

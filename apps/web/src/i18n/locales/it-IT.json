@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Disponibile quando il doppiaggio è attivo",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Il video esportato includerà il doppiaggio senza sottotitoli impressi. I file SRT restano disponibili per il download.",
   "Replace the audio track with dubbing without burning subtitles": "Sostituisci la traccia audio con il doppiaggio senza imprimere sottotitoli",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Genera un video doppiato senza sottotitoli impressi. I file precedenti rimangono nella cronologia delle versioni."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Genera un video doppiato senza sottotitoli impressi. I file precedenti rimangono nella cronologia delle versioni.",
+  "Insufficient credits. Add credits and try again.": "Crediti insufficienti. Aggiungi crediti e riprova.",
+  "The official service connection expired. Sign in again.": "La connessione al servizio ufficiale è scaduta. Accedi di nuovo.",
+  "The official service is temporarily unavailable. Try again later.": "Il servizio ufficiale è temporaneamente non disponibile. Riprova più tardi.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Il servizio ufficiale è temporaneamente non disponibile. Riprova più tardi (ID richiesta: {{0}}).",
+  "The request timed out. Try again later.": "La richiesta è scaduta. Riprova più tardi.",
+  "The service is temporarily unavailable. Try again later.": "Il servizio è temporaneamente non disponibile. Riprova più tardi.",
+  "This model does not support these settings. Adjust them and try again.": "Questo modello non supporta queste impostazioni. Modificale e riprova.",
+  "Too many requests. Try again later.": "Troppe richieste. Riprova più tardi.",
+  "The official service could not confirm the generation result. Try again.": "Il servizio ufficiale non è riuscito a confermare il risultato della generazione. Riprova.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Il servizio ufficiale non è riuscito a confermare il risultato della generazione. Riprova (ID richiesta: {{0}})."
 }

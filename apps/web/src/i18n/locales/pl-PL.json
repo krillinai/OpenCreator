@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Dostępne po włączeniu dubbingu",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Wyeksportowane wideo będzie zawierać dubbing bez wtopionych napisów. Pliki SRT pozostaną dostępne do pobrania.",
   "Replace the audio track with dubbing without burning subtitles": "Zastąp ścieżkę dźwiękową dubbingiem bez wtapiania napisów",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Wyrenderuj wideo z dubbingiem bez wtopionych napisów. Poprzednie pliki pozostaną w historii wersji."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Wyrenderuj wideo z dubbingiem bez wtopionych napisów. Poprzednie pliki pozostaną w historii wersji.",
+  "Insufficient credits. Add credits and try again.": "Niewystarczająca liczba kredytów. Dodaj kredyty i spróbuj ponownie.",
+  "The official service connection expired. Sign in again.": "Połączenie z oficjalną usługą wygasło. Zaloguj się ponownie.",
+  "The official service is temporarily unavailable. Try again later.": "Oficjalna usługa jest tymczasowo niedostępna. Spróbuj ponownie później.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Oficjalna usługa jest tymczasowo niedostępna. Spróbuj ponownie później (Identyfikator żądania: {{0}}).",
+  "The request timed out. Try again later.": "Upłynął limit czasu żądania. Spróbuj ponownie później.",
+  "The service is temporarily unavailable. Try again later.": "Usługa jest tymczasowo niedostępna. Spróbuj ponownie później.",
+  "This model does not support these settings. Adjust them and try again.": "Ten model nie obsługuje tych ustawień. Zmień je i spróbuj ponownie.",
+  "Too many requests. Try again later.": "Zbyt wiele żądań. Spróbuj ponownie później.",
+  "The official service could not confirm the generation result. Try again.": "Oficjalna usługa nie mogła potwierdzić wyniku generowania. Spróbuj ponownie.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Oficjalna usługa nie mogła potwierdzić wyniku generowania. Spróbuj ponownie (Identyfikator żądania: {{0}})."
 }

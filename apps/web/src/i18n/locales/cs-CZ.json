@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Dostupné se zapnutým dabingem",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Exportované video bude obsahovat dabing bez vložených titulků. Soubory SRT zůstávají ke stažení.",
   "Replace the audio track with dubbing without burning subtitles": "Nahradit zvukovou stopu dabingem bez vypálení titulků",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Vytvořit dabované video bez vložených titulků. Předchozí soubory zůstanou v historii verzí."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Vytvořit dabované video bez vložených titulků. Předchozí soubory zůstanou v historii verzí.",
+  "Insufficient credits. Add credits and try again.": "Nedostatek kreditů. Doplňte kredity a zkuste to znovu.",
+  "The official service connection expired. Sign in again.": "Připojení k oficiální službě vypršelo. Přihlaste se znovu.",
+  "The official service is temporarily unavailable. Try again later.": "Oficiální služba je dočasně nedostupná. Zkuste to znovu později.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Oficiální služba je dočasně nedostupná. Zkuste to znovu později (ID požadavku: {{0}}).",
+  "The request timed out. Try again later.": "Časový limit požadavku vypršel. Zkuste to znovu později.",
+  "The service is temporarily unavailable. Try again later.": "Služba je dočasně nedostupná. Zkuste to znovu později.",
+  "This model does not support these settings. Adjust them and try again.": "Tento model tato nastavení nepodporuje. Upravte je a zkuste to znovu.",
+  "Too many requests. Try again later.": "Příliš mnoho požadavků. Zkuste to znovu později.",
+  "The official service could not confirm the generation result. Try again.": "Oficiální službě se nepodařilo potvrdit výsledek generování. Zkuste to znovu.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Oficiální službě se nepodařilo potvrdit výsledek generování. Zkuste to znovu (ID požadavku: {{0}})."
 }

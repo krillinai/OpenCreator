@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Available kapag naka-enable ang dubbing",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Ang na-export na video ay magkakaroon ng dubbing nang walang nakapaloob na subtitle. Maaari pa ring i-download ang mga SRT file.",
   "Replace the audio track with dubbing without burning subtitles": "Palitan ang audio track ng dubbing nang hindi nilalagyan ng subtitle",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Gumawa ng may-dub na video nang walang nakapaloob na subtitle. Mananatili sa history ng bersyon ang mga nakaraang file."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Gumawa ng may-dub na video nang walang nakapaloob na subtitle. Mananatili sa history ng bersyon ang mga nakaraang file.",
+  "Insufficient credits. Add credits and try again.": "Hindi sapat ang mga credit. Magdagdag ng credit at subukan muli.",
+  "The official service connection expired. Sign in again.": "Nag-expire na ang koneksyon sa opisyal na serbisyo. Mag-sign in muli.",
+  "The official service is temporarily unavailable. Try again later.": "Pansamantalang hindi available ang opisyal na serbisyo. Subukan muli mamaya.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Pansamantalang hindi available ang opisyal na serbisyo. Subukan muli mamaya (ID ng kahilingan: {{0}}).",
+  "The request timed out. Try again later.": "Nag-time out ang kahilingan. Subukan muli mamaya.",
+  "The service is temporarily unavailable. Try again later.": "Pansamantalang hindi available ang serbisyo. Subukan muli mamaya.",
+  "This model does not support these settings. Adjust them and try again.": "Hindi sinusuportahan ng modelong ito ang mga setting na ito. Ayusin ang mga ito at subukan muli.",
+  "Too many requests. Try again later.": "Masyadong maraming kahilingan. Subukan muli mamaya.",
+  "The official service could not confirm the generation result. Try again.": "Hindi nakumpirma ng opisyal na serbisyo ang resulta ng pagbuo. Subukan muli.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Hindi nakumpirma ng opisyal na serbisyo ang resulta ng pagbuo. Subukan muli (ID ng kahilingan: {{0}})."
 }

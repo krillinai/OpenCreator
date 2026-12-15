@@ -1,5 +1,6 @@
 import { changeControl } from '../../test/select-option.js';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { normalizePageIssue } from '../issues/page-issue-state.js';
 import type {
   CreatorActionRequest,
   CreatorArtifact,
@@ -781,7 +782,434 @@ describe('ImageGenerationWorkspace', () => {
     expect(screen.queryByRole('complementary', { name: '图像风格引导' })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['zh-CN', '官方服务暂时不可用，请稍后重试（请求编号：ocreq_test_502）。'],
+    ['en-US', 'The official service is temporarily unavailable. Try again later (Request ID: ocreq_test_502).'],
+    ['sv-SE', 'Den officiella tjänsten är tillfälligt otillgänglig. Försök igen senare (Begärans-ID: ocreq_test_502).']
+  ] as const)('hides internal official gateway supplier quota error in %s banner and diagnosis', (language, expectedBanner) => {
+    const fixture = createFixture();
+    const job = fixture.currentJob();
+    const failedJob: CreatorJob = {
+      ...job,
+      status: 'failed',
+      stages: [{
+        id: 'stage-failed-502',
+        jobId: job.id,
+        stageId: 'generate',
+        executor: 'image',
+        status: 'failed',
+        dispatchStatus: 'finished',
+        claimOwner: null,
+        claimExpiresAt: null,
+        attempt: 1,
+        idempotencyKey: null,
+        scopeKey: null,
+        inputFingerprint: null,
+        progress: {},
+        errorCode: 'creator_provider_request_failed',
+        errorMessage: 'Image generation provider rejected the request with status 502 (pre_consume_token_quota_failed): 令牌额度不足：该令牌剩余 ¥0.07，本次需要预留 ¥0.21。',
+        startedAt: job.createdAt,
+        finishedAt: job.createdAt
+      }],
+      issues: [{
+        ...normalizePageIssue(
+          'runtime',
+          'creator.retry-stage',
+          new Error('Image generation provider rejected the request with status 502 (pre_consume_token_quota_failed): 令牌额度不足：该令牌剩余 ¥0.07，本次需要预留 ¥0.21。请在控制台「API 密钥」页提高该令牌的额度或设为无限配额。'),
+          'The external service request failed.'
+        ),
+        scope: { kind: 'creator-job', jobId: job.id },
+        source: 'provider',
+        stageId: 'generate',
+        stageRunId: 'stage-failed-502',
+        code: 'creator_provider_request_failed',
+        summaryKey: 'issue.provider',
+        publicFacts: {
+          kind: 'unavailable',
+          provider: 'opencreator-gateway-image',
+          httpStatus: 502,
+          upstreamCode: 'pre_consume_token_quota_failed',
+          upstreamMessage: '令牌额度不足：该令牌剩余 ¥0.07，本次需要预留 ¥0.21。请在控制台「API 密钥」页提高该令牌的额度或设为无限配额。(request id: [redacted])',
+          requestId: 'ocreq_test_502'
+        }
+      }]
+    };
+    const view = renderWorkspace(fixture, failedJob, undefined, undefined, language);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(expectedBanner);
+    expect(alert).not.toHaveTextContent(/令牌额度不足|¥0\.07|pre_consume_token_quota_failed|API 密钥/);
+    if (language !== 'zh-CN') expect(alert.textContent).not.toMatch(/\p{Script=Han}/u);
+
+    const diagnosisMessage = view.container.querySelector('.creator-collaboration-issue .creator-collaboration-bubble > p');
+    expect(diagnosisMessage).not.toBeNull();
+    expect(diagnosisMessage!).toHaveTextContent('ocreq_test_502');
+    expect(diagnosisMessage!).not.toHaveTextContent(/令牌额度不足|¥0\.07|pre_consume_token_quota_failed|API 密钥/);
+    if (language !== 'zh-CN') expect(diagnosisMessage!.textContent).not.toMatch(/\p{Script=Han}/u);
+
+    expect(view.container.querySelector('.creator-original-error')).not.toBeNull();
+  });
+
+  it('falls back to localized English copy when a stage error without publicFacts contains raw Chinese', () => {
+    const fixture = createFixture();
+    const job = fixture.currentJob();
+    renderWorkspace(fixture, {
+      ...job,
+      status: 'failed',
+      stages: [{
+        id: 'stage-failed-zh',
+        jobId: job.id,
+        stageId: 'generate',
+        executor: 'image',
+        status: 'failed',
+        dispatchStatus: 'finished',
+        claimOwner: null,
+        claimExpiresAt: null,
+        attempt: 1,
+        idempotencyKey: null,
+        scopeKey: null,
+        inputFingerprint: null,
+        progress: {},
+        errorCode: 'image_generation_failed',
+        errorMessage: 'Codex 无法获取所需的参考图，请先上传图片后重试。',
+        startedAt: job.createdAt,
+        finishedAt: job.createdAt
+      }]
+    }, undefined, undefined, 'en-US');
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Image generation failed. Check the service configuration and network, then retry.');
+    expect(alert.textContent).not.toMatch(/\p{Script=Han}/u);
+  });
+
+  it.each([
+    {
+      language: 'zh-CN' as const,
+      expectedTitle: '图片生成 · 失败',
+      expectedBody: '官方服务未能确认本次生成结果，请重试（请求编号：ocreq_pending_123）。',
+      checkLabel: '查询原请求状态',
+      dismissLabel: '放弃旧请求并继续',
+      generateLabel: '开始生成'
+    },
+    {
+      language: 'en-US' as const,
+      expectedTitle: 'Image generation · Failed',
+      expectedBody: 'The official service could not confirm the generation result. Try again (Request ID: ocreq_pending_123).',
+      checkLabel: 'Check request status',
+      dismissLabel: 'Dismiss old request',
+      generateLabel: 'Generate'
+    },
+    {
+      language: 'sv-SE' as const,
+      expectedTitle: 'Bildgenerering · Misslyckades',
+      expectedBody: 'Den officiella tjänsten kunde inte bekräfta genereringsresultatet. Försök igen (Begärans-ID: ocreq_pending_123).',
+      checkLabel: 'Kontrollera begäransstatus',
+      dismissLabel: 'Avbryt gammal begäran',
+      generateLabel: 'Generera'
+    }
+  ] as const)('automatically clears an unresolved unknown_remote_acceptance request when clicking Generate in %s', async ({
+    language, expectedTitle, expectedBody, checkLabel, dismissLabel, generateLabel
+  }) => {
+    const fixture = createFixture();
+    const baseJob = fixture.currentJob();
+    const gatewayState = readyImageGatewayState();
+    const unresolvedJob: CreatorJob = {
+      ...baseJob,
+      status: 'failed',
+      state: {
+        ...baseJob.state,
+        prompt: 'A city at sunrise',
+        currentStage: 'generate',
+        officialModels: { image: 'gpt-image-2' }
+      },
+      stages: [{
+        id: 'stage-unknown',
+        jobId: baseJob.id,
+        stageId: 'generate',
+        executor: 'image',
+        status: 'failed',
+        dispatchStatus: 'finished',
+        claimOwner: null,
+        claimExpiresAt: null,
+        attempt: 1,
+        idempotencyKey: null,
+        scopeKey: null,
+        inputFingerprint: null,
+        progress: {},
+        errorCode: 'image_generation_failed',
+        errorMessage: 'The image result is unconfirmed. Check request status first to avoid duplicate charges.',
+        startedAt: baseJob.createdAt,
+        finishedAt: baseJob.createdAt
+      }],
+      providerRequests: [{
+        id: 'req_unknown_1',
+        jobId: baseJob.id,
+        provider: 'opencreator-gateway-image',
+        stageRunId: 'stage-unknown',
+        scopeKey: null,
+        requestKey: 'stage-unknown:candidate:0',
+        requestHash: 'hash',
+        remoteTaskId: 'ocreq_pending_123',
+        generation: 1,
+        status: 'unknown_remote_acceptance',
+        resubmissionOf: null,
+        billingSideEffect: true,
+        gateway: {
+          accountId: 'acc_1',
+          bindingVersion: 'ver_1',
+          logicalId: 'stage-unknown:candidate:0'
+        },
+        resultArtifactId: null,
+        createdAt: baseJob.createdAt,
+        updatedAt: baseJob.createdAt
+      }]
+    };
+    let currentJob = unresolvedJob;
+    fixture.applyAction.mockImplementation(async (_jobId: string, request: CreatorActionRequest) => {
+      if (request.action === 'resolve-provider-request' && request.input.decision === 'cancel-scope') {
+        currentJob = {
+          ...currentJob,
+          revision: currentJob.revision + 1,
+          providerRequests: currentJob.providerRequests.map(item => (
+            item.id === request.input.ledgerId ? { ...item, status: 'canceled' } : item
+          ))
+        };
+      } else {
+        currentJob = {
+          ...currentJob,
+          revision: currentJob.revision + 1
+        };
+      }
+      return {
+        job: currentJob,
+        receipt: {
+          actor: 'user' as const,
+          action: request.action,
+          summary: request.action,
+          affectedArtifacts: [],
+          newRevision: currentJob.revision,
+          createdAt: baseJob.createdAt
+        }
+      };
+    });
+
+    renderWorkspace(fixture, unresolvedJob, undefined, gatewayState, language);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(expectedTitle);
+    expect(alert).toHaveTextContent(expectedBody);
+    expect(alert).toHaveTextContent('ocreq_pending_123');
+    expect(within(alert).queryByRole('button', { name: checkLabel })).not.toBeInTheDocument();
+    expect(within(alert).queryByRole('button', { name: dismissLabel })).not.toBeInTheDocument();
+    if (language !== 'zh-CN') expect(alert.textContent).not.toMatch(/\p{Script=Han}/u);
+
+    fireEvent.click(screen.getByRole('button', { name: generateLabel }));
+    await waitFor(() => expect(fixture.applyAction).toHaveBeenCalledWith(
+      baseJob.id,
+      expect.objectContaining({
+        actor: 'user',
+        action: 'resolve-provider-request',
+        input: { ledgerId: 'req_unknown_1', decision: 'cancel-scope' }
+      })
+    ));
+    await waitFor(() => expect(fixture.applyAction).toHaveBeenCalledWith(
+      baseJob.id,
+      expect.objectContaining({
+        actor: 'user',
+        action: 'run-stage',
+        input: { stageId: 'generate' }
+      })
+    ));
+    const actions = fixture.applyAction.mock.calls.map(([, req]) => req.action);
+    expect(actions.indexOf('resolve-provider-request')).toBeGreaterThanOrEqual(0);
+    expect(actions.indexOf('run-stage')).toBeGreaterThan(actions.indexOf('resolve-provider-request'));
+  });
+
+  it('displays creator_provider_resolution_required instead of silently swallowing run-stage errors', async () => {
+    const fixture = createFixture();
+    const gatewayState = readyImageGatewayState();
+    const job: CreatorJob = {
+      ...fixture.currentJob(),
+      status: 'failed',
+      state: { ...fixture.currentJob().state, prompt: 'A cat on a roof', officialModels: { image: 'gpt-image-2' } },
+      stages: [{
+        id: 'stage-failed-lock',
+        jobId: fixture.currentJob().id,
+        stageId: 'generate',
+        executor: 'image',
+        status: 'failed',
+        dispatchStatus: 'finished',
+        claimOwner: null,
+        claimExpiresAt: null,
+        attempt: 1,
+        idempotencyKey: null,
+        scopeKey: null,
+        inputFingerprint: null,
+        progress: {},
+        errorCode: 'image_generation_failed',
+        errorMessage: 'Previous stage error',
+        startedAt: fixture.currentJob().createdAt,
+        finishedAt: fixture.currentJob().createdAt
+      }]
+    };
+    fixture.applyAction.mockImplementation(async (_jobId: string, request: CreatorActionRequest) => {
+      if (request.action === 'run-stage') {
+        throw Object.assign(new Error('Resolve the previous paid media request before starting another generation'), {
+          code: 'creator_provider_resolution_required'
+        });
+      }
+      return {
+        job,
+        receipt: {
+          actor: 'user' as const,
+          action: request.action,
+          summary: request.action,
+          affectedArtifacts: [],
+          newRevision: job.revision,
+          createdAt: job.createdAt
+        }
+      };
+    });
+
+    renderWorkspace(fixture, job, undefined, gatewayState, 'en-US');
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    await waitFor(() => expect(fixture.applyAction).toHaveBeenCalledWith(
+      job.id,
+      expect.objectContaining({ action: 'run-stage', input: { stageId: 'generate' } })
+    ));
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('The official service could not confirm the generation result. Try again.');
+    expect(screen.queryByText('Generation started. Results will appear automatically.')).not.toBeInTheDocument();
+  });
+
+  it('clears the Generation started status notice when the stage fails', async () => {
+    const fixture = createFixture();
+    const gatewayState = readyImageGatewayState();
+    const baseJob: CreatorJob = {
+      ...fixture.currentJob(),
+      state: { ...fixture.currentJob().state, prompt: 'Mountains at dawn', officialModels: { image: 'gpt-image-2' } }
+    };
+    fixture.applyAction.mockImplementation(async (_jobId: string, request: CreatorActionRequest) => {
+      const nextJob: CreatorJob = request.action === 'run-stage'
+        ? {
+            ...baseJob,
+            revision: baseJob.revision + 1,
+            status: 'failed',
+            stages: [{
+              id: 'stage-immediate-fail',
+              jobId: baseJob.id,
+              stageId: 'generate',
+              executor: 'image',
+              status: 'failed',
+              dispatchStatus: 'finished',
+              claimOwner: null,
+              claimExpiresAt: null,
+              attempt: 1,
+              idempotencyKey: null,
+              scopeKey: null,
+              inputFingerprint: null,
+              progress: {},
+              errorCode: 'image_generation_failed',
+              errorMessage: 'Image generation failed',
+              startedAt: baseJob.createdAt,
+              finishedAt: baseJob.createdAt
+            }]
+          }
+        : baseJob;
+      return {
+        job: nextJob,
+        receipt: {
+          actor: 'user' as const,
+          action: request.action,
+          summary: request.action,
+          affectedArtifacts: [],
+          newRevision: nextJob.revision,
+          createdAt: baseJob.createdAt
+        }
+      };
+    });
+
+    const view = renderWorkspace(fixture, baseJob, undefined, gatewayState, 'en-US');
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    await waitFor(() => expect(fixture.applyAction).toHaveBeenCalledWith(
+      baseJob.id,
+      expect.objectContaining({ action: 'run-stage', input: { stageId: 'generate' } })
+    ));
+    expect(screen.queryByText('Generation started. Results will appear automatically.')).not.toBeInTheDocument();
+
+    // Also verify running -> failed remote snapshot clears an active status notice.
+    await view.pushSnapshot({
+      ...baseJob,
+      status: 'running',
+      stages: [{
+        id: 'stage-async',
+        jobId: baseJob.id,
+        stageId: 'generate',
+        executor: 'image',
+        status: 'running',
+        dispatchStatus: 'claimed',
+        claimOwner: null,
+        claimExpiresAt: null,
+        attempt: 1,
+        idempotencyKey: null,
+        scopeKey: null,
+        inputFingerprint: null,
+        progress: {},
+        errorCode: null,
+        errorMessage: null,
+        startedAt: baseJob.createdAt,
+        finishedAt: null
+      }]
+    });
+    await view.pushSnapshot({
+      ...baseJob,
+      status: 'failed',
+      stages: [{
+        id: 'stage-async',
+        jobId: baseJob.id,
+        stageId: 'generate',
+        executor: 'image',
+        status: 'failed',
+        dispatchStatus: 'finished',
+        claimOwner: null,
+        claimExpiresAt: null,
+        attempt: 1,
+        idempotencyKey: null,
+        scopeKey: null,
+        inputFingerprint: null,
+        progress: {},
+        errorCode: 'image_generation_failed',
+        errorMessage: 'Image generation failed',
+        startedAt: baseJob.createdAt,
+        finishedAt: baseJob.createdAt
+      }]
+    });
+    expect(screen.queryByText('Generation started. Results will appear automatically.')).not.toBeInTheDocument();
+  });
+
 });
+
+function readyImageGatewayState(): GatewayAccountState {
+  return {
+    source: 'gateway',
+    transport: 'gateway',
+    authState: 'signed_in',
+    activationState: 'ready',
+    account: { id: 'acc_1', email: 'test@example.com', verified: true },
+    bindingVersion: 'ver_1',
+    models: [{
+      id: 'gpt-image-2',
+      name: 'GPT Image 2',
+      modality: 'image',
+      capabilities: ['generate', 'edit'],
+      imageOptions: {
+        aspectRatios: ['1:1', '16:9'],
+        resolutions: ['1K', '2K'],
+        qualities: ['low', 'medium', 'high'],
+        maxImages: 4,
+        maxReferences: 1
+      }
+    }],
+    activationError: null
+  };
+}
 
 function openImageSettings(label = '图片设置') {
   fireEvent.click(screen.getByRole('button', { name: label }));

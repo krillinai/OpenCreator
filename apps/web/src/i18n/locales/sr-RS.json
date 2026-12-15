@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Доступно када је укључена синхронизација",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Извезени видео ће садржати синхронизацију без уграђених титлова. SRT датотеке остају доступне за преузимање.",
   "Replace the audio track with dubbing without burning subtitles": "Замени аудио запис синхронизацијом без уградње титлова",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Направи синхронизовани видео без уграђених титлова. Претходне датотеке остају у историји верзија."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Направи синхронизовани видео без уграђених титлова. Претходне датотеке остају у историји верзија.",
+  "Insufficient credits. Add credits and try again.": "Недовољно кредита. Додајте кредите и покушајте поново.",
+  "The official service connection expired. Sign in again.": "Веза са званичном услугом је истекла. Пријавите се поново.",
+  "The official service is temporarily unavailable. Try again later.": "Званична услуга је привремено недоступна. Покушајте поново касније.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Званична услуга је привремено недоступна. Покушајте поново касније (ИД захтева: {{0}}).",
+  "The request timed out. Try again later.": "Време за захтев је истекло. Покушајте поново касније.",
+  "The service is temporarily unavailable. Try again later.": "Услуга је привремено недоступна. Покушајте поново касније.",
+  "This model does not support these settings. Adjust them and try again.": "Овај модел не подржава ова подешавања. Измените их и покушајте поново.",
+  "Too many requests. Try again later.": "Превише захтева. Покушајте поново касније.",
+  "The official service could not confirm the generation result. Try again.": "Званична услуга није могла да потврди резултат генерисања. Покушајте поново.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Званична услуга није могла да потврди резултат генерисања. Покушајте поново (ИД захтева: {{0}})."
 }

@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Disponibil când dublajul este activat",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Videoclipul exportat va include dublajul fără subtitrări imprimate. Fișierele SRT rămân disponibile pentru descărcare.",
   "Replace the audio track with dubbing without burning subtitles": "Înlocuiește pista audio cu dublajul fără a imprima subtitrări",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Generează un videoclip dublat fără subtitrări imprimate. Fișierele anterioare rămân în istoricul versiunilor."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Generează un videoclip dublat fără subtitrări imprimate. Fișierele anterioare rămân în istoricul versiunilor.",
+  "Insufficient credits. Add credits and try again.": "Credite insuficiente. Adăugați credite și încercați din nou.",
+  "The official service connection expired. Sign in again.": "Conexiunea cu serviciul oficial a expirat. Conectați-vă din nou.",
+  "The official service is temporarily unavailable. Try again later.": "Serviciul oficial este indisponibil temporar. Încercați din nou mai târziu.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Serviciul oficial este indisponibil temporar. Încercați din nou mai târziu (ID cerere: {{0}}).",
+  "The request timed out. Try again later.": "Cererea a expirat. Încercați din nou mai târziu.",
+  "The service is temporarily unavailable. Try again later.": "Serviciul este indisponibil temporar. Încercați din nou mai târziu.",
+  "This model does not support these settings. Adjust them and try again.": "Acest model nu acceptă aceste setări. Ajustați-le și încercați din nou.",
+  "Too many requests. Try again later.": "Prea multe cereri. Încercați din nou mai târziu.",
+  "The official service could not confirm the generation result. Try again.": "Serviciul oficial nu a putut confirma rezultatul generării. Încercați din nou.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Serviciul oficial nu a putut confirma rezultatul generării. Încercați din nou (ID cerere: {{0}})."
 }

@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "新增配音後可匯出無字幕成片",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "合成影片將僅替換配音音軌，不燒錄硬字幕；SRT 字幕檔仍可隨時下載。",
   "Replace the audio track with dubbing without burning subtitles": "僅替換配音音軌，不燒錄硬字幕",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "將使用目前配音產生無字幕影片。既有檔案會保留在歷史版本中。"
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "將使用目前配音產生無字幕影片。既有檔案會保留在歷史版本中。",
+  "Insufficient credits. Add credits and try again.": "點數不足，請儲值後重試。",
+  "The official service connection expired. Sign in again.": "官方服務連線已失效，請重新登入。",
+  "The official service is temporarily unavailable. Try again later.": "官方服務暫時無法使用，請稍後再試。",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "官方服務暫時無法使用，請稍後再試（請求編號：{{0}}）。",
+  "The request timed out. Try again later.": "請求逾時，請稍後再試。",
+  "The service is temporarily unavailable. Try again later.": "服務暫時無法使用，請稍後再試。",
+  "This model does not support these settings. Adjust them and try again.": "目前模型不支援這些參數，請調整設定後重試。",
+  "Too many requests. Try again later.": "請求過於頻繁，請稍後再試。",
+  "The official service could not confirm the generation result. Try again.": "官方服務未能確認本次產生結果，請重試。",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "官方服務未能確認本次產生結果，請重試（請求編號：{{0}}）。"
 }

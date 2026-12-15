@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "డబ్బింగ్ ప్రారంభించినప్పుడు అందుబాటులో ఉంటుంది",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "ఎగుమతి చేసిన వీడియోలో బర్న్ చేసిన సబ్‌టైటిల్స్ లేకుండా డబ్బింగ్ ఉంటుంది. SRT ఫైల్‌లు డౌన్‌లోడ్ చేసుకోవడానికి అందుబాటులో ఉంటాయి.",
   "Replace the audio track with dubbing without burning subtitles": "సబ్‌టైటిల్స్ బర్న్ చేయకుండా ఆడియో ట్రాక్‌ను డబ్బింగ్‌తో భర్తీ చేయండి",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "బర్న్ చేసిన సబ్‌టైటిల్స్ లేకుండా డబ్ చేసిన వీడియోను రెండర్ చేయండి. మునుపటి ఫైల్‌లు వెర్షన్ చరిత్రలో ఉంటాయి."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "బర్న్ చేసిన సబ్‌టైటిల్స్ లేకుండా డబ్ చేసిన వీడియోను రెండర్ చేయండి. మునుపటి ఫైల్‌లు వెర్షన్ చరిత్రలో ఉంటాయి.",
+  "Insufficient credits. Add credits and try again.": "తగినన్ని క్రెడిట్‌లు లేవు. క్రెడిట్‌లు జోడించి మళ్లీ ప్రయత్నించండి.",
+  "The official service connection expired. Sign in again.": "అధికారిక సేవ కనెక్షన్ గడువు ముగిసింది. మళ్లీ సైన్ ఇన్ చేయండి.",
+  "The official service is temporarily unavailable. Try again later.": "అధికారిక సేవ తాత్కాలికంగా అందుబాటులో లేదు. తర్వాత మళ్లీ ప్రయత్నించండి.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "అధికారిక సేవ తాత్కాలికంగా అందుబాటులో లేదు. తర్వాత మళ్లీ ప్రయత్నించండి (అభ్యర్థన ID: {{0}}).",
+  "The request timed out. Try again later.": "అభ్యర్థన సమయం ముగిసింది. తర్వాత మళ్లీ ప్రయత్నించండి.",
+  "The service is temporarily unavailable. Try again later.": "సేవ తాత్కాలికంగా అందుబాటులో లేదు. తర్వాత మళ్లీ ప్రయత్నించండి.",
+  "This model does not support these settings. Adjust them and try again.": "ఈ మోడల్ ఈ సెట్టింగ్‌లకు మద్దతు ఇవ్వదు. వాటిని మార్చి మళ్లీ ప్రయత్నించండి.",
+  "Too many requests. Try again later.": "చాలా ఎక్కువ అభ్యర్థనలు వచ్చాయి. తర్వాత మళ్లీ ప్రయత్నించండి.",
+  "The official service could not confirm the generation result. Try again.": "అధికారిక సేవ జనరేషన్ ఫలితాన్ని నిర్ధారించలేకపోయింది. మళ్లీ ప్రయత్నించండి.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "అధికారిక సేవ జనరేషన్ ఫలితాన్ని నిర్ధారించలేకపోయింది. మళ్లీ ప్రయత్నించండి (అభ్యర్థన ID: {{0}})."
 }
