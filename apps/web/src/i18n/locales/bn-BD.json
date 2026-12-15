@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "ডাবিং সেগমেন্ট {{0}}: {{1}}",
   "Ratio unavailable": "অনুপাত অনুপলব্ধ",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · 1.10x গতির সীমা অতিক্রম করেছে",
-  "{{0}} · Longer than source window": "{{0}} · মূল উইন্ডোর চেয়ে দীর্ঘ"
+  "{{0}} · Longer than source window": "{{0}} · মূল উইন্ডোর চেয়ে দীর্ঘ",
+  "Video subtitles": "ভিডিও সাবটাইটেল",
+  "Single": "একক ভাষা",
+  "Bilingual": "দ্বিভাষিক",
+  "None": "নেই",
+  "No subtitles": "সাবটাইটেল ছাড়া",
+  "Single subtitles": "একক সাবটাইটেল",
+  "Available when dubbing is enabled": "ডাবিং চালু থাকলে ব্যবহারযোগ্য",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "এক্সপোর্ট করা ভিডিওতে হার্ড-বার্ন করা সাবটাইটেল ছাড়াই ডাবিং থাকবে। SRT ফাইল সবসময় ডাউনলোড করা যাবে।",
+  "Replace the audio track with dubbing without burning subtitles": "সাবটাইটেল বার্ন না করেই অডিও ট্র্যাকটি ডাবিং দিয়ে প্রতিস্থাপন করুন",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "ইন-ভিডিও সাবটাইটেল ছাড়াই একটি ডাব করা ভিডিও তৈরি করুন। আগের ফাইলগুলো ভার্সন হিস্ট্রিতে থাকবে।"
 }

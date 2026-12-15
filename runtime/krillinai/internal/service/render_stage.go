@@ -8,9 +8,12 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"krillin-ai/internal/storage"
 	subtitlestyle "krillin-ai/internal/subtitle_style"
 	"krillin-ai/internal/types"
+	"math"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
@@ -24,6 +27,7 @@ type RenderVideoRequest struct {
 	SubtitleDocument string
 	OutputFile       string
 	Horizontal       bool
+	NoSubtitle       bool
 	StepParam        *types.SubtitleTaskStepParam
 	PreviewWidth     int
 	PreviewHeight    int
@@ -85,6 +89,62 @@ func buildEmbedSubtitleArgs(req RenderVideoRequest) ([]string, string) {
 	), assPath
 }
 
+func probeVideoCodec(inputVideo string) (string, error) {
+	if strings.TrimSpace(storage.FfprobePath) == "" {
+		return "", fmt.Errorf("ffprobe path is empty")
+	}
+	cmd := exec.Command(
+		storage.FfprobePath,
+		"-v", "error",
+		"-select_streams", "v:0",
+		"-show_entries", "stream=codec_name",
+		"-of", "default=noprint_wrappers=1:nokey=1",
+		inputVideo,
+	)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	lines := strings.Fields(strings.TrimSpace(string(out)))
+	if len(lines) == 0 {
+		return "", fmt.Errorf("video codec unavailable for %s", inputVideo)
+	}
+	return strings.ToLower(strings.TrimSpace(lines[0])), nil
+}
+
+func canCopyVideoStream(codec string) bool {
+	return strings.EqualFold(strings.TrimSpace(codec), "h264")
+}
+
+func buildNoSubtitleArgs(req RenderVideoRequest, copyVideo bool, videoDuration float64) []string {
+	hasValidDuration := !math.IsNaN(videoDuration) && !math.IsInf(videoDuration, 0) && videoDuration > 0
+	args := []string{
+		"-y",
+		"-i", req.InputVideo,
+	}
+	if req.AudioFile != "" {
+		audioFilter := "apad"
+		if hasValidDuration {
+			// Bound apad to the probed duration so FFmpeg 7.1 terminates cleanly with -c:v copy and -shortest.
+			audioFilter = fmt.Sprintf("apad=whole_dur=%.3f", videoDuration+1.0)
+		} else {
+			copyVideo = false
+		}
+		args = append(args, "-i", req.AudioFile, "-map", "0:v:0", "-map", "1:a:0", "-af", audioFilter, "-shortest")
+	}
+	if copyVideo {
+		args = append(args, "-c:v", "copy")
+	} else {
+		args = append(args, "-c:v", "libx264", "-preset", "fast")
+	}
+	return append(args,
+		"-c:a", "aac",
+		"-b:a", "192k",
+		"-movflags", "+faststart",
+		req.OutputFile,
+	)
+}
+
 func buildAssFilterExpression(assPath, fontsDir string) string {
 	filter := fmt.Sprintf("ass=filename='%s'", escapeAssFilterPath(assPath))
 	if strings.TrimSpace(fontsDir) != "" {
@@ -128,6 +188,18 @@ func renderSubtitleFile(ctx context.Context, req RenderVideoRequest) (string, er
 			return "", fmt.Errorf("renderSubtitleFile prepare subtitle layout error: %w", err)
 		}
 		req = preparedReq
+	}
+	if req.NoSubtitle {
+		stepParam.TaskPtr.ReportProgress(types.TaskProgress{Phase: "preparing_render", Percent: 30, Message: "Preparing video encoding"})
+		codec, _ := probeVideoCodec(req.InputVideo)
+		videoDuration := probeMediaDuration(ctx, req.InputVideo)
+		args := buildNoSubtitleArgs(req, canCopyVideoStream(codec), videoDuration)
+		output, err := runFFmpegProgress(ctx, args, req.InputVideo, "rendering_video", "Encoding dubbed video", stepParam.TaskPtr, 35, 98)
+		if err != nil {
+			return "", fmt.Errorf("renderSubtitleFile ffmpeg error: %w, output: %s", err, string(output))
+		}
+		stepParam.TaskPtr.ReportProgress(types.TaskProgress{Phase: "collecting_outputs", Percent: 99, Message: "Encoding complete"})
+		return req.OutputFile, nil
 	}
 	stepParam.TaskPtr.ReportProgress(types.TaskProgress{Phase: "preparing_render", Percent: 30, Message: "正在准备字幕样式和视频编码"})
 	if err := validatePackagedSubtitleFonts(req.StepParam.SubtitleStyle); err != nil {

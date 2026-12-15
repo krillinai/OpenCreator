@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "吹き替え第 {{0}} セグメント: {{1}}",
   "Ratio unavailable": "倍率なし",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · 1.10x の速度上限を超過",
-  "{{0}} · Longer than source window": "{{0}} · 元の時間枠より長い"
+  "{{0}} · Longer than source window": "{{0}} · 元の時間枠より長い",
+  "Video subtitles": "動画字幕",
+  "Single": "単言語",
+  "Bilingual": "バイリンガル",
+  "None": "なし",
+  "No subtitles": "字幕なし",
+  "Single subtitles": "単言語字幕",
+  "Available when dubbing is enabled": "ダビング有効時に選択できます",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "書き出し動画にはダビング音声のみを合成し、字幕は焼き込みません。SRT ファイルは引き続きダウンロードできます。",
+  "Replace the audio track with dubbing without burning subtitles": "字幕を焼き込まず音声トラックをダビングに差し替えます",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "字幕なしでダビング済み動画を生成します。以前のファイルはバージョン履歴に保持されます。"
 }

@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Jälkiäänityssegmentti {{0}}: {{1}}",
   "Ratio unavailable": "Suhde ei saatavilla",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Ylittää 1.10x nopeusrajan",
-  "{{0}} · Longer than source window": "{{0}} · Pidempi kuin lähdeikkuna"
+  "{{0}} · Longer than source window": "{{0}} · Pidempi kuin lähdeikkuna",
+  "Video subtitles": "Videon tekstitykset",
+  "Single": "Yksikielinen",
+  "Bilingual": "Kaksikielinen",
+  "None": "Ei lainkaan",
+  "No subtitles": "Ei tekstityksiä",
+  "Single subtitles": "Yksikieliset tekstitykset",
+  "Available when dubbing is enabled": "Käytettävissä, kun jälkiäänitys on käytössä",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Viety video sisältää jälkiäänityksen ilman poltettuja tekstityksiä. SRT-tiedostot ovat edelleen ladattavissa.",
+  "Replace the audio track with dubbing without burning subtitles": "Korvaa ääniraita jälkiäänityksellä polttamatta tekstityksiä",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Renderöi jälkiäänitetty video ilman poltettuja tekstityksiä. Aiemmat tiedostot säilyvät versiohistoriassa."
 }

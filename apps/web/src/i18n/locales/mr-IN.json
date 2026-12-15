@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "डबिंग विभाग {{0}}: {{1}}",
   "Ratio unavailable": "प्रमाण उपलब्ध नाही",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · 1.10x वेग मर्यादेपेक्षा जास्त",
-  "{{0}} · Longer than source window": "{{0}} · मूळ कालावधीपेक्षा मोठे"
+  "{{0}} · Longer than source window": "{{0}} · मूळ कालावधीपेक्षा मोठे",
+  "Video subtitles": "व्हिडिओ सबटायटल्स",
+  "Single": "एकभाषिक",
+  "Bilingual": "द्विभाषिक",
+  "None": "नाही",
+  "No subtitles": "सबटायटलशिवाय",
+  "Single subtitles": "एकभाषिक सबटायटल्स",
+  "Available when dubbing is enabled": "डबिंग सुरू असताना उपलब्ध",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "निर्यात केलेल्या व्हिडिओमध्ये बर्न केलेल्या सबटायटलशिवाय डबिंग असेल. SRT फाइल्स डाउनलोडसाठी उपलब्ध राहतील.",
+  "Replace the audio track with dubbing without burning subtitles": "सबटायटल्स न जोडता ऑडिओ ट्रॅक डबिंगने बदला",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "बर्न केलेल्या सबटायटलशिवाय डब केलेला व्हिडिओ रेंडर करा. मागील फाइल्स आवृत्ती इतिहासात राहतील."
 }

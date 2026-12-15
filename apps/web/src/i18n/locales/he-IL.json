@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "מקטע דיבוב {{0}}: {{1}}",
   "Ratio unavailable": "היחס אינו זמין",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · חורג ממגבלת המהירות 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · ארוך מחלון המקור"
+  "{{0}} · Longer than source window": "{{0}} · ארוך מחלון המקור",
+  "Video subtitles": "כתוביות וידאו",
+  "Single": "שפה אחת",
+  "Bilingual": "דו-לשוני",
+  "None": "ללא",
+  "No subtitles": "ללא כתוביות",
+  "Single subtitles": "כתוביות בשפה אחת",
+  "Available when dubbing is enabled": "זמין כאשר הדיבוב מופעל",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "הווידאו המיוצא יכלול דיבוב ללא כתוביות צרובות. קובצי SRT יישארו זמינים להורדה.",
+  "Replace the audio track with dubbing without burning subtitles": "החלפת רצועת השמע בדיבוב ללא צריבת כתוביות",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "עיבוד וידאו מדובב ללא כתוביות צרובות. הקבצים הקודמים יישמרו בהיסטוריית הגרסאות."
 }

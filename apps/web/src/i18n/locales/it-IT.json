@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Segmento di doppiaggio {{0}}: {{1}}",
   "Ratio unavailable": "Rapporto non disponibile",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Supera il limite di velocità 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Più lungo della finestra originale"
+  "{{0}} · Longer than source window": "{{0}} · Più lungo della finestra originale",
+  "Video subtitles": "Sottotitoli video",
+  "Single": "Singoli",
+  "Bilingual": "Bilingue",
+  "None": "Nessuno",
+  "No subtitles": "Senza sottotitoli",
+  "Single subtitles": "Sottotitoli singoli",
+  "Available when dubbing is enabled": "Disponibile quando il doppiaggio è attivo",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Il video esportato includerà il doppiaggio senza sottotitoli impressi. I file SRT restano disponibili per il download.",
+  "Replace the audio track with dubbing without burning subtitles": "Sostituisci la traccia audio con il doppiaggio senza imprimere sottotitoli",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Genera un video doppiato senza sottotitoli impressi. I file precedenti rimangono nella cronologia delle versioni."
 }

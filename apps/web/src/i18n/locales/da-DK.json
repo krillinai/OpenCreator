@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Eftersynkroniseringssegment {{0}}: {{1}}",
   "Ratio unavailable": "Forhold utilgængeligt",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Overskrider hastighedsgrænsen på 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Længere end kildevinduet"
+  "{{0}} · Longer than source window": "{{0}} · Længere end kildevinduet",
+  "Video subtitles": "Videoundertitler",
+  "Single": "Enkeltsproget",
+  "Bilingual": "Tosproget",
+  "None": "Ingen",
+  "No subtitles": "Ingen undertekster",
+  "Single subtitles": "Enkeltsprogede undertekster",
+  "Available when dubbing is enabled": "Tilgængelig, når eftersynkronisering er aktiveret",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Den eksporterede video vil indeholde eftersynkronisering uden indbrændte undertekster. SRT-filer kan stadig downloades.",
+  "Replace the audio track with dubbing without burning subtitles": "Erstat lydsporet med eftersynkronisering uden at indbrænde undertekster",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Generer en eftersynkroniseret video uden indbrændte undertekster. Tidligere filer gemmes i versionshistorikken."
 }

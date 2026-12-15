@@ -210,6 +210,7 @@ Flags:
   --preview-width <px> --preview-height <px>  Render a transparent subtitle PNG
   --target-only        Render only the translation from bilingual input
   --mixed-target-subtitle <file>  Target timeline for legacy mixed vertical SRT
+  --no-subtitle         Render video without burning subtitles
   --dubbed              Render dubbed variant
   --dry-run             Validate command without external calls
   -h, --help            Show this help
@@ -230,6 +231,7 @@ Flags:
   --preview-width <px> --preview-height <px>  Render a transparent subtitle PNG
   --target-only        Render only the translation from bilingual input
   --mixed-target-subtitle <file>  Target timeline for legacy mixed vertical SRT
+  --no-subtitle         Render video without burning subtitles
   --dubbed              Render dubbed variant
   --major-title <text>  Vertical video major title
   --minor-title <text>  Vertical video minor title
@@ -697,6 +699,7 @@ func parseRender(name string, args []string, horizontal bool) (Command, error) {
 	previewHeight := fs.Int("preview-height", 0, "transparent subtitle preview height")
 	mixedTargetSubtitle := fs.String("mixed-target-subtitle", "", "target timeline for mixed vertical subtitle roles")
 	targetOnly := fs.Bool("target-only", false, "render only the translation from bilingual input")
+	noSubtitle := fs.Bool("no-subtitle", false, "render video without burning subtitles")
 	dryRun := fs.Bool("dry-run", false, "validate command without running external services")
 	if err := fs.Parse(args); err != nil {
 		return Command{}, err
@@ -706,6 +709,9 @@ func parseRender(name string, args []string, horizontal bool) (Command, error) {
 	}
 	if (*previewWidth != 0 || *previewHeight != 0) && (*previewWidth < 32 || *previewWidth > 1920 || *previewHeight < 32 || *previewHeight > 1920) {
 		return Command{}, errors.New("preview dimensions must both be between 32 and 1920")
+	}
+	if *noSubtitle && (*previewWidth != 0 || *previewHeight != 0) {
+		return Command{}, errors.New("cannot use --no-subtitle with preview dimensions")
 	}
 	return Command{
 		Name:              name,
@@ -729,6 +735,7 @@ func parseRender(name string, args []string, horizontal bool) (Command, error) {
 			PreviewHeight:       *previewHeight,
 			MixedTargetSubtitle: *mixedTargetSubtitle,
 			TargetOnly:          *targetOnly,
+			NoSubtitle:          *noSubtitle,
 		},
 	}, nil
 }

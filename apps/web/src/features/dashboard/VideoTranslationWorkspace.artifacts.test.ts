@@ -38,6 +38,28 @@ describe('video translation result artifact selection', () => {
     });
   });
 
+  it('defaults legacy snapshots to embedSubtitles=true and routes embedSubtitles=false directly to render stages', () => {
+    const subtitle = artifact({ id: 'sub_legacy', kind: 'target_subtitle', version: 1, metadata: { resultVersion: 1, cues: [] } });
+    const legacySnapshot = { ...snapshot(1, { target_subtitle: [subtitle.id] }, [subtitle.id]), state: fallbackState() };
+    expect(resultVersionsFromArtifacts([subtitle], { ...fallbackState(), resultSnapshots: [legacySnapshot] })[0]?.settings.embedSubtitles).toBe(true);
+
+    const horizontalDubbed = resultVersion({ settings: { dubbing: true, composeVideo: true, embedSubtitles: true, videoFormat: 'horizontal' } });
+    expect(videoTranslationRegenerationStage(
+      horizontalDubbed,
+      { ...horizontalDubbed.settings, embedSubtitles: false },
+      horizontalDubbed.source,
+      false
+    )).toBe('render-horizontal');
+
+    const verticalDubbed = resultVersion({ settings: { dubbing: true, composeVideo: true, embedSubtitles: true, videoFormat: 'vertical' } });
+    expect(videoTranslationRegenerationStage(
+      verticalDubbed,
+      { ...verticalDubbed.settings, embedSubtitles: false },
+      verticalDubbed.source,
+      false
+    )).toBe('render-vertical');
+  });
+
   it('does not infer burned subtitles from a subtitle-free dubbed video', () => {
     const subtitle = artifact({ id: 'target', kind: 'target_subtitle', version: 1, metadata: { resultVersion: 1, cues: [] } });
     const dubbed = artifact({ id: 'dubbed', kind: 'dubbed_video', version: 1, metadata: {
@@ -650,6 +672,7 @@ function resultVersion(input: {
     sourceLanguage: string;
     targetLanguage: string;
     bilingual: boolean;
+    embedSubtitles: boolean;
     subtitlePosition: 'top' | 'bottom';
     preferPlatformCaptions: boolean;
     composeVideo: boolean;
@@ -693,6 +716,7 @@ function resultVersion(input: {
       sourceLanguage: settings.sourceLanguage,
       targetLanguage: settings.targetLanguage,
       bilingual: settings.bilingual,
+      embedSubtitles: settings.embedSubtitles ?? true,
       subtitlePosition: settings.subtitlePosition,
       preferPlatformCaptions: settings.preferPlatformCaptions,
       subtitleFont: settings.subtitleFont ?? 'system',

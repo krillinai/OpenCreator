@@ -1,15 +1,19 @@
 package service
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"krillin-ai/internal/storage"
 	subtitlestyle "krillin-ai/internal/subtitle_style"
 	"krillin-ai/internal/types"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBuildEmbedSubtitleArgsUsesRequestedSubtitleAndOutput(t *testing.T) {
@@ -323,5 +327,107 @@ func TestBuildVerticalFilterEscapesWindowsFontPathOnce(t *testing.T) {
 	}
 	if strings.Contains(filter, `C\\:/Windows/Fonts`) {
 		t.Fatalf("filter escaped the Windows drive separator twice: %s", filter)
+	}
+}
+
+func TestBuildNoSubtitleArgsOmitsSubtitleFilterAndSelectsVideoCodec(t *testing.T) {
+	copyArgs := buildNoSubtitleArgs(RenderVideoRequest{
+		InputVideo: "origin.mp4",
+		AudioFile:  "dubbed.wav",
+		OutputFile: "out.mp4",
+	}, true, 12.5)
+	joinedCopy := strings.Join(copyArgs, " ")
+	if strings.Contains(joinedCopy, "ass=") || strings.Contains(joinedCopy, "-vf") {
+		t.Fatalf("unexpected subtitle filter in no-subtitle args: %v", copyArgs)
+	}
+	for _, needle := range []string{"-i origin.mp4 -i dubbed.wav", "-map 0:v:0 -map 1:a:0", "-af apad=whole_dur=13.500 -shortest", "-c:v copy", "-movflags +faststart"} {
+		if !strings.Contains(joinedCopy, needle) {
+			t.Fatalf("copy args missing %q: %v", needle, copyArgs)
+		}
+	}
+
+	fallbackArgs := buildNoSubtitleArgs(RenderVideoRequest{
+		InputVideo: "origin.mp4",
+		AudioFile:  "dubbed.wav",
+		OutputFile: "out.mp4",
+	}, true, 0)
+	joinedFallback := strings.Join(fallbackArgs, " ")
+	if strings.Contains(joinedFallback, "-c:v copy") {
+		t.Fatalf("fallback args without valid duration must not combine -c:v copy with unbounded apad: %v", fallbackArgs)
+	}
+	for _, needle := range []string{"-af apad -shortest", "-c:v libx264 -preset fast"} {
+		if !strings.Contains(joinedFallback, needle) {
+			t.Fatalf("fallback args missing %q: %v", needle, fallbackArgs)
+		}
+	}
+
+	encodeArgs := buildNoSubtitleArgs(RenderVideoRequest{
+		InputVideo: "origin.webm",
+		AudioFile:  "dubbed.wav",
+		OutputFile: "out.mp4",
+	}, false, 12.5)
+	joinedEncode := strings.Join(encodeArgs, " ")
+	for _, needle := range []string{"-af apad=whole_dur=13.500 -shortest", "-c:v libx264 -preset fast"} {
+		if !strings.Contains(joinedEncode, needle) {
+			t.Fatalf("encode args missing %q: %v", needle, encodeArgs)
+		}
+	}
+}
+
+func TestRenderVideoNoSubtitleProducesValidVideoWithoutSubtitles(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg is unavailable")
+	}
+	probe, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("ffprobe is unavailable")
+	}
+	previousFFmpeg, previousProbe := storage.FfmpegPath, storage.FfprobePath
+	storage.FfmpegPath, storage.FfprobePath = ffmpeg, probe
+	t.Cleanup(func() { storage.FfmpegPath, storage.FfprobePath = previousFFmpeg, previousProbe })
+
+	dir := t.TempDir()
+	input := filepath.Join(dir, "input.mp4")
+	audio := filepath.Join(dir, "dubbed.wav")
+	output := filepath.Join(dir, "horizontal_dubbed.mp4")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if data, err := exec.CommandContext(ctx, ffmpeg, "-y", "-f", "lavfi", "-i", "color=c=blue:s=320x180:d=1:r=10", "-c:v", "libx264", input).CombinedOutput(); err != nil {
+		t.Fatalf("create video fixture: %v: %s", err, data)
+	}
+	if data, err := exec.CommandContext(ctx, ffmpeg, "-y", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "0.5", audio).CombinedOutput(); err != nil {
+		t.Fatalf("create audio fixture: %v: %s", err, data)
+	}
+
+	var events []types.TaskProgress
+	task := &types.SubtitleTask{}
+	task.SetDetailedProgressReporter(func(p types.TaskProgress) { events = append(events, p) })
+	_, err = renderSubtitleFile(ctx, RenderVideoRequest{
+		Workdir:    dir,
+		InputVideo: input,
+		AudioFile:  audio,
+		OutputFile: output,
+		Horizontal: true,
+		NoSubtitle: true,
+		StepParam:  &types.SubtitleTaskStepParam{TaskPtr: task},
+	})
+	if err != nil {
+		t.Fatalf("renderSubtitleFile() error = %v", err)
+	}
+	info, err := os.Stat(output)
+	if err != nil || info.Size() == 0 {
+		t.Fatalf("missing output video: err=%v", err)
+	}
+	if _, err := os.Stat(renderAssPath(RenderVideoRequest{Workdir: dir, OutputFile: output})); !os.IsNotExist(err) {
+		t.Fatalf("expected no ASS file generated for --no-subtitle, stat err = %v", err)
+	}
+	streams, err := exec.Command(probe, "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", output).Output()
+	if err != nil {
+		t.Fatalf("probe rendered output: %v", err)
+	}
+	streamText := string(streams)
+	if !strings.Contains(streamText, "video") || !strings.Contains(streamText, "audio") {
+		t.Fatalf("rendered output streams = %q, want video and audio", streamText)
 	}
 }

@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Dabingový segment {{0}}: {{1}}",
   "Ratio unavailable": "Poměr není k dispozici",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Překračuje limit rychlosti 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Delší než zdrojové okno"
+  "{{0}} · Longer than source window": "{{0}} · Delší než zdrojové okno",
+  "Video subtitles": "Titulky ve videu",
+  "Single": "Jednojazyčné",
+  "Bilingual": "Dvojjazyčné",
+  "None": "Žádné",
+  "No subtitles": "Bez titulků",
+  "Single subtitles": "Jednojazyčné titulky",
+  "Available when dubbing is enabled": "Dostupné se zapnutým dabingem",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Exportované video bude obsahovat dabing bez vložených titulků. Soubory SRT zůstávají ke stažení.",
+  "Replace the audio track with dubbing without burning subtitles": "Nahradit zvukovou stopu dabingem bez vypálení titulků",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Vytvořit dabované video bez vložených titulků. Předchozí soubory zůstanou v historii verzí."
 }

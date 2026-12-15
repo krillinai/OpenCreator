@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Сегмент синхронизације {{0}}: {{1}}",
   "Ratio unavailable": "Однос није доступан",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Премашује ограничење брзине од 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Дуже од изворног прозора"
+  "{{0}} · Longer than source window": "{{0}} · Дуже од изворног прозора",
+  "Video subtitles": "Титлови у видеу",
+  "Single": "Једнојезични",
+  "Bilingual": "Двојезични",
+  "None": "Без",
+  "No subtitles": "Без титлова",
+  "Single subtitles": "Једнојезични титлови",
+  "Available when dubbing is enabled": "Доступно када је укључена синхронизација",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Извезени видео ће садржати синхронизацију без уграђених титлова. SRT датотеке остају доступне за преузимање.",
+  "Replace the audio track with dubbing without burning subtitles": "Замени аудио запис синхронизацијом без уградње титлова",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Направи синхронизовани видео без уграђених титлова. Претходне датотеке остају у историји верзија."
 }

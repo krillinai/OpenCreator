@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "配音第 {{0}} 段：{{1}}",
   "Ratio unavailable": "暫無倍率",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · 超出 1.10x 倍速上限",
-  "{{0}} · Longer than source window": "{{0}} · 超出原文時長"
+  "{{0}} · Longer than source window": "{{0}} · 超出原文時長",
+  "Video subtitles": "成片字幕",
+  "Single": "單語",
+  "Bilingual": "雙語",
+  "None": "無字幕",
+  "No subtitles": "無字幕",
+  "Single subtitles": "單語字幕",
+  "Available when dubbing is enabled": "新增配音後可匯出無字幕成片",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "合成影片將僅替換配音音軌，不燒錄硬字幕；SRT 字幕檔仍可隨時下載。",
+  "Replace the audio track with dubbing without burning subtitles": "僅替換配音音軌，不燒錄硬字幕",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "將使用目前配音產生無字幕影片。既有檔案會保留在歷史版本中。"
 }

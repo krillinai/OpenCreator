@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "بخش دوبله {{0}}: {{1}}",
   "Ratio unavailable": "نسبت در دسترس نیست",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · بیش از حد مجاز سرعت 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · طولانی‌تر از بازه اصلی"
+  "{{0}} · Longer than source window": "{{0}} · طولانی‌تر از بازه اصلی",
+  "Video subtitles": "زیرنویس ویدیو",
+  "Single": "تک‌زبانه",
+  "Bilingual": "دوزبانه",
+  "None": "بدون",
+  "No subtitles": "بدون زیرنویس",
+  "Single subtitles": "زیرنویس تک‌زبانه",
+  "Available when dubbing is enabled": "هنگام فعال بودن دوبله در دسترس است",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "ویدیوی خروجی شامل دوبله و بدون زیرنویس چسبیده خواهد بود. فایل‌های SRT همچنان قابل دانلود هستند.",
+  "Replace the audio track with dubbing without burning subtitles": "جایگزینی صدای ویدیو با دوبله بدون درج زیرنویس",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "خروجی گرفتن ویدیوی دوبله‌شده بدون زیرنویس چسبیده. فایل‌های قبلی در تاریخچه نسخه‌ها باقی می‌مانند."
 }

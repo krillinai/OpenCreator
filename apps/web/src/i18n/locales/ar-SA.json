@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "مقطع الدبلجة {{0}}: {{1}}",
   "Ratio unavailable": "النسبة غير متاحة",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · يتجاوز حد السرعة 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · أطول من نافذة المصدر"
+  "{{0}} · Longer than source window": "{{0}} · أطول من نافذة المصدر",
+  "Video subtitles": "ترجمة الفيديو",
+  "Single": "لغة واحدة",
+  "Bilingual": "ثنائية اللغة",
+  "None": "بدون",
+  "No subtitles": "بدون ترجمة",
+  "Single subtitles": "ترجمة أحادية اللغة",
+  "Available when dubbing is enabled": "متاح عند تفعيل الدبلجة",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "سيتضمن الفيديو المُصدَّر الدبلجة بدون ترجمة مدمجة. تبقى ملفات SRT متاحة للتنزيل.",
+  "Replace the audio track with dubbing without burning subtitles": "استبدال المسار الصوتي بالدبلجة دون دمج الترجمة",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "إنشاء فيديو مدبلج بدون ترجمة مدمجة. تبقى الملفات السابقة محفوظة في سجل الإصدارات."
 }

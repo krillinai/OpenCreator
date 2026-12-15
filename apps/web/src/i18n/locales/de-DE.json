@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Synchronisationssegment {{0}}: {{1}}",
   "Ratio unavailable": "Verhältnis nicht verfügbar",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Überschreitet das Tempolimit von 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Länger als das Quellfenster"
+  "{{0}} · Longer than source window": "{{0}} · Länger als das Quellfenster",
+  "Video subtitles": "Videountertitel",
+  "Single": "Einsprachig",
+  "Bilingual": "Zweisprachig",
+  "None": "Keine",
+  "No subtitles": "Keine Untertitel",
+  "Single subtitles": "Einsprachige Untertitel",
+  "Available when dubbing is enabled": "Verfügbar, wenn Synchronisation aktiviert ist",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Das exportierte Video enthält die Synchronisation ohne eingebrannte Untertitel. SRT-Dateien stehen weiterhin zum Download bereit.",
+  "Replace the audio track with dubbing without burning subtitles": "Audiospur ohne eingebrannte Untertitel durch Synchronisation ersetzen",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Synchronisiertes Video ohne eingebrannte Untertitel rendern. Vorherige Dateien bleiben im Versionsverlauf erhalten."
 }

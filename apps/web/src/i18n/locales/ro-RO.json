@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Segment de dublaj {{0}}: {{1}}",
   "Ratio unavailable": "Raport indisponibil",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Depășește limita de viteză de 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Mai lung decât fereastra sursă"
+  "{{0}} · Longer than source window": "{{0}} · Mai lung decât fereastra sursă",
+  "Video subtitles": "Subtitrări video",
+  "Single": "O limbă",
+  "Bilingual": "Bilingv",
+  "None": "Fără",
+  "No subtitles": "Fără subtitrări",
+  "Single subtitles": "Subtitrări într-o singură limbă",
+  "Available when dubbing is enabled": "Disponibil când dublajul este activat",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Videoclipul exportat va include dublajul fără subtitrări imprimate. Fișierele SRT rămân disponibile pentru descărcare.",
+  "Replace the audio track with dubbing without burning subtitles": "Înlocuiește pista audio cu dublajul fără a imprima subtitrări",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Generează un videoclip dublat fără subtitrări imprimate. Fișierele anterioare rămân în istoricul versiunilor."
 }

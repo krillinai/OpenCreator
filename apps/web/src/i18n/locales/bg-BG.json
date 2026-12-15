@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Дублажен сегмент {{0}}: {{1}}",
   "Ratio unavailable": "Съотношението липсва",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Надвишава ограничението от 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · По-дълго от изходния прозорец"
+  "{{0}} · Longer than source window": "{{0}} · По-дълго от изходния прозорец",
+  "Video subtitles": "Субтитри във видеото",
+  "Single": "Едноезични",
+  "Bilingual": "Двуезични",
+  "None": "Без",
+  "No subtitles": "Без субтитри",
+  "Single subtitles": "Едноезични субтитри",
+  "Available when dubbing is enabled": "Налично при активиран дублаж",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Експортираното видео ще съдържа дублажа без вградени субтитри. SRT файловете остават достъпни за изтегляне.",
+  "Replace the audio track with dubbing without burning subtitles": "Замяна на звуковата пътека с дублаж без вграждане на субтитри",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Генериране на дублирано видео без вградени субтитри. Предишните файлове остават в историята на версиите."
 }

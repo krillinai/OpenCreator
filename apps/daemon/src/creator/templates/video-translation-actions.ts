@@ -66,6 +66,18 @@ export function createVideoTranslationWorkflow(input: {
       }
       return;
     }
+    if ((stageId === 'render-horizontal' || stageId === 'render-vertical') && job.state.embedSubtitles === false) {
+      const hasDubbedArtifact = job.artifacts.some(artifact => (
+        (artifact.kind === 'dubbed_audio' || artifact.kind === 'dubbed_video') && artifact.status === 'completed'
+      ));
+      if (job.state.dubbing !== true && !hasDubbedArtifact) {
+        throw new VideoTranslationWorkflowError(
+          'creator_action_not_allowed',
+          'Dubbing is required to compose a video without subtitles'
+        );
+      }
+      return;
+    }
     if (stageId !== 'tts' || job.state.dubbing !== true) return;
     const config = await (input.readConfigForJob?.(job.id) ?? input.configStore.read());
     if (!hasTtsCredentials(config, job)) {

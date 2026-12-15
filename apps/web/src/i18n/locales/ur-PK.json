@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "ڈبنگ حصہ {{0}}: {{1}}",
   "Ratio unavailable": "تناسب دستیاب نہیں",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · 1.10x رفتار کی حد سے تجاوز",
-  "{{0}} · Longer than source window": "{{0}} · اصل دورانیے سے طویل"
+  "{{0}} · Longer than source window": "{{0}} · اصل دورانیے سے طویل",
+  "Video subtitles": "ویڈیو سب ٹائٹلز",
+  "Single": "یک لسانی",
+  "Bilingual": "دو لسانی",
+  "None": "کوئی نہیں",
+  "No subtitles": "بغیر سب ٹائٹلز",
+  "Single subtitles": "یک لسانی سب ٹائٹلز",
+  "Available when dubbing is enabled": "ڈبنگ فعال ہونے پر دستیاب",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "برآمد شدہ ویڈیو میں مستقل سب ٹائٹلز کے بغیر ڈبنگ شامل ہوگی۔ SRT فائلیں ڈاؤن لوڈ کے لیے دستیاب رہیں گی۔",
+  "Replace the audio track with dubbing without burning subtitles": "سب ٹائٹلز شامل کیے بغیر آڈیو ٹریک کو ڈبنگ سے تبدیل کریں",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "مستقل سب ٹائٹلز کے بغیر ڈب شدہ ویڈیو تیار کریں۔ پچھلی فائلیں ورژن ہسٹری میں محفوظ رہیں گی۔"
 }

@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Сегмент дубляжа {{0}}: {{1}}",
   "Ratio unavailable": "Коэффициент недоступен",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Превышает предел скорости 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Длиннее исходного интервала"
+  "{{0}} · Longer than source window": "{{0}} · Длиннее исходного интервала",
+  "Video subtitles": "Субтитры в видео",
+  "Single": "Одноязычные",
+  "Bilingual": "Двуязычные",
+  "None": "Без",
+  "No subtitles": "Без субтитров",
+  "Single subtitles": "Одноязычные субтитры",
+  "Available when dubbing is enabled": "Доступно при включённом дубляже",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Экспортированное видео будет содержать дубляж без вшитых субтитров. Файлы SRT по-прежнему доступны для скачивания.",
+  "Replace the audio track with dubbing without burning subtitles": "Заменить аудиодорожку дубляжом без вшивания субтитров",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Собрать дублированное видео без вшитых субтитров. Предыдущие файлы сохраняются в истории версий."
 }
