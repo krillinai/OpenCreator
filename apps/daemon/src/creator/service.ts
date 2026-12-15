@@ -26,6 +26,7 @@ import {
 import type { CreatorTemplateRegistry } from './templates/types.js';
 import { videoTranslationArtifactRefsPatch } from './templates/video-translation-results.js';
 import { formatSrtTimestamp, parseSrt } from './validators/srt.js';
+import type { MediaProbe } from './validators/media.js';
 import { normalizeSubtitleRenderCues } from '@opencreator/protocol';
 import { detectSubtitleLanguage } from './subtitle-language.js';
 import {
@@ -284,13 +285,7 @@ export function createCreatorService(input: {
       size: number;
       sha256: string;
       lastModified: number | null;
-      media: {
-        duration: number;
-        width?: number;
-        height?: number;
-        hasVideo: boolean;
-        hasAudio: boolean;
-      };
+      media: MediaProbe;
     }): { job: CreatorJob; artifact: CreatorArtifact; deduplicated: boolean } {
       return repository.transaction(() => {
         const current = repository.getJob(jobId);
@@ -340,6 +335,7 @@ export function createCreatorService(input: {
             height: input.media.height ?? null,
             hasVideo: input.media.hasVideo,
             hasAudio: input.media.hasAudio,
+            ...(input.media.audioLanguage ? { audioLanguage: input.media.audioLanguage } : {}),
             source: 'local-upload'
           }
         });
@@ -354,6 +350,8 @@ export function createCreatorService(input: {
           sourceFileSize: input.size,
           sourceFileLastModified: input.lastModified,
           sourceFileSha256: input.sha256,
+          ...(current.templateId === 'video-translation' && current.state.sourceLanguage === 'auto' && input.media.audioLanguage
+            ? { sourceLanguage: input.media.audioLanguage } : {}),
           currentStage: null
         };
         repository.updateJob({

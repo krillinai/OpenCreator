@@ -67,7 +67,7 @@ func (c *Client) Transcription(audioFile, language, workDir string) (*types.Tran
 	}
 	_ = mw.WriteField("model", c.model)
 	_ = mw.WriteField("response_format", "verbose_json")
-	if language != "" {
+	if language != "" && language != "auto" {
 		_ = mw.WriteField("language", language)
 	}
 	mw.Close()

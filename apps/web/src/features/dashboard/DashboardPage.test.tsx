@@ -936,9 +936,9 @@ describe('DashboardPage', () => {
       creatorServicesService: configuredImageService(), gatewayAccountService, onGatewayStateChange: vi.fn() };
     const view = render(<DashboardPage {...common} gatewayState={signedOut} />);
     fireEvent.change(screen.getByRole('textbox', { name: '提示词' }), { target: { value: '保留这段提示词' } });
-    await waitFor(() => expect(gatewayAccountService.getImageCatalog).toHaveBeenCalled());
     const selector = screen.getByRole('combobox', { name: '模型' });
     fireEvent.click(selector);
+    await waitFor(() => expect(gatewayAccountService.getImageCatalog).toHaveBeenCalled());
     fireEvent.change(selector, { target: { value: 'Requested Image' } });
     fireEvent.click(await screen.findByRole('option', { name: 'Requested Image' }));
     expect(await screen.findByRole('dialog', { name: '登录后继续创作' })).toBeInTheDocument();
@@ -1218,6 +1218,30 @@ describe('DashboardPage', () => {
     await waitFor(() => expect(document.querySelector('.video-translation-failure-page')).toBeInTheDocument());
     await waitFor(() => expect(document.querySelector('.dashboard-unified-workspace-page')).not.toBeInTheDocument());
     expect(screen.getByRole('complementary', { name: 'OpenCreator' })).toBeInTheDocument();
+  });
+
+  it('reopens a running video translation job without results in its standalone workspace', async () => {
+    const baseService = createInMemoryCreatorService();
+    const { job } = await baseService.createJob({ projectId: 'project_1', templateId: 'video-translation', state: {
+      sourceType: 'url', sourceUrl: 'https://www.youtube.com/watch?v=running-translation'
+    } });
+    const running: CreatorJob = { ...job, status: 'running', stages: [{
+      id: 'stage_subtitle_running', jobId: job.id, stageId: 'subtitle', executor: 'krillinai', status: 'running',
+      dispatchStatus: 'claimed', claimOwner: 'scheduler_1', claimExpiresAt: '2026-12-14T08:05:00.000Z', attempt: 1,
+      idempotencyKey: null, scopeKey: null, inputFingerprint: null,
+      progress: { phase: 'reading_platform_captions', percent: 5, workflow: true },
+      errorCode: null, errorMessage: null, startedAt: job.createdAt, finishedAt: null
+    }] };
+    const service = withHistoryJobs(baseService, [running]);
+    render(<DashboardPage onSelectPrompt={vi.fn()} workspace="video-translation" jobId={job.id}
+      returnTo="projects" creatorService={service} />);
+
+    await waitFor(() => expect(document.querySelector('.video-translation-page')).toBeInTheDocument());
+    await waitFor(() => expect(document.querySelector('.dashboard-unified-workspace-page')).not.toBeInTheDocument());
+    expect(screen.getByRole('region', { name: '视频翻译操作区' })).toBeInTheDocument();
+    expect(document.querySelector('.creator-task-progress-bar[data-state="running"]')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '终止当前任务' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /开始翻译|Start translation/ })).not.toBeInTheDocument();
   });
 
   it('returns to the video list after submitting a regeneration from a failed history job', async () => {
@@ -2057,7 +2081,7 @@ describe('DashboardPage', () => {
     expect(screen.queryByRole('button', { name: '保存字幕' })).not.toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: '视频翻译项目产出' })).getByRole('button', { name: '返回' })).toBeInTheDocument();
     expect(screen.queryByText(/之前的版本仍可查看/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '合成视频' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认合成' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '生成新版本' })).not.toBeInTheDocument();
   });
 
@@ -2146,7 +2170,6 @@ describe('DashboardPage', () => {
     const applyAction = vi.spyOn(service, 'applyAction');
     render(<DashboardPage onSelectPrompt={vi.fn()} creatorService={service} />);
     await translateTestVideo();
-    fireEvent.click(screen.getByRole('button', { name: '字幕样式' }));
     fireEvent.click(screen.getByRole('button', { name: '在下' }));
     fireEvent.click(screen.getByRole('button', { name: '自定义样式' }));
     changeControl(screen.getByRole('combobox', { name: '字幕字体' }), { target: { value: 'rounded' } });
@@ -2653,9 +2676,9 @@ describe('DashboardPage', () => {
     render(<DashboardPage onSelectPrompt={vi.fn()} creatorService={service} />);
     await translateTestVideo();
     fireEvent.change(screen.getByRole('textbox', { name: '横屏字幕 1' }), { target: { value: 'The manually revised opening.' } });
-    expect(screen.getByRole('button', { name: '合成视频' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '确认合成' })).toBeDisabled();
     await waitForSubtitleAutosave();
-    fireEvent.click(screen.getByRole('button', { name: '合成视频' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认合成' }));
     expect(await screen.findByRole('button', { name: '项目 V2' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '横屏字幕 1' })).toHaveValue('The manually revised opening.');
     expect(applyAction.mock.calls.filter(([, request]) => ['edit-subtitle', 'run-stage'].includes(request.action)).map(([, request]) => request.action === 'run-stage' ? request.input.stageId : request.action)).toEqual(['subtitle', 'edit-subtitle', 'render-horizontal']);
@@ -2668,10 +2691,9 @@ describe('DashboardPage', () => {
     const rendered = render(<DashboardPage onSelectPrompt={vi.fn()} creatorService={service} creatorServicesService={tts.service} />);
     await translateTestVideo();
     openTranslationPanel('配音');
-    await waitFor(() => expect(screen.getByRole('switch', { name: '启用配音' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('switch', { name: '启用配音' }));
+    await waitFor(() => expect(screen.getByRole('switch', { name: '启用配音' })).toHaveAttribute('aria-checked', 'true'));
     await waitFor(() => expect(screen.getByRole('combobox', { name: '配音音色' })).toHaveAttribute('data-value', 'marin'));
-    fireEvent.click(screen.getByRole('button', { name: '配音并合成视频' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成配音' }));
     expect(await screen.findByRole('button', { name: '项目 V2' })).toBeInTheDocument();
     expect(screen.getByText(/目标语言配音-V2.wav/)).toBeInTheDocument();
     expect(applyAction).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ action: 'run-stage', input: expect.objectContaining({ stageId: 'tts', baseResultVersion: 1, inputResultVersion: 1 }) }));
@@ -2736,7 +2758,7 @@ describe('DashboardPage', () => {
     const applyAction = vi.spyOn(service, 'applyAction');
     render(<DashboardPage onSelectPrompt={vi.fn()} creatorService={service} />);
     await translateTestVideo('reuse-subtitles');
-    fireEvent.click(screen.getByRole('button', { name: '合成视频' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认合成' }));
     await waitFor(() => expect(applyAction).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
       action: 'run-stage', input: expect.objectContaining({ stageId: 'render-horizontal', workflow: true, baseResultVersion: 1, inputResultVersion: 1 })
     })));
@@ -2800,7 +2822,7 @@ describe('DashboardPage', () => {
     await translateTestVideo('single-version');
     fireEvent.change(screen.getByRole('textbox', { name: '横屏字幕 1' }), { target: { value: 'Edited before rendering.' } });
     await waitForSubtitleAutosave();
-    fireEvent.click(screen.getByRole('button', { name: '合成视频' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认合成' }));
     const versionTrigger = await screen.findByRole('button', { name: '项目 V2' });
     expect(applyAction).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ action: 'edit-subtitle', input: expect.objectContaining({ baseResultVersion: 1, preserveResultVersion: true }) }));
     const renderRequest = applyAction.mock.calls.find(([, request]) => request.action === 'run-stage' && request.input.stageId === 'render-horizontal')?.[1];
@@ -2893,8 +2915,7 @@ describe('DashboardPage', () => {
     fireEvent.click(screen.getByRole('radio', { name: /9:16/ }));
     expect(screen.getByRole('textbox', { name: /竖屏主标题/ })).toBeInTheDocument();
     openTranslationPanel('配音');
-    await waitFor(() => expect(screen.getByRole('switch', { name: '启用配音' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('switch', { name: '启用配音' }));
+    await waitFor(() => expect(screen.getByRole('switch', { name: '启用配音' })).toHaveAttribute('aria-checked', 'true'));
 
     expect(screen.getByRole('heading', { name: '视频翻译', level: 1 }).parentElement).toHaveTextContent('demo.mp4');
     await waitFor(() => expect(screen.getByRole('combobox', { name: '配音音色' })).toHaveAttribute('data-value', 'marin'));
@@ -2956,7 +2977,7 @@ describe('DashboardPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '调整任务设置' }));
 
     expect(creatorService.runAgentTurn).not.toHaveBeenCalled();
-    expect(screen.getByRole('combobox', { name: '翻译为' })).toHaveValue('zh_cn');
+    expect(screen.getByRole('combobox', { name: '翻译为' })).toHaveValue('en');
   });
 
   it('does not show the Agent review quick action in the result workspace', async () => {

@@ -41,6 +41,32 @@ export function isYtDlpCaptionExtractorFailure(code: string | null | undefined, 
     && /please update|confirm you are on the latest version|signature extraction failed|nsig extraction failed|unable to extract|extractor error/i.test(lastError);
 }
 
+const ytDlpPlatformLoginPattern = /sign in to confirm you['’]re not a bot|use --cookies-from-browser or --cookies/i;
+
+export function isYtDlpPlatformLoginRequired(
+  code: string | null | undefined,
+  message: string | null | undefined,
+  facts?: Pick<PublicErrorFacts, 'kind' | 'provider'>
+): boolean {
+  if (code === 'login_required') return true;
+  const detail = message ?? '';
+  if (code !== 'platform_caption_access_failed'
+    || /cookies? (?:are )?no longer valid|cookies? (?:have |has )?expired/i.test(detail)) {
+    return false;
+  }
+  const lastError = finalYtDlpError(detail);
+  return (facts?.kind === 'unauthorized' && facts.provider === 'yt-dlp')
+    || (/(?:yt-dlp|downloadYouTubeSubtitle)/i.test(detail) && ytDlpPlatformLoginPattern.test(lastError));
+}
+
+function isYouTubeCaptionLoginIssue(issue: OpenCreatorIssue): boolean {
+  return issue.stageId === 'subtitle' && isYtDlpPlatformLoginRequired(
+    issue.code,
+    issue.publicFacts?.upstreamMessage ?? issue.technicalDetail,
+    issue.publicFacts
+  );
+}
+
 export function isYtDlpPreviewTimeout(code: string | null | undefined, message: string | null | undefined,
   facts?: Pick<PublicErrorFacts, 'kind' | 'provider'>): boolean {
   return code === 'network_unavailable' && (
@@ -138,6 +164,11 @@ function issueDescription(issue: OpenCreatorIssue, language: AppLanguage): strin
   if (isYouTubeCaptionSessionIssue(issue)) return localize(
     'YouTube 登录态已失效，无法读取平台字幕。错误码：platform_caption_access_failed。',
     'The YouTube session expired, so platform captions could not be read. Error code: platform_caption_access_failed.'
+  );
+  if (isYouTubeCaptionLoginIssue(issue)) return localize(
+    `YouTube 需要登录验证，无法读取平台字幕。错误码：${safePublicErrorCode(issue.code) ?? 'platform_caption_access_failed'}。`,
+    `YouTube requires sign-in verification, so platform captions could not be read. Error code: ${safePublicErrorCode(issue.code) ?? 'platform_caption_access_failed'}.`,
+    `YouTube kräver inloggningsverifiering, så plattformens undertexter kunde inte läsas. Felkod: ${safePublicErrorCode(issue.code) ?? 'platform_caption_access_failed'}.`
   );
   if (recoveredProviderIssue(issue)) return localize('请求状态已核对，任务已恢复。', 'The request status was confirmed and the task recovered.', 'Begäransstatusen har bekräftats och uppgiften har återhämtats.');
   if (issue.code === 'creator_provider_resolution_required') return localize(
@@ -364,6 +395,10 @@ export function issueConversationText(
     : isYouTubeCaptionSessionIssue(issue)
     ? localize('请在设置的“平台连接”中重新连接 YouTube，再重试字幕翻译；更换代理节点不会更新登录态。',
       'Reconnect YouTube in Settings > Platform connections, then retry subtitle translation. Changing proxy nodes does not refresh the session.')
+    : isYouTubeCaptionLoginIssue(issue)
+    ? localize('请在设置的“平台连接”中连接或重新连接 YouTube（或切换代理节点），再重试字幕翻译。',
+      'Connect or reconnect YouTube in Settings > Platform connections (or switch proxy nodes), then retry subtitle translation.',
+      'Anslut eller återanslut YouTube under Inställningar > Plattformsanslutningar (eller byt proxynod) och försök sedan översätta undertexterna igen.')
     : ytDlpTarget === 'components'
     ? localize('请在第三方组件中检查 yt-dlp 版本和可用更新，然后返回任务重试。',
       'Check the yt-dlp version and available updates in Third-party components, then return to the task and retry.',

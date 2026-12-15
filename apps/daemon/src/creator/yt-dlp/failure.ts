@@ -101,7 +101,9 @@ export function embeddedYtDlpFailure(code: string, message: string): CreatorExec
     || /cookies? (?:are )?no longer valid|cookies? (?:have |has )?expired/i.test(message)) return undefined;
   const lastError = message.match(/ERROR:[^\r\n]*/gi)?.at(-1) ?? message;
   const classified = classifyYtDlpFailure(lastError, null);
-  return classified.code === 'network_unavailable' || classified.code === 'yt_dlp_update_recommended'
+  return classified.code === 'network_unavailable'
+    || classified.code === 'yt_dlp_update_recommended'
+    || classified.code === 'login_required'
     ? classified : undefined;
 }
 

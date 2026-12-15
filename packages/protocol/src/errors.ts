@@ -143,6 +143,8 @@ export type RuntimeErrorCode =
   | 'creator_tts_config_missing'
   | 'creator_tts_runtime_unavailable'
   | 'creator_tts_upstream_error'
+  | 'dubbing_rewrite_unchanged'
+  | 'dubbing_rewrite_failed'
   | 'creator_dependency_prepare_failed'
   | 'creator_yt_dlp_update_unavailable'
   | 'creator_components_unavailable'

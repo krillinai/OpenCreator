@@ -30,7 +30,8 @@ function initialJob(state: Record<string, CreatorJson> = {}, artifacts = [subtit
 }
 function mount(initial = initialJob(), beforeAction?: (action: string) => Promise<void>, services = configuredSpeech(), gateway?: GatewayAccountState | null,
   catalogService?: { getTextCatalog(): Promise<unknown>; getCachedTextCatalog?(): unknown; getState?(options?: { refreshModels?: boolean }): Promise<GatewayAccountState>; cancel?(): Promise<GatewayAccountState> },
-  accessGate = false, language: AppLanguagePreference = 'zh-CN') {
+  accessGate = false, language: AppLanguagePreference = 'zh-CN',
+  runtimeExtras?: { dubbing?: unknown; openArtifact?(artifactId: string): Promise<Response> }) {
   let current = initial;
   const applyAction = vi.fn(async (_id: string, request: { action: string; input: Record<string, CreatorJson> }) => {
     await beforeAction?.(request.action);
@@ -45,14 +46,15 @@ function mount(initial = initialJob(), beforeAction?: (action: string) => Promis
   });
   const onBack = vi.fn();
   const onGatewayStateChange = vi.fn();
-  let push!: (job: CreatorJob) => void;
-  function Remote() { push = useCreatorSession().applyRemoteSnapshot; return null; }
+  let session!: ReturnType<typeof useCreatorSession>;
+  function Remote() { session = useCreatorSession(); return null; }
   const content = () => <><Remote /><VideoTranslationWorkspace embedded={accessGate} onBack={onBack} creatorServicesService={services as never} gatewayAccountService={catalogService as never} /></>;
-  const workspace = (account: GatewayAccountState | null | undefined) => <StrictMode><LanguageProvider initialPreference={language}><OfficialServicesContext.Provider value={account}><CreatorSessionProvider initialJob={initial} service={{ applyAction, runAgentTurn: vi.fn() } as never}>
+  const workspace = (account: GatewayAccountState | null | undefined) => <StrictMode><LanguageProvider initialPreference={language}><OfficialServicesContext.Provider value={account}><CreatorSessionProvider initialJob={initial} service={{ applyAction, runAgentTurn: vi.fn(), ...runtimeExtras } as never}>
     {accessGate ? <DashboardGenerationAccess gatewayState={account} gatewayAccountService={catalogService as never} onGatewayStateChange={onGatewayStateChange}>{content()}</DashboardGenerationAccess> : content()}
   </CreatorSessionProvider></OfficialServicesContext.Provider></LanguageProvider></StrictMode>;
   const view = render(workspace(gateway));
-  return { unmount: view.unmount, applyAction, onBack, onGatewayStateChange, current: () => current, updateGateway: (value: GatewayAccountState) => view.rerender(workspace(value)), push: (value: CreatorJob) => { current = value; push(value); } };
+  return { unmount: view.unmount, applyAction, onBack, onGatewayStateChange, current: () => current, draft: () => session.state,
+    updateGateway: (value: GatewayAccountState) => view.rerender(workspace(value)), push: (value: CreatorJob) => { current = value; session.applyRemoteSnapshot(value); } };
 }
 function stageCalls(applyAction: ReturnType<typeof mount>['applyAction']) {
   return applyAction.mock.calls.map(([, request]) => request).filter(request => request.action === 'run-stage');
@@ -70,6 +72,50 @@ function configuredSpeech() {
 }
 
 describe('video translation two-step flow', () => {
+  it.each([
+    ['zh-CN', '翻译设置', '自动识别'],
+    ['en-US', 'Translation settings', 'Auto detect'],
+    ['zh-TW', '翻译设置', '自動偵測']
+  ] as const)('defaults a new translation to automatic source and English (%s)', async (locale, settings, auto) => {
+    const initial = { ...initialJob({}, []), id: 'pending:new', state: {} };
+    const session = mount(initial, undefined, configuredSpeech(), undefined, undefined, true, locale);
+    const button = screen.getByRole('button', { name: settings });
+    expect(button).toHaveTextContent(`${auto} → English`);
+    expect(session.draft()).toMatchObject({ sourceLanguage: 'auto', targetLanguage: 'en' });
+    expect(session.applyAction).not.toHaveBeenCalled();
+  });
+
+  it('restores only the current account preference on a new translation and remembers manual choices', async () => {
+    const initial = { ...initialJob({}, []), id: 'pending:new', state: {} };
+    const account: GatewayAccountState = { source: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'first', email: 'a@test.com', verified: true }, bindingVersion: '1', models: [], activationError: null,
+      translationTargetLanguage: 'ja' };
+    const rememberTranslationTarget = vi.fn(async () => ({ ...account, translationTargetLanguage: 'de' }));
+    const service = { getTextCatalog: vi.fn(), rememberTranslationTarget };
+    const session = mount(initial, undefined, configuredSpeech(), null, service, true);
+    session.updateGateway(account);
+    const button = screen.getByRole('button', { name: '翻译设置' });
+    expect(button).toHaveTextContent('自动识别 → 日本語');
+    expect(session.draft().targetLanguage).toBe('ja');
+    expect(session.draft().__creatorUserEdited).not.toBe(true);
+    session.updateGateway({ ...account, account: { ...account.account!, id: 'second' }, translationTargetLanguage: undefined });
+    expect(button).toHaveTextContent('自动识别 → English');
+    expect(session.draft().targetLanguage).toBe('en');
+    expect(session.draft().__creatorUserEdited).not.toBe(true);
+    session.updateGateway(account);
+    expect(rememberTranslationTarget).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    changeControl(screen.getByRole('combobox', { name: '翻译为' }), { target: { value: 'de' } });
+    expect(rememberTranslationTarget).toHaveBeenCalledWith('de', 'first');
+    expect(session.draft().targetLanguage).toBe('de');
+    session.unmount();
+    const saved = mount(initialJob({ sourceLanguage: 'fr', targetLanguage: 'es' }), undefined, configuredSpeech(), account, service);
+    expect(saved.draft()).toMatchObject({ sourceLanguage: 'fr', targetLanguage: 'es' });
+    expect(rememberTranslationTarget).toHaveBeenCalledTimes(1);
+    saved.unmount();
+    expect(saved.applyAction).not.toHaveBeenCalled();
+  });
+
   it('keeps local and public models visible after returning from unfinished sign-in and cancels authorization on close', async () => {
     const signedOut: GatewayAccountState = { source: 'manual', authState: 'signed_out', activationState: 'inactive', account: null, bindingVersion: null, models: [], activationError: null };
     const authorizing: GatewayAccountState = { ...signedOut, source: 'gateway', authState: 'authorizing', activationState: 'loading' };
@@ -254,17 +300,43 @@ describe('video translation two-step flow', () => {
     expect(JSON.stringify(session.current().state.resultSnapshots)).toBe(originalSnapshots);
   });
 
-  it.each([false, true])('does not request regeneration just by opening a legacy result (catalog arrives late: %s)', late => {
+  it.each([false, true])('keeps a legacy result read-only while browsing (catalog arrives late: %s)', async late => {
+    vi.useFakeTimers();
     const gateway: GatewayAccountState = {
       source: 'gateway', transport: 'gateway', authState: 'signed_in', activationState: 'ready',
       account: { id: 'account', email: 'test@example.test', verified: true }, bindingVersion: '1', activationError: null,
-      selectedModels: { text: 'text-default' }, models: [{ id: 'text-default', modality: 'text', capabilities: ['responses', 'chat'] }]
+      selectedModels: { text: 'text-default', speech: 'speech-default' }, models: [
+        { id: 'text-default', modality: 'text', capabilities: ['responses', 'chat'] },
+        { id: 'speech-default', modality: 'speech', capabilities: [] }
+      ]
     };
-    const session = mount(initialJob(), undefined, configuredSpeech(), late ? null : gateway);
+    const initial = initialJob({ resultTab: 'video' });
+    const session = mount(initial, undefined, configuredSpeech(), late ? null : gateway);
     fireEvent.click(screen.getByRole('button', { name: '任务设置' }));
     if (late) session.updateGateway(gateway);
     expect(screen.queryByRole('button', { name: '重新翻译字幕' })).not.toBeInTheDocument();
-    expect(stageCalls(session.applyAction)).toHaveLength(0);
+    await act(() => vi.advanceTimersByTimeAsync(800));
+    fireEvent.click(screen.getByRole('button', { name: '产出文件' }));
+    await act(() => vi.advanceTimersByTimeAsync(800));
+    session.unmount();
+    await act(() => vi.advanceTimersByTimeAsync(800));
+    expect(session.applyAction).not.toHaveBeenCalled();
+    expect(session.current()).toBe(initial);
+  });
+
+  it('saves an explicit style edit but not the following view change', async () => {
+    vi.useFakeTimers();
+    const session = mount();
+    await act(() => vi.advanceTimersByTimeAsync(800));
+    expect(session.applyAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('radio', { name: '电影感' }));
+    await act(() => vi.advanceTimersByTimeAsync(800));
+    expect(session.current().state).toMatchObject({ subtitleStyle: { fontPreset: 'serif' }, __creatorUserEdited: true });
+    expect(session.applyAction).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '产出文件' }));
+    await act(() => vi.advanceTimersByTimeAsync(800));
+    session.unmount();
+    expect(session.applyAction).toHaveBeenCalledTimes(1);
   });
 
   it('lets the user explicitly choose a translation model when the global default is unavailable', async () => {
@@ -358,6 +430,56 @@ describe('video translation two-step flow', () => {
     expect(screen.getByRole('button', { name: 'AI 助手' })).toHaveAttribute('aria-pressed', 'false');
     expect(within(bar).queryByRole('button', { name: '查看详情' })).not.toBeInTheDocument();
     expect(screen.queryByRole('log', { name: '协作时间线' })).not.toBeInTheDocument();
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+  });
+
+  it.each([
+    ['zh-CN', '视频翻译进度', '当前任务进度', '正在生成配音', '已完成', '正在对齐配音和字幕', '配音已就绪', '配音已可预览或下载'],
+    ['en-US', 'Video translation steps', 'Current task progress', 'Generating dubbing', 'Completed', 'Aligning dubbing with subtitles', 'Dubbing is ready', 'Dubbing is ready to preview or download'],
+    ['sv-SE', 'Steg för videoöversättning', 'Aktuellt uppgiftsförlopp', 'Skapar dubbning', 'Slutfört', 'Synkar dubbningen med undertexterna', 'Dubbningen är klar', 'Dubbningen kan förhandslyssnas eller laddas ned']
+  ] as const)('shows %s dubbing progress and waits for composition review', async (language, stepsLabel, progressLabel, generating, completed, aligning, ready, preview) => {
+    const initial = initialJob({ compositionReview: true, composeVideo: true, dubbing: true });
+    initial.status = 'running';
+    const tts = { id: 'review_tts', jobId: initial.id, stageId: 'tts', executor: 'test', status: 'running' as const, dispatchStatus: 'claimed' as const,
+      claimOwner: null, claimExpiresAt: null, attempt: 1, idempotencyKey: null, scopeKey: null, inputFingerprint: null,
+      progress: { workflow: true, baseResultVersion: 1, phase: 'generating_voice', percent: 48, completed: 4, total: 11 },
+      errorCode: null, errorMessage: null, startedAt: initial.createdAt, finishedAt: null };
+    initial.stages = [tts];
+    const session = mount(initial, undefined, configuredSpeech(), undefined, undefined, false, language);
+    const steps = screen.getByRole('list', { name: stepsLabel });
+    const bar = screen.getByRole('region', { name: progressLabel });
+    const track = within(bar).getByRole('progressbar');
+    expect(within(bar).getByRole('status')).toHaveTextContent(generating);
+    expect(bar).toHaveTextContent(`${completed} 4 / 11`);
+    expect(track).toHaveAttribute('aria-valuenow', '48');
+    expect(within(bar).queryByRole('list')).not.toBeInTheDocument();
+    const [, , translation, dubbing, compose] = within(steps).getAllByRole('listitem');
+    expect(translation).toHaveAttribute('data-state', 'completed');
+    expect(dubbing).toHaveAttribute('aria-current', 'step');
+    expect(compose).toHaveAttribute('data-state', 'pending');
+
+    await act(async () => session.push({ ...initial, revision: 2, stages: [{
+      ...tts, progress: { ...tts.progress, percent: 90, completed: 11 }
+    }] }));
+    expect(bar).toHaveTextContent(`${completed} 11 / 11`);
+    expect(track).toHaveAttribute('aria-valuenow', '90');
+    expect(dubbing).toHaveAttribute('aria-current', 'step');
+
+    await act(async () => session.push({ ...initial, revision: 3, stages: [{
+      ...tts, progress: { ...tts.progress, phase: 'fitting_voice', percent: 91, completed: 11 }
+    }] }));
+    expect(within(bar).getByRole('status')).toHaveTextContent(aligning);
+    expect(bar).not.toHaveTextContent('11 / 11');
+    expect(track).toHaveAttribute('aria-valuenow', '91');
+    expect(compose).toHaveAttribute('data-state', 'pending');
+
+    await act(async () => session.push({ ...initial, revision: 4, status: 'completed', stages: [{
+      ...tts, status: 'succeeded', progress: { ...tts.progress, phase: 'completed', percent: 100, completed: 11 }
+    }] }));
+    expect(within(bar).getByRole('status')).toHaveTextContent(ready);
+    expect(bar).toHaveTextContent(preview);
+    expect(dubbing).toHaveAttribute('data-state', 'completed');
+    expect(compose).toHaveAttribute('data-state', 'pending');
     expect(stageCalls(session.applyAction)).toHaveLength(0);
   });
 
@@ -570,6 +692,9 @@ describe('video translation two-step flow', () => {
     await act(async () => { finish(response); });
     expect(screen.getByText('Edge TTS')).toBeVisible();
     expect(screen.getByRole('combobox', { name: '配音音色' })).toHaveAttribute('data-value', '');
+    expect(session.draft()).toMatchObject({ ttsProvider: 'edge-tts', ttsModel: '', voiceCode: '' });
+    expect(session.applyAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '使用当前设置' }));
     await waitFor(() => expect(session.current().state).toMatchObject({ ttsProvider: 'edge-tts', ttsModel: '', voiceCode: '' }));
   });
 
@@ -713,7 +838,8 @@ describe('video translation two-step flow', () => {
     expect(panel).toBeVisible();
     expect(within(panel).getByRole('button', { name: '合成视频' })).toBeVisible();
     const timeline = screen.getByRole('region', { name: '字幕时间轴' });
-    expect(timeline.parentElement).toBe(panel.parentElement);
+    expect(timeline.parentElement).toHaveClass('subtitle-editor-timeline-area');
+    expect(timeline.parentElement?.parentElement).toBe(panel.parentElement);
     expect(screen.getByRole('button', { name: '收起时间轴' })).toHaveAttribute('aria-expanded', 'true');
     expect(panel.querySelector('footer')).toBeNull();
     const settingsBody = panel.querySelector('.subtitle-editor-settings-body')!;
@@ -786,6 +912,126 @@ describe('video translation two-step flow', () => {
     await waitFor(() => expect(stageCalls(session.applyAction), document.body.textContent ?? '').toHaveLength(1));
     expect(session.current().state).toMatchObject({ dubbing: true, composeVideo: true });
     expect(stageCalls(session.applyAction)[0]!.input).toMatchObject({ stageId: 'tts', workflow: true, inputResultVersion: 1 });
+  });
+
+  it('exposes direct add-dubbing entry points, hides empty segmented dubbing before tts, and generates dubbing in-drawer without requesting composition', async () => {
+    const objectURL = vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+      createObjectURL: () => 'blob:source-video',
+      revokeObjectURL: () => {}
+    }));
+    const translated = subtitle();
+    const sourceVideo: CreatorArtifact = {
+      ...translated,
+      id: 'source_video_1',
+      kind: 'source_video',
+      path: '/tmp/source.mp4',
+      metadata: { resultVersion: 1, fileName: 'source.mp4' }
+    };
+    const initial = initialJob({ compositionReview: true, dubbing: false }, [translated, sourceVideo]);
+    initial.state.resultSnapshots = [{
+      version: 1,
+      createdAt: initial.createdAt,
+      action: 'run-stage',
+      stageId: 'subtitle',
+      description: 'Translated subtitles',
+      artifactRefs: {
+        target_subtitle: [translated.id],
+        source_video: [sourceVideo.id]
+      },
+      changedArtifactIds: [translated.id],
+      staleArtifactIds: [],
+      state: { ...initial.state, resultSnapshots: null }
+    }];
+    const dubbingService = {
+      list: vi.fn(async () => ({ segments: [{ id: 'seg_1', cueIndex: 1, startMs: 0, endMs: 1000, text: 'Hello' }] })),
+      open: vi.fn(),
+      generate: vi.fn(),
+      decide: vi.fn()
+    };
+    let session: ReturnType<typeof mount> | undefined;
+    try {
+      session = mount(
+        initial,
+        undefined,
+        configuredSpeech(),
+        undefined,
+        undefined,
+        false,
+        'zh-CN',
+        {
+          dubbing: dubbingService,
+          openArtifact: vi.fn(async () => new Response(new Blob(['video'], { type: 'video/mp4' })))
+        }
+      );
+      const inspector = within(screen.getByRole('region', { name: '同步视频预览' }));
+      await waitFor(() => expect(inspector.getByRole('group', { name: '音轨' })).toBeVisible());
+
+      // Empty segmented dubbing shell must not render when translation finished without dubbing
+      expect(dubbingService.list).not.toHaveBeenCalled();
+      expect(screen.queryByText('分段配音')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /待处理/ })).not.toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: '横屏字幕 1' })).toHaveValue('Hello');
+      expect(screen.getByRole('button', { name: '确认合成' })).toBeVisible();
+
+      // Header exposes primary "添加配音" button directly (not buried inside "项目设置")
+      const headerAddButton = inspector.getByRole('button', { name: '添加配音' });
+      expect(headerAddButton).toBeVisible();
+      fireEvent.click(headerAddButton);
+
+      const drawer = document.getElementById('subtitle-review-settings')!;
+      expect(drawer).not.toBeNull();
+      expect(within(drawer).getByRole('switch', { name: '启用配音' })).toBeChecked();
+      expect(within(drawer).getByRole('button', { name: '生成配音' })).toBeVisible();
+      // Only one "生成配音" CTA on screen (no duplicate in top bar)
+      expect(screen.getAllByRole('button', { name: '生成配音' })).toHaveLength(1);
+
+      // Dismissing without generating reverts quick-enabled dubbing back to clean compose state
+      fireEvent.click(within(drawer).getByRole('button', { name: '关闭设置' }));
+      expect(screen.getByRole('button', { name: '确认合成' })).toBeVisible();
+
+      // Workflow step "配音" shortcut also opens the voice drawer ready to generate
+      const steps = within(screen.getByRole('list', { name: '视频翻译进度' }));
+      fireEvent.click(steps.getByRole('button', { name: '配音' }));
+      fireEvent.click(within(document.getElementById('subtitle-review-settings')!).getByRole('button', { name: '关闭设置' }));
+
+      // Audio bar "配音" shortcut also opens the voice drawer and dispatches tts without composeVideo
+      const audioGroup = within(inspector.getByRole('group', { name: '音轨' }));
+      const audioDubbingButton = audioGroup.getByRole('button', { name: '配音' });
+      expect(audioDubbingButton).toBeEnabled();
+      fireEvent.click(audioDubbingButton);
+
+      const activeDrawer = within(document.getElementById('subtitle-review-settings')!);
+      expect(activeDrawer.getByRole('switch', { name: '启用配音' })).toBeChecked();
+      fireEvent.click(activeDrawer.getByRole('button', { name: '生成配音' }));
+
+      await waitFor(() => expect(stageCalls(session!.applyAction)).toHaveLength(1));
+      expect(session!.current().state).toMatchObject({ dubbing: true, composeVideo: false });
+      expect(stageCalls(session!.applyAction)[0]!.input).toMatchObject({ stageId: 'tts', workflow: true, inputResultVersion: 1 });
+      expect(stageCalls(session!.applyAction)[0]!.input).not.toHaveProperty('compositionConfirmed');
+    } finally {
+      session?.unmount();
+      objectURL.unstubAllGlobals();
+    }
+  });
+
+  it('keeps completed dubbing ready to compose when the official catalog no longer lists its original voice', async () => {
+    const translated = subtitle();
+    const audio: CreatorArtifact = { ...translated, id: 'reviewed_audio', kind: 'dubbed_audio', path: '/tmp/dubbed.wav',
+      metadata: { resultVersion: 1, dubbingSubtitleId: translated.id } };
+    const initial = initialJob({ compositionReview: true, dubbing: true, ttsProvider: 'openai', ttsModel: 'grok-tts', voiceCode: 'zagan' },
+      [translated, audio]);
+    initial.state.resultSnapshots = [{ version: 1, createdAt: initial.createdAt, action: 'run-stage', stageId: 'tts',
+      description: 'Dubbing ready', artifactRefs: { target_subtitle: [translated.id], dubbed_audio: [audio.id] },
+      changedArtifactIds: [audio.id], staleArtifactIds: [], state: { ...initial.state, resultSnapshots: null } }];
+    initial.state.voiceCode = 'eve';
+    const session = mount(initial, undefined, configuredSpeech(), {
+      source: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'test-account', email: 'test@example.test', verified: true }, bindingVersion: '1',
+      models: [{ id: 'grok-tts', modality: 'speech', capabilities: [], voices: ['eve'] }], activationError: null
+    });
+    expect(await screen.findByRole('button', { name: '确认合成' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: '生成配音' })).not.toBeInTheDocument();
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
   });
 
   it('warns about manual edits before retranslating and waits for confirmation', async () => {
@@ -891,6 +1137,58 @@ describe('video translation two-step flow', () => {
         expect.objectContaining({ text: 'Save before leaving' })
       ]));
     }
+  });
+
+  it('allows switching between horizontal and vertical previews when dual video formats are selected without dropping segment review', async () => {
+    const translated = subtitle();
+    const sourceVideo: CreatorArtifact = {
+      ...translated,
+      id: 'source_video_1',
+      kind: 'source_video',
+      path: '/tmp/source.mp4',
+      metadata: { resultVersion: 1, fileName: 'source.mp4', width: 1920, height: 1080 }
+    };
+    const audio: CreatorArtifact = {
+      ...translated,
+      id: 'reviewed_audio',
+      kind: 'dubbed_audio',
+      path: '/tmp/dubbed.wav',
+      metadata: {
+        resultVersion: 1,
+        dubbingSubtitleId: translated.id,
+        dubbingSegments: [{ id: 'seg-1', cueIndex: 1, cueIndexes: [1], startMs: 0, endMs: 1000, text: '你好' }]
+      }
+    };
+    const initial = initialJob({ compositionReview: true, dubbing: true, videoFormat: 'all' }, [translated, sourceVideo, audio]);
+    initial.state.resultSnapshots = [{
+      version: 1,
+      createdAt: initial.createdAt,
+      action: 'run-stage',
+      stageId: 'tts',
+      description: 'Dubbed',
+      artifactRefs: { target_subtitle: [translated.id], source_video: [sourceVideo.id], dubbed_audio: [audio.id] },
+      changedArtifactIds: [audio.id],
+      staleArtifactIds: [],
+      state: { ...initial.state, resultSnapshots: null }
+    }];
+    mount(initial, undefined, configuredSpeech());
+    await waitFor(() => expect(screen.getByText('将生成：横屏成片、竖屏成片')).toBeVisible());
+    const previewRegion = within(screen.getByRole('region', { name: '同步视频预览' }));
+    const frame = document.querySelector('.video-result-player-frame');
+    expect(frame).toHaveAttribute('data-ratio', '16:9');
+    const formatGroup = previewRegion.getByRole('group', { name: '预览画幅' });
+    expect(within(formatGroup).getByRole('button', { name: '横屏 16:9' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(formatGroup).getByRole('button', { name: '竖屏 9:16' }));
+    expect(frame).toHaveAttribute('data-ratio', '9:16');
+
+    const styleToggle = previewRegion.getByRole('button', { name: '字幕样式' });
+    if (styleToggle.getAttribute('aria-expanded') !== 'true') {
+      fireEvent.click(styleToggle);
+    }
+    const styleFormatGroup = previewRegion.getByRole('group', { name: '样式预览画幅' });
+    expect(within(styleFormatGroup).getByRole('button', { name: '竖屏 9:16' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(styleFormatGroup).getByRole('button', { name: '横屏 16:9' }));
+    expect(frame).toHaveAttribute('data-ratio', '16:9');
   });
 
 });

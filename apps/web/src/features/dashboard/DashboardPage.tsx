@@ -383,11 +383,15 @@ export default function DashboardPage(props: {
         }
         return;
       }
+      const hasActiveOrResumableTranslation = job.status === 'running'
+        || job.stages.some(stage => ['subtitle', 'tts', 'render-horizontal', 'render-vertical'].includes(stage.stageId)
+          && ['queued', 'running', 'canceled', 'interrupted'].includes(stage.status));
       setGenerationResultActive(props.workspace === 'video-generation'
         ? job.stages.some(stage => stage.stageId === 'generate')
-        : (job.status === 'failed' || job.status === 'needs_input')
-          && job.stages.some(stage => stage.status === 'failed')
-          && resultVersionsFromArtifacts(job.artifacts, job.state).length === 0);
+        : hasActiveOrResumableTranslation
+          || (job.status === 'failed' || job.status === 'needs_input')
+            && job.stages.some(stage => stage.status === 'failed')
+            && resultVersionsFromArtifacts(job.artifacts, job.state).length === 0);
       setGenerationSessionActive(false);
     }).catch(() => undefined);
     return () => controller.abort();

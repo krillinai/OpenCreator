@@ -200,6 +200,100 @@ describe('DashboardGenerationHistory', () => {
   });
 
   it.each([
+    ['zh-CN', '创建于', '生成于', '更新于', '视频时长'],
+    ['en-US', 'Created', 'Completed', 'Updated at', 'Video duration'],
+    ['ja-JP', '作成されました', '完了', '更新日時', '動画の長さ']
+  ] as const)('shows local history timestamps independently of update order in %s', async (language, created, generated, updated, duration) => {
+    await loadLanguageCatalog(language);
+    const year = new Date().getFullYear();
+    const createdAt = new Date(year, 10, 5, 13, 46, 16).toISOString();
+    const generatedAt = new Date(year, 10, 5, 13, 47, 3).toISOString();
+    const source = artifact('translation', 'source', 'source_video', 'original.mp4', createdAt);
+    source.metadata.duration = 118.816009;
+    const translation = job('translation', 'video-translation', [
+      source, artifact('translation', 'sub', 'target_subtitle', 'target_language_srt.srt', generatedAt)
+    ]);
+    translation.createdAt = createdAt;
+    translation.updatedAt = new Date(year, 10, 7, 14, 18, 30).toISOString();
+    const image = job('image', 'image-generation', [
+      artifact('image', 'still', 'generated_image', 'still.png', new Date(year, 10, 6, 9).toISOString())
+    ]);
+    const openArtifact = vi.fn(async () => new Response(new Blob(['image'])));
+    render(<LanguageProvider initialPreference={language}><DashboardGenerationHistory
+      projectId="project_1" service={{ listJobs: vi.fn(async () => ({ jobs: [image, translation] })), openArtifact }}
+      onBackCreation={vi.fn()} onOpenJob={vi.fn()}
+    /></LanguageProvider>);
+
+    await screen.findByText(/target_language_srt\.srt/);
+    const [first, second] = document.querySelectorAll('.dashboard-generation-result-card');
+    expect(first).toHaveTextContent('target_language_srt.srt');
+    const time = first!.querySelector('time');
+    expect(time).toHaveAttribute('datetime', generatedAt);
+    expect(time).toHaveTextContent(`${generated} 11-05 13:47`);
+    expect(time).toHaveAttribute('title', [
+      `${created} ${year}-11-05 13:46:16`, `${generated} ${year}-11-05 13:47:03`, `${updated} ${year}-11-07 14:18:30`
+    ].join('\n'));
+    expect(first!.querySelector('.dashboard-generation-result-media')).toHaveTextContent('01:59');
+    expect(screen.getByText('01:59')).toHaveAttribute('title', duration);
+    expect(second!.querySelector('time')).toHaveTextContent(`${generated} 11-06 09:00`);
+    expect(openArtifact).toHaveBeenCalledTimes(1);
+    expect(openArtifact).toHaveBeenCalledWith('image', 'still');
+  });
+
+  it('shows creation time and source duration alongside progress, ignoring stale video versions', async () => {
+    const createdAt = new Date(2020, 11, 14, 14, 18, 37).toISOString();
+    const source = artifact('running', 'video', 'source_video', 'original.mp4', createdAt);
+    source.metadata.duration = 5_025;
+    const translation = job('running', 'video-translation', [
+      source, { ...source, id: 'stale', version: 2, status: 'stale', metadata: { duration: 8 } }
+    ]);
+    translation.createdAt = createdAt;
+    translation.status = 'running';
+    translation.stages = [{
+      id: 'stage', jobId: translation.id, stageId: 'subtitle', executor: 'krillinai', status: 'running', dispatchStatus: 'claimed',
+      claimOwner: null, claimExpiresAt: null, attempt: 1, idempotencyKey: null, scopeKey: null, inputFingerprint: null,
+      progress: { phase: 'transcribing', percent: 31 }, errorCode: null, errorMessage: null,
+      startedAt: '2020-12-14T14:19:00.000Z', finishedAt: null
+    }];
+    const openArtifact = vi.fn();
+    render(<DashboardGenerationHistory projectId="project_1"
+      service={{ listJobs: vi.fn(async () => ({ jobs: [translation] })), openArtifact }}
+      onBackCreation={vi.fn()} onOpenJob={vi.fn()}
+    />);
+
+    const card = await screen.findByRole('status', { name: '正在生成 视频翻译' });
+    expect(card).toHaveTextContent('31%');
+    expect(card).toHaveTextContent('01:23:45');
+    expect(card.querySelector('time')).toHaveTextContent('创建于 2020-12-14 14:18');
+    expect(card.querySelector('time')?.title).not.toContain('生成于');
+    expect(openArtifact).not.toHaveBeenCalled();
+  });
+
+  it('shows actual video lengths, using the original for clip tasks and no estimate for unknown lengths', async () => {
+    const date = '2026-11-07T10:00:00.000Z';
+    const video = (jobId: string, kind: string, duration: number) => ({
+      ...artifact(jobId, `${jobId}_${kind}`, kind, `${kind}.mp4`, date), metadata: { duration }
+    });
+    const translation = job('render', 'video-translation', [
+      video('render', 'source_video', 90), video('render', 'horizontal_video', 8)
+    ]);
+    const clips = job('clips', 'auto-clip', [video('clips', 'source_video', 125), video('clips', 'auto_clip_video', 15)]);
+    const download = job('download', 'video-download', [video('download', 'source_video', 60)]);
+    const generated = job('generated', 'video-generation', [video('generated', 'generated_video', 12)]);
+    const unknown = job('unknown', 'video-generation', [video('unknown', 'generated_video', 0)]);
+    unknown.state.duration = 10;
+    const jobs = [translation, clips, download, generated, unknown];
+    render(<DashboardGenerationHistory projectId="project_1"
+      service={{ listJobs: vi.fn(async () => ({ jobs })), openArtifact: vi.fn(async () => new Response(new Blob(['video']))) }}
+      onBackCreation={vi.fn()} onOpenJob={vi.fn()}
+    />);
+
+    await screen.findByText(/horizontal_video\.mp4/);
+    expect(screen.queryAllByTitle('视频时长').map(element => element.textContent).sort())
+      .toEqual(['00:08', '00:12', '01:00', '02:05']);
+  });
+
+  it.each([
     ['zh-CN', 'rendering_clips', '正在导出视频切片 1/3'],
     ['en-US', 'rendering_clips', 'Exporting video clips 1/3'],
     ['ja-JP', 'rendering_clips', 'ビデオクリップをエクスポートしています 1/3'],
@@ -256,6 +350,7 @@ describe('DashboardGenerationHistory', () => {
     expect(card).not.toBeNull();
     expect(card).toHaveTextContent('72%');
     expect(card).not.toHaveTextContent('99%');
+    expect(card?.querySelector('time')).toHaveAttribute('datetime', translation.createdAt);
 
     const completedTranslation = { ...translation, status: 'completed' as const, stages: [
       { ...subtitle, status: 'succeeded' as const, progress: { ...subtitle.progress, percent: 100 } }, source
@@ -264,8 +359,10 @@ describe('DashboardGenerationHistory', () => {
       projectId="project_1" service={{ ...service, listJobs: vi.fn(async () => ({ jobs: [completedTranslation] })) }}
       initialType="video" onBackCreation={vi.fn()} onOpenJob={vi.fn()}
     /></LanguageProvider>);
-    await waitFor(() => expect(card).toHaveTextContent('99%'));
-    expect(card).toHaveTextContent(waitingMessage);
+    const refreshedCard = (await screen.findByText('99%')).closest('.dashboard-generation-running-card');
+    expect(refreshedCard).toHaveTextContent(waitingMessage);
+    expect(refreshedCard).not.toHaveTextContent('72%');
+    expect(refreshedCard?.querySelector('time')).toHaveAttribute('datetime', translation.createdAt);
   });
 
   it('continues to show translation progress when the source video finishes first', async () => {
@@ -460,6 +557,8 @@ describe('DashboardGenerationHistory', () => {
 
     const card = await screen.findByRole('link', { name: 'Generation failed youtube.com' });
     expect(document.querySelectorAll('.dashboard-generation-result-card')).toHaveLength(1);
+    expect(card.querySelector('time')).toHaveAttribute('datetime', translation.createdAt);
+    expect(card.querySelector('time')).toHaveTextContent('Created');
     fireEvent.click(card);
     expect(onOpenJob).toHaveBeenCalledWith(translation);
   });
@@ -621,6 +720,8 @@ describe('DashboardGenerationHistory', () => {
       startedAt: '2026-11-10T04:52:17.092Z', finishedAt: '2026-11-10T04:52:40.505Z'
     }];
     downloadJob.artifacts[0]!.metadata.title = 'Download project title';
+    downloadJob.artifacts[0]!.metadata.duration = 73;
+    downloadJob.artifacts[0]!.metadata.requestedUrl = downloadJob.state.sourceUrl;
     downloadJob.artifacts[0]!.metadata.thumbnailUrl = 'https://i.ytimg.com/vi/download/maxresdefault.jpg';
     const onOpenJob = vi.fn();
     render(<DashboardGenerationHistory
@@ -631,6 +732,8 @@ describe('DashboardGenerationHistory', () => {
     />);
 
     const card = await screen.findByRole('link', { name: '待配置 Download project title' });
+    expect(card.querySelector('time')).toHaveAttribute('datetime', downloadJob.createdAt);
+    expect(card).toHaveTextContent('01:13');
     expect(card).toHaveTextContent('视频下载 · 请选择下载格式并继续创作');
     expect(card).toHaveTextContent('待配置');
     expect(card.querySelector('img')).toHaveAttribute('src', 'https://i.ytimg.com/vi/download/maxresdefault.jpg');

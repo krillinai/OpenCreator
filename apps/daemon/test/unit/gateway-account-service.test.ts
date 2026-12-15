@@ -146,6 +146,35 @@ it('saves a compatible model choice without invoking the paid probe', async () =
   } finally { await f.service.close(); }
 });
 
+it('remembers translation targets across restarts and isolates the signed-out profile', async () => {
+  const f = await setupCachedAccount({
+    models: [{ id: 'first', modality: 'text', capabilities: ['responses'] }], defaults: { text: 'first' }
+  });
+  const server = Fastify();
+  try {
+    await registerGatewayAccountRoutes(server, f.service);
+    const accountId = f.service.peekState().account!.id;
+    const save = (language: string, id = accountId) => server.inject({
+      method: 'PATCH', url: '/gateway/translation-target', payload: { language, accountId: id }
+    });
+    expect((await save('ja')).statusCode).toBe(200);
+    expect((await save('auto')).statusCode).toBe(400);
+    expect((await save('de', 'another-account')).statusCode).toBe(409);
+    await f.service.close();
+    const restored = module.createGatewayAccountService({
+      dataDir: f.root, client: f.client, activateRuntime: f.activate, closeRuntime: f.close,
+      hasActiveTasks: () => false, automaticPolling: false
+    });
+    try {
+      expect((await restored.readState()).translationTargetLanguage).toBe('ja');
+      await restored.logout();
+      expect((await restored.readState()).translationTargetLanguage).toBeUndefined();
+      await restored.rememberTranslationTarget('fr', null);
+      expect((await restored.readState()).translationTargetLanguage).toBe('fr');
+    } finally { await restored.close(); }
+  } finally { await server.close(); await f.service.close(); }
+});
+
 it('remembers task models across restarts without changing account defaults', async () => {
   const f = await setupCachedAccount({
     models: [{ id: 'first', modality: 'text', capabilities: ['responses'] }, { id: 'second', modality: 'text', capabilities: ['responses'] }],

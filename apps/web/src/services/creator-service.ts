@@ -71,6 +71,23 @@ export function createCreatorService(client: ClientLike) {
       generate(jobId: string, version: number, id: string, request: CreatorDubbingSynthesis, signal: AbortSignal) {
         return client.post(`${dubbingPath(jobId, version)}/${encodeURIComponent(id)}/generate`, request, { signal }) as Promise<{ segment: CreatorDubbingSegment }>;
       },
+      rewrite(
+        jobId: string,
+        version: number,
+        id: string,
+        takeId: string | undefined,
+        speech: Omit<CreatorDubbingSynthesis, 'text'> & { text?: string },
+        signal: AbortSignal
+      ) {
+        return client.post(
+          `${dubbingPath(jobId, version)}/${encodeURIComponent(id)}/rewrite`,
+          { ...speech, ...(takeId ? { takeId } : {}) },
+          { signal }
+        ) as Promise<{ segment: CreatorDubbingSegment }>;
+      },
+      undoRewrite(jobId: string, version: number, id: string, takeId: string, signal: AbortSignal) {
+        return client.post(`${dubbingPath(jobId, version)}/${encodeURIComponent(id)}/undo-rewrite`, { takeId }, { signal }) as Promise<{ segment: CreatorDubbingSegment }>;
+      },
       decide(jobId: string, version: number, id: string, takeId: string, adopt: boolean, signal: AbortSignal) {
         return client.post(`${dubbingPath(jobId, version)}/${encodeURIComponent(id)}/decision`, { takeId, adopt }, { signal }) as Promise<{ segment: CreatorDubbingSegment }>;
       },

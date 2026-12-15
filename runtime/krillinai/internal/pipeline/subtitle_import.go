@@ -86,5 +86,12 @@ func importSubtitleFile(ctx context.Context, svc StageService, req SubtitleReque
 			return err
 		}
 	}
+	timingConfidence := ""
+	if req.SRTTranslated {
+		timingConfidence = "imported_target_only"
+	} else if len(blocks) > 0 && blocks[0].TimingEstimated {
+		timingConfidence = "interpolated"
+	}
+	_ = service.WriteSubtitleAlignmentManifestFromBlocks(step.TaskBasePath, manifest.Outputs.TargetSRT, req.OriginLang, req.TargetLang, timingConfidence, blocks)
 	return nil
 }

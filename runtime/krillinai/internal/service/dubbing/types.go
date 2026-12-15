@@ -11,7 +11,12 @@ const (
 	DubbingPlanFileName     = "dubbing_plan.json"
 	DubbingReportName       = "dubbing_report.json"
 	DubSubtitleFileName     = "dub.srt"
+	DubbingAlignmentFile    = "dubbing_alignment.json"
 	DefaultMaxSubtitleChars = 70
+
+	IssueStateOK       = "ok"
+	IssueStateOverrun  = "needs_action_overrun"
+	IssueStateUnderrun = "needs_action_underrun"
 )
 
 type Config struct {
@@ -34,14 +39,22 @@ func DefaultConfig() Config {
 		MaxChunkSize:          5,
 		MaxSubtitleChars:      DefaultMaxSubtitleChars,
 		GapTolerance:          1.5,
-		SpeedMin:              0.95,
-		SpeedAccept:           1.15,
-		SpeedMax:              1.30,
+		SpeedMin:              0.90,
+		SpeedAccept:           1.05,
+		SpeedMax:              1.10,
 		MaxTimingOverrunRatio: 0.10,
 		EnableTextRewrite:     true,
-		RewriteMaxAttempts:    3,
+		RewriteMaxAttempts:    2,
 		Estimator:             "statistical",
 	}
+}
+
+type DubbingShortCue struct {
+	Start      float64 `json:"start"`
+	End        float64 `json:"end"`
+	Text       string  `json:"text"`
+	SourceText string  `json:"source_text,omitempty"`
+	TimingMode string  `json:"timing_mode,omitempty"`
 }
 
 type Cue struct {
@@ -56,27 +69,39 @@ func (c Cue) Duration() float64 {
 }
 
 type PlanItem struct {
-	Index                int     `json:"index"`
-	CueIndexes           []int   `json:"cue_indexes,omitempty"`
-	OriginalStart        float64 `json:"original_start"`
-	OriginalEnd          float64 `json:"original_end"`
-	NewStart             float64 `json:"new_start"`
-	NewEnd               float64 `json:"new_end"`
-	OriginalText         string  `json:"original_text"`
-	SourceText           string  `json:"source_text,omitempty"`
-	CleanText            string  `json:"clean_text"`
-	SpokenText           string  `json:"spoken_text"`
-	EstimatedDuration    float64 `json:"estimated_duration"`
-	EstimateConfidence   float64 `json:"estimate_confidence"`
-	ActualDuration       float64 `json:"actual_duration"`
-	SourceSpeechDuration float64 `json:"source_speech_duration"`
-	TargetSpeechDuration float64 `json:"target_speech_duration"`
-	DurationRatio        float64 `json:"duration_ratio"`
-	SpeedFactor          float64 `json:"speed_factor"`
-	ChunkID              int     `json:"chunk_id"`
-	RewriteAttempts      int     `json:"rewrite_attempts"`
-	PreflightRewritten   bool    `json:"preflight_rewritten,omitempty"`
-	Warning              string  `json:"warning,omitempty"`
+	Index                int               `json:"index"`
+	UnitID               string            `json:"unit_id,omitempty"`
+	SentenceID           int               `json:"sentence_id,omitempty"`
+	SubSegmentIndex      int               `json:"sub_segment_index,omitempty"`
+	CueIndexes           []int             `json:"cue_indexes,omitempty"`
+	OriginalStart        float64           `json:"original_start"`
+	OriginalEnd          float64           `json:"original_end"`
+	NewStart             float64           `json:"new_start"`
+	NewEnd               float64           `json:"new_end"`
+	LeadBorrow           float64           `json:"lead_borrow,omitempty"`
+	TrailBorrow          float64           `json:"trail_borrow,omitempty"`
+	ProtectedBefore      bool              `json:"protected_before,omitempty"`
+	ProtectedAfter       bool              `json:"protected_after,omitempty"`
+	TimingConfidence     string            `json:"timing_confidence,omitempty"`
+	OriginalText         string            `json:"original_text"`
+	SourceText           string            `json:"source_text,omitempty"`
+	CleanText            string            `json:"clean_text"`
+	SpokenText           string            `json:"spoken_text"`
+	EstimatedDuration    float64           `json:"estimated_duration"`
+	EstimateConfidence   float64           `json:"estimate_confidence"`
+	ActualDuration       float64           `json:"actual_duration"`
+	FittedDuration       float64           `json:"fitted_duration,omitempty"`
+	SourceSpeechDuration float64           `json:"source_speech_duration"`
+	TargetSpeechDuration float64           `json:"target_speech_duration"`
+	DurationRatio        float64           `json:"duration_ratio"`
+	SpeedFactor          float64           `json:"speed_factor"`
+	EffectiveSpeed       float64           `json:"effective_speed,omitempty"`
+	IssueState           string            `json:"issue_state,omitempty"`
+	ShortCues            []DubbingShortCue `json:"short_cues,omitempty"`
+	ChunkID              int               `json:"chunk_id"`
+	RewriteAttempts      int               `json:"rewrite_attempts"`
+	PreflightRewritten   bool              `json:"preflight_rewritten,omitempty"`
+	Warning              string            `json:"warning,omitempty"`
 }
 
 type Chunk struct {
@@ -92,6 +117,8 @@ type Report struct {
 	Warnings           []string         `json:"warnings"`
 	FailedIndexes      []int            `json:"failed_indexes"`
 	MaxSpeedFactor     float64          `json:"max_speed_factor"`
+	OverrunCount       int              `json:"overrun_count,omitempty"`
+	UnderrunCount      int              `json:"underrun_count,omitempty"`
 	RewriteCount       int              `json:"rewrite_count"`
 	SemanticMergeCount int              `json:"semantic_merge_count"`
 	Preflight          *PreflightReport `json:"preflight,omitempty"`

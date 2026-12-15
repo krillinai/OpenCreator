@@ -12,16 +12,19 @@ export async function chatAnywhereTranscription(body: unknown, contentType: stri
   const format = form.get('response_format') ?? 'json';
   if (!['json', 'verbose_json'].includes(String(format))) throw unsupported();
   const native = new FormData();
+  const granularities: string[] = [];
   for (const [name, value] of form) {
-    if (name.startsWith('timestamp_granularities')) {
-      // This supplier documents verbose_json segments, not the granularity field.
-      if (value !== 'segment') throw unsupported();
+    if (name === 'timestamp_granularities[]' || name === 'timestamp_granularities') {
+      if (typeof value !== 'string' || (value !== 'word' && value !== 'segment')) throw unsupported();
+      if (!granularities.includes(value)) granularities.push(value);
       continue;
     }
     if (!['file', 'model', 'prompt', 'language', 'response_format', 'temperature'].includes(name)) throw unsupported();
     if (name === 'temperature' && (typeof value !== 'string' || !value.trim() || !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 1)) throw unsupported();
     native.append(name, value);
   }
+  if (granularities.length > 0 && format !== 'verbose_json') throw unsupported();
+  for (const granularity of granularities) native.append('timestamp_granularities[]', granularity);
   return multipart(native);
 }
 

@@ -24,7 +24,7 @@ func (s Service) TranslateSubtitleBlocks(ctx context.Context, blocks []*util.Srt
 	if transcript := readSourceTranscript(p); transcript != nil {
 		return translator.batchTranslateSrtBlocks(ctx, blocks, string(p.OriginLanguage), string(p.TargetLanguage), p.TaskPtr, nil, transcript, p.TaskBasePath)
 	}
-	return translator.BatchTranslateSrtBlocks(ctx, blocks, string(p.OriginLanguage), string(p.TargetLanguage), p.TaskPtr)
+	return translator.batchTranslateSrtBlocks(ctx, blocks, string(p.OriginLanguage), string(p.TargetLanguage), p.TaskPtr, nil, nil, p.TaskBasePath)
 }
 
 type DownloadMediaResult struct {

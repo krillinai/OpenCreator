@@ -3,6 +3,7 @@ package dubbing
 import (
 	"context"
 	"fmt"
+	"krillin-ai/internal/types"
 	"math"
 	"os"
 	"path/filepath"
@@ -35,9 +36,28 @@ func (r *Runner) mergeStubbornSegments(ctx context.Context, plan []PlanItem, est
 	if maxChars <= 0 {
 		maxChars = DefaultMaxSubtitleChars
 	}
+	mergeLang := r.deps.Language
+	if mergeLang == "" && optimizer != nil {
+		mergeLang = optimizer.targetLanguage
+	}
+	mergeMaxChars := maxChars
+	if mergeLang != "" && types.LanguageUsesWordSpaces(mergeLang) {
+		mergeMaxChars = maxChars * 2
+	}
+	sourceHasPunct := false
+	for _, item := range plan {
+		if hasSentenceEnd(item.SourceText) {
+			sourceHasPunct = true
+			break
+		}
+	}
 	gapTolerance := r.deps.Config.GapTolerance
 	if gapTolerance < 0 {
 		gapTolerance = DefaultConfig().GapTolerance
+	}
+	_, hardMaxSpeed := normalizeHardSpeedBounds(r.deps.Config)
+	if maxRatio > hardMaxSpeed {
+		maxRatio = hardMaxSpeed
 	}
 	for i := 0; i < len(plan); i++ {
 		if plan[i].ActualDuration/planSlot(plan[i]) <= maxRatio+timelineComparisonEpsilon {
@@ -55,16 +75,25 @@ func (r *Runner) mergeStubbornSegments(ctx context.Context, plan []PlanItem, est
 			a, b := plan[left], plan[right]
 			shortContinuation := right == i && planSlot(plan[i]) <= 1.0
 			if len(a.CueIndexes) != 1 || len(b.CueIndexes) != 1 ||
+				a.ProtectedAfter || b.ProtectedBefore ||
+				b.OriginalEnd-a.OriginalStart > 10.0 ||
 				b.OriginalStart-a.OriginalEnd > gapTolerance ||
 				((hasSentenceEnd(a.SpokenText) || hasSentenceEnd(a.SourceText)) && !shortContinuation) ||
-				subtitleLength(joinSpoken(a.SpokenText, b.SpokenText)) > maxChars {
+				subtitleLength(joinSpoken(a.SpokenText, b.SpokenText)) > mergeMaxChars {
 				continue
 			}
 			// A two-cue merge cannot preserve a source sentence that continues
 			// outside the pair; its missing clause would be lost to the model.
-			if (left > 0 && !hasSentenceEnd(plan[left-1].SourceText) && !hasSentenceEnd(a.SourceText)) ||
-				(right+1 < len(plan) && !hasSentenceEnd(b.SourceText)) {
-				continue
+			if sourceHasPunct {
+				if (left > 0 && !hasSentenceEnd(plan[left-1].SourceText) && !hasSentenceEnd(a.SourceText)) ||
+					(right+1 < len(plan) && !hasSentenceEnd(b.SourceText)) {
+					continue
+				}
+			} else {
+				if (left > 0 && !hasSentenceEnd(boundaryText(plan[left-1])) && !(shortContinuation && hasSentenceEnd(boundaryText(a)))) ||
+					(right+1 < len(plan) && !hasClauseOrSentenceEnd(boundaryText(b))) {
+					continue
+				}
 			}
 			predicted := (a.ActualDuration + b.ActualDuration) / (b.OriginalEnd - a.OriginalStart)
 			candidates = append(candidates, mergeCandidate{left, right, predicted})
@@ -135,4 +164,21 @@ func hasSentenceEnd(text string) bool {
 	text = strings.TrimRight(strings.TrimSpace(text), " \t\n\r\"'”’）)]}")
 	return strings.HasSuffix(text, ".") || strings.HasSuffix(text, "!") || strings.HasSuffix(text, "?") ||
 		strings.HasSuffix(text, "。") || strings.HasSuffix(text, "！") || strings.HasSuffix(text, "？")
+}
+
+func boundaryText(item PlanItem) string {
+	if trimmed := strings.TrimSpace(item.OriginalText); trimmed != "" {
+		return trimmed
+	}
+	return item.SpokenText
+}
+
+func hasClauseOrSentenceEnd(text string) bool {
+	if hasSentenceEnd(text) {
+		return true
+	}
+	text = strings.TrimRight(strings.TrimSpace(text), " \t\n\r\"'”’）)]}")
+	return strings.HasSuffix(text, ",") || strings.HasSuffix(text, "，") ||
+		strings.HasSuffix(text, ";") || strings.HasSuffix(text, "；") ||
+		strings.HasSuffix(text, ":") || strings.HasSuffix(text, "：")
 }

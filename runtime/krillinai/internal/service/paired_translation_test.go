@@ -110,12 +110,12 @@ func TestPairedTranslationRetryReportsAllBatchIssues(t *testing.T) {
 		if calls == 1 {
 			response, _ := encodePairedTestResponse([]pairedSentence{
 				{ID: "1", FullTarget: "这是我教给客户的一个方法。", Source: []string{"So, let me give you a model, that I teach my movement maker clients."}, Target: []string{"这是我教给客户的一个方法。"}},
-				{ID: "2", FullTarget: "他们每个人都可能为你的企业带来六位数或七位数的价值。", Source: []string{input.Sentences[1].Text}, Target: []string{"他们每个人都可能为你的企业带来六位数或七位数的价值。"}},
-				{ID: "3", FullTarget: strings.Repeat("好", 56), Source: []string{input.Sentences[2].Text}, Target: []string{strings.Repeat("好", 56)}},
+				{ID: "2", FullTarget: "他们每个人都可能为你的企业带来六位数或七位数的价值。", Source: []string{input.Sentences[1].Text}, Target: []string{"他们每个人都可能为你的企业"}},
+				{ID: "3", Source: []string{input.Sentences[2].Text}, Target: []string{"不是客户，\n而是连接者。"}},
 			})
 			return string(response), nil
 		}
-		for _, expected := range []string{"句子1原文覆盖错误", "句子2第1段", "计56字符", "句子3第1段", "该段至少拆成2段"} {
+		for _, expected := range []string{"句子1原文覆盖错误", "句子2译文分段覆盖错误", "句子3第1对存在换行"} {
 			if !strings.Contains(prompt, expected) {
 				return "", fmt.Errorf("重试漏报批次问题: %s", expected)
 			}
@@ -377,7 +377,7 @@ func TestPairedTranslationRetriesOnlyInvalidBatchWithSpecificFeedback(t *testing
 			if err != nil || len(prompts) != 2 {
 				t.Fatalf("calls=%d error=%v", len(prompts), err)
 			}
-			if strings.Contains(prompts[0], "Validation issues:") || !strings.Contains(prompts[1], "Validation issues:") || !strings.Contains(prompts[1], text) {
+			if strings.Contains(prompts[0], "Validation issues to fix:") || !strings.Contains(prompts[1], "Validation issues to fix:") || !strings.Contains(prompts[1], text) {
 				t.Fatal("失败反馈必须保留原始输入和具体错误")
 			}
 			if tc.name == "配对缺译文" && (!strings.Contains(prompts[1], `source="Tootsie Slide" target=""`) || !strings.Contains(prompts[1], "重新划分该句的全部segments")) {
@@ -514,6 +514,24 @@ func TestSubtitleSubjectBoundaryGuardIsConservative(t *testing.T) {
 		{"I spoke to him", "yesterday.", 70, false},
 		{"这是它", "的名字。", 70, false},
 		{"他说：他", "不是那个已经离开的人。", 10, false},
+	} {
+		if got := subtitleBoundarySplitsSubject(tc.left, tc.right, tc.limit); got != tc.want {
+			t.Errorf("%q / %q: got %v want %v", tc.left, tc.right, got, tc.want)
+		}
+	}
+}
+
+func TestSubtitleBoundaryGuardCatchesDanglingParticlesAndUnpunctuatedSubjects(t *testing.T) {
+	for _, tc := range []struct {
+		left, right string
+		limit       int
+		want        bool
+	}{
+		{"把电信号 我们", "再通过一定的电路处理", 70, true},
+		{"转换成相应的", "气体浓度值", 70, true},
+		{"这个滤光片的", "主要功能是过滤波长", 70, true},
+		{"convert it into the corresponding", "gas concentration value", 70, true},
+		{"有很复杂的内部结构", "然后进行后续处理", 70, false},
 	} {
 		if got := subtitleBoundarySplitsSubject(tc.left, tc.right, tc.limit); got != tc.want {
 			t.Errorf("%q / %q: got %v want %v", tc.left, tc.right, got, tc.want)
@@ -966,7 +984,7 @@ func TestAudioTranslationWorkerExportsMarkedSourceOnUpstreamFailure(t *testing.T
 			})}
 			group, ctx := errgroup.WithContext(context.Background())
 			pending := make(chan DataWithId[string], 1)
-			pending <- DataWithId[string]{Data: strings.Repeat("a long original phrase ", 20) + "ends.", Id: 0}
+			pending <- DataWithId[string]{Data: strings.Repeat("A long original phrase ends here. ", 6), Id: 0}
 			close(pending)
 			progress := make(chan DataWithId[TranslationProgress], 10)
 			output := make(chan DataWithId[[]*TranslatedItem], 1)
@@ -1030,7 +1048,7 @@ func TestAudioModalFilterPreservesPairedSource(t *testing.T) {
 	calls := 0
 	svc := Service{ChatCompleter: translationCompleterFunc(func(prompt string) (string, error) {
 		calls++
-		if !strings.Contains(prompt, "启用语气词过滤") || !strings.Contains(prompt, "原文仍须原样完整保留") {
+		if !strings.Contains(prompt, "Filler filtering is enabled") || !strings.Contains(prompt, "Preserve the source verbatim") {
 			t.Fatal("语气词过滤只能作用于译文")
 		}
 		return `{"sentences":[{"sentence_id":"1","target_text":"不，我可能会来。","segments":[{"source":"Um, no, I might come.","target":"不，我可能会来。"}]}]}`, nil

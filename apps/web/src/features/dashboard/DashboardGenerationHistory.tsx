@@ -1,6 +1,6 @@
 import type { CreatorArtifact, CreatorJob } from '@opencreator/protocol';
-import { ArrowLeft, ArrowUpRight, CircleAlert, Download, FileText, Image as ImageIcon, LoaderCircle, Music2, PackageOpen, Play, Trash2, Video, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowUpRight, CircleAlert, Clock3, Download, FileText, Image as ImageIcon, LoaderCircle, Music2, PackageOpen, Play, Trash2, Video, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ConfirmDialog } from '../../components/dialogs/ConfirmDialog.js';
 import type { CreatorWebService } from '../../services/creator-service.js';
@@ -12,7 +12,7 @@ import { isYtDlpCaptionConnectionRefused, isYtDlpCaptionTimeout, isYtDlpPreviewC
 import { generationHistoryTypeForWorkspace, type GenerationHistoryType } from './generation-history-type.js';
 import { creatorWorkspaceForTemplate } from './creator-workspace.js';
 import { autoClipPanelAdapter, creatorPanelAdapterFor } from './creator-panel-adapters.js';
-import { hasDownloadFormats } from './VideoDownloadWorkspace.js';
+import { formatDuration, hasDownloadFormats } from './VideoDownloadWorkspace.js';
 import { translationStartupFailureMessage, translationStartupIssue } from './translation-startup-issue.js';
 import './DashboardGenerationHistory.css';
 
@@ -325,8 +325,12 @@ export default function DashboardGenerationHistory(props: {
                     {job.templateId === 'video-generation'
                       ? <VideoGenerationHistoryCover job={job} service={props.service} />
                       : <ProjectCoverImage job={job} youtubeCovers={projectPreviewUrls(job)} fallback={projectCover(job.templateId)} service={props.service.openProjectCover ? props.service as Pick<CreatorWebService, 'openProjectCover'> : undefined} />}
-                    <span className="dashboard-generation-job-status">{failed ? <CircleAlert size={20} /> : pending ? <PackageOpen size={20} /> : <LoaderCircle size={20} className="smart-dubbing-spinner" />}</span>
-                    <span className="dashboard-generation-running-percent">{failed || pending || percent === null ? statusLabel : `${percent}%`}</span>
+                    <HistoryMediaBadges job={job}>
+                      <span className="dashboard-generation-job-status" title={statusLabel}>
+                        {failed ? <CircleAlert size={15} /> : pending ? <PackageOpen size={15} /> : <LoaderCircle size={15} className="smart-dubbing-spinner" />}
+                        <span className="dashboard-generation-running-percent">{failed || pending || percent === null ? statusLabel : `${percent}%`}</span>
+                      </span>
+                    </HistoryMediaBadges>
                     {downloadable ? <button type="button" className="dashboard-generation-result-download" disabled={downloadingId !== undefined} aria-busy={downloadingId === downloadable.id} aria-label={`${l('下载', 'Download')} ${artifactName(downloadable, l)}`} title={l('下载', 'Download')} onClick={event => { event.stopPropagation(); void downloadJob(job); }}>
                       {downloadingId === downloadable.id ? <LoaderCircle size={16} className="smart-dubbing-spinner" /> : <Download size={16} />}
                     </button> : null}
@@ -336,6 +340,7 @@ export default function DashboardGenerationHistory(props: {
                   <div className="dashboard-generation-result-copy">
                     <strong title={title}>{title}</strong>
                     <small>{workflowLabel(job.templateId, l)} · {message}</small>
+                    <HistoryTime job={job} />
                   </div>
                 </article>;
                 }
@@ -366,7 +371,8 @@ export default function DashboardGenerationHistory(props: {
                 <GenerationArtifactMedia output={output} service={props.service} />
                 <div className="dashboard-generation-result-copy">
                   <strong title={output.title}>{output.title}</strong>
-                  <small>{output.type} · {clipTask ? null : `${output.name} · V${output.artifact.version} · `}{formatDateTime(historyOutputTime(output), language)}</small>
+                  <small>{output.type}{clipTask ? null : ` · ${output.name} · V${output.artifact.version}`}</small>
+                  <HistoryTime job={output.job} generatedAt={output.artifact.createdAt} />
                 </div>
                 {!clipTask ? <button type="button" className="dashboard-generation-result-download" disabled={downloadingId !== undefined} aria-busy={downloadingId === output.artifact.id} onClick={() => void download(output)} aria-label={`${l('下载', 'Download')} ${output.name}`} title={l('下载', 'Download')}>
                   {downloadingId === output.artifact.id ? <LoaderCircle size={16} className="smart-dubbing-spinner" /> : <Download size={16} />}
@@ -406,6 +412,54 @@ export default function DashboardGenerationHistory(props: {
   );
 }
 
+function HistoryTime({ job, generatedAt }: { job: CreatorJob; generatedAt?: string }) {
+  const l = useLocalizedCopy();
+  const created = l('创建于', 'Created');
+  const generated = l('生成于', 'Completed');
+  const value = generatedAt ?? job.createdAt;
+  const details = [
+    `${created} ${formatHistoryTime(job.createdAt, true)}`,
+    generatedAt && `${generated} ${formatHistoryTime(generatedAt, true)}`,
+    `${l('更新于', 'Updated at')} ${formatHistoryTime(job.updatedAt, true)}`
+  ].filter(Boolean).join('\n');
+  return <time dateTime={value} title={details}>
+    <Clock3 size={12} aria-hidden="true" />
+    <span>{generatedAt ? generated : created} <bdi dir="ltr">{formatHistoryTime(value)}</bdi></span>
+  </time>;
+}
+
+function historyVideoDuration(job: CreatorJob, output?: HistoryOutput): number | undefined {
+  const durationOf = (artifact?: CreatorArtifact) => {
+    const seconds = artifact?.metadata.duration;
+    return typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
+  };
+  if (output?.kind === 'video' && job.templateId !== 'auto-clip') return durationOf(output.artifact);
+  if (job.templateId === 'video-translation' || job.templateId === 'auto-clip') {
+    const sources = job.artifacts.filter(artifact => artifact.kind === 'source_video' && artifact.status === 'completed');
+    const source = sources.find(artifact => output?.artifact.sourceArtifactIds.includes(artifact.id))
+      ?? sources.find(artifact => artifact.id === job.state.sourceArtifactId)
+      ?? sources.at(-1);
+    return durationOf(source);
+  }
+  if (!output && job.templateId === 'video-download' && (!job.state.mediaType || job.state.mediaType === 'video')) {
+    const probe = job.artifacts.filter(artifact => artifact.kind === 'download_probe' && artifact.status === 'completed').at(-1);
+    if (probe?.metadata.requestedUrl === readString(job.state.sourceUrl)) return durationOf(probe);
+  }
+  return undefined;
+}
+
+function HistoryMediaBadges({ job, output, children }: { job: CreatorJob; output?: HistoryOutput; children?: ReactNode }) {
+  const l = useLocalizedCopy();
+  const duration = historyVideoDuration(job, output);
+  if (!children && duration === undefined) return null;
+  return <div className="dashboard-generation-media-badges">
+    {children}
+    {duration !== undefined ? <span className="dashboard-generation-duration" dir="ltr" title={l('视频时长', 'Video duration')}>
+      {formatDuration(duration)}
+    </span> : null}
+  </div>;
+}
+
 function GenerationArtifactMedia(props: {
   output: HistoryOutput;
   service: Pick<CreatorWebService, 'openArtifact'> & Partial<Pick<CreatorWebService, 'openProjectCover'>>;
@@ -443,6 +497,7 @@ function GenerationArtifactMedia(props: {
     {!showProjectCover && (!loadMedia || failed) ? <span>{artifactIcon(output.kind, 30)}</span> : null}
     {output.kind === 'video' && isPreviewableOutput(output) ? <span className="dashboard-generation-result-play"><Play size={24} fill="currentColor" /></span> : null}
     {loadMedia && !url && !failed ? <span className="dashboard-generation-result-loading"><LoaderCircle size={22} className="smart-dubbing-spinner" /></span> : null}
+    <HistoryMediaBadges job={output.job} output={output} />
   </div>;
 }
 
@@ -753,7 +808,11 @@ function formatDate(value: string, language: string): string {
   return Number.isFinite(timestamp) ? new Intl.DateTimeFormat(language, { year: 'numeric', month: 'long', day: 'numeric' }).format(timestamp) : value;
 }
 
-function formatDateTime(value: string, language: string): string {
-  const timestamp = Date.parse(value);
-  return Number.isFinite(timestamp) ? new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(timestamp) : value;
+function formatHistoryTime(value: string, full = false): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  const pad = (part: number) => String(part).padStart(2, '0');
+  const year = full || date.getFullYear() !== new Date().getFullYear() ? `${date.getFullYear()}-` : '';
+  const day = `${year}${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}${full ? `:${pad(date.getSeconds())}` : ''}`;
 }

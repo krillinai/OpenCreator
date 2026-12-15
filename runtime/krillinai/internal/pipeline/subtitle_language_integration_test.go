@@ -41,17 +41,28 @@ func TestCatalogSourceTranslationIntegration(t *testing.T) {
 			target := []string{"测试译文2026。", "测试译文52。"}
 			var calls atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls.Add(1)
 				var request struct {
 					Model    string                     `json:"model"`
 					Messages []struct{ Content string } `json:"messages"`
 				}
 				if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Model != "catalog-test" || len(request.Messages) != 2 || r.URL.Path != "/v1/chat/completions" {
+					calls.Add(1)
 					t.Errorf("unexpected LLM request: %+v error=%v path=%s", request, err, r.URL.Path)
 					http.Error(w, "invalid LLM request", http.StatusBadRequest)
 					return
 				}
-				_, payload, found := strings.Cut(request.Messages[1].Content, "输入 JSON：\n")
+				if strings.HasPrefix(request.Messages[1].Content, "Extract a small video-specific glossary") {
+					w.Header().Set("Content-Type", "application/json")
+					_ = json.NewEncoder(w).Encode(map[string]any{"id": "local-catalog-test", "choices": []map[string]any{{"finish_reason": "stop", "message": map[string]string{"role": "assistant", "content": `{"terms":[]}`}}}})
+					return
+				}
+				if strings.HasPrefix(request.Messages[1].Content, "Review the complete source sentences") {
+					w.Header().Set("Content-Type", "application/json")
+					_ = json.NewEncoder(w).Encode(map[string]any{"id": "local-catalog-test", "choices": []map[string]any{{"finish_reason": "stop", "message": map[string]string{"role": "assistant", "content": `{"corrections":[]}`}}}})
+					return
+				}
+				calls.Add(1)
+				_, payload, found := strings.Cut(request.Messages[1].Content, "Input JSON:\n")
 				var input struct {
 					SourceLanguage string `json:"source_language"`
 					TargetLanguage string `json:"target_language"`

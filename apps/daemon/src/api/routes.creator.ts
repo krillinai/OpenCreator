@@ -930,6 +930,8 @@ export async function registerCreatorRoutes(
         idempotencyKey: `resume:${target.id}`,
         input: {
           stageId: target.stageId,
+          ...(target.progress.compositionConfirmed === true ? { compositionConfirmed: true } : {}),
+          ...(Array.isArray(target.progress.dubbingTakeIds) ? { dubbingTakeIds: target.progress.dubbingTakeIds } : {}),
           ...(backgroundSourceDownload
             ? { backgroundSourceDownload: true }
             : {}),

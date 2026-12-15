@@ -623,6 +623,9 @@ func (s *YouTubeSubtitleService) processYouTubeSubtitle(ctx context.Context, req
 	if err != nil {
 		return "", fmt.Errorf("failed to write target language SRT: %w", err)
 	}
+	if alignErr := WriteSubtitleAlignmentManifestFromBlocks(req.TaskBasePath, targetSrtFile, req.OriginLanguage, req.TargetLanguage, "", srtBlocks); alignErr != nil {
+		log.GetLogger().Warn("write dubbing_alignment.json failed", zap.Error(alignErr))
+	}
 	log.GetLogger().Info("生成目标语言SRT完成", zap.String("文件", targetSrtFile))
 
 	// 更新进度：目标语言SRT生成完成
@@ -3406,6 +3409,12 @@ func (s *YouTubeSubtitleService) ProcessBlockLevelVtt(ctx context.Context, req *
 	err = s.writeTargetLanguageSrtFile(srtBlocks, targetSrtFile)
 	if err != nil {
 		return "", fmt.Errorf("写入目标语言SRT失败: %w", err)
+	}
+	for i := range srtBlocks {
+		srtBlocks[i].TimingEstimated = true
+	}
+	if alignErr := WriteSubtitleAlignmentManifestFromBlocks(req.TaskBasePath, targetSrtFile, req.OriginLanguage, req.TargetLanguage, "interpolated", srtBlocks); alignErr != nil {
+		log.GetLogger().Warn("write dubbing_alignment.json failed", zap.Error(alignErr))
 	}
 	log.GetLogger().Info("生成目标语言SRT完成", zap.String("targetSrtFile", targetSrtFile))
 

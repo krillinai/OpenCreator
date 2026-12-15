@@ -146,8 +146,12 @@ func TestSubtitleOverflowFallbackExportsSingleLinesWithoutHidingOverflow(t *test
 	for _, cached := range []bool{false, true} {
 		dir := t.TempDir()
 		calls := 0
-		translator := &Translator{checkpointDir: dir, chatCompleter: translationCompleterFunc(func(string) (string, error) {
+		translateCalls := 0
+		translator := &Translator{checkpointDir: dir, chatCompleter: translationCompleterFunc(func(prompt string) (string, error) {
 			calls++
+			if input, err := decodePairedTestInput(prompt); err == nil && len(input.Sentences) > 0 && input.Sentences[0].TargetText == "" {
+				translateCalls++
+			}
 			data, err := encodePairedTestResponse([]pairedSentence{{ID: "1", FullTarget: attentionTarget, Source: []string{attentionSource}, Target: []string{attentionTarget}}})
 			return string(data), err
 		})}
@@ -165,31 +169,60 @@ func TestSubtitleOverflowFallbackExportsSingleLinesWithoutHidingOverflow(t *test
 			t.Fatal(err)
 		}
 		path, err := (&YouTubeSubtitleService{translator: translator}).ProcessBlockLevelVtt(context.Background(), &YoutubeSubtitleReq{VttFile: vtt, TaskBasePath: dir, OriginLanguage: "en", TargetLanguage: "zh_cn", TargetLanguageFirst: true})
-		wantCalls := 3
+		wantTranslateCalls := 1
 		if cached {
-			wantCalls = 0
+			wantTranslateCalls = 0
 		}
-		if err != nil || calls != wantCalls {
-			t.Fatalf("未在预算内导出: cached=%v calls=%d path=%s err=%v", cached, calls, path, err)
+		if err != nil || calls != 3 || translateCalls != wantTranslateCalls {
+			t.Fatalf("未在预算内导出: cached=%v calls=%d translate=%d path=%s err=%v", cached, calls, translateCalls, path, err)
 		}
 		for _, name := range []string{"origin_language_srt.srt", "target_language_srt.srt", "bilingual_srt.srt", "short_origin_mixed_srt.srt"} {
 			data, err := os.ReadFile(filepath.Join(dir, name))
 			if err != nil {
 				t.Fatal(err)
 			}
-			lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-			if len(lines) < 3 || lines[0] != "1" || lines[1] != "00:06:26,680 --> 00:06:35,670" {
-				t.Fatalf("回退改变了字幕时间: %s", data)
+			blocks := strings.Split(strings.TrimSpace(string(data)), "\n\n")
+			if len(blocks) == 0 {
+				t.Fatalf("导出为空: %s", name)
 			}
+			bilingual := name == "bilingual_srt.srt" || name == "short_origin_mixed_srt.srt"
 			wantLines := 3
-			if name == "bilingual_srt.srt" || name == "short_origin_mixed_srt.srt" {
+			if bilingual {
 				wantLines = 4
 			}
-			if len(lines) != wantLines {
-				t.Fatalf("回退字幕不得折行: %s: %q", name, data)
+			var sourceCombined, targetCombined strings.Builder
+			var prevEnd int64 = -1
+			for i, block := range blocks {
+				lines := strings.Split(block, "\n")
+				if len(lines) != wantLines {
+					t.Fatalf("回退字幕不得折行: %s: %q", name, block)
+				}
+				start, end, err := parseSRTTimeline(lines[1])
+				if err != nil || end <= start || (prevEnd >= 0 && start < prevEnd) {
+					t.Fatalf("回退改变了字幕时间: %s: %s", name, block)
+				}
+				if i == 0 && !strings.HasPrefix(lines[1], "00:06:26,680 --> ") {
+					t.Fatalf("回退改变了起始字幕时间: %s", data)
+				}
+				if i == len(blocks)-1 && !strings.HasSuffix(lines[1], " --> 00:06:35,670") {
+					t.Fatalf("回退改变了结束字幕时间: %s", data)
+				}
+				prevEnd = end
+				for _, textLine := range lines[2:] {
+					if !cached && subtitleTargetLength(textLine) > 65 {
+						t.Fatalf("非缓存超长回退单行超限: %s: %q", name, textLine)
+					}
+				}
+				if bilingual {
+					targetCombined.WriteString(compactSubtitleText(lines[2]))
+					sourceCombined.WriteString(compactSubtitleText(lines[3]))
+				} else if name == "origin_language_srt.srt" {
+					sourceCombined.WriteString(compactSubtitleText(lines[2]))
+				} else {
+					targetCombined.WriteString(compactSubtitleText(lines[2]))
+				}
 			}
-			text := compactSubtitleText(strings.Join(lines[2:], ""))
-			if name != "target_language_srt.srt" && !strings.Contains(text, compactSubtitleText(attentionSource)) || name != "origin_language_srt.srt" && !strings.Contains(text, attentionTarget) {
+			if name != "target_language_srt.srt" && !strings.Contains(sourceCombined.String(), compactSubtitleText(attentionSource)) || name != "origin_language_srt.srt" && !strings.Contains(targetCombined.String(), attentionTarget) {
 				t.Fatalf("最终文件遗漏原文或译文: %s: %s", name, data)
 			}
 		}

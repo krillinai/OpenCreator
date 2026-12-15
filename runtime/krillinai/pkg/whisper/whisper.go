@@ -15,23 +15,51 @@ import (
 
 func (c *Client) Transcription(audioFile, language, workDir string) (*types.TranscriptionData, error) {
 	language = types.WhisperLanguageCode(language)
-	granularity := openai.TranscriptionTimestampGranularityWord
+	if language == "auto" {
+		language = ""
+	}
+	granularities := []openai.TranscriptionTimestampGranularity{
+		openai.TranscriptionTimestampGranularityWord,
+	}
 	if c.official {
-		granularity = openai.TranscriptionTimestampGranularitySegment
+		granularities = []openai.TranscriptionTimestampGranularity{
+			openai.TranscriptionTimestampGranularityWord,
+			openai.TranscriptionTimestampGranularitySegment,
+		}
 	}
 	requestID := &responseRequestID{}
 	resp, err := c.client.CreateTranscription(
 		context.WithValue(context.Background(), responseRequestIDKey{}, requestID),
 		openai.AudioRequest{
-			Model:    c.model,
-			FilePath: audioFile,
-			Format:   openai.AudioResponseFormatVerboseJSON,
-			TimestampGranularities: []openai.TranscriptionTimestampGranularity{
-				granularity,
-			},
-			Language: language,
+			Model:                  c.model,
+			FilePath:               audioFile,
+			Format:                 openai.AudioResponseFormatVerboseJSON,
+			TimestampGranularities: granularities,
+			Language:               language,
 		},
 	)
+	if err != nil && c.official {
+		var apiError *openai.APIError
+		if errors.As(err, &apiError) && apiError.HTTPStatusCode == http.StatusBadRequest {
+			if code, ok := apiError.Code.(string); ok && code == "invalid_parameters" {
+				log.GetLogger().Warn("official transcription gateway rejected word timestamps; falling back to segment",
+					zap.String("model", c.model), zap.String("request_id", requestID.value))
+				requestID = &responseRequestID{}
+				resp, err = c.client.CreateTranscription(
+					context.WithValue(context.Background(), responseRequestIDKey{}, requestID),
+					openai.AudioRequest{
+						Model:    c.model,
+						FilePath: audioFile,
+						Format:   openai.AudioResponseFormatVerboseJSON,
+						TimestampGranularities: []openai.TranscriptionTimestampGranularity{
+							openai.TranscriptionTimestampGranularitySegment,
+						},
+						Language: language,
+					},
+				)
+			}
+		}
+	}
 	if err != nil {
 		var classified *TranscriptionError
 		if errors.As(err, &classified) {

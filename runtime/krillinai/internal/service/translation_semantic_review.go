@@ -133,6 +133,25 @@ func semanticReviewCriticalTokenMissing(source, target string, terms []translati
 			return true
 		}
 	}
+	lowerTarget := strings.ToLower(target)
+	for _, term := range terms {
+		trimmedTarget := strings.TrimSpace(term.Target)
+		if strings.TrimSpace(term.Source) == "" || trimmedTarget == "" {
+			continue
+		}
+		if !translationTermOccurs(source, term.Source) {
+			continue
+		}
+		if translationTermOccurs(target, trimmedTarget) ||
+			translationTermOccurs(target, trimmedTarget+"s") ||
+			translationTermOccurs(target, trimmedTarget+"es") {
+			continue
+		}
+		if len([]rune(trimmedTarget)) >= 4 && strings.Contains(lowerTarget, strings.ToLower(trimmedTarget)) {
+			continue
+		}
+		return true
+	}
 	return false
 }
 

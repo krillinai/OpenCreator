@@ -52,6 +52,7 @@ import {
 } from '../creator/krillin/runtime-verifier.js';
 import { createKrillinTtsService } from '../creator/krillin/tts-service.js';
 import { createDubbingSegments, type DubbingSegments } from '../creator/krillin/dubbing-segments.js';
+import { rewriteDubbingDialogue } from '../creator/krillin/dubbing-rewrite.js';
 import { registerCreatorDubbingRoutes } from './routes.creator-dubbing.js';
 import { randomUUID as dubbingRequestId } from 'node:crypto';
 import { createSubtitlePreviewService } from '../creator/krillin/subtitle-preview.js';
@@ -115,6 +116,7 @@ import {
 import { createCreatorArtifactImportService } from '../creator/artifact-import.js';
 import { createCreatorPreflight } from '../creator/preflight.js';
 import { validateMediaFile, type MediaProbe } from '../creator/validators/media.js';
+import { detectLocalSpeechLanguage } from '../creator/source-language.js';
 import {
   createCoverWorkflow,
   type CoverWorkflow
@@ -1189,6 +1191,9 @@ export async function buildServer(input: BuildServerInput) {
           jobsRoot: creatorJobsRoot,
           creator: creatorService,
           probeMedia: creatorSourceMediaProbe,
+          detectSpeechLanguage: async path => creatorFfmpegPath
+            ? detectLocalSpeechLanguage(path, creatorFfmpegPath, join(runtimeDir, 'krillinai', 'dependencies'))
+            : undefined,
           maxSizeBytes: input.creatorSourceMaxSizeBytes
         }));
   const creatorReferenceImageUploadService = input.creatorReferenceImageUploadService
@@ -1767,7 +1772,18 @@ export async function buildServer(input: BuildServerInput) {
     readConfig: () => creatorServicesConfigStore.read()
   });
   await registerImageGenerationRoutes(server, imageGenerationService);
-  registerCreatorDubbingRoutes(server, creatorService.getJob, dubbingSegments);
+  registerCreatorDubbingRoutes(server, creatorService.getJob, dubbingSegments, async (context, signal) => {
+    const { jobId } = context;
+    const owner = creatorService.getJob(jobId)?.stages.find(stage =>
+      stage.stageId === 'subtitle' && stage.status === 'succeeded');
+    const official = creatorRepository.getServiceBinding(jobId).source === 'gateway';
+    if (official && !owner) {
+      throw new CreatorExecutorError('creator_stage_input_missing', 'A completed translation run is required for AI dubbing');
+    }
+    return gatewayCreatorSource!.runForJob(jobId, owner?.id ?? dubbingRequestId(), async () =>
+      rewriteDubbingDialogue(await creatorServicesConfigStore.read(), context, signal,
+        { requestId: official ? dubbingRequestId() : undefined }));
+  });
   await registerCreatorRoutes(server, creatorService, creatorEvents, {
     sseHeartbeatMs: input.sseHeartbeatMs,
     jobsRoot: creatorJobsRoot,

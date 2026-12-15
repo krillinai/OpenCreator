@@ -74,6 +74,11 @@ func setWorkbenchWindows(cues []Cue, duration float64) error {
 }
 
 func (r *Runner) assembleWorkbench(plan []PlanItem, segmentsDir string, options WorkbenchOptions) error {
+	for _, item := range plan {
+		if item.IssueState == IssueStateOverrun {
+			return fmt.Errorf("workbench segment %d has unresolved overrun (needs_action_overrun)", item.Index)
+		}
+	}
 	request := WorkbenchTrackRequest{WorkbenchOptions: options}
 	groups := make([]workbenchGroup, 0, len(plan))
 	if err := assembleAudioWithBounds(plan, segmentsDir, filepath.Join(segmentsDir, "accepted.wav"), r.deps.FFmpeg, r.deps.SpeechBounds); err != nil {
@@ -86,7 +91,7 @@ func (r *Runner) assembleWorkbench(plan []PlanItem, segmentsDir string, options 
 			return err
 		}
 		groups = append(groups, workbenchGroup{Index: item.Index, Ready: true, PlayedSeconds: math.Min(seconds, item.NewEnd-item.NewStart)})
-		request.Segments = append(request.Segments, WorkbenchTrackSegment{Start: item.NewStart, End: item.OriginalEnd, File: file})
+		request.Segments = append(request.Segments, WorkbenchTrackSegment{Start: item.NewStart, End: item.NewEnd, File: file})
 	}
 	if err := AssembleWorkbenchTrack(request, r.deps.OutputAudio, r.deps.FFmpeg); err != nil {
 		return err
@@ -137,7 +142,7 @@ func AssembleWorkbenchTrack(request WorkbenchTrackRequest, output string, run Co
 			if err != nil {
 				return err
 			}
-			if err := fitAudioSegment(segment.File, segment.Fitted, filter, segment.End-segment.Start, run, util.GetSpeechBounds); err != nil {
+			if err := fitAudioSegment(segment.File, segment.Fitted, filter, run, util.GetSpeechBounds); err != nil {
 				return err
 			}
 			segment.File = segment.Fitted

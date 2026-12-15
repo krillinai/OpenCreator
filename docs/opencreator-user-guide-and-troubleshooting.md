@@ -12,6 +12,16 @@ pnpm web:dev
 
 打开 `http://127.0.0.1:19861/`。首次访问会按需启动 daemon；页面顶部显示“本地运行内核正常”后即可发送任务。
 
+日常开发和重启请固定使用：
+
+```bash
+pnpm web:restart
+```
+
+该流程始终使用 `~/.opencreator`，包括其中已有的 `data/app.sqlite`，只会停止并重新启动当前仓库占用的 `127.0.0.1:19861` Web 服务，不会删除、覆盖或重新初始化历史数据。`pnpm web:dev` 和 `pnpm dev:local` 使用同一套本地数据。
+
+需要验证测试网关时才使用 `pnpm dev:test`；它使用独立的 `~/.opencreator/development-test` 数据目录，因此看不到本地工作流中的历史记录。`pnpm dev:production` 使用 `~/.opencreator/development`，也与本地工作流隔离。
+
 ## 2. 核心工作流
 
 ### 会话和任务
@@ -93,7 +103,8 @@ Codex 自身会话和配置位于 `$CODEX_HOME`，需要单独按目录备份。
 
 - 等待顶部连接状态恢复后再检查。
 - 页面只加载当前可见会话的首批历史，其他会话在点击后按需加载。
-- 若某个会话不存在，检查 `$CODEX_HOME/sessions` 是否被移动，以及 `.runtime/app.sqlite` 是否来自正确备份。
+- 确认使用的是 `pnpm web:restart` 或 `pnpm web:dev`，不要在 `dev:test`、`dev:production` 和本地模式之间切换后期待看到同一套历史。
+- 本地模式的数据文件是 `~/.opencreator/data/app.sqlite`；如果某个会话不存在，再检查 `$CODEX_HOME/sessions` 是否被移动，以及该数据库是否来自正确备份。
 
 ### Run 长时间没有输出
 

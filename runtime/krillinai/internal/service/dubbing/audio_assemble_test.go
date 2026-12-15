@@ -167,7 +167,7 @@ func TestAssembleAudioWritesConcatListInFittedDir(t *testing.T) {
 	}
 }
 
-func TestAssembleAudioCapsEachFittedSegmentAtScheduledDuration(t *testing.T) {
+func TestAssembleAudioRejectsOutOfEnvelopeAndAvoidsTailTruncation(t *testing.T) {
 	dir := t.TempDir()
 	rawDir := filepath.Join(dir, "raw")
 	if err := os.MkdirAll(rawDir, 0755); err != nil {
@@ -176,8 +176,21 @@ func TestAssembleAudioCapsEachFittedSegmentAtScheduledDuration(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(rawDir, "1.wav"), []byte("raw"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	if err := AssembleAudio([]PlanItem{{Index: 1, NewStart: 0, NewEnd: 1, SpeedFactor: 1.5}}, dir, filepath.Join(dir, "out.wav"), func(args []string) error {
+		t.Fatal("ffmpeg must not run for out-of-envelope speed")
+		return nil
+	}); err == nil {
+		t.Fatal("AssembleAudio() error = nil for 1.5x speed, want bounded [0.90, 1.10] error")
+	}
+	if err := AssembleAudio([]PlanItem{{Index: 1, NewStart: 0, NewEnd: 1, SpeedFactor: 1.0, IssueState: IssueStateOverrun}}, dir, filepath.Join(dir, "out.wav"), func(args []string) error {
+		t.Fatal("ffmpeg must not run for needs_action_overrun")
+		return nil
+	}); err == nil {
+		t.Fatal("AssembleAudio() error = nil for overrun item, want blocking error")
+	}
+
 	var fittedArgs []string
-	err := AssembleAudio([]PlanItem{{Index: 1, NewStart: 0, NewEnd: 1, SpeedFactor: 1.5}}, dir, filepath.Join(dir, "out.wav"), func(args []string) error {
+	err := AssembleAudio([]PlanItem{{Index: 1, NewStart: 0, NewEnd: 1, SpeedFactor: 1.08}}, dir, filepath.Join(dir, "out.wav"), func(args []string) error {
 		if strings.HasSuffix(args[len(args)-1], filepath.Join("fitted", "1.wav")) {
 			fittedArgs = append([]string(nil), args...)
 		}
@@ -187,8 +200,11 @@ func TestAssembleAudioCapsEachFittedSegmentAtScheduledDuration(t *testing.T) {
 		t.Fatalf("AssembleAudio() error = %v", err)
 	}
 	joined := strings.Join(fittedArgs, " ")
-	if !strings.Contains(joined, "-t 1.000000") || !strings.Contains(joined, "atrim=duration=1.000000") {
-		t.Fatalf("fitted ffmpeg args = %q, want hard one-second cap", joined)
+	if !strings.Contains(joined, "atempo=1.080") {
+		t.Fatalf("fitted ffmpeg args = %q, want atempo=1.080", joined)
+	}
+	if strings.Contains(joined, "atrim=duration=") || strings.Contains(joined, " -t ") {
+		t.Fatalf("fitted ffmpeg args = %q, must NOT apply tail truncation", joined)
 	}
 }
 

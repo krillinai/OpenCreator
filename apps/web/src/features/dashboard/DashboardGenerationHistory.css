@@ -98,33 +98,53 @@
   color: var(--accent-strong);
 }
 
-.dashboard-generation-running-percent {
+.dashboard-generation-media-badges {
   position: absolute;
-  right: 10px;
-  bottom: 10px;
-  padding: 3px 7px;
-  border-radius: 999px;
+  inset: auto 8px 8px;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.dashboard-generation-job-status,
+.dashboard-generation-duration {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 3px 6px;
+  border-radius: 5px;
   background: #18181bcc;
   color: #fff;
   font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+}
+
+.dashboard-generation-duration {
+  flex: none;
+  margin-left: auto;
+  font-weight: 600;
+}
+
+.dashboard-generation-job-status {
+  gap: 5px;
+  min-width: 0;
+}
+
+.dashboard-generation-job-status > svg {
+  flex: none;
+}
+
+.dashboard-generation-running-percent {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .dashboard-generation-running-card .dashboard-generation-result-media > img {
   object-fit: cover;
-}
-
-.dashboard-generation-job-status {
-  position: absolute;
-  bottom: 8px;
-  left: 8px;
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: #18181bcc;
-  color: #fff;
-  pointer-events: none;
 }
 
 .dashboard-generation-running-card.is-failed .dashboard-generation-result-media {
@@ -219,13 +239,29 @@
 
 .dashboard-generation-result-copy {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
-  padding: 10px 40px 11px 11px;
+  padding: 10px 11px 11px;
 }
 
-.dashboard-generation-result-copy > span {
+.dashboard-generation-result-copy > time {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-generation-result-copy > time > svg {
+  flex: none;
+}
+
+.dashboard-generation-result-copy > time bdi {
+  display: inline-block;
 }
 
 .dashboard-generation-result-copy > strong {

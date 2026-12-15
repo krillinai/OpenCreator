@@ -24,7 +24,7 @@ function createVideoTranslationTemplateDefinition(version: 1 | 2): CreatorTempla
       sourceArtifactId: z.string().nullable().optional(),
       importedSourceSubtitleId: z.string().nullable().optional(),
       importedTargetSubtitleId: z.string().nullable().optional(),
-      sourceLanguage: z.string().default('zh_cn'),
+      sourceLanguage: z.string().default(version === 1 ? 'zh_cn' : 'auto'),
       targetLanguage: z.string().default('en'),
       preferPlatformCaptions: z.boolean().default(true),
       skipVideoDownload: z.boolean().default(false),

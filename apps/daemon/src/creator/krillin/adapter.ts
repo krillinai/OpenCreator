@@ -3,6 +3,7 @@ import { normalizeVideoSourceUrl, publicErrorCodeFromFailure, videoSourceIdentit
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type {
   CreatorArtifact,
+  CreatorDubbingSegment,
   CreatorJson,
   CreatorServicesConfig,
   PublicErrorFacts
@@ -61,19 +62,34 @@ export function createKrillinExecutor(input: {
       const llmOverride = preflight.config.llm.source === 'codex' ? input.getCodexLlmConfig?.() : undefined;
       stage = translationResumeStage(stage, options, preflight.config, llmOverride);
       await mkdir(stage.workdir, { recursive: true });
-      if (stage.stageRun.progress.segmentedDubbing === true) {
+      if (stage.stageRun.progress?.segmentedDubbing === true) {
         const version = stage.stageRun.progress.inputResultVersion;
         if (!input.dubbingSegments || typeof version !== 'number') {
           throw new CreatorExecutorError('unsupported_capability', 'Segmented dubbing is unavailable');
         }
-        const { artifact, path, scope } = dubbingSubtitle(stage.job, version);
-        const segments = await input.dubbingSegments.list(stage.job.id, path, scope);
+        const { artifact, path, scope, initial } = dubbingSubtitle(stage.job, version);
+        const segments = await input.dubbingSegments.list(stage.job.id, path, scope, initial);
+        const confirmed = stage.stageRun.progress.dubbingTakeIds;
+        if (stage.job.state.compositionReview === true && (!Array.isArray(confirmed)
+          || confirmed.length !== segments.length || segments.some((segment, index) => segment.adopted?.id !== confirmed[index]))) {
+          throw new CreatorExecutorError('dubbing_take_changed', 'The dubbed audio changed after composition was confirmed');
+        }
         const audio = join(stage.workdir, 'timeline-dubbing.wav');
         await input.dubbingSegments.assemble(stage.job.id, segments, audio, stage.signal);
+        const dubbedSubtitle = await materializeDubbedSubtitleInput(
+          stage.inputArtifacts,
+          artifact,
+          path,
+          segments,
+          join(stage.workdir, 'timeline-dubbing.srt')
+        );
         stage = {
           ...stage,
-          inputArtifacts: [...stage.inputArtifacts.filter(item => item.kind !== 'dubbed_audio' && item.kind !== 'dubbed_video'),
-            { ...artifact, id: stage.stageRun.id, kind: 'dubbed_audio', path: audio }]
+          inputArtifacts: [
+            ...stage.inputArtifacts.filter(item => item.kind !== 'dubbed_audio' && item.kind !== 'dubbed_video' && item.kind !== 'target_subtitle'),
+            dubbedSubtitle,
+            { ...artifact, id: stage.stageRun.id, kind: 'dubbed_audio', path: audio }
+          ]
         };
       }
       const jobsRoot = await realpath(input.jobsRoot);
@@ -193,12 +209,23 @@ export function createKrillinExecutor(input: {
         && stage.stageRun.stageId === 'subtitle'
         ? artifacts.filter(artifact => artifact.kind === 'target_subtitle')
         : artifacts;
+      const reviewedTts = options.reviewedDubbing === true;
       const outputs = await validateResultArtifacts({
         stage,
         jobsRoot,
-        artifacts: relevantArtifacts,
+        artifacts: reviewedTts ? relevantArtifacts.filter(artifact => artifact.kind === 'dubbed_audio') : relevantArtifacts,
         ffprobe
       });
+      if (reviewedTts) {
+        const subtitle = stage.inputArtifacts.find(artifact => artifact.kind === 'target_subtitle');
+        const audio = outputs.find(output => output.kind === 'dubbed_audio');
+        if (!input.dubbingSegments || !subtitle?.path || !audio) {
+          throw new CreatorExecutorError('dubbing_segments_incomplete', 'Could not prepare the editable dubbing track');
+        }
+        const targetLanguage = stringValue(stage.job.state.targetLanguage);
+        const segments = await input.dubbingSegments.seed(stage.job.id, stage.stageRun.id, subtitle.path, stage.workdir, stage.signal, { targetLanguage });
+        audio.metadata = { ...audio.metadata, dubbingSubtitleId: subtitle.id, dubbingSegments: segments };
+      }
       if (transcriptionMetadata) for (const output of outputs) output.metadata = { ...output.metadata, transcription: transcriptionMetadata };
       return {
         outputs: stage === stageInput ? outputs : outputs.map(output => ({
@@ -321,6 +348,8 @@ export function normalizeKrillinFailure(error: { code?: string; kind?: string; m
 
 export function buildKrillinStageOptions(input: CreatorExecutorInput): Record<string, unknown> {
   const state = input.job.state;
+  const reviewedDubbing = input.job.templateId === 'video-translation' && input.stageRun.stageId === 'tts'
+    && state.compositionReview === true;
   return compactObject({
     sourceType: state.sourceType,
     sourceUrl: state.sourceType !== 'subtitle' && typeof state.sourceUrl === 'string' ? normalizeVideoSourceUrl(state.sourceUrl) : undefined,
@@ -337,7 +366,8 @@ export function buildKrillinStageOptions(input: CreatorExecutorInput): Record<st
     sourceOnly: input.job.templateId === 'transcription'
       || input.job.templateId === 'stickman-video' && input.stageRun.stageId === 'source-transcript',
     prepareVideo: input.job.templateId !== 'video-translation',
-    audioOnly: input.job.templateId === 'video-translation' && state.sourceType === 'subtitle',
+    audioOnly: reviewedDubbing || input.job.templateId === 'video-translation' && state.sourceType === 'subtitle',
+    reviewedDubbing,
     bilingual: input.stageRun.stageId === 'subtitles' || state.bilingual === true,
     bilingualTop: state.subtitlePosition !== 'bottom',
     ttsProvider: typeof state.ttsProvider === 'string' ? state.ttsProvider : undefined,
@@ -345,7 +375,7 @@ export function buildKrillinStageOptions(input: CreatorExecutorInput): Record<st
     voiceCode: typeof state.voiceCode === 'string' ? state.voiceCode : undefined,
     verticalTitle: typeof state.verticalTitle === 'string' ? state.verticalTitle : undefined,
     verticalSubtitle: typeof state.verticalSubtitle === 'string' ? state.verticalSubtitle : undefined,
-    dubbed: input.stageRun.progress.segmentedDubbing === true || state.dubbing === true || state.dubbed === true,
+    dubbed: input.stageRun.progress?.segmentedDubbing === true || state.dubbing === true || state.dubbed === true,
     subtitleStyle: buildKrillinSubtitleStyle(state.subtitleStyle ?? (
       input.job.templateId === 'video-translation' ? compactObject({
         fontPreset: state.subtitleFont ?? 'sans',
@@ -691,7 +721,8 @@ export function resolveKrillinStageContract(
       stageType: stageId,
       allowedOutputKinds: expected,
       outputAliases: Object.fromEntries([...expected].map(kind => [kind, kind])),
-      requiredOutputKinds: requiredOutputKinds(stageId, input.job.templateId)
+      requiredOutputKinds: stageId === 'tts' && input.job.templateId === 'video-translation'
+        && input.job.state.compositionReview === true ? ['dubbed_audio'] : requiredOutputKinds(stageId, input.job.templateId)
     };
   }
   throw new CreatorExecutorError('creator_stage_not_supported', `Unsupported KrillinAI stage ${stageId}`);
@@ -759,4 +790,138 @@ function nonEmptyString(value: CreatorJson | undefined): string | undefined {
 
 function finiteNumber(value: CreatorJson | undefined): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+export async function materializeDubbedSubtitleInput(
+  inputArtifacts: CreatorArtifact[],
+  fallbackArtifact: CreatorArtifact,
+  subtitlePath: string,
+  segments: ReadonlyArray<CreatorDubbingSegment>,
+  outputPath: string
+): Promise<CreatorArtifact> {
+  const base = inputArtifacts.find(item => item.kind === 'target_subtitle') ?? fallbackArtifact;
+  const sourceSubtitleArtifact = inputArtifacts.find(item => item.kind === 'source_subtitle');
+  const previousCues = Array.isArray(base.metadata?.cues) ? base.metadata.cues : [];
+  const hasSnapshotShortCues = segments.length > 0 && segments.every(s => (s.adopted?.shortCues?.length ?? 0) > 0);
+  if (hasSnapshotShortCues) {
+    const previousSourceByCue = new Map<number, string>();
+    const rawSourceCues = Array.isArray(sourceSubtitleArtifact?.metadata?.cues) ? sourceSubtitleArtifact.metadata.cues : [];
+    for (const entry of rawSourceCues) {
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const rec = entry as Record<string, unknown>;
+        if (typeof rec.id === 'number' && typeof rec.text === 'string' && rec.text.trim()) {
+          previousSourceByCue.set(rec.id, rec.text);
+        }
+      }
+    }
+    for (const entry of previousCues) {
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const rec = entry as Record<string, unknown>;
+        if (typeof rec.id === 'number' && typeof rec.sourceText === 'string' && rec.sourceText.trim()) {
+          previousSourceByCue.set(rec.id, rec.sourceText);
+        }
+      }
+    }
+    const sorted = [...segments].sort((a, b) => (a.adopted?.actualStartMs ?? a.startMs) - (b.adopted?.actualStartMs ?? b.startMs));
+    const flattened: Array<{ index: number; startMs: number; endMs: number; text: string; sourceText?: string }> = [];
+    for (const segment of sorted) {
+      const segFallbackSource = segment.sourceText?.trim()
+        || (segment.cueIndexes ?? [segment.cueIndex]).map(id => previousSourceByCue.get(id)).filter(Boolean).join(' ')
+        || undefined;
+      for (const sc of segment.adopted!.shortCues!) {
+        const text = sc.text.trim();
+        if (!text) continue;
+        flattened.push({
+          index: flattened.length + 1,
+          startMs: sc.startMs,
+          endMs: sc.endMs,
+          text,
+          ...(sc.sourceText?.trim() || segFallbackSource ? { sourceText: sc.sourceText?.trim() || segFallbackSource } : {})
+        });
+      }
+    }
+    const content = flattened
+      .map(cue => `${cue.index}\n${formatSrtTimestamp(cue.startMs)} --> ${formatSrtTimestamp(cue.endMs)}\n${cue.text}\n`)
+      .join('\n');
+    await writeFile(outputPath, content, { mode: 0o600 });
+    const cues: CreatorJson[] = flattened.map(cue => ({
+      id: cue.index,
+      start: formatSrtTimestamp(cue.startMs),
+      end: formatSrtTimestamp(cue.endMs),
+      text: cue.text,
+      ...(cue.sourceText === undefined ? {} : { sourceText: cue.sourceText })
+    }));
+    const renderCues: CreatorJson[] = flattened.map(cue => ({
+      start: formatSrtTimestamp(cue.startMs),
+      end: formatSrtTimestamp(cue.endMs),
+      text: cue.text,
+      ...(cue.sourceText === undefined ? {} : { sourceText: cue.sourceText })
+    }));
+    const { renderCues: _ignoredRenderCues, ...restMetadata } = base.metadata ?? {};
+    return {
+      ...base,
+      kind: 'target_subtitle',
+      path: outputPath,
+      metadata: {
+        ...restMetadata,
+        cueCount: cues.length,
+        cues,
+        renderCues
+      }
+    };
+  }
+
+  const parsed = await validateSrtFile(subtitlePath, { allowOverlaps: true });
+  const sameCueText = (left: string, right: string) =>
+    left.replace(/\s+/g, ' ').trim() === right.replace(/\s+/g, ' ').trim();
+  const mapped = parsed.map(cue => {
+    const segment = segments.find(item => (
+      item.cueIndexes?.includes(cue.index)
+      ?? (item.startMs === cue.startMs && item.endMs === cue.endMs)
+    ));
+    const adoptedText = segment?.adopted?.text.trim();
+    if ((segment?.cueIndexes?.length ?? 1) > 1 && adoptedText && sameCueText(adoptedText, segment!.text)) {
+      return { ...cue };
+    }
+    return { ...cue, text: adoptedText ? adoptedText : cue.text };
+  });
+  const content = mapped
+    .map(cue => `${cue.index}\n${formatSrtTimestamp(cue.startMs)} --> ${formatSrtTimestamp(cue.endMs)}\n${cue.text}\n`)
+    .join('\n');
+  await writeFile(outputPath, content, { mode: 0o600 });
+
+  const cues: CreatorJson[] = mapped.map((cue, index) => {
+    const previous = previousCues[index];
+    const sourceText = previous && typeof previous === 'object' && !Array.isArray(previous)
+      && typeof (previous as Record<string, unknown>).sourceText === 'string'
+      ? (previous as Record<string, unknown>).sourceText as string
+      : undefined;
+    return {
+      id: cue.index,
+      start: formatSrtTimestamp(cue.startMs),
+      end: formatSrtTimestamp(cue.endMs),
+      text: cue.text,
+      ...(sourceText === undefined ? {} : { sourceText })
+    };
+  });
+  const previousRenderCues = Array.isArray(base.metadata?.renderCues) ? base.metadata.renderCues : undefined;
+  const renderCues = previousRenderCues && previousRenderCues.length === mapped.length
+    ? previousRenderCues.map((entry, index) => (
+      entry && typeof entry === 'object' && !Array.isArray(entry)
+        ? { ...(entry as Record<string, CreatorJson>), text: mapped[index]!.text }
+        : entry
+    ))
+    : undefined;
+  const { renderCues: _ignoredRenderCues, ...restMetadata } = base.metadata ?? {};
+  return {
+    ...base,
+    kind: 'target_subtitle',
+    path: outputPath,
+    metadata: {
+      ...restMetadata,
+      cueCount: cues.length,
+      cues,
+      ...(renderCues === undefined ? {} : { renderCues })
+    }
+  };
 }

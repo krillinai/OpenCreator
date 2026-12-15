@@ -296,6 +296,8 @@ function queueNextStage(
       workflow: true,
       workflowParentStageRunId: completed.id,
       ...(completed.progress.segmentedDubbing === true ? { segmentedDubbing: true } : {}),
+      ...(completed.progress.compositionConfirmed === true ? { compositionConfirmed: true } : {}),
+      ...(Array.isArray(completed.progress.dubbingTakeIds) ? { dubbingTakeIds: completed.progress.dubbingTakeIds } : {}),
       ...(resultVersion === undefined
         ? {}
         : {
@@ -311,9 +313,9 @@ function nextWorkflowStage(job: CreatorJob, completedStageId: string): string | 
   if (job.state.sourceType === 'subtitle') return undefined;
   if (completedStageId === 'subtitle') {
     if (job.state.dubbing === true) return 'tts';
-    return firstRenderStage(job);
+    return job.state.compositionReview === true ? undefined : firstRenderStage(job);
   }
-  if (completedStageId === 'tts') return firstRenderStage(job);
+  if (completedStageId === 'tts') return job.state.compositionReview === true ? undefined : firstRenderStage(job);
   if (completedStageId === 'render-horizontal' && job.state.videoFormat === 'all') {
     return 'render-vertical';
   }
