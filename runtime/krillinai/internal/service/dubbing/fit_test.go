@@ -1,6 +1,7 @@
 package dubbing
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -166,25 +167,34 @@ func TestFitSegmentsKeepsOriginalSubtitleWindowAndNaturalSpeed(t *testing.T) {
 		OriginalStart:  12.5,
 		OriginalEnd:    15,
 		SpokenText:     "短句",
-		ActualDuration: 1.2,
+		ActualDuration: 2.35,
 	}}
 
 	fitted, report, err := FitSegments(plan)
 	if err != nil {
 		t.Fatalf("FitSegments() error = %v", err)
 	}
-	if fitted[0].NewStart != 12.5 || fitted[0].NewEnd != 13.7 {
+	if fitted[0].NewStart != 12.538 || fitted[0].NewEnd != 14.888 {
 		t.Fatalf("audio window = %.3f --> %.3f", fitted[0].NewStart, fitted[0].NewEnd)
 	}
-	if fitted[0].SourceSpeechDuration != 2.5 || fitted[0].TargetSpeechDuration != 1.2 || fitted[0].DurationRatio != 0.48 {
+	if fitted[0].SourceSpeechDuration != 2.5 || fitted[0].TargetSpeechDuration != 2.35 || math.Abs(fitted[0].DurationRatio-0.94) > 1e-6 {
 		t.Fatalf("duration diagnostics = source %.3f target %.3f ratio %.3f", fitted[0].SourceSpeechDuration, fitted[0].TargetSpeechDuration, fitted[0].DurationRatio)
 	}
-	if fitted[0].SpeedFactor != 1 || report.MaxSpeedFactor != 1 {
-		t.Fatalf("speed = %.3f report=%.3f, want natural speed", fitted[0].SpeedFactor, report.MaxSpeedFactor)
+	if fitted[0].SpeedFactor != 1 || report.MaxSpeedFactor != 1 || fitted[0].IssueState != IssueStateOK {
+		t.Fatalf("speed = %.3f report=%.3f issue=%s, want natural speed", fitted[0].SpeedFactor, report.MaxSpeedFactor, fitted[0].IssueState)
 	}
 	cue := BuildDubCues(fitted)[0]
 	if cue.Start != 12.5 || cue.End != 15 || cue.Text != "短句" {
 		t.Fatalf("subtitle cue = %+v, want original window and final text", cue)
+	}
+
+	underrunPlan := []PlanItem{{Index: 8, OriginalStart: 12.5, OriginalEnd: 15, SpokenText: "更短", ActualDuration: 1.2}}
+	underrunFitted, underrunReport, err := FitSegments(underrunPlan)
+	if err != nil {
+		t.Fatalf("FitSegments(underrun) error = %v", err)
+	}
+	if underrunFitted[0].SpeedFactor != 0.908 || underrunFitted[0].IssueState != IssueStateUnderrun || underrunReport.UnderrunCount != 1 {
+		t.Fatalf("underrun = %+v report = %+v, want bounded 0.908 underrun", underrunFitted[0], underrunReport)
 	}
 }
 
@@ -213,33 +223,34 @@ func TestFitSegmentsRequiresRewriteThenAcceptsConfiguredOverrun(t *testing.T) {
 	}
 }
 
-func TestFitSegmentsUsesForcedAtempoFallbackAboveConfiguredTolerance(t *testing.T) {
-	plan := []PlanItem{{Index: 4, OriginalStart: 0, OriginalEnd: 5, ActualDuration: 5.51, RewriteAttempts: 3}}
+func TestFitSegmentsBlocksOverrunAboveHardCeiling(t *testing.T) {
+	plan := []PlanItem{{Index: 4, OriginalStart: 0, OriginalEnd: 5, ActualDuration: 5.51, RewriteAttempts: 2}}
 	fitted, report, err := FitSegmentsWithConfig(plan, DefaultConfig())
 	if err != nil {
-		t.Fatalf("FitSegmentsWithConfig() error = %v, want forced timing fallback", err)
+		t.Fatalf("FitSegmentsWithConfig() error = %v", err)
 	}
-	if fitted[0].SpeedFactor < 1.1019 || fitted[0].SpeedFactor > 1.1021 {
-		t.Fatalf("speed = %.3f, want 1.102", fitted[0].SpeedFactor)
+	if fitted[0].SpeedFactor != 1.0 || fitted[0].IssueState != IssueStateOverrun {
+		t.Fatalf("fitted = %+v, want 1.0x un-truncated needs_action_overrun", fitted[0])
 	}
-	if fitted[0].NewEnd != 5 {
-		t.Fatalf("new end = %.3f, want 5.000", fitted[0].NewEnd)
+	if report.OverrunCount != 1 || len(report.FailedIndexes) != 1 || report.FailedIndexes[0] != 4 {
+		t.Fatalf("report = %+v, want overrun blocked for index 4", report)
 	}
-	if len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], "atempo_required=true") {
+	if len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], "target_tts_exceeds_hard_speed_max") {
 		t.Fatalf("timing warnings = %+v", report.Warnings)
 	}
 }
 
-func TestFitSegmentsUsesForcedAtempoFallbackForMeasuredOverflow(t *testing.T) {
+func TestFitSegmentsBlocksMeasuredOverflowWithoutOverSpeed(t *testing.T) {
 	plan := []PlanItem{{Index: 9, OriginalStart: 0, OriginalEnd: 1, ActualDuration: 1.5, RewriteAttempts: 2}}
 	fitted, report, err := FitSegments(plan)
 	if err != nil {
-		t.Fatalf("FitSegments() error = %v, want forced timing fallback", err)
+		t.Fatalf("FitSegments() error = %v", err)
 	}
-	if fitted[0].SpeedFactor != 1.5 || fitted[0].NewEnd != 1 {
-		t.Fatalf("fitted segment = %+v, want 1.5x speed ending at 1s", fitted[0])
+	if fitted[0].SpeedFactor != 1.0 || fitted[0].IssueState != IssueStateOverrun || fitted[0].NewEnd != 1 {
+		t.Fatalf("fitted segment = %+v, want 1.0x blocked overrun", fitted[0])
 	}
-	if len(report.FailedIndexes) != 0 || len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], "target_tts_longer_than_source_speech_window") {
+	if report.OverrunCount != 1 || len(report.FailedIndexes) != 1 || report.FailedIndexes[0] != 9 ||
+		len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], "target_tts_exceeds_hard_speed_max") {
 		t.Fatalf("timing diagnostics = %+v", report)
 	}
 }

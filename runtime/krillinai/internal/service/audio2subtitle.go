@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -39,6 +40,7 @@ func filterStandaloneQuotes(text string) string {
 type TranslatedItem struct {
 	OriginText     string
 	TranslatedText string
+	SentenceKey    string
 }
 
 // 泛型数据结构，用于携带ID的数据
@@ -110,6 +112,14 @@ func (s Service) audioToOriginSubtitle(ctx context.Context, stepParam *types.Sub
 		return err
 	}
 	cues := make([]originSubtitleCue, 0)
+	var transcript sourceTranscript
+	retainTranscript := shouldRetainSourceTranscript(config.Conf.Transcribe.Provider, stepParam.OriginLanguage, stepParam.TargetLanguage)
+	transcriptEnd := timePoints[len(timePoints)-1]
+	if retainTranscript && stepParam.InputVideoPath != "" {
+		if duration, err := util.GetAudioDuration(stepParam.InputVideoPath); err == nil && duration > 0 {
+			transcriptEnd = math.Min(transcriptEnd, duration)
+		}
+	}
 	segmentCount := len(timePoints) - 1
 	report := func(index, percent int) {
 		fraction := float64(index) + clampFraction(float64(percent)/100)
@@ -170,10 +180,22 @@ func (s Service) audioToOriginSubtitle(ctx context.Context, stepParam *types.Sub
 			stepParam.MaxWordOneLine,
 			stepParam.OriginLanguage,
 		)...)
+		if retainTranscript && transcription != nil {
+			transcript.append(transcription, timePoints[segmentIndex], math.Min(timePoints[segmentIndex+1], transcriptEnd))
+		}
 		report(segmentIndex+1, 0)
 	}
 	if len(cues) == 0 {
 		return errors.New("transcription produced no subtitle cues")
+	}
+	if len(transcript.Words) > 0 {
+		data, err := json.Marshal(transcript)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(stepParam.TaskBasePath, sourceTranscriptFile), data, 0600); err != nil {
+			return err
+		}
 	}
 	return writeOriginSubtitleFile(
 		filepath.Join(stepParam.TaskBasePath, types.SubtitleTaskOriginLanguageSrtFileName),
@@ -215,14 +237,25 @@ func originCuesFromTranscription(
 
 	cues := make([]originSubtitleCue, 0, (len(words)+maxWords-1)/maxWords)
 	// Prefer contiguous original text, preserving Thai phrase spaces and punctuation.
-	positions := transcriptionWordTextPositions(transcription.Text, words)
+	positions := validTranscriptionWordPositions(transcription.Text, words)
 	boundaries := map[int]bool{0: true}
 	iter := graphemes.FromString(transcription.Text)
 	for iter.Next() {
 		boundaries[iter.End()] = true
 	}
+	useFineCJKBreaks := false
+	if !types.LanguageUsesWordSpaces(language) && positions != nil && len(words) > 2 {
+		totalWordRunes := 0
+		for _, word := range words {
+			totalWordRunes += utf8.RuneCountInString(strings.TrimSpace(word.Text))
+		}
+		useFineCJKBreaks = totalWordRunes <= len(words)*4
+	}
 	for start := 0; start < len(words); {
 		end := min(start+maxWords, len(words))
+		if useFineCJKBreaks {
+			end = nextFineCJKOriginCueEnd(transcription.Text, words, positions, start, maxWords)
+		}
 		if positions != nil {
 			for end < len(words) && !boundaries[positions[end]] {
 				end++
@@ -253,6 +286,252 @@ func originCuesFromTranscription(
 		start = end
 	}
 	return cues
+}
+
+func shouldRetainSourceTranscript(provider string, origin, target types.StandardLanguageCode) bool {
+	return origin != "" && target != "" && (provider == "whispercpp" || provider == "openai")
+}
+
+func nextFineCJKOriginCueEnd(text string, words []types.Word, positions []int, start, maxWords int) int {
+	const (
+		minRunesForBreak = 4
+		pauseThreshold   = 0.25
+		internalPauseGap = 0.08
+	)
+	softMaxRunes := max(maxWords*2, 24)
+	bestPauseEnd := 0
+	bestPauseGap := 0.0
+
+	for i := start + 1; i <= len(words); i++ {
+		cueText := strings.TrimSpace(text[positions[start]:positions[i]])
+		cueRunes := utf8.RuneCountInString(cueText)
+		lastRune, _ := utf8.DecodeLastRuneInString(cueText)
+		if cueRunes >= 2 && strings.ContainsRune("。！？!?；;", lastRune) {
+			return i
+		}
+		if cueRunes >= minRunesForBreak && strings.ContainsRune("，,、：:", lastRune) {
+			return i
+		}
+		if i < len(words) {
+			gap := words[i].Start - words[i-1].End
+			if cueRunes >= minRunesForBreak && gap >= pauseThreshold {
+				return i
+			}
+			if cueRunes >= minRunesForBreak && gap >= internalPauseGap {
+				if bestPauseEnd == 0 || cueRunes >= softMaxRunes/2 && gap >= bestPauseGap {
+					bestPauseEnd = i
+					bestPauseGap = gap
+				}
+			}
+		}
+		if cueRunes >= softMaxRunes {
+			if bestPauseEnd > start {
+				return bestPauseEnd
+			}
+			return i
+		}
+	}
+	return len(words)
+}
+
+func alignedVttWordsFromTranscription(transcription *types.TranscriptionData, start, end float64) []VttWord {
+	if transcription == nil {
+		return nil
+	}
+	words := make([]types.Word, 0, len(transcription.Words))
+	for _, word := range transcription.Words {
+		if strings.TrimSpace(word.Text) != "" {
+			words = append(words, word)
+		}
+	}
+	if len(words) == 0 {
+		return nil
+	}
+	positions := validTranscriptionWordPositions(transcription.Text, words)
+	if positions == nil {
+		if aligned, ok := alignTranscriptionWords(transcription.Text, words); ok {
+			words = aligned
+			positions = validTranscriptionWordPositions(transcription.Text, words)
+		}
+	}
+	if positions == nil {
+		if lcsWords, ok := alignWordsByRuneLCS(transcription.Text, words, start, end); ok {
+			return lcsWords
+		}
+	}
+	vttWords := make([]VttWord, 0, len(words))
+	for i, word := range words {
+		text := word.Text
+		if positions != nil && i+1 < len(positions) {
+			text = transcription.Text[positions[i]:positions[i+1]]
+		}
+		wordStart := start + math.Max(0, word.Start)
+		wordEnd := start + math.Max(0, word.End)
+		if end > start {
+			wordStart = math.Min(end, wordStart)
+			wordEnd = math.Min(end, wordEnd)
+		}
+		if wordEnd < wordStart {
+			wordEnd = wordStart
+		}
+		vttWords = append(vttWords, VttWord{
+			Text:  text,
+			Start: formatSourceTokenTime(wordStart),
+			End:   formatSourceTokenTime(wordEnd),
+		})
+	}
+	return vttWords
+}
+
+func validTranscriptionWordPositions(text string, words []types.Word) []int {
+	positions := transcriptionWordTextPositions(text, words)
+	if positions == nil {
+		return nil
+	}
+	for i, word := range words {
+		spanRunes := utf8.RuneCountInString(text[positions[i]:positions[i+1]])
+		wordRunes := utf8.RuneCountInString(strings.TrimSpace(word.Text))
+		if spanRunes-wordRunes > 24 {
+			return nil
+		}
+	}
+	return positions
+}
+
+// Reconcile minor ASR character omissions/substitutions against the full transcript
+// using monotonic rune LCS so downstream timing retains real word anchors.
+func alignWordsByRuneLCS(text string, words []types.Word, startOffset, endCap float64) ([]VttWord, bool) {
+	type textRuneEntry struct {
+		raw   rune
+		lower rune
+	}
+	type wordRuneEntry struct {
+		lower rune
+		start float64
+		end   float64
+	}
+	type runeTiming struct {
+		has   bool
+		start float64
+		end   float64
+	}
+
+	var textRunes []textRuneEntry
+	for _, r := range text {
+		if !unicode.IsSpace(r) {
+			textRunes = append(textRunes, textRuneEntry{raw: r, lower: unicode.ToLower(r)})
+		}
+	}
+	var wordRunes []wordRuneEntry
+	for _, word := range words {
+		var nonSpace []rune
+		for _, r := range word.Text {
+			if !unicode.IsSpace(r) {
+				nonSpace = append(nonSpace, unicode.ToLower(r))
+			}
+		}
+		k := len(nonSpace)
+		if k == 0 {
+			continue
+		}
+		wStart := math.Max(0, word.Start)
+		wEnd := math.Max(wStart, word.End)
+		for idx, r := range nonSpace {
+			wordRunes = append(wordRunes, wordRuneEntry{
+				lower: r,
+				start: wStart + (wEnd-wStart)*float64(idx)/float64(k),
+				end:   wStart + (wEnd-wStart)*float64(idx+1)/float64(k),
+			})
+		}
+	}
+	m, n := len(textRunes), len(wordRunes)
+	if m == 0 || n == 0 || m*n > 4_000_000 {
+		return nil, false
+	}
+	cols := n + 1
+	dp := make([]int, (m+1)*cols)
+	for i := m - 1; i >= 0; i-- {
+		row := i * cols
+		nextRow := (i + 1) * cols
+		ti := textRunes[i].lower
+		for j := n - 1; j >= 0; j-- {
+			if ti == wordRunes[j].lower {
+				dp[row+j] = dp[nextRow+j+1] + 1
+			} else if dp[nextRow+j] >= dp[row+j+1] {
+				dp[row+j] = dp[nextRow+j]
+			} else {
+				dp[row+j] = dp[row+j+1]
+			}
+		}
+	}
+	lcsLen := dp[0]
+	if lcsLen == 0 || lcsLen*10 < min(m, n)*7 {
+		return nil, false
+	}
+
+	assigned := make([]runeTiming, m)
+	anchors := make([]int, 0, lcsLen)
+	for i, j := 0, 0; i < m && j < n; {
+		if textRunes[i].lower == wordRunes[j].lower {
+			assigned[i] = runeTiming{has: true, start: wordRunes[j].start, end: wordRunes[j].end}
+			anchors = append(anchors, i)
+			i++
+			j++
+		} else if dp[(i+1)*cols+j] >= dp[i*cols+j+1] {
+			i++
+		} else {
+			j++
+		}
+	}
+	if len(anchors) == 0 {
+		return nil, false
+	}
+
+	firstAnchor := anchors[0]
+	for i := 0; i < firstAnchor; i++ {
+		assigned[i] = runeTiming{has: true, start: assigned[firstAnchor].start, end: assigned[firstAnchor].start}
+	}
+	for k := 0; k+1 < len(anchors); k++ {
+		a, b := anchors[k], anchors[k+1]
+		gapCount := b - a - 1
+		if gapCount <= 0 {
+			continue
+		}
+		prevEnd := assigned[a].end
+		nextStart := assigned[b].start
+		for g := 0; g < gapCount; g++ {
+			if nextStart > prevEnd {
+				gs := prevEnd + (nextStart-prevEnd)*float64(g)/float64(gapCount)
+				ge := prevEnd + (nextStart-prevEnd)*float64(g+1)/float64(gapCount)
+				assigned[a+1+g] = runeTiming{has: true, start: gs, end: ge}
+			} else {
+				assigned[a+1+g] = runeTiming{has: true, start: prevEnd, end: prevEnd}
+			}
+		}
+	}
+	lastAnchor := anchors[len(anchors)-1]
+	for i := lastAnchor + 1; i < m; i++ {
+		assigned[i] = runeTiming{has: true, start: assigned[lastAnchor].end, end: assigned[lastAnchor].end}
+	}
+
+	vttWords := make([]VttWord, 0, m)
+	for i := 0; i < m; i++ {
+		ws := startOffset + math.Max(0, assigned[i].start)
+		we := startOffset + math.Max(0, assigned[i].end)
+		if endCap > startOffset {
+			ws = math.Min(endCap, ws)
+			we = math.Min(endCap, we)
+		}
+		if we < ws {
+			we = ws
+		}
+		vttWords = append(vttWords, VttWord{
+			Text:  string(textRunes[i].raw),
+			Start: formatSourceTokenTime(ws),
+			End:   formatSourceTokenTime(we),
+		})
+	}
+	return vttWords, true
 }
 
 func transcriptionWordTextPositions(text string, words []types.Word) []int {
@@ -489,10 +768,64 @@ func (s Service) splitTextAndTranslateRecoverable(
 	reportProgress func(completed, total int) error,
 	onProgress ...func(completed, total int),
 ) ([]*TranslatedItem, error) {
-	sentences := splitTranslationSentences(inputText)
+	return s.runPairedTranslationRecoverable(basePath, enableModalFilter, id, task, reportProgress, func(translator *Translator, onBatch func([]pairedSentence, int, int) error) ([]pairedSentence, error) {
+		comparison := translator.groupSourceSentences(ctx, inputText, nil, true, originLang, nil)
+		sentences := sourceSentenceTexts(comparison.After)
+		if len(sentences) == 0 {
+			sentences = splitTranslationSentences(inputText)
+		}
+		if basePath != "" {
+			if writeErr := writeSourceSentenceComparison(basePath, comparison); writeErr != nil {
+				log.GetLogger().Warn("write source-sentences.json failed", zap.Error(writeErr))
+			}
+		}
+		return translator.translatePairedSentences(ctx, sentences, originLang, targetLang, subtitleTargetLimit(), translationBatchSize, onBatch, onProgress...)
+	})
+}
+
+func (s Service) splitTranscriptionAndTranslateRecoverable(
+	ctx context.Context, basePath string, transcription *types.TranscriptionData,
+	segmentStart, segmentEnd float64,
+	originLang, targetLang types.StandardLanguageCode,
+	enableModalFilter bool, id int, task *types.SubtitleTask,
+	reportProgress func(completed, total int) error,
+	onProgress ...func(completed, total int),
+) ([]*TranslatedItem, error) {
+	if transcription == nil {
+		return nil, nil
+	}
+	vttWords := alignedVttWordsFromTranscription(transcription, segmentStart, segmentEnd)
+	if len(vttWords) == 0 {
+		return s.splitTextAndTranslateRecoverable(ctx, basePath, transcription.Text, originLang, targetLang, enableModalFilter, id, task, reportProgress, onProgress...)
+	}
+	spans, err := whisperSentenceTimingSpans(vttWords, transcription.Text)
+	if err != nil || len(spans) == 0 {
+		return s.splitTextAndTranslateRecoverable(ctx, basePath, transcription.Text, originLang, targetLang, enableModalFilter, id, task, reportProgress, onProgress...)
+	}
+	unreliable := unreliableTranscriptionPauseOffsets(transcription)
+	return s.runPairedTranslationRecoverable(basePath, enableModalFilter, id, task, reportProgress, func(translator *Translator, onBatch func([]pairedSentence, int, int) error) ([]pairedSentence, error) {
+		comparison := translator.groupSourceSentences(ctx, transcription.Text, spans, false, originLang, unreliable)
+		sentences := sourceSentenceTexts(comparison.After)
+		if len(sentences) == 0 {
+			sentences = splitTranslationSentences(transcription.Text)
+		}
+		if basePath != "" {
+			if writeErr := writeSourceSentenceComparison(basePath, comparison); writeErr != nil {
+				log.GetLogger().Warn("write source-sentences.json failed", zap.Error(writeErr))
+			}
+		}
+		return translator.translatePairedSentencesWithTimings(ctx, sentences, spans, false, originLang, targetLang, subtitleTargetLimit(), translationBatchSize, onBatch, onProgress...)
+	})
+}
+
+func (s Service) runPairedTranslationRecoverable(
+	basePath string, enableModalFilter bool, id int, task *types.SubtitleTask,
+	reportProgress func(completed, total int) error,
+	translate func(*Translator, func([]pairedSentence, int, int) error) ([]pairedSentence, error),
+) ([]*TranslatedItem, error) {
 	translator := (&Translator{chatCompleter: s.ChatCompleter, filterNonSemanticFillers: enableModalFilter, terminologyEnabled: s.TerminologyEnabled, naturalizeEnabled: false}).withTranslationRecovery(basePath, task)
 	var results []*TranslatedItem
-	paired, err := translator.translatePairedSentences(ctx, sentences, originLang, targetLang, subtitleTargetLimit(), translationBatchSize, func(batch []pairedSentence, completed, total int) error {
+	paired, err := translate(translator, func(batch []pairedSentence, completed, total int) error {
 		results = append(results, flattenPairedSentences(batch)...)
 		if basePath != "" {
 			path := filepath.Join(basePath, fmt.Sprintf(types.SubtitleTaskTranslationDataPersistenceFileNamePattern, id))
@@ -504,7 +837,7 @@ func (s Service) splitTextAndTranslateRecoverable(
 			return reportProgress(completed, total)
 		}
 		return nil
-	}, onProgress...)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -746,7 +1079,7 @@ func (s Service) processAudioSegments(ctx context.Context, stepParam *types.Subt
 	)
 
 	// 启动翻译协程
-	s.startTranslateWorker(ctx, eg, stepParam, pendingTranslationQueue, translationProgressQueue, translatedQueue)
+	s.startTranslateWorkerWithSegments(ctx, eg, stepParam, timePoints, audioSegments, pendingTranslationQueue, translationProgressQueue, translatedQueue)
 
 	// 处理结果协程
 	s.startResultHandler(ctx, eg, stepParam, segmentNum, timePoints, audioSegments,
@@ -893,6 +1226,13 @@ func loadTranscriptionCheckpoint(taskBasePath string, id int) (*types.Transcript
 func (s Service) startTranslateWorker(ctx context.Context, eg *errgroup.Group, stepParam *types.SubtitleTaskStepParam,
 	pendingTranslationQueue chan DataWithId[string], translationProgressQueue chan DataWithId[TranslationProgress],
 	translatedQueue chan DataWithId[[]*TranslatedItem]) {
+	s.startTranslateWorkerWithSegments(ctx, eg, stepParam, nil, nil, pendingTranslationQueue, translationProgressQueue, translatedQueue)
+}
+
+func (s Service) startTranslateWorkerWithSegments(ctx context.Context, eg *errgroup.Group, stepParam *types.SubtitleTaskStepParam,
+	timePoints []float64, audioSegments []AudioSegment,
+	pendingTranslationQueue chan DataWithId[string], translationProgressQueue chan DataWithId[TranslationProgress],
+	translatedQueue chan DataWithId[[]*TranslatedItem]) {
 
 	eg.Go(func() error {
 		for {
@@ -918,7 +1258,19 @@ func (s Service) startTranslateWorker(ctx context.Context, eg *errgroup.Group, s
 					case <-ctx.Done():
 					}
 				}
-				translatedResults, err = s.splitTextAndTranslateRecoverable(ctx, stepParam.TaskBasePath, translateItem.Data, stepParam.OriginLanguage, stepParam.TargetLanguage, stepParam.EnableModalFilter, translateItem.Id, stepParam.TaskPtr, nil, reportProgress)
+				var transcription *types.TranscriptionData
+				if translateItem.Id >= 0 && translateItem.Id < len(audioSegments) {
+					transcription = audioSegments[translateItem.Id].TranscriptionData
+				}
+				if transcription != nil && len(transcription.Words) > 0 {
+					var segStart, segEnd float64
+					if translateItem.Id >= 0 && translateItem.Id+1 < len(timePoints) {
+						segStart, segEnd = timePoints[translateItem.Id], timePoints[translateItem.Id+1]
+					}
+					translatedResults, err = s.splitTranscriptionAndTranslateRecoverable(ctx, stepParam.TaskBasePath, transcription, segStart, segEnd, stepParam.OriginLanguage, stepParam.TargetLanguage, stepParam.EnableModalFilter, translateItem.Id, stepParam.TaskPtr, nil, reportProgress)
+				} else {
+					translatedResults, err = s.splitTextAndTranslateRecoverable(ctx, stepParam.TaskBasePath, translateItem.Data, stepParam.OriginLanguage, stepParam.TargetLanguage, stepParam.EnableModalFilter, translateItem.Id, stepParam.TaskPtr, nil, reportProgress)
+				}
 				if err != nil {
 					return fmt.Errorf("audioToSubtitle audioToSrt splitTextAndTranslate err: %w", err)
 				}
@@ -1066,6 +1418,7 @@ func (s Service) startResultHandler(ctx context.Context, eg *errgroup.Group, ste
 						Timestamp:              "",
 						OriginLanguageSentence: translatedItem.OriginText,
 						TargetLanguageSentence: translatedItem.TranslatedText,
+						SentenceKey:            translatedItem.SentenceKey,
 					})
 				}
 
@@ -1280,6 +1633,9 @@ func splitSrt(stepParam *types.SubtitleTaskStepParam) error {
 		filepath.Join(stepParam.TaskBasePath, types.SubtitleTaskShortOriginSrtFileName),
 		filepath.Join(stepParam.TaskBasePath, types.SubtitleTaskShortOriginMixedSrtFileName)); err != nil {
 		return err
+	}
+	if err := mergeChunkAlignmentsToManifest(stepParam.TaskBasePath, targetLanguageSrtFilePath, string(stepParam.OriginLanguage), string(stepParam.TargetLanguage)); err != nil {
+		log.GetLogger().Warn("write dubbing_alignment.json failed", zap.Error(err))
 	}
 	// 添加原语言单语字幕
 	subtitleInfo := types.SubtitleFileInfo{
@@ -1613,6 +1969,13 @@ func generateSrtWithTimestamps(srtBlocks []*util.SrtBlock, tsOffset float64, wor
 	}
 	for i := range blocks {
 		srtBlocks[i].Timestamp = blocks[i].Timestamp
+		srtBlocks[i].TimingEstimated = blocks[i].TimingEstimated
+		if blocks[i].SentenceKey != "" {
+			srtBlocks[i].SentenceKey = blocks[i].SentenceKey
+		}
+	}
+	if err := writeChunkAlignmentSidecar(stepParam.TaskBasePath, segmentIdx, blocks); err != nil {
+		return fmt.Errorf("write chunk alignment sidecar: %w", err)
 	}
 	// 普通和短字幕共享位置映射，允许边界落在转录器的一个词内部。
 	maxWords := stepParam.MaxWordOneLine

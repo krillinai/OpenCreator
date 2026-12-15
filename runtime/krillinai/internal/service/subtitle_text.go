@@ -128,18 +128,28 @@ func splitSubtitleTextAtBoundaries(text string, fits func(string) bool, canSplit
 // Only flag clear dangling subjects when moving them can still satisfy the limit.
 func subtitleBoundarySplitsSubject(left, right string, limit int) bool {
 	left, right = strings.TrimSpace(left), strings.TrimSpace(right)
+	if !hasSubtitleContent(right) {
+		return false
+	}
+	firstRight, _ := utf8.DecodeRuneInString(right)
+	rightStartsPunct := strings.ContainsRune("，,。！？!?；;：:、…—-）)]】》」", firstRight)
+
 	fields := strings.Fields(left)
 	if len(fields) > 1 {
-		subject := fields[len(fields)-1]
-		switch strings.ToLower(subject) {
+		lastField := fields[len(fields)-1]
+		switch strings.ToLower(lastField) {
 		case "i", "you", "he", "she", "it", "we", "they":
 			following := strings.Fields(strings.ToLower(right))
 			if len(following) > 0 {
 				predicate := strings.ReplaceAll(following[0], "’", "'")
 				switch predicate {
 				case "am", "is", "are", "was", "were", "isn't", "aren't", "wasn't", "weren't", "has", "have", "had", "hasn't", "haven't", "hadn't", "do", "does", "did", "don't", "doesn't", "didn't", "can", "could", "cannot", "can't", "couldn't", "will", "would", "won't", "wouldn't", "should", "shouldn't", "may", "might", "must", "mustn't":
-					return subtitleTargetLength(subject+" "+right) <= limit
+					return subtitleTargetLength(lastField+" "+right) <= limit
 				}
+			}
+		case "the", "a", "an", "our", "their", "its", "your", "my", "corresponding", "related", "specific":
+			if !rightStartsPunct && (unicode.IsLetter(firstRight) || unicode.IsDigit(firstRight)) {
+				return subtitleTargetLength(lastField+" "+right) <= limit
 			}
 		}
 	}
@@ -148,9 +158,30 @@ func subtitleBoundarySplitsSubject(left, right string, limit int) bool {
 		if !found || !hasSubtitleContent(prefix) {
 			continue
 		}
-		last, _ := utf8.DecodeLastRuneInString(strings.TrimSpace(prefix))
-		if strings.ContainsRune("，,；;：:", last) && subtitleTargetLength(subject+right) <= limit {
+		lastRaw, _ := utf8.DecodeLastRuneInString(prefix)
+		if (unicode.IsSpace(lastRaw) || strings.ContainsRune("，,；;：:", lastRaw)) && subtitleTargetLength(subject+right) <= limit {
 			return true
+		}
+	}
+	if !rightStartsPunct {
+		for _, modifier := range []string{"相应的", "相关的", "对应的", "我们的", "你们的", "他们的", "它的", "我的", "你的", "这个", "那个", "这种", "那种", "以及", "或者", "因为", "所以", "如果", "但是"} {
+			prefix, found := strings.CutSuffix(left, modifier)
+			if !found || !hasSubtitleContent(prefix) {
+				continue
+			}
+			if subtitleTargetLength(modifier+right) <= limit {
+				return true
+			}
+		}
+		for _, particle := range []string{"的", "地", "得"} {
+			prefix, found := strings.CutSuffix(left, particle)
+			if !found {
+				continue
+			}
+			trimmedPrefix := strings.TrimSpace(prefix)
+			if utf8.RuneCountInString(trimmedPrefix) >= 2 && subtitleTargetLength(particle+right) <= limit {
+				return true
+			}
 		}
 	}
 	return false

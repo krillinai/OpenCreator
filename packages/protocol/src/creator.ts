@@ -217,6 +217,54 @@ export type CreatorArtifact = {
   createdAt: string;
 };
 
+export type CreatorDubbingSynthesis = {
+  text: string;
+  provider?: 'openai' | 'aliyun' | 'minimax' | 'volcengine' | 'edge-tts';
+  model?: string;
+  voiceId?: string;
+};
+
+export type CreatorDubbingShortCue = {
+  startMs: number;
+  endMs: number;
+  text: string;
+  sourceText?: string;
+  timingMode?: 'word_aligned' | 'estimated_proportional';
+};
+export type CreatorDubbingIssueState = 'ok' | 'needs_action_overrun' | 'needs_action_underrun';
+export type CreatorDubbingTake = {
+  id: string;
+  text: string;
+  durationMs: number;
+  naturalDurationMs?: number;
+  speedFactor?: number;
+  actualStartMs?: number;
+  actualEndMs?: number;
+  issueState?: CreatorDubbingIssueState;
+  shortCues?: CreatorDubbingShortCue[];
+};
+export type CreatorDubbingSegment = {
+  id: string;
+  cueIndex: number;
+  cueIndexes?: number[];
+  unitId?: string;
+  sentenceId?: number;
+  subSegmentIndex?: number;
+  startMs: number;
+  endMs: number;
+  text: string;
+  sourceText?: string;
+  originalTranslatedText?: string;
+  protectedPauseBefore?: boolean;
+  protectedPauseAfter?: boolean;
+  timingConfidence?: 'word_aligned' | 'interpolated' | 'imported_target_only';
+  translationDurationMs?: number;
+  translationDurationEstimated?: boolean;
+  adopted?: CreatorDubbingTake;
+  candidate?: CreatorDubbingTake;
+  canUndoRewrite?: boolean;
+};
+
 export type CreatorResultSnapshot = {
   version: number;
   createdAt: string;

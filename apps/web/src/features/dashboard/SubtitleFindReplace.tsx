@@ -7,6 +7,8 @@ import { findSubtitleMatches, replaceSubtitleMatches, type SubtitleMatch, type S
 
 export default function SubtitleFindReplace(props: {
   cues: SubtitleCue[]; readOnly: boolean;
+  textLabel?: string;
+  canReplace?(match: SubtitleMatch): boolean;
   onChange(cues: SubtitleCue[]): void;
   onLocate(match: SubtitleMatch | undefined): void;
   onClose(): void;
@@ -23,14 +25,16 @@ export default function SubtitleFindReplace(props: {
   const matches = useMemo(() => findSubtitleMatches(props.cues, query, scope, matchCase), [props.cues, query, scope, matchCase]);
   const currentIndex = Math.min(index, Math.max(0, matches.length - 1));
   const match = matches[currentIndex];
+  const replaceable = props.canReplace ? matches.filter(props.canReplace) : matches;
+  const canReplaceCurrent = Boolean(match && (props.canReplace?.(match) ?? true));
   const text = match ? props.cues[match.cueIndex]![match.field]! : '';
   useEffect(() => { inputRef.current?.focus(); }, []);
   useEffect(() => { locateRef.current(match); }, [match?.cueId, match?.field, match?.start, match?.end]);
   const navigate = (delta: number) => { if (matches.length) setIndex((currentIndex + delta + matches.length) % matches.length); };
 
   function replace(all: boolean) {
-    if (!match || props.readOnly) return;
-    const cues = replaceSubtitleMatches(props.cues, all ? matches : [match], replacement);
+    if (!match || props.readOnly || (all ? !replaceable.length : !canReplaceCurrent)) return;
+    const cues = replaceSubtitleMatches(props.cues, all ? replaceable : [match], replacement);
     const remaining = findSubtitleMatches(cues, query, scope, matchCase);
     const next = remaining.findIndex(item => item.cueIndex > match.cueIndex || (item.cueIndex === match.cueIndex
       && (item.field !== match.field ? item.field === 'text' : item.start >= match.start + replacement.length)));
@@ -38,7 +42,7 @@ export default function SubtitleFindReplace(props: {
     props.onChange(cues);
   }
 
-  return <section className="subtitle-editor-find" role="search" aria-label={l('查找与替换', 'Find and replace')}
+  return <section className="subtitle-editor-find" role="search" aria-label={l('查找与替换', 'Find and replace', 'Sök och ersätt')}
     onKeyDown={event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); props.onClose(); }
       if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement) {
@@ -48,9 +52,9 @@ export default function SubtitleFindReplace(props: {
       }
     }}>
     <header>
-      <strong>{l('查找与替换', 'Find and replace')}</strong>
+      <strong>{l('查找与替换', 'Find and replace', 'Sök och ersätt')}</strong>
       <AppSelect aria-label={l('搜索范围', 'Search scope')} value={scope} onChange={event => { setScope(event.target.value as SubtitleSearchScope); setIndex(0); }}>
-        <option value="text">{l('译文', 'Translation')}</option>
+        <option value="text">{props.textLabel ?? l('译文', 'Translation')}</option>
         {props.cues.some(cue => cue.sourceText !== undefined) ? <>
           <option value="sourceText">{l('原文', 'Original text')}</option>
           <option value="all">{l('全部', 'All')}</option>
@@ -69,8 +73,8 @@ export default function SubtitleFindReplace(props: {
     <div className="subtitle-editor-find-row" data-replacement="true">
       <input aria-label={l('替换为', 'Replace with')} placeholder={l('替换为', 'Replace with')} value={replacement} dir="auto"
         disabled={props.readOnly} onChange={event => setReplacement(event.target.value)} />
-      <button type="button" disabled={props.readOnly || !matches.length} onClick={() => replace(false)}>{l('替换', 'Replace')}</button>
-      <button type="button" disabled={props.readOnly || !matches.length} onClick={() => replace(true)}>{l('全部替换', 'Replace all')}</button>
+      <button type="button" disabled={props.readOnly || !canReplaceCurrent} onClick={() => replace(false)}>{l('替换', 'Replace')}</button>
+      <button type="button" disabled={props.readOnly || !replaceable.length} onClick={() => replace(true)}>{l('全部替换', 'Replace all')}</button>
     </div>
     <div className="subtitle-editor-find-status" role="status">
       <span>{matches.length ? `${currentIndex + 1} / ${matches.length}` : query ? l('无匹配结果', 'No matches') : '0 / 0'}</span>

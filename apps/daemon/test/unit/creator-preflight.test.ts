@@ -43,6 +43,16 @@ describe('creator preflight', () => {
     expect(result.blocked.some(item => item.id === 'transcription-timestamps')).toBe(selected === 'text-only');
     expect(result.warning).toContainEqual(expect.objectContaining({ id: 'transcription-language-unknown', executionMode: 'remote' }));
   });
+  it('does not ask users to confirm support for auto as a specific spoken language', async () => {
+    root = await mkdtemp(join(tmpdir(), 'creator-auto-preflight-'));
+    const config = createDefaultCreatorServicesConfig();
+    config.transcription.provider = 'whisperkit';
+    const result = await createCreatorPreflight({
+      configStore: { read: async () => config }, readCapabilities: () => createKrillinCreatorServicesCapabilities('darwin', 'arm64'),
+      resourceRoot: root, jobsRoot: join(root, 'jobs'), executorIds: ['krillinai'], validateRuntimeAssets: false
+    }).check(fakeJob('video-translation', { sourceType: 'file', sourceLanguage: 'auto' }), createVideoTranslationTemplate().stages.find(stage => stage.id === 'subtitle')!);
+    expect([...result.warning, ...result.blocked].map(item => item.id)).not.toContain('transcription-language-unknown');
+  });
   it.each(['file', 'platform', 'srt', 'import'])('scopes language restrictions to required transcription: %s', async route => {
     root = await mkdtemp(join(tmpdir(), 'creator-language-preflight-'));
     const config = createDefaultCreatorServicesConfig();

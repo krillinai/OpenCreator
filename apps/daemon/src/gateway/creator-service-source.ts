@@ -18,6 +18,7 @@ import { createDirectTransport, directRequestId } from './direct-transport.js';
 import { createOfficialFetch } from './official-fetch.js';
 import { chatAnywhereImage } from './chatanywhere-media.js';
 import { resolveGatewaySpeech } from './speech-response.js';
+import { resolveVideoTranscription } from './video-transcription-recovery.js';
 import type { GatewayAccountState } from '@opencreator/protocol';
 import { publicFactsFromFailure } from '../creator/public-error-facts.js';
 import { extractDiagnosticEvidence, type FailureDiagnostic } from '../telemetry/diagnostic.js';
@@ -62,11 +63,13 @@ export function createGatewayCreatorSource(input: {
   ledger?: CreatorProviderRequestLedger;
   directRequestsRoot?: string;
   telemetry?: Pick<CreatorTelemetrySink, 'gatewayCall' | 'traceEnabled'>;
+  videoTranscriptionRetryDelays?: readonly number[];
 }) {
   const capabilities = new Map<string, { token: string; accountId: string; bindingVersion: string; supplierBase: string; logicalId?: string; stageRunId?: string; jobId?: string }>();
   const context = new AsyncLocalStorage<{ snapshot: CreatorServiceBinding; logicalId: string; stageRunId: string; jobId: string; allowManualSource: boolean }>();
   const translationPreflight = new AsyncLocalStorage<{ jobId: string; binding: OfficialServiceBinding }>();
   const inFlight = new Map<AbortController, { stageRunId?: string; done: Promise<void> }>();
+  const resolvingTranscriptions = new Map<string, Promise<{ response: Response; receipt: CreatorProviderRequest }>>();
   const remoteTasks = new Set<string>();
   const prefix = `${KRILLIN_LLM_ROUTE_PREFIX}/gateway/v1`;
   const direct = input.directRequestsRoot ? createDirectTransport(input.directRequestsRoot,
@@ -195,6 +198,11 @@ export function createGatewayCreatorSource(input: {
       try {
         let credentials = use?.credentials ?? await input.account.modelCredentials();
         if (credentials.accountId !== request.gateway.accountId) throw new GatewayError('task_source_mismatch', 409);
+        const videoTranscription = request.provider === 'opencreator-gateway-audio/transcriptions'
+          && credentials.transport === 'gateway' && input.readJobTemplateId?.(request.jobId) === 'video-translation'
+          && input.readStageRun?.(request.stageRunId)?.stageId === 'subtitle';
+        const transcriptionRecovery = videoTranscription ? input.ledger.transcriptionRecovery(request.id, credentials.baseUrl) : undefined;
+        if (videoTranscription && !transcriptionRecovery) throw new GatewayError('task_source_mismatch', 409);
         const requestId = request.remoteTaskId ?? (isDirectTransport(credentials.transport)
           ? directRequestId(credentials.accountId, request.requestKey)
           : credentials.transport === 'gateway'
@@ -224,10 +232,21 @@ export function createGatewayCreatorSource(input: {
             }
           }
           if (response.status === 401) throw new GatewayError('auth_required', 401);
-          if (response.status === 404) return { status: 'not_found' };
+          if (response.status === 404) {
+            if (videoTranscription) {
+              const failure = await response.json().catch(() => null) as { error?: { code?: string } } | null;
+              if (failure?.error?.code !== 'request_not_found') throw new GatewayError('gateway_unavailable');
+              if (transcriptionRecovery?.read().accepted) return { status: 'waiting_remote', remoteTaskId: requestId };
+            }
+            return { status: 'not_found' };
+          }
           if (!response.ok) throw new GatewayError('gateway_unavailable');
           const result = await response.json() as { requestId?: string; state?: string; billingState?: string };
           if (result.requestId !== requestId) throw new GatewayError('invalid_gateway_response');
+          if (videoTranscription && ['reserved', 'submitting', 'waiting_upstream', 'outcome_unknown', 'succeeded', 'failed', 'canceled'].includes(result.state ?? '')) {
+            transcriptionRecovery?.markAccepted();
+            if (result.state === 'reserved') return { status: 'waiting_remote', remoteTaskId: requestId };
+          }
           if (result.state === 'succeeded') return { status: 'succeeded', remoteTaskId: requestId };
           if (request.provider === 'opencreator-gateway-audio/transcriptions'
             && result.state === 'failed' && result.billingState !== 'released') return { status: 'waiting_remote', remoteTaskId: requestId };
@@ -406,6 +425,9 @@ export function createGatewayCreatorSource(input: {
               ? `creator:${createHash('sha256').update(JSON.stringify([original.logicalId, resource, digest])).digest('hex')}`
               : randomUUID();
             const gatewayTranscription = credentials.transport === 'gateway' && resource === 'audio/transcriptions' && request.method === 'POST';
+            const videoTranscription = gatewayTranscription && original.jobId && original.stageRunId
+              && input.readJobTemplateId?.(original.jobId) === 'video-translation'
+              && input.readStageRun?.(original.stageRunId)?.stageId === 'subtitle';
             let priorTranscription = false;
             if (input.ledger && original.logicalId && original.jobId && digest && /^(chat\/completions|responses|images\/(generations|edits)|audio\/(speech|transcriptions))$/.test(resource)) {
               const provider = `opencreator-gateway-${resource}`;
@@ -475,6 +497,10 @@ export function createGatewayCreatorSource(input: {
                 const requestSignal = options?.probeSignal ?? signal;
                 const requestOnce = () => {
                   const send = (requestHeaders: Record<string, string>) => (input.fetcher ?? fetch)(`${credentials.baseUrl}/${target}`, { method, headers: requestHeaders, body: payload, redirect: 'error', signal: requestSignal });
+                if (videoTranscription && original.jobId && input.readJobBinding) {
+                  assertSnapshot(input.readJobBinding(original.jobId), true);
+                  if (capabilities.get(original.token) !== original) throw new GatewayError('auth_required', 401);
+                }
                   const telemetry = input.telemetry;
                   let trace: Parameters<CreatorTelemetrySink['gatewayCall']>[0] | undefined;
                   try {
@@ -522,6 +548,66 @@ export function createGatewayCreatorSource(input: {
                 }
                 return result;
               };
+              let resolvedTranscription: Response | undefined;
+              if (videoTranscription && receipt && input.ledger) {
+                const ledger = input.ledger;
+                const parentId = input.readStageRun?.(original.stageRunId!)?.progress.resumedFromStageRunId;
+                const parent = typeof parentId === 'string' ? input.readStageRun?.(parentId) : undefined;
+                const manualRetryOf = parent?.status === 'failed' && parent.errorCode === 'audio_transcription_submission_unconfirmed'
+                  ? parent.id : undefined;
+                const resolveReceipt = (entry: CreatorProviderRequest, previous: boolean) => {
+                  const id = `ocreq_${createHash('sha256').update(`${credentials.accountId}:${entry.requestKey}`).digest('hex').slice(0, 48)}`;
+                  if (entry.jobId !== original.jobId || entry.gateway?.accountId !== credentials.accountId
+                    || entry.gateway.bindingVersion !== original.bindingVersion || (entry.remoteTaskId && entry.remoteTaskId !== id)) {
+                    throw new GatewayError('task_source_mismatch', 409);
+                  }
+                  const state = ledger.transcriptionRecovery(entry.id, credentials.baseUrl);
+                  if (!state) throw new GatewayError('task_source_mismatch', 409);
+                  return resolveVideoTranscription({
+                    id, previous, state, signal, manualRetryOf, retryDelays: input.videoTranscriptionRetryDelays,
+                    mayReplay: !['succeeded', 'canceled'].includes(entry.status)
+                      && (entry.status !== 'failed' || entry.stageRunId !== original.stageRunId),
+                    request: (target, lookupSignal) => gatewayRequest(target, 'GET', undefined, { probeSignal: lookupSignal }),
+                    submit: () => gatewayRequest(resource, request.method, body),
+                    onReplay: () => request.log.info({ gatewayRequestId: id, stageRunId: original.stageRunId, replays: state.read().replays }, 'Replaying missing transcription request'),
+                    onReconciliation: (initial, resolution, code) => console.warn(JSON.stringify({
+                      event: 'gateway_transcription_reconciliation', gatewayRequestId: id,
+                      initialStatus: initial.status, resolution, publicCode: code
+                    }))
+                  });
+                };
+                const first = receipt;
+                const key = first.id;
+                const shared = resolvingTranscriptions.get(key);
+                if (shared) {
+                  const result = await shared;
+                  receipt = result.receipt;
+                  resolvedTranscription = result.response.clone();
+                } else {
+                  const work = (async () => {
+                    const result = await resolveReceipt(first, priorTranscription);
+                    if (!result.mayStartNewAttempt || first.stageRunId === original.stageRunId) return { response: result.response, receipt: first };
+                    const requestKey = `creator:${createHash('sha256').update(JSON.stringify([original.stageRunId, resource, digest])).digest('hex')}`;
+                    headers['Idempotency-Key'] = requestKey;
+                    receipt = ledger.findLatest(first.provider, requestKey) ?? ledger.registerBeforeSubmit({
+                      jobId: original.jobId!, stageRunId: original.stageRunId!,
+                      scopeKey: input.readStageRun?.(original.stageRunId!)?.scopeKey, provider: first.provider, requestKey,
+                      request: { operation: resource, fingerprint: digest! },
+                      gateway: { accountId: original.accountId, bindingVersion: original.bindingVersion, logicalId: requestKey }
+                    });
+                    const previous = receipt.status !== 'registered';
+                    if (!previous) receipt = ledger.markSubmitting(receipt.id);
+                    return { response: (await resolveReceipt(receipt, previous)).response, receipt };
+                  })();
+                  resolvingTranscriptions.set(key, work);
+                  try {
+                    const result = await work;
+                    receipt = result.receipt;
+                    resolvedTranscription = result.response.clone();
+                  } finally { resolvingTranscriptions.delete(key); }
+                }
+              }
+              const videoRecoveryHandled = resolvedTranscription !== undefined;
               const pendingTranscription = (id: string) => Response.json({ error: { code: 'request_outcome_unknown', message: 'Transcription request is pending verification' } },
                 { status: 409, headers: { 'X-Request-ID': id } });
               const transcriptionStatus = async (id: string, probe?: Response): Promise<'pending' | 'released' | Response> => {
@@ -563,8 +649,7 @@ export function createGatewayCreatorSource(input: {
                 const status = await transcriptionStatus(id, probe);
                 return status instanceof Response ? status : pendingTranscription(id);
               };
-              let resolvedTranscription: Response | undefined;
-              if (priorTranscription && receipt && receipt.status !== 'registered') {
+              if (!videoRecoveryHandled && priorTranscription && receipt && receipt.status !== 'registered') {
                 const id = receipt.remoteTaskId ?? `ocreq_${createHash('sha256').update(`${credentials.accountId}:${receipt.requestKey}`).digest('hex').slice(0, 48)}`;
                 const prior = receipt.status === 'failed' && !receipt.remoteTaskId ? 'released' : await transcriptionStatus(id);
                 if (prior instanceof Response) resolvedTranscription = prior;
@@ -597,7 +682,7 @@ export function createGatewayCreatorSource(input: {
                   gatewayTranscription && receipt && !priorTranscription ? { recoverTransportError: recoverInitialTranscription(receipt.requestKey) } : undefined);
                 if (credentials.transport === 'gateway' && resource === 'audio/speech' && request.method === 'POST' && response.status === 202) response = await speechResponse(response);
               }
-              if (gatewayTranscription && (response.status === 202 || response.status === 503)) {
+              if (gatewayTranscription && !videoRecoveryHandled && (response.status === 202 || response.status === 503)) {
                 const id = response.headers.get('x-request-id');
                 const error = response.status === 503 ? (await response.clone().json().catch(() => null)) as { error?: { code?: string } } | null : null;
                 if (id && /^ocreq_[0-9a-f]{48}$/.test(id) && (response.status === 202 || error?.error?.code === 'request_outcome_unknown')) {

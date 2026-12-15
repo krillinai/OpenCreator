@@ -69,8 +69,8 @@ func TestTranslationPreservesInLimitPairsDespiteSubjectBoundaryAdvice(t *testing
 		return string(data), err
 	})}
 	result, err := translator.translatePairedSentences(context.Background(), []string{source}, "en", "zh_cn", 50, 1, nil)
-	if err != nil || calls != 1 || len(result) != 1 || len(result[0].Source) != 3 || result[0].Source[1] != "And it" || result[0].Source[2] != "is useful." || !subtitleSegmentsPreserveText(target, result[0].Target) {
-		t.Fatalf("软边界建议改动了已符合长度的字幕: calls=%d result=%+v err=%v", calls, result, err)
+	if err != nil || calls != 1 || len(result) != 1 || len(result[0].Source) != 2 || result[0].Source[0] != "This is a long beginning that remains separate," || result[0].Source[1] != "And it is useful." || result[0].Target[1] != "另外，它很有用。" || !subtitleSegmentsPreserveText(target, result[0].Target) {
+		t.Fatalf("局部主谓边界合并未在无额外请求内保留全文: calls=%d result=%+v err=%v", calls, result, err)
 	}
 }
 
@@ -169,8 +169,22 @@ func TestTranslationRejectsSmallOverflowWithBoundedRecovery(t *testing.T) {
 			if length > 50 {
 				wantCalls = 3
 			}
-			if err != nil || calls != wantCalls || len(result) != 1 || result[0].FullTarget != target || result[0].Target[0] != target {
+			if err != nil || calls != wantCalls || len(result) != 1 || result[0].FullTarget != target {
 				t.Fatalf("calls=%d result=%+v error=%v", calls, result, err)
+			}
+			if length <= 50 {
+				if len(result[0].Target) != 1 || result[0].Target[0] != target {
+					t.Fatalf("calls=%d result=%+v error=%v", calls, result, err)
+				}
+			} else {
+				if !result[0].LayoutFallback || !subtitleSegmentsPreserveText(target, result[0].Target) || !subtitleSegmentsPreserveText("Hello.", result[0].Source) {
+					t.Fatalf("机械拆分后内容不完整: calls=%d result=%+v", calls, result)
+				}
+				for _, seg := range append(append([]string(nil), result[0].Source...), result[0].Target...) {
+					if subtitleTargetLength(seg) > 50 {
+						t.Fatalf("机械拆分后仍超上限: seg=%q result=%+v", seg, result)
+					}
+				}
 			}
 		})
 	}

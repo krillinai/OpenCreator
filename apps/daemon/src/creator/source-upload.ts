@@ -29,6 +29,7 @@ export function createCreatorSourceUploadService(input: {
   jobsRoot: string;
   creator: CreatorService;
   probeMedia(path: string): Promise<MediaProbe>;
+  detectSpeechLanguage?(path: string): Promise<string | undefined>;
   maxSizeBytes?: number;
 }) {
   const jobsRoot = resolve(input.jobsRoot);
@@ -112,6 +113,11 @@ export function createCreatorSourceUploadService(input: {
           );
         }
         const sha256 = hash.digest('hex');
+        if (current.templateId === 'video-translation' && current.state.sourceLanguage === 'auto'
+          && media.hasAudio && !media.audioLanguage && input.detectSpeechLanguage) {
+          const audioLanguage = await input.detectSpeechLanguage(temporaryPath).catch(() => undefined);
+          if (audioLanguage) media = { ...media, audioLanguage };
+        }
         await rename(temporaryPath, finalPath);
         try {
           const response = input.creator.registerSourceVideo(request.jobId, {

@@ -10,7 +10,7 @@ it.each([false, true])('starts a task-selected text model with no global text de
   const root = await mkdtemp(join(tmpdir(), 'creator-task-config-'));
   const models = [
     { catalogSchema: 2, id: 'oc_1111111111111111', name: 'grok-4.7', modality: 'text', capabilities: ['chat', 'responses'], status: 'temporarily_unavailable', statusReason: 'price_review' },
-    { catalogSchema: 2, id: 'oc_b093cbfcc00519d1', name: 'deepseek-v4-pro', modality: 'text', capabilities: ['chat', 'responses'], status: 'ready' }
+    { catalogSchema: 2, id: 'oc_b093cbfcc00519d1', name: 'deepseek-v4-pro', modality: 'text', capabilities: ['chat'], status: 'ready' }
   ];
   const defaults = { text: models[0]!.id };
   const requests: string[] = [];

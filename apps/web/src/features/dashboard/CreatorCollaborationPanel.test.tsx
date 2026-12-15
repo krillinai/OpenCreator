@@ -106,11 +106,11 @@ describe('shared video progress timing', () => {
   });
 
   it.each([
-    ['subtitle', 'processing_audio', '字幕翻译', '音频分段 4/4；语音识别 3/4 段；字幕翻译 1/4 段；第 2 段已翻译 5/12 句'],
-    ['subtitle', 'translating_audio', '字幕翻译', '音频分段 1/1；语音识别 1/1 段；字幕翻译 0/1 段'],
-    ['tts', 'generating_voice', '配音生成', '已生成配音 1/4 段'],
-    ['render-horizontal', 'rendering_video', '横屏成片', '正在编码并合成字幕视频；已处理 12 秒 / 60 秒']
-  ])('shows video details and elapsed time for %s without advancing progress while waiting', (stageId, phase, label, message) => {
+    ['subtitle', 'processing_audio', '字幕翻译', '音频分段 4/4；语音识别 3/4 段；字幕翻译 1/4 段；第 2 段已翻译 5/12 句', '音频分段 4/4；语音识别 3/4 段；字幕翻译 1/4 段；第 2 段已翻译 5/12 句'],
+    ['subtitle', 'translating_audio', '字幕翻译', '音频分段 1/1；语音识别 1/1 段；字幕翻译 0/1 段', '音频分段 1/1；语音识别 1/1 段；字幕翻译 0/1 段'],
+    ['tts', 'generating_voice', '配音生成', '已生成配音 1/4 段', '正在把字幕转成语音，接下来会让配音和字幕对齐。'],
+    ['render-horizontal', 'rendering_video', '横屏成片', '正在编码并合成字幕视频；已处理 12 秒 / 60 秒', '正在编码并合成字幕视频；已处理 12 秒 / 60 秒']
+  ])('shows video details and elapsed time for %s without advancing progress while waiting', (stageId, phase, label, message, expectedMessage) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-09-07T08:00:08.000Z'));
     try {
@@ -123,8 +123,8 @@ describe('shared video progress timing', () => {
         </CreatorSessionProvider>
       </LanguageProvider>);
       const messageElement = phase === 'translating_audio'
-        ? screen.getByText(message, { exact: false })
-        : screen.getByText(message);
+        ? screen.getByText(expectedMessage, { exact: false })
+        : screen.getByText(expectedMessage);
       expect(messageElement).toBeVisible();
       act(() => { vi.advanceTimersByTime(30_000); });
       expect(screen.getByText('已运行 0:35')).toBeVisible();
@@ -339,6 +339,36 @@ describe('CreatorCollaborationPanel', () => {
       .toBe(`#/workbench?tool=video-translation&jobId=${job.id}&returnTo=projects`);
     expect(screen.getByRole('button', { name: '重试字幕翻译' })).toBeEnabled();
     window.location.hash = previousHash;
+  });
+
+  it('links YouTube bot-check sign-in failures to Platform connections', () => {
+    const job = videoGenerationJob();
+    job.templateId = 'video-translation';
+    job.status = 'failed';
+    job.state = { sourceType: 'url', sourceUrl: 'https://www.youtube.com/watch?v=9tDkkKDQWlg',
+      targetLanguage: 'zh_cn', currentStage: 'subtitle' };
+    const failedSubtitle = { ...job.stages[0]!, id: 'subtitle_bot_check', stageId: 'subtitle', status: 'failed' as const,
+      errorCode: 'platform_caption_access_failed',
+      errorMessage: 'downloadYouTubeSubtitle: yt-dlp subtitle metadata error: ERROR: [youtube] 9tDkkKDQWlg: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies',
+      progress: { phase: 'reading_platform_captions', percent: 5, workflow: true }, finishedAt: job.updatedAt };
+    job.stages = [failedSubtitle];
+    const issue = { ...normalizePageIssue('runtime', 'creator.retry-stage', new Error(failedSubtitle.errorMessage),
+      failedSubtitle.errorMessage), source: 'stage' as const, code: failedSubtitle.errorCode,
+      stageId: 'subtitle', stageRunId: failedSubtitle.id, status: 'open' as const,
+      publicFacts: { kind: 'unauthorized' as const, provider: 'yt-dlp', upstreamCode: 'platform_caption_access_failed',
+        upstreamMessage: failedSubtitle.errorMessage },
+      repairActions: [{ kind: 'retry-operation' as const, operationId: 'creator.retry-stage', requiresConfirmation: false, risk: 'normal' as const }] };
+    render(<LanguageProvider initialPreference="zh-CN">
+      <CreatorSessionProvider initialJob={job} externalIssues={[issue]}
+        service={{ applyAction: vi.fn(), runAgentTurn: vi.fn() } as never}>
+        <CreatorCollaborationPanel adapter={videoTranslationPanelAdapter} stepLabel="项目结果" contextSummary="English → 简体中文" />
+        <TaskProgressBarHarness />
+      </CreatorSessionProvider>
+    </LanguageProvider>);
+
+    expect(screen.getAllByText('YouTube 需要登录验证，请在平台连接中连接或重新连接 YouTube，然后重试字幕翻译')).toHaveLength(2);
+    expect(screen.getByRole('log', { name: '协作时间线' })).toHaveTextContent('YouTube 需要登录验证');
+    expect(screen.getByRole('link', { name: '去平台连接' })).toHaveAttribute('href', '#/settings?tab=platform-connections');
   });
 
   it('links a cover extractor failure to yt-dlp components and returns to the cover job', () => {

@@ -120,7 +120,7 @@ it.each(['tech', 'org'])('routes Creator subtitle transcription directly through
   vi.mocked(f.fetcher).mockImplementation(async (_url, options) => {
     const body = await new Request('http://localhost', { method: 'POST', headers: options?.headers, body: options?.body }).formData();
     expect(body.get('file')).toBeInstanceOf(File);
-    expect(body.has('timestamp_granularities[]')).toBe(false);
+    expect(body.getAll('timestamp_granularities[]')).toEqual(['segment']);
     return Response.json({ text: 'recognized', segments: [{ text: 'recognized', start: 0, end: 1 }] });
   });
   const config = await f.source.store.read();

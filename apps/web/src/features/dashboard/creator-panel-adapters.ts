@@ -6,7 +6,7 @@ import type {
 } from '@opencreator/protocol';
 import type { LocalizeCopy } from '../../i18n/localized-copy.js';
 import { localComponentPreparationMessage } from '../settings/local-component-copy.js';
-import { creditInsufficientCopy, isYtDlpCaptionConnectionRefused, isYtDlpCaptionTimeout, isYtDlpPreviewConnectionRefused, isYtDlpPreviewTimeout, transcriptionRateLimitedCopy } from '../issues/issue-catalog.js';
+import { creditInsufficientCopy, isYtDlpCaptionConnectionRefused, isYtDlpCaptionTimeout, isYtDlpPlatformLoginRequired, isYtDlpPreviewConnectionRefused, isYtDlpPreviewTimeout, transcriptionRateLimitedCopy } from '../issues/issue-catalog.js';
 
 export type CreatorPanelLocalize = LocalizeCopy;
 
@@ -53,6 +53,7 @@ export type CreatorPanelAdapter = {
     stage: CreatorStageRun,
     l: CreatorPanelLocalize
   ): string | null;
+  stageRetryLabel?(stage: CreatorStageRun, l: CreatorPanelLocalize): string | undefined;
   succeededProgressText?(
     stage: CreatorStageRun,
     l: CreatorPanelLocalize
@@ -66,9 +67,11 @@ export type CreatorTaskWorkflowView = {
   stepIndex: number;
   taskPercent: number | null;
   percentLabel?: string;
+  activeSummary?: string;
   waitingForNext: boolean;
   resultVersion?: number;
   completionLabel: string;
+  completionSummary?: string;
 };
 
 const genericAdapter: CreatorPanelAdapter = {
@@ -105,10 +108,40 @@ const imageGenerationPanelAdapter: CreatorPanelAdapter = {
   }
 };
 
+export function videoTranslationTranscriptionRecovery(code: string | null, l: CreatorPanelLocalize) {
+  switch (code) {
+    case 'audio_transcription_submission_unconfirmed':
+      return {
+        title: l('转录提交未确认', 'Transcription submission unconfirmed', 'Transkriptionens inskickning har inte bekräftats'),
+        reason: l('官方网关未找到该分片的请求记录。', 'The official gateway has no record of this segment request.', 'Den officiella gatewayen har ingen registrerad begäran för det här segmentet.'),
+        nextStep: l('检查网络后可重试失败分片，已完成的分片会保留。', 'Check the connection, then retry the failed segments. Completed segments are kept.', 'Kontrollera anslutningen och försök igen med de misslyckade segmenten. Slutförda segment behålls.'),
+        retryLabel: l('重试失败分片', 'Retry failed segments', 'Försök igen med misslyckade segment')
+      };
+    case 'audio_transcription_pending':
+      return {
+        title: l('转录结果未确认', 'Transcription result unconfirmed', 'Transkriptionsresultatet har inte bekräftats'),
+        reason: l('转录请求的状态尚未核实。', 'The status of the transcription request could not be verified.', 'Statusen för transkriptionsbegäran kunde inte verifieras.'),
+        nextStep: l('可先查询原请求，已受理的分片不会重发。', 'Check the original request again. Accepted segments will not be resubmitted.', 'Kontrollera den ursprungliga begäran igen. Mottagna segment skickas inte in på nytt.'),
+        retryLabel: l('查询状态', 'Check status', 'Kontrollera status')
+      };
+    case 'audio_transcription_result_expired':
+      return {
+        title: l('转录结果已过期', 'Transcription result expired', 'Transkriptionsresultatet har upphört att gälla'),
+        reason: l('该分片的远端转录结果已过期，本地未保存结果。', 'The remote transcript expired and no local result was saved.', 'Fjärrtranskriptionen har upphört att gälla och inget lokalt resultat sparades.'),
+        nextStep: l('系统没有自动重做该分片。', 'The segment was not resubmitted automatically.', 'Segmentet skickades inte in på nytt automatiskt.')
+      };
+    default: return undefined;
+  }
+}
+
 export const videoTranslationPanelAdapter: CreatorPanelAdapter = {
   id: 'video-translation',
   taskProgress: videoTranslationTaskProgress,
+  stageRetryLabel: (stage, l) => stage.stageId === 'subtitle'
+    ? videoTranslationTranscriptionRecovery(stage.errorCode, l)?.retryLabel : undefined,
   failedProgressText(stage, l) {
+    const transcription = stage.stageId === 'subtitle' ? videoTranslationTranscriptionRecovery(stage.errorCode, l) : undefined;
+    if (transcription) return transcription.reason;
     if (stage.errorCode === 'creator_translation_output_language_mismatch') return l(
       '目标语言是中文，但生成的字幕主要仍是英文，未通过检查。',
       'The target language is Chinese, but the generated subtitles were mostly English and did not pass validation.',
@@ -136,8 +169,18 @@ export const videoTranslationPanelAdapter: CreatorPanelAdapter = {
     );
     if (stage.stageId === 'subtitle' && stage.errorCode === 'platform_caption_access_failed'
       && /cookies? (?:are )?no longer valid|cookies? (?:have |has )?expired/i.test(stage.errorMessage ?? '')) {
-      return l('YouTube 登录态已失效，请在平台连接中重新连接，然后重试字幕翻译',
-        'The YouTube session expired. Reconnect it in Platform connections, then retry subtitle translation.');
+      return l(
+        'YouTube 登录态已失效，请在平台连接中重新连接，然后重试字幕翻译',
+        'The YouTube session expired. Reconnect it in Platform connections, then retry subtitle translation.',
+        'YouTube-sessionen har löpt ut. Återanslut den under Plattformsanslutningar och försök översätta undertexterna igen.'
+      );
+    }
+    if (stage.stageId === 'subtitle' && isYtDlpPlatformLoginRequired(stage.errorCode, stage.errorMessage)) {
+      return l(
+        'YouTube 需要登录验证，请在平台连接中连接或重新连接 YouTube，然后重试字幕翻译',
+        'YouTube requires sign-in verification. Connect or reconnect YouTube in Platform connections, then retry subtitle translation.',
+        'YouTube kräver inloggningsverifiering. Anslut eller återanslut YouTube under Plattformsanslutningar och försök översätta undertexterna igen.'
+      );
     }
     if (stage.stageId === 'preview-source-video') return l('原视频预览准备失败，可重试', 'Source video preview preparation failed. You can retry.', 'Förberedelsen av originalvideons förhandsvisning misslyckades. Du kan försöka igen.');
     if (stage.stageId === 'prepare-source-video') return l('原视频准备失败，已有字幕未受影响，可重试', 'Source video preparation failed; subtitles are preserved. You can retry.');
@@ -366,10 +409,12 @@ function videoTranslationTaskProgress(job: CreatorJob, l: CreatorPanelLocalize):
   // cannot turn an old successful stage back into a pending workflow.
   const snapshot = snapshots.find(value => value?.version === (positive(root.progress.resultVersion) ?? resultVersion));
   const settings = root.status === 'succeeded' || stage.status === 'succeeded' ? readRecord(snapshot?.state) ?? job.state : job.state;
+  const review = settings.compositionReview === true;
+  const reviewDubbing = review && stage.stageId === 'tts';
   const ids: string[] = [root.stageId];
   if (root.progress.workflow === true && generationIds.includes(root.stageId) && settings.sourceType !== 'subtitle') {
     if (root.stageId === 'subtitle' && settings.dubbing === true) ids.push('tts');
-    if ((root.stageId === 'subtitle' || root.stageId === 'tts') && settings.composeVideo === true) {
+    if (!review && (root.stageId === 'subtitle' || root.stageId === 'tts') && settings.composeVideo === true) {
       ids.push(settings.videoFormat === 'vertical' ? 'render-vertical' : 'render-horizontal');
     }
     if (settings.videoFormat === 'all' && ids.includes('render-horizontal')) ids.push('render-vertical');
@@ -394,6 +439,11 @@ function videoTranslationTaskProgress(job: CreatorJob, l: CreatorPanelLocalize):
   const normalizedTaskPercent = generationIds.includes(stage.stageId)
     ? weightedTaskPercent
     : currentStagePercent;
+  const { phase, completed, total } = readStandardProgress(stage);
+  const activeSummary = reviewDubbing && phase === 'generating_voice'
+    && completed !== null && total !== null && total > 0 && completed >= 0 && completed <= total
+    ? `${l('已完成', 'Completed', 'Slutfört')} ${completed} / ${total}`
+    : undefined;
   if (stage.stageId === 'subtitle' && stage.status === 'succeeded' && !waitingForNext) return null;
   const labels: Record<string, string> = {
     subtitle: l('翻译字幕', 'Translate subtitles'),
@@ -408,13 +458,15 @@ function videoTranslationTaskProgress(job: CreatorJob, l: CreatorPanelLocalize):
     stage,
     steps: ids.map(id => ({ id, label: labels[id] ?? videoTranslationPanelAdapter.stageLabel(id, l) })),
     stepIndex,
-    taskPercent: normalizedTaskPercent,
-    percentLabel: ids.some(id => id === 'tts' || id.startsWith('render-'))
+    taskPercent: reviewDubbing ? currentStagePercent : normalizedTaskPercent,
+    percentLabel: reviewDubbing ? l('配音', 'Dubbing', 'Dubbning') : ids.some(id => id === 'tts' || id.startsWith('render-'))
       ? l('整体进度', 'Overall progress', 'Totalt förlopp') : undefined,
+    activeSummary,
     waitingForNext,
     resultVersion,
     completionLabel: stage.stageId.startsWith('render-') ? l('视频已就绪', 'Video is ready', 'Videon är klar')
-      : stage.stageId === 'tts' ? l('配音已就绪', 'Dubbing is ready', 'Dubbningen är klar') : l('原视频已就绪', 'Source video ready')
+      : stage.stageId === 'tts' ? l('配音已就绪', 'Dubbing is ready', 'Dubbningen är klar') : l('原视频已就绪', 'Source video ready'),
+    completionSummary: reviewDubbing ? l('配音已可预览或下载', 'Dubbing is ready to preview or download', 'Dubbningen kan förhandslyssnas eller laddas ned') : undefined
   };
 }
 

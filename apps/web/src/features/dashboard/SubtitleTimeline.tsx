@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
-import { ChevronDown, ChevronUp, Merge, Pause, Play, Scissors, ZoomIn, ZoomOut } from 'lucide-react';
+import { AudioLines, Captions, ChevronDown, ChevronUp, Merge, Mic2, Pause, Play, Scissors, ZoomIn, ZoomOut } from 'lucide-react';
+import type { CreatorDubbingSegment } from '@opencreator/protocol';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { SubtitleCue } from './VideoTranslationResultWorkspace.js';
-import { mergeSubtitle, retimeSubtitle, splitSubtitle, subtitleSeconds, subtitleTimestamp, waveformPeaks } from './subtitle-editing.js';
+import { DubbingRatio, dubbingRatioTone, dubbingTakeRatio, formatDubbingRatio, matchesDubbingWindow } from './TimelineDubbing.js';
+import { mergeSubtitle, retimeSubtitle, splitSubtitle, subtitleCueShortTime, subtitleSeconds, subtitleTimestamp, waveformPeaks } from './subtitle-editing.js';
 
 // Keep waveform decoding bounded while allowing normal high-bitrate videos.
 const MAX_WAVEFORM_BYTES = 256 * 1024 * 1024;
@@ -72,7 +74,16 @@ export default function SubtitleTimeline(props: {
   onLayoutChange?(layout: { collapsed: boolean; height: number }): void;
   cues: SubtitleCue[];
   src?: string;
+  renderedAudio?: boolean;
   voiceSrc?: string;
+  review?: { timing: boolean; onToggleTiming(): void };
+  dubbing?: {
+    visible: boolean;
+    segments: CreatorDubbingSegment[];
+    selectedId?: string;
+    onToggle(): void;
+    onSelect(id: string): void;
+  };
   currentTime: number;
   duration: number;
   playing: boolean;
@@ -94,11 +105,23 @@ export default function SubtitleTimeline(props: {
   const drag = useRef<{ cue: SubtitleCue; x: number; mode: 'move' | 'start' | 'end'; pixelsPerSecond: number }>();
   const scrub = useRef<{ pointerId: number; resume: boolean }>();
   const trackRef = useRef<HTMLDivElement>(null);
+  const trackViewportRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const waveformSrc = props.voiceSrc ?? props.src;
   const waveform = useWaveform(collapsed ? undefined : waveformSrc, props.duration);
-  const duration = Math.max(1, props.duration, waveform.duration, ...props.cues.map(cue => subtitleSeconds(cue.end) || 0));
-  const clipTop = 98;
+  const duration = Math.max(1, props.duration, waveform.duration, ...props.cues.map(cue => subtitleSeconds(cue.end) || 0),
+    ...(props.review ? props.dubbing?.segments.map(segment => segment.endMs / 1000) ?? [] : []));
+  const review = props.review;
+  const showCues = !review || review.timing || !props.dubbing?.segments.length;
+  const timing = !review || review.timing;
+  const clipTop = review ? 30 : 98;
+  const dubbing = props.dubbing?.visible && (!review || !review.timing) && (!review || props.dubbing.segments.length > 0) ? props.dubbing : undefined;
+  const compareDubbing = Boolean(review && dubbing);
+  const selectedDubbingIndex = compareDubbing
+    ? dubbing?.segments.findIndex(segment => segment.id === dubbing.selectedId) ?? -1 : -1;
+  const selectedDubbing = dubbing?.segments[selectedDubbingIndex];
+  const sourceLabel = l('原文', 'Original', 'Original');
+  const dubbingLabel = review ? l('配音', 'Dubbing', 'Dubbning') : l('配音片段', 'Dubbing segments', 'Dubbningssegment');
   const selected = props.cues.find(cue => cue.id === props.selectedId);
   const canSplit = selected && props.currentTime - subtitleSeconds(selected.start) >= 0.08
     && subtitleSeconds(selected.end) - props.currentTime >= 0.08;
@@ -112,17 +135,29 @@ export default function SubtitleTimeline(props: {
     lanes[lane] = end;
     return { cue, start, end, lane };
   });
+  const rulerWindows = review ? (compareDubbing && dubbing
+    ? dubbing.segments.map(segment => ({ key: segment.id, start: segment.startMs / 1000, end: segment.endMs / 1000 }))
+    : positioned.map(({ cue, start, end }) => ({ key: cue.id, start, end })))
+    .filter(({ start, end }) => Number.isFinite(start) && Number.isFinite(end) && end > start)
+    .sort((a, b) => a.start - b.start || b.end - a.end) : [];
+  const selectedWindow = selectedDubbing
+    ? { start: selectedDubbing.startMs / 1000, end: selectedDubbing.endMs / 1000 }
+    : selected && { start: subtitleSeconds(selected.start), end: subtitleSeconds(selected.end) };
+  const hasSelectedWindow = selectedWindow && Number.isFinite(selectedWindow.start) && Number.isFinite(selectedWindow.end);
   const tickCount = Math.max(2, Math.round(Math.floor(viewportWidth / 110) * zoom));
+  const dubbingTop = clipTop + (compareDubbing ? 32 : showCues ? Math.max(1, lanes.length) * 40 : 0);
+  const waveformTop = review ? compareDubbing ? dubbingTop + 32 : clipTop + Math.max(1, lanes.length) * 40 : 33;
+  const trackHeight = review ? waveformTop + 38 : clipTop + 7 + Math.max(1, lanes.length) * (dubbing ? 80 : 40);
   const waveformPath = useMemo(() => waveformSvgPath(waveform.peaks), [waveform.peaks]);
 
   useEffect(() => { props.onLayoutChange?.({ collapsed, height }); }, [collapsed, height, props.onLayoutChange]);
 
   useEffect(() => {
-    const scroll = scrollRef.current;
-    if (!scroll || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => setViewportWidth(scroll.clientWidth));
-    observer.observe(scroll);
-    setViewportWidth(scroll.clientWidth);
+    const viewport = trackViewportRef.current;
+    if (!viewport || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setViewportWidth(viewport.clientWidth));
+    observer.observe(viewport);
+    setViewportWidth(viewport.clientWidth);
     return () => observer.disconnect();
   }, [collapsed]);
 
@@ -132,8 +167,8 @@ export default function SubtitleTimeline(props: {
     if (scrub.current || !props.playing || !scrollRef.current || !trackRef.current) return;
     const scroll = scrollRef.current;
     const x = props.currentTime / duration * trackRef.current.scrollWidth;
-    if (x < scroll.scrollLeft || x > scroll.scrollLeft + scroll.clientWidth - 40) scroll.scrollLeft = Math.max(0, x - 80);
-  }, [props.currentTime, props.playing, duration]);
+    if (x < scroll.scrollLeft || x > scroll.scrollLeft + viewportWidth - 40) scroll.scrollLeft = Math.max(0, x - 80);
+  }, [props.currentTime, props.playing, duration, viewportWidth]);
 
   function pointTime(clientX: number) {
     const rect = trackRef.current!.getBoundingClientRect();
@@ -209,8 +244,8 @@ export default function SubtitleTimeline(props: {
       }} /></label>;
   }
 
-  return <section className="subtitle-timeline" style={{ '--subtitle-timeline-height': `${height}px` } as CSSProperties}
-    data-collapsed={collapsed} aria-label={l('字幕时间轴', 'Subtitle timeline')}>
+  return <section className="subtitle-timeline" style={{ '--subtitle-timeline-height': `${height}px`, '--subtitle-waveform-top': `${waveformTop}px` } as CSSProperties}
+    data-collapsed={collapsed} data-dubbing={Boolean(dubbing)} data-review={Boolean(review)} data-timing={review?.timing} aria-label={l('字幕时间轴', 'Subtitle timeline', 'Tidslinje för undertexter')}>
     {!collapsed ? <div className="subtitle-timeline-resizer" role="separator" tabIndex={0} aria-orientation="horizontal"
       aria-label={l('调整时间轴高度', 'Resize timeline')} aria-valuemin={160} aria-valuemax={Math.max(160, Math.round(window.innerHeight * .5))} aria-valuenow={height}
       onKeyDown={event => {
@@ -227,16 +262,34 @@ export default function SubtitleTimeline(props: {
         {props.playing ? <Pause size={16} /> : <Play size={16} />}
       </button> : null}
       <span className="subtitle-timeline-time" dir="ltr">{subtitleTimestamp(props.currentTime)} <span>/ {subtitleTimestamp(duration)}</span></span>
+      {!collapsed && review && hasSelectedWindow ? <span className="subtitle-timeline-window-time" dir="ltr"
+        title={`${subtitleTimestamp(selectedWindow.start)} \u2013 ${subtitleTimestamp(selectedWindow.end)}`}>
+        {subtitleCueShortTime(subtitleTimestamp(selectedWindow.start))}{'\u2013'}{subtitleCueShortTime(subtitleTimestamp(selectedWindow.end))}
+      </span> : null}
+      {!collapsed && selectedDubbing ? <span className="subtitle-timeline-selected-ratio">
+        {l(`第 ${selectedDubbingIndex + 1} 段配音`, `Segment ${selectedDubbingIndex + 1} dubbing`, `Dubbning för klipp ${selectedDubbingIndex + 1}`)}
+        <DubbingRatio ratio={dubbingTakeRatio(selectedDubbing, selectedDubbing.adopted)} />
+      </span> : null}
+      {review ? <button type="button" aria-pressed={review.timing} onClick={() => { setCollapsed(false); review.onToggleTiming(); }}>
+        <Captions size={15} aria-hidden="true" />{l('字幕时序', 'Subtitle timing', 'Undertexttider')}
+      </button> : props.dubbing ? <button className="subtitle-timeline-dubbing-action" type="button" aria-expanded={props.dubbing.visible} onClick={() => {
+        if (!props.dubbing!.visible) setCollapsed(false);
+        props.dubbing!.onToggle();
+      }}>
+        <Mic2 size={15} />{props.dubbing.visible
+          ? l('收起分段配音', 'Close segment dubbing', 'Stäng segmentdubbning')
+          : l('编辑本段配音', 'Edit segment dubbing', 'Redigera segmentets dubbning')}
+      </button> : null}
       {collapsed ? <input className="subtitle-timeline-compact-seek" type="range" min={0} max={duration} step="0.01"
         value={Math.min(props.currentTime, duration)} aria-label={l('字幕预览进度', 'Subtitle preview progress')}
         onChange={event => props.onSeek(event.currentTarget.valueAsNumber)} /> : null}
-      {!collapsed ? <div className="subtitle-timeline-tools">
+      {!collapsed && timing ? <div className="subtitle-timeline-tools">
         <button type="button" disabled={props.readOnly || !canSplit} onClick={() => selected && props.onChange(splitSubtitle(props.cues, selected.id, props.currentTime))}
           title={l('在播放位置拆分', 'Split at playhead')}><Scissors size={15} /><span>{l('拆分', 'Split')}</span></button>
         <button type="button" disabled={props.readOnly || !canMerge} onClick={() => selected && props.onChange(mergeSubtitle(props.cues, selected.id))}
           title={l('与下一条合并', 'Merge with next')}><Merge size={15} /><span>{l('合并', 'Merge')}</span></button>
       </div> : null}
-      {!collapsed ? <div className="subtitle-timeline-timing">{timingInput('start')}{timingInput('end')}</div> : null}
+      {!collapsed && timing ? <div className="subtitle-timeline-timing">{timingInput('start')}{timingInput('end')}</div> : null}
       {!collapsed ? <div className="subtitle-timeline-zoom">
         <button type="button" aria-label={l('缩小时间轴', 'Zoom out timeline')} disabled={zoom <= 1} onClick={() => setZoom(value => Math.max(1, value / 1.5))}><ZoomOut size={15} /></button>
         <span>{Math.round(zoom * 100)}%</span>
@@ -248,8 +301,30 @@ export default function SubtitleTimeline(props: {
       </button>
     </div>
     {error ? <p className="subtitle-timeline-error" role="alert">{error}</p> : null}
+    {!collapsed && review?.timing && props.dubbing?.segments.some(segment => segment.adopted) ? (
+      <p className="subtitle-timeline-notice" role="status">
+        {l(
+          '调整字幕时间窗或拆分/合并字幕后，变更片段的配音需要重新生成。',
+          'Changing subtitle timing or splitting/merging cues requires regenerating dubbing for affected segments.',
+          'Ändrade undertexttider eller delade/sammanslagna rader kräver att dubbningen genereras om.'
+        )}
+      </p>
+    ) : null}
     {!collapsed ? <div className="subtitle-timeline-scroll" ref={scrollRef} dir="ltr">
-      <div className="subtitle-timeline-track" ref={trackRef} style={{ width: `${zoom * 100}%`, minHeight: `${clipTop + 7 + Math.max(1, lanes.length) * 40}px` }}>
+      <div className="subtitle-timeline-track-labels" style={{ minHeight: trackHeight }}>
+        <span className="subtitle-timeline-track-label" style={{ top: waveformTop, height: review ? 36 : 56 }}><AudioLines size={14} aria-hidden="true" />
+          <span dir="auto">{review ? l('音频波形', 'Audio waveform', 'Ljudvågform') : props.voiceSrc ? l('配音音频', 'Dubbing audio', 'Dubbljud')
+            : props.renderedAudio ? l('成片音频', 'Rendered audio', 'Renderat ljud')
+              : props.src ? l('源音频', 'Source audio', 'Källjud') : l('音频', 'Audio', 'Ljud')}</span></span>
+        {showCues ? <span className="subtitle-timeline-track-label" style={{ top: clipTop }}><Captions size={14} aria-hidden="true" />
+          <span dir="auto">{review && !timing ? dubbingLabel : l('译文字幕', 'Translated subtitles', 'Översatta undertexter')}</span></span> : null}
+        {compareDubbing ? <span className="subtitle-timeline-track-label" style={{ top: clipTop }}><Captions size={14} aria-hidden="true" />
+          <span dir="auto">{sourceLabel} <small dir="ltr">1.0x</small></span></span> : null}
+        {dubbing ? <span className="subtitle-timeline-track-label" style={{ top: dubbingTop }}><Mic2 size={14} aria-hidden="true" />
+          <span dir="auto">{dubbingLabel}</span></span> : null}
+      </div>
+      <div className="subtitle-timeline-viewport" ref={trackViewportRef}>
+      <div className="subtitle-timeline-track" ref={trackRef} style={{ width: `${zoom * 100}%`, minHeight: trackHeight }}>
         <div className="subtitle-timeline-seek" role="slider" tabIndex={0} aria-label={l('播放位置', 'Playback position')}
           aria-valuemin={0} aria-valuemax={duration} aria-valuenow={props.currentTime} aria-valuetext={subtitleTimestamp(props.currentTime)}
           aria-keyshortcuts={props.src ? 'Space Enter ArrowLeft ArrowRight Home End' : 'ArrowLeft ArrowRight Home End'}
@@ -259,8 +334,17 @@ export default function SubtitleTimeline(props: {
           onLostPointerCapture={event => finishScrub(event)}
           onDoubleClick={() => { if (props.src) props.onTogglePlay(); }}
           onKeyDown={positionKeyDown}>
-          <div className="subtitle-timeline-ruler" aria-hidden="true">
-            {Array.from({ length: tickCount }, (_, i) => <span key={i} style={{ left: `${i / tickCount * 100}%` }}>{subtitleTimestamp(duration * i / tickCount).replace(/^00:/, '').replace(',', '.')}</span>)}
+          <div className="subtitle-timeline-ruler" data-segmented={Boolean(review) || undefined} aria-hidden="true">
+            {review ? rulerWindows.map(({ key, start, end }, index) => {
+              const startTime = subtitleTimestamp(start), endTime = subtitleTimestamp(end);
+              const visibleEnd = Math.min(end, rulerWindows[index + 1]?.start ?? end);
+              if (visibleEnd <= start) return null;
+              return <div className="subtitle-timeline-ruler-window" key={key}
+                style={{ left: `${start / duration * 100}%`, width: `${(visibleEnd - start) / duration * 100}%` }}
+                title={`${startTime} \u2013 ${endTime}`}>
+                <span><span>{subtitleCueShortTime(startTime)}</span><span className="subtitle-timeline-ruler-dash">{'\u2013'}</span><span>{subtitleCueShortTime(endTime)}</span></span>
+              </div>;
+            }) : Array.from({ length: tickCount }, (_, i) => <span key={i} style={{ left: `${i / tickCount * 100}%` }}>{subtitleTimestamp(duration * i / tickCount).replace(/^00:/, '').replace(',', '.')}</span>)}
           </div>
           <div className="subtitle-timeline-waveform" aria-hidden="true" style={{ width: `${(waveform.duration || duration) / duration * 100}%` }}>
             {waveform.status === 'ready' ? <svg viewBox="0 0 10000 60" preserveAspectRatio="none"><path d={waveformPath} /></svg> : null}
@@ -270,7 +354,7 @@ export default function SubtitleTimeline(props: {
               : l('无法生成此媒体的波形，仍可调整字幕时间。', 'Waveform unavailable for this media. Subtitle timing is still editable.')}
           </span> : null}
         </div>
-        {positioned.filter(({ start, end }) => Number.isFinite(start) && end > start).map(({ cue, start, end, lane }) => <div key={cue.id}
+        {showCues ? positioned.filter(({ start, end }) => Number.isFinite(start) && end > start).map(({ cue, start, end, lane }) => <div key={cue.id}
           className="subtitle-timeline-clip" data-selected={props.selectedId === cue.id} data-active={props.currentTime >= start && props.currentTime < end}
           data-focused={props.playing || props.selectedId === undefined
             ? props.currentTime >= start && props.currentTime < end
@@ -278,15 +362,15 @@ export default function SubtitleTimeline(props: {
           style={{ left: `${start / duration * 100}%`, width: `${(end - start) / duration * 100}%`, top: `${clipTop + lane * 40}px` }}>
           <button type="button" className="subtitle-timeline-clip-body" title={`${cue.start} – ${cue.end}\n${cue.text}`}
             onFocus={() => props.onSelect(cue.id)} onClick={() => { props.onSelect(cue.id); props.onSeek(start); }}
-            onPointerDown={event => beginDrag(event, cue, 'move')} onPointerMove={event => moveDrag(event)} onPointerUp={event => moveDrag(event, true)}
+            onPointerDown={timing ? event => beginDrag(event, cue, 'move') : undefined} onPointerMove={event => moveDrag(event)} onPointerUp={event => moveDrag(event, true)}
             onPointerCancel={() => { drag.current = undefined; setDragCue(undefined); }}
             onKeyDown={event => {
-              if (!props.readOnly && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+              if (timing && !props.readOnly && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
                 event.preventDefault(); const delta = Math.max(-start, Math.min(duration - end, (event.key === 'ArrowRight' ? 1 : -1) * (event.shiftKey ? .5 : .05)));
                 props.onChange(retimeSubtitle(props.cues, cue.id, start + delta, end + delta));
               }
             }} dir="auto">{cue.text}</button>
-          {!props.readOnly ? (['start', 'end'] as const).map(edge => <span key={edge} role="slider" tabIndex={0}
+          {timing && !props.readOnly ? (['start', 'end'] as const).map(edge => <span key={edge} role="slider" tabIndex={0}
             className={`subtitle-timeline-clip-handle subtitle-timeline-clip-${edge}`} aria-label={edge === 'start' ? l('开始时间', 'Start time') : l('结束时间', 'End time')}
             aria-valuemin={edge === 'start' ? 0 : start + .08} aria-valuemax={edge === 'start' ? end - .08 : duration} aria-valuenow={edge === 'start' ? start : end}
             onPointerDown={event => beginDrag(event, cue, edge)} onPointerMove={event => moveDrag(event)} onPointerUp={event => moveDrag(event, true)}
@@ -296,8 +380,57 @@ export default function SubtitleTimeline(props: {
               event.preventDefault(); const delta = (event.key === 'ArrowRight' ? 1 : -1) * (event.shiftKey ? .5 : .05);
               props.onChange(retimeSubtitle(props.cues, cue.id, edge === 'start' ? Math.max(0, start + delta) : start, edge === 'end' ? Math.min(duration, end + delta) : end));
             }} />) : null}
-        </div>)}
+        </div>) : null}
+        {compareDubbing && dubbing ? <div role="group" aria-label={`${sourceLabel} 1.0x`}>
+          {dubbing.segments.map((segment, index) => {
+            const source = props.cues.filter(cue => matchesDubbingWindow(cue, segment)).map(cue => cue.sourceText).filter(Boolean).join(' ');
+            const label = `${sourceLabel} ${index + 1}: 1.0x`;
+            return <div key={segment.id} className="subtitle-timeline-clip subtitle-timeline-original" data-focused={dubbing.selectedId === segment.id}
+              style={{ left: `${segment.startMs / 10 / duration}%`, width: `${(segment.endMs - segment.startMs) / 10 / duration}%`, top: clipTop }}>
+              <button type="button" className="subtitle-timeline-clip-body" aria-label={label} aria-pressed={dubbing.selectedId === segment.id}
+                title={source ? `${label}\n${source}` : label}
+                onClick={() => { dubbing.onSelect(segment.id); props.onSeek(segment.startMs / 1000); }}>{index + 1}{source ? ` · ${source}` : ''}</button>
+            </div>;
+          })}
+        </div> : null}
+        {dubbing ? <div role="group" aria-label={dubbingLabel}>
+          {dubbing.segments.map((segment, index) => {
+            const subtitleLane = review ? 0 : positioned.find(item => item.cue.id === segment.cueIndex)?.lane ?? 0;
+            const status = segment.candidate ? l('待采用', 'Awaiting adoption', 'Väntar på godkännande') : segment.adopted ? l('已采用', 'Adopted', 'Godkänd') : l('未生成', 'Not generated', 'Inte genererad');
+            const label = review ? l(`片段 ${index + 1}：${status}`, `Segment ${index + 1}: ${status}`, `Klipp ${index + 1}: ${status}`)
+              : l(`配音第 ${index + 1} 段：${status}`, `Dubbing segment ${index + 1}: ${status}`);
+            const clipStartMs = segment.adopted?.actualStartMs ?? segment.startMs;
+            const clipEndMs = segment.adopted?.actualEndMs ?? segment.endMs;
+            const clipWidthMs = Math.max(50, clipEndMs - clipStartMs);
+            const ratio = compareDubbing ? dubbingTakeRatio(segment, segment.adopted) : undefined;
+            const ratioTone = segment.adopted?.issueState === 'needs_action_overrun'
+              ? 'danger'
+              : ratio === undefined ? undefined : dubbingRatioTone(ratio);
+            const ratioText = ratio === undefined ? undefined : formatDubbingRatio(ratio);
+            const text = segment.adopted?.text ?? segment.text;
+            const ratioDescription = ratioText === undefined ? l('暂无倍率', 'Ratio unavailable', 'Talhastighet saknas')
+              : ratio! > 1.105 || segment.adopted?.issueState === 'needs_action_overrun'
+                ? l(`${ratioText} · 超出 1.10x 倍速上限`, `${ratioText} · Exceeds 1.10x speed limit`, `${ratioText} · Överskrider maxgränsen på 1,10x`)
+                : ratio! > 1 ? l(`${ratioText} · 超出原文时长`, `${ratioText} · Longer than source window`, `${ratioText} · Längre än originalet`) : ratioText;
+            return <div key={segment.id} className="subtitle-timeline-clip subtitle-timeline-dubbing" data-focused={dubbing.selectedId === segment.id}
+              data-ready={Boolean(segment.adopted)} data-pending={Boolean(segment.candidate)}
+              data-tone={ratioTone} style={{
+                left: `${clipStartMs / 10 / duration}%`, width: `${clipWidthMs / 10 / duration}%`,
+                top: `${dubbingTop + subtitleLane * 40}px`,
+                '--dubbing-fill': ratio === undefined ? undefined : `${Math.min(100, ratio * 100)}%`,
+                '--dubbing-overflow': ratio !== undefined && ratio > 1 ? `${Math.min(100, (ratio - 1) * 100)}%` : undefined
+              } as CSSProperties}>
+              <button className="subtitle-timeline-clip-body" type="button" aria-label={label} aria-pressed={dubbing.selectedId === segment.id}
+                aria-description={compareDubbing ? ratioDescription : undefined}
+                title={`${label}${compareDubbing ? ` · ${ratioDescription}` : ''}\n${text}`}
+                onClick={() => { dubbing.onSelect(segment.id); props.onSeek(clipStartMs / 1000); }}>
+                {compareDubbing ? <span className="subtitle-timeline-ratio-text">{ratioText ?? index + 1}</span> : `${index + 1} · ${text}`}
+              </button>
+            </div>;
+          })}
+        </div> : null}
         <div className="subtitle-timeline-playhead" style={{ left: `${props.currentTime / duration * 100}%` }} aria-hidden="true" />
+      </div>
       </div>
     </div> : null}
   </section>;

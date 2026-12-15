@@ -191,6 +191,19 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
     const targetSubtitle = input.artifacts.find(artifact => artifact.kind === 'target_subtitle');
     if (targetSubtitle !== undefined) {
       await copyFile(targetSubtitle.path, join(input.stage.workdir, 'target_language_srt.srt'));
+      const stageTargetMeta = input.stage.inputArtifacts.find(artifact => artifact.kind === 'target_subtitle')?.metadata;
+      const alignmentCandidate = typeof stageTargetMeta?.dubbingAlignmentPath === 'string'
+        ? stageTargetMeta.dubbingAlignmentPath
+        : join(dirname(targetSubtitle.path), 'dubbing_alignment.json');
+      try {
+        const jobRoot = await realpath(resolve(input.jobsRoot, input.stage.job.id));
+        const resolvedAlignment = await realpath(alignmentCandidate);
+        if (isInside(jobRoot, resolvedAlignment)) {
+          await copyFile(resolvedAlignment, join(input.stage.workdir, 'dubbing_alignment.json'));
+        }
+      } catch {
+        // Alignment sidecar is optional; Go falls back to per-cue synthesis if missing.
+      }
     }
     const sourceSubtitle = input.artifacts.find(artifact => artifact.kind === 'source_subtitle');
     if (sourceSubtitle !== undefined) {
@@ -266,6 +279,7 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
         ytDlpRuntime: input.ytDlpRuntime,
         nlpPython: resolveKrillinNlpPython(input.resourceRoot, input.manifest),
         dubbingCacheDir,
+        preserveFirstDubbingPass: input.options.reviewedDubbing === true,
         clipReasonLocale: args[0] === 'clip' ? openCreatorLanguages.find(locale => locale === input.options.reasonLocale) : undefined,
         reportProgress: progress => input.stage.reportProgress(progress),
         signal: input.stage.signal
@@ -495,6 +509,7 @@ function executeCli(input: {
   ytDlpRuntime?: YtDlpRuntime;
   nlpPython?: string;
   dubbingCacheDir?: string;
+  preserveFirstDubbingPass?: boolean;
   clipReasonLocale?: string;
   reportProgress(progress: Record<string, CreatorJson>): void;
   signal: AbortSignal;
@@ -507,6 +522,7 @@ function executeCli(input: {
         ...createKrillinCliEnvironment(process.env, input.runtimeBin, input.resourceRoot,
           input.dependencyBin, input.ytDlpRuntime, input.nlpPython),
         OPENCREATOR_KRILLIN_DUBBING_CACHE: input.dubbingCacheDir,
+        ...(input.preserveFirstDubbingPass ? { OPENCREATOR_DUBBING_FIRST_PASS: '1' } : {}),
         OPENCREATOR_CLIP_REASON_LOCALE: input.clipReasonLocale
       },
       stdio: ['ignore', 'pipe', 'pipe']
@@ -624,6 +640,26 @@ async function collectArtifacts(
   for (const { field, kind, path } of candidates) {
     const info = await stat(path);
     if (!info.isFile() || info.size === 0) continue;
+    let dubbingAlignmentPath: string | undefined;
+    if (kind === 'target_subtitle') {
+      for (const alignmentCandidate of [
+        join(dirname(path), 'dubbing_alignment.json'),
+        join(input.stage.workdir, 'dubbing_alignment.json')
+      ]) {
+        try {
+          const resolvedAlignment = await realpath(alignmentCandidate);
+          if (isInside(jobRoot, resolvedAlignment)) {
+            const alignmentStat = await stat(resolvedAlignment);
+            if (alignmentStat.isFile() && alignmentStat.size > 0) {
+              dubbingAlignmentPath = resolvedAlignment;
+              break;
+            }
+          }
+        } catch {
+          // Optional manifest may not exist for legacy or imported-target-only runs.
+        }
+      }
+    }
     result.push({
       id: `${input.stage.stageRun.id}:${kind}`,
       kind,
@@ -632,7 +668,13 @@ async function collectArtifacts(
       size: info.size,
       sha256: await sha256CreatorFile(path, input.stage.signal),
       ...(kind === 'target_subtitle' || kind === 'bilingual_subtitle' || kind === 'vertical_subtitle'
-        ? { metadata: krillinTranslationReport(response) } : {})
+        ? {
+          metadata: {
+            ...krillinTranslationReport(response),
+            ...(kind === 'target_subtitle' && dubbingAlignmentPath !== undefined ? { dubbingAlignmentPath } : {})
+          }
+        }
+        : {})
     });
   }
   if (input.stage.stageRun.stageId === 'clip') {

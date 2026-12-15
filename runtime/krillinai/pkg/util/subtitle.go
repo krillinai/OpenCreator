@@ -98,6 +98,8 @@ type SrtBlock struct {
 	Timestamp              string
 	TargetLanguageSentence string
 	OriginLanguageSentence string
+	SentenceKey            string
+	TimingEstimated        bool
 }
 
 func TrimString(s string) string {

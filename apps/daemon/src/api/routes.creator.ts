@@ -930,6 +930,8 @@ export async function registerCreatorRoutes(
         idempotencyKey: `resume:${target.id}`,
         input: {
           stageId: target.stageId,
+          ...(target.progress.compositionConfirmed === true ? { compositionConfirmed: true } : {}),
+          ...(Array.isArray(target.progress.dubbingTakeIds) ? { dubbingTakeIds: target.progress.dubbingTakeIds } : {}),
           ...(backgroundSourceDownload
             ? { backgroundSourceDownload: true }
             : {}),
@@ -945,6 +947,7 @@ export async function registerCreatorRoutes(
           ...(typeof target.progress.optionId === 'string'
             ? { optionId: target.progress.optionId }
             : {}),
+          ...(target.progress.segmentedDubbing === true ? { segmentedDubbing: true } : {}),
           ...(typeof target.progress.mediaType === 'string'
             ? { mediaType: target.progress.mediaType }
             : {}),

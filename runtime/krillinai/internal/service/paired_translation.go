@@ -68,7 +68,11 @@ func flattenPairedSentences(sentences []pairedSentence) []*TranslatedItem {
 	var items []*TranslatedItem
 	for _, sentence := range sentences {
 		for i, source := range sentence.Source {
-			items = append(items, &TranslatedItem{OriginText: strings.TrimSpace(source), TranslatedText: strings.TrimSpace(sentence.Target[i])})
+			items = append(items, &TranslatedItem{
+				OriginText:     strings.TrimSpace(source),
+				TranslatedText: strings.TrimSpace(sentence.Target[i]),
+				SentenceKey:    sentence.ID,
+			})
 		}
 	}
 	return items
@@ -252,6 +256,10 @@ func speechTimingForRange(spans []subtitleTimingSpan, from, to int) sourceSpeech
 }
 
 func protectedTranslationTexts(texts []string, timingSpans []subtitleTimingSpan, timingEstimated bool, limit int) ([]string, []sourceSpeechTiming, error) {
+	return (&Translator{}).protectedTranslationTextsWithContext(context.Background(), texts, timingSpans, timingEstimated, "", limit)
+}
+
+func (t *Translator) protectedTranslationTextsWithContext(ctx context.Context, texts []string, timingSpans []subtitleTimingSpan, timingEstimated bool, originLang types.StandardLanguageCode, limit int) ([]string, []sourceSpeechTiming, error) {
 	fullSource := []rune(compactSubtitleText(strings.Join(texts, " ")))
 	searchPosition := 0
 	var protected []string
@@ -259,8 +267,9 @@ func protectedTranslationTexts(texts []string, timingSpans []subtitleTimingSpan,
 	for _, text := range texts {
 		for _, sentence := range splitTranslationSentences(text) {
 			// 模型预算与字幕显示长度独立，改变排版设置不会改变句子检查点。
-			parts, err := splitTranslationSentenceForBudget(strings.Join(strings.Fields(sentence), " "), translationSentenceBytes, limit)
-			if err != nil {
+			normalized := strings.Join(strings.Fields(sentence), " ")
+			parts, err := t.splitLongSentenceForBudget(ctx, normalized, originLang, limit)
+			if err != nil && ctx.Err() == nil {
 				parts, err = splitSubtitleText(sentence, func(s string) bool {
 					return len(s) <= min(800, translationSentenceBytes) && pairedTranslationResponseBudget(s, limit) <= translationOutputBudget
 				})
@@ -305,7 +314,7 @@ func (t *Translator) translatePairedSentencesWithTimings(ctx context.Context, te
 	if limit < 1 || batchSize < 1 {
 		return nil, fmt.Errorf("目标长度和批次大小必须大于0")
 	}
-	protected, protectedTimings, err := protectedTranslationTexts(texts, timingSpans, timingEstimated, limit)
+	protected, protectedTimings, err := t.protectedTranslationTextsWithContext(ctx, texts, timingSpans, timingEstimated, originLang, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -691,6 +700,14 @@ func subtitlePositionTime(spans []subtitleTimingSpan, position int, ending bool)
 // BatchTranslateSrtBlocks 按完整句子翻译，以两侧单行长度重新生成成对字幕和共享时间轴。
 // 有词级时间时沿用词时间；仅有 cue 时间时在原 cue 内按原文字符位置估算边界。
 func (t *Translator) BatchTranslateSrtBlocks(ctx context.Context, blocks []*util.SrtBlock, originLang, targetLang string, taskPtr *types.SubtitleTask, wordTimings ...[]VttWord) ([]*util.SrtBlock, error) {
+	var words []VttWord
+	if len(wordTimings) > 0 {
+		words = wordTimings[0]
+	}
+	return t.batchTranslateSrtBlocks(ctx, blocks, originLang, targetLang, taskPtr, words, nil, "")
+}
+
+func (t *Translator) batchTranslateSrtBlocks(ctx context.Context, blocks []*util.SrtBlock, originLang, targetLang string, taskPtr *types.SubtitleTask, wordTimings []VttWord, transcript *sourceTranscript, workdir string) ([]*util.SrtBlock, error) {
 	var texts []string
 	var spans []subtitleTimingSpan
 	position := 0
@@ -713,13 +730,29 @@ func (t *Translator) BatchTranslateSrtBlocks(ctx context.Context, blocks []*util
 	if len(texts) > 0 {
 		texts = []string{strings.Join(texts, " ")}
 	}
-	if len(wordTimings) > 0 && len(wordTimings[0]) > 0 {
-		wordSpans, err := subtitleWordTimingSpans(wordTimings[0], strings.Join(texts, ""))
+	matchedTranscript := transcript != nil && len(texts) > 0 && compactSubtitleText(transcript.Text) == compactSubtitleText(texts[0])
+	if matchedTranscript {
+		texts[0] = strings.Join(strings.Fields(transcript.Text), " ")
+		wordTimings = transcript.Words
+	}
+	if len(wordTimings) > 0 {
+		wordTiming := subtitleWordTimingSpans
+		if matchedTranscript {
+			wordTiming = whisperSentenceTimingSpans
+		}
+		wordSpans, err := wordTiming(wordTimings, strings.Join(texts, ""))
 		if err != nil {
 			t.translationNotice("词级时间无法完整匹配，已保留全部字幕并改用原字幕时间区间")
 		} else {
 			spans = wordSpans
 			timingEstimated = false
+		}
+	}
+	var comparison sourceSentenceComparison
+	if len(texts) > 0 {
+		comparison = t.groupSourceSentences(ctx, texts[0], spans, timingEstimated, types.StandardLanguageCode(originLang), nil)
+		if grouped := sourceSentenceTexts(comparison.After); len(grouped) > 0 {
+			texts = grouped
 		}
 	}
 	batchSize := config.Conf.App.VttBatchSize
@@ -755,6 +788,8 @@ func (t *Translator) BatchTranslateSrtBlocks(ctx context.Context, blocks []*util
 				Timestamp:              formatSRTTimeline(start, end),
 				OriginLanguageSentence: strings.TrimSpace(source),
 				TargetLanguageSentence: strings.TrimSpace(sentence.Target[i]),
+				SentenceKey:            sentence.ID,
+				TimingEstimated:        timingEstimated,
 			})
 		}
 		if invalidTiming {
@@ -762,13 +797,25 @@ func (t *Translator) BatchTranslateSrtBlocks(ctx context.Context, blocks []*util
 			if end <= start {
 				return nil, fmt.Errorf("句子%s没有可用的字幕时间区间", sentence.ID)
 			}
-			output = append(output[:outputStart], &util.SrtBlock{Index: outputStart + 1, Timestamp: formatSRTTimeline(start, end), OriginLanguageSentence: sentence.FullSource, TargetLanguageSentence: sentence.FullTarget})
+			output = append(output[:outputStart], &util.SrtBlock{
+				Index:                  outputStart + 1,
+				Timestamp:              formatSRTTimeline(start, end),
+				OriginLanguageSentence: sentence.FullSource,
+				TargetLanguageSentence: sentence.FullTarget,
+				SentenceKey:            sentence.ID,
+				TimingEstimated:        timingEstimated,
+			})
 			t.translationNotice(fmt.Sprintf("第%s句分段时间不足，已合并为完整句字幕继续处理", sentence.ID))
 		}
 	}
 	if t.durationShorteningEnabled {
 		output, err = t.shortenTimedSubtitleBlocks(ctx, output, originLang, targetLang)
 		if err != nil {
+			return nil, err
+		}
+	}
+	if workdir != "" && len(texts) > 0 {
+		if err := writeSourceSentenceComparison(workdir, comparison); err != nil {
 			return nil, err
 		}
 	}

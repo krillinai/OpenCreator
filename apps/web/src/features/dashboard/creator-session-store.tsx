@@ -77,6 +77,7 @@ export type CreatorSessionContextValue = {
   openSubtitlePreview?: CreatorWebService['openSubtitlePreview'];
   prepareSubtitleRender?: CreatorWebService['prepareSubtitleRender'];
   openSubtitleFont?: CreatorWebService['openSubtitleFont'];
+  dubbing?: CreatorWebService['dubbing'];
   openArtifactJson<T = unknown>(artifactId: string): Promise<T>;
   agentSession: CreatorAgentSession | null;
   turns: CreatorAgentTurn[];
@@ -176,6 +177,7 @@ export function CreatorSessionProvider(props: {
     | 'openSubtitlePreview'
     | 'prepareSubtitleRender'
     | 'openSubtitleFont'
+    | 'dubbing'
     | 'uploadReferenceImage'
     | 'uploadVideoReference'
     | 'uploadArticleImage'
@@ -195,7 +197,6 @@ export function CreatorSessionProvider(props: {
   const runtimeEpoch = useRuntimeRecovery()?.epoch ?? 0;
   const reconnect = useCallback(async () => { await subscriptionRef.current?.retry(); }, []);
   const [draft, setDraft] = useState<Record<string, CreatorJson>>({});
-  const [dirtyFields, setDirtyFields] = useState<Set<string>>(() => new Set());
   const [conflictedFields, setConflictedFields] = useState<string[]>([]);
   const [error, setError] = useState<CreatorSessionError | null>(null);
   const [localIssues, setLocalIssues] = useState<OpenCreatorIssue[]>([]);
@@ -208,9 +209,11 @@ export function CreatorSessionProvider(props: {
   const timerRef = useRef<number>();
   const ensureJobWorkRef = useRef<Promise<CreatorJob> | null>(null);
   const flushWorkRef = useRef<Promise<void> | null>(null);
+  const activeActionWorkRef = useRef<Promise<unknown> | null>(null);
   const confirmedRef = useRef(confirmedJob);
   const draftRef = useRef(draft);
-  const dirtyRef = useRef(dirtyFields);
+  const dirtyRef = useRef(new Set<string>());
+  const deferredFieldsRef = useRef(new Set<string>());
   const timelineReloadWorkRef = useRef<Promise<void> | null>(null);
   const timelineReloadRequestedRef = useRef(false);
   const artifactJsonCacheRef = useRef(new Map<string, Promise<unknown>>());
@@ -218,8 +221,6 @@ export function CreatorSessionProvider(props: {
   const capturedIssueByCauseRef = useRef(new WeakMap<object, OpenCreatorIssue>());
   const captureFailureRef = useRef<CreatorSessionContextValue['captureCreatorFailure'] | null>(null);
   confirmedRef.current = confirmedJob;
-  draftRef.current = draft;
-  dirtyRef.current = dirtyFields;
   localIssuesRef.current = localIssues;
 
   const ensurePersistedJob = useCallback((userEdited = false): Promise<CreatorJob> => {
@@ -245,14 +246,10 @@ export function CreatorSessionProvider(props: {
       const remainingDraft = Object.fromEntries(Object.entries(currentDraft).filter(([field, value]) => (
         !(field in capturedDraft) || !sameCreatorJson(value, capturedDraft[field])
       ))) as Record<string, CreatorJson>;
-      const remainingDirty = new Set([...dirtyRef.current].filter(field => (
-        !(field in capturedDraft)
-        || !sameCreatorJson(currentDraft[field], capturedDraft[field])
-      )));
       draftRef.current = remainingDraft;
-      dirtyRef.current = remainingDirty;
+      dirtyRef.current = new Set([...dirtyRef.current].filter(field => field in remainingDraft));
+      deferredFieldsRef.current = new Set([...deferredFieldsRef.current].filter(field => field in remainingDraft));
       setDraft(remainingDraft);
-      setDirtyFields(remainingDirty);
       setConflictedFields([]);
       setError(null);
       return next;
@@ -268,12 +265,19 @@ export function CreatorSessionProvider(props: {
       window.clearTimeout(timerRef.current);
       timerRef.current = undefined;
     }
+    // Defaults are inputs for the next edit or command, not edits on their own.
+    for (const field of deferredFieldsRef.current) dirtyRef.current.add(field);
+    deferredFieldsRef.current.clear();
     if (flushWorkRef.current !== null) return flushWorkRef.current;
 
     const work = (async () => {
       let requestRevision = confirmedRef.current.revision;
       try {
         while (dirtyRef.current.size > 0) {
+          if (activeActionWorkRef.current !== null) {
+            await activeActionWorkRef.current.catch(() => undefined);
+            continue;
+          }
           if (isPendingCreatorJob(confirmedRef.current)) {
             await ensurePersistedJob();
             continue;
@@ -301,14 +305,10 @@ export function CreatorSessionProvider(props: {
           const remainingDraft = Object.fromEntries(Object.entries(currentDraft).filter(([field, value]) => (
             !(field in capturedDraft) || !sameCreatorJson(value, capturedDraft[field])
           ))) as Record<string, CreatorJson>;
-          const remainingDirty = new Set([...dirtyRef.current].filter(field => (
-            !(field in capturedDraft)
-            || !sameCreatorJson(currentDraft[field], capturedDraft[field])
-          )));
+          const remainingDirty = new Set([...dirtyRef.current].filter(field => field in remainingDraft));
           draftRef.current = remainingDraft;
           dirtyRef.current = remainingDirty;
           setDraft(remainingDraft);
-          setDirtyFields(remainingDirty);
           setConflictedFields(current => current.filter(field => remainingDirty.has(field)));
         }
         setError(null);
@@ -354,23 +354,33 @@ export function CreatorSessionProvider(props: {
         ...patch.officialModels
       } };
     }
+    const userEdit = options.persist !== false && options.userEdited !== false;
     const changedPatch = Object.fromEntries(Object.entries(patch).filter(([field, value]) => (
-      !sameCreatorJson(currentState[field], value)
+      !sameCreatorJson(currentState[field], value) || (userEdit && deferredFieldsRef.current.has(field))
     ))) as Record<string, CreatorJson>;
     const changedFields = Object.keys(changedPatch);
     if (changedFields.length === 0) return;
 
-    const persistedPatch = options.persist === false || options.userEdited === false
-      ? changedPatch
-      : { ...changedPatch, __creatorUserEdited: true };
+    const persistedPatch = userEdit ? { ...changedPatch, __creatorUserEdited: true } : changedPatch;
     const nextDraft = { ...draftRef.current, ...persistedPatch };
     draftRef.current = nextDraft;
     setDraft(nextDraft);
     if (options.persist === false) return;
+    // Only a fresh, persisted draft needs its initial settings saved immediately.
+    const job = confirmedRef.current;
+    const initializingDraft = job.status === 'draft' && !isPendingCreatorJob(job)
+      && job.stages.length === 0 && job.artifacts.length === 0;
+    if (options.userEdited === false && !initializingDraft) {
+      for (const field of changedFields) {
+        if (!dirtyRef.current.has(field)) deferredFieldsRef.current.add(field);
+      }
+      return;
+    }
 
-    const nextDirty = new Set([...dirtyRef.current, ...Object.keys(persistedPatch)]);
-    dirtyRef.current = nextDirty;
-    setDirtyFields(nextDirty);
+    for (const field of Object.keys(persistedPatch)) {
+      deferredFieldsRef.current.delete(field);
+      dirtyRef.current.add(field);
+    }
     if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => {
       void flush().catch(() => undefined);
@@ -520,6 +530,17 @@ export function CreatorSessionProvider(props: {
       });
       if (stages.some((stage, index) => stage !== next.stages[index])) next = { ...next, stages };
     }
+    // A remote edit takes precedence over an uncommitted local default.
+    const superseded = [...deferredFieldsRef.current].filter(field => !sameCreatorJson(current.state[field], next.state[field]));
+    if (superseded.length > 0) {
+      const remaining = { ...draftRef.current };
+      for (const field of superseded) {
+        deferredFieldsRef.current.delete(field);
+        delete remaining[field];
+      }
+      draftRef.current = remaining;
+      setDraft(remaining);
+    }
     const conflicts = [...dirtyRef.current].filter(field => (
       JSON.stringify(next.state[field]) !== JSON.stringify(draftRef.current[field])
     ));
@@ -648,6 +669,9 @@ export function CreatorSessionProvider(props: {
   ) => {
     let requestRevision = confirmedRef.current.revision;
     try {
+      if (activeActionWorkRef.current !== null) {
+        await activeActionWorkRef.current.catch(() => undefined);
+      }
       await flush();
       await ensurePersistedJob();
       requestRevision = confirmedRef.current.revision;
@@ -658,11 +682,21 @@ export function CreatorSessionProvider(props: {
           ...(typeof request.input.inputResultVersion === 'number' ? { inputResultVersion: request.input.inputResultVersion } : {})
         });
       }
-      const response = await props.service.applyAction(confirmedRef.current.id, {
+      await flush();
+      requestRevision = confirmedRef.current.revision;
+      const trackedPromise = props.service.applyAction(confirmedRef.current.id, {
         ...request,
         expectedRevision: requestRevision
+      }).then(response => {
+        applyRemoteSnapshot(response.job);
+        return response;
       });
-      applyRemoteSnapshot(response.job);
+      activeActionWorkRef.current = trackedPromise;
+      await trackedPromise.finally(() => {
+        if (activeActionWorkRef.current === trackedPromise) {
+          activeActionWorkRef.current = null;
+        }
+      });
       setError(null);
       return confirmedRef.current;
     } catch (cause) {
@@ -1058,6 +1092,7 @@ export function CreatorSessionProvider(props: {
     openSubtitlePreview: props.service.openSubtitlePreview,
     prepareSubtitleRender: props.service.prepareSubtitleRender,
     openSubtitleFont: props.service.openSubtitleFont,
+    dubbing: props.service.dubbing,
     openArtifactJson,
     agentSession,
     turns,
@@ -1068,7 +1103,7 @@ export function CreatorSessionProvider(props: {
     steerAgentTurn,
     interruptAgentTurn,
     respondAgentApproval
-  }), [connection, reconnect, agentBusy, agentSession, askPendingIssue, applyAction, applyRemoteSnapshot, approvals, cancelJob, captureCreatorFailure, clearError, confirmedJob, controlDownload, conflictedFields, draft, error, flush, focusIssue, focusedIssue, interruptAgentTurn, issues, items, openArtifact, openDownloadThumbnail, openArtifactJson, preflight, props.service.controlDownload, props.service.openSubtitlePreview, props.service.prepareSubtitleRender, props.service.openSubtitleFont, props.service.uploadVideoReference, repairIssue, respondAgentApproval, resumeJob, runAgentTurn, runPreflight, steerAgentTurn, turns, updateDraft, uploadArticleImage, uploadReferenceImage, uploadSourceDocument, uploadSourceVideo]);
+  }), [connection, reconnect, agentBusy, agentSession, askPendingIssue, applyAction, applyRemoteSnapshot, approvals, cancelJob, captureCreatorFailure, clearError, confirmedJob, controlDownload, conflictedFields, draft, error, flush, focusIssue, focusedIssue, interruptAgentTurn, issues, items, openArtifact, openDownloadThumbnail, openArtifactJson, preflight, props.service.controlDownload, props.service.dubbing, props.service.openSubtitlePreview, props.service.prepareSubtitleRender, props.service.openSubtitleFont, props.service.uploadVideoReference, repairIssue, respondAgentApproval, resumeJob, runAgentTurn, runPreflight, steerAgentTurn, turns, updateDraft, uploadArticleImage, uploadReferenceImage, uploadSourceDocument, uploadSourceVideo]);
 
   return (
     <CreatorSessionContext.Provider value={value}>

@@ -728,6 +728,23 @@ describe('creator api', () => {
     expect(restored.json().job).toMatchObject({ revision: 0, status: 'draft', stages: [] });
   });
 
+  it.each([['fr', 'ja'], ['auto', undefined]] as const)('preserves %s when upload detection cannot override the source', async (sourceLanguage, audioLanguage) => {
+    await setupServer({ creatorSourceMediaProbe: async () => ({
+      duration: 10, hasAudio: true, hasVideo: true, ...(audioLanguage ? { audioLanguage } : {})
+    }) });
+    const created = await request('POST', '/creator/jobs', {
+      projectId: 'project_local_source', templateId: 'video-translation', creationKey: 'manual-language',
+      state: { sourceLanguage, targetLanguage: 'de' }
+    });
+    const uploaded = await server!.inject({
+      method: 'POST', url: `/creator/jobs/${created.json().job.id}/source-video?expectedRevision=0&fileName=sample.mp4&mime=video%2Fmp4`,
+      headers: { authorization: 'Bearer secret', 'content-type': 'application/vnd.opencreator.creator-source' },
+      payload: Buffer.from('video')
+    });
+    expect(uploaded.statusCode).toBe(201);
+    expect(uploaded.json().job.state).toMatchObject({ sourceLanguage, targetLanguage: 'de' });
+  });
+
   it('streams a local source into the job before starting subtitles', async () => {
     const sourceBytes = Buffer.from('test-video-content');
     await setupServer({
@@ -738,7 +755,8 @@ describe('creator api', () => {
           width: 1280,
           height: 720,
           hasVideo: true,
-          hasAudio: true
+          hasAudio: true,
+          audioLanguage: 'ja'
         };
       }
     });
@@ -747,11 +765,11 @@ describe('creator api', () => {
       templateId: 'video-translation',
       creationKey: 'local-video-source',
       state: {
-        sourceType: 'file',
-        targetLanguage: 'en'
+        sourceType: 'file'
       }
     });
     const job = created.json().job;
+    expect(job.state).toMatchObject({ sourceLanguage: 'auto', targetLanguage: 'en' });
     const uploadUrl = `/creator/jobs/${job.id}/source-video?${new URLSearchParams({
       expectedRevision: '0',
       fileName: 'sample.webm',
@@ -775,6 +793,8 @@ describe('creator api', () => {
         revision: 1,
         state: {
           sourceType: 'file',
+          sourceLanguage: 'ja',
+          targetLanguage: 'en',
           sourceFileName: 'sample.webm'
         }
       },

@@ -1812,7 +1812,7 @@ function formatDimensions(
   return width === null || height === null ? '' : `${width} x ${height}`;
 }
 
-function formatDuration(duration: number | null): string {
+export function formatDuration(duration: number | null): string {
   if (duration === null || !Number.isFinite(duration)) return '--:--';
   const total = Math.max(0, Math.round(duration));
   const hours = Math.floor(total / 3_600);

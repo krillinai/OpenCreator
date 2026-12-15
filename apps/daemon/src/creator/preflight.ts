@@ -489,7 +489,7 @@ async function checkProviderConfig(
       id: 'transcription-language', title: 'Speech recognition language unsupported',
       message: `${assessment.provider} / ${assessment.model} does not support ${assessment.productLanguage}.${fallbackOnly ? ' Platform subtitles can still be used; audio fallback is unavailable.' : ' Change the speech recognition service or import source subtitles.'}`, executionMode: languageExecutionMode
     }, repair);
-    else if (assessment.support === 'unknown') add('warning', {
+    else if (assessment.support === 'unknown' && !(job.templateId === 'video-translation' && assessment.productLanguage === 'auto')) add('warning', {
       id: 'transcription-language-unknown', title: 'Speech recognition language unverified',
       message: `Language coverage for ${assessment.provider} / ${assessment.model} is unverified. Confirm that the service supports ${assessment.productLanguage}.`, executionMode: languageExecutionMode
     }, repair);
