@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Segmen sulih suara {{0}}: {{1}}",
   "Ratio unavailable": "Rasio tidak tersedia",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Melebihi batas kecepatan 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Lebih panjang dari jendela sumber"
+  "{{0}} · Longer than source window": "{{0}} · Lebih panjang dari jendela sumber",
+  "Video subtitles": "Subtitle video",
+  "Single": "Satu bahasa",
+  "Bilingual": "Dwibahasa",
+  "None": "Tanpa",
+  "No subtitles": "Tanpa subtitle",
+  "Single subtitles": "Subtitle satu bahasa",
+  "Available when dubbing is enabled": "Tersedia saat sulih suara diaktifkan",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Video yang diekspor akan menyertakan sulih suara tanpa subtitle permanen. File SRT tetap tersedia untuk diunduh.",
+  "Replace the audio track with dubbing without burning subtitles": "Ganti trek audio dengan sulih suara tanpa menempelkan subtitle",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Buat video bersulih suara tanpa subtitle permanen. File sebelumnya tetap tersimpan di riwayat versi."
 }

@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Dubbingsegment {{0}}: {{1}}",
   "Ratio unavailable": "Forhold utilgjengelig",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Overskrider hastighetsgrensen på 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Lengre enn kildevinduet"
+  "{{0}} · Longer than source window": "{{0}} · Lengre enn kildevinduet",
+  "Video subtitles": "Videoundertekster",
+  "Single": "Ett språk",
+  "Bilingual": "Tospråklig",
+  "None": "Ingen",
+  "No subtitles": "Ingen undertekster",
+  "Single subtitles": "Ett-språklige undertekster",
+  "Available when dubbing is enabled": "Tilgjengelig når dubbing er aktivert",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Den eksporterte videoen vil inneholde dubbing uten innbrente undertekster. SRT-filer kan fortsatt lastes ned.",
+  "Replace the audio track with dubbing without burning subtitles": "Erstatt lydsporet med dubbing uten å brenne inn undertekster",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Eksporter en dubbet video uten innbrente undertekster. Tidligere filer beholdes i versjonshistorikken."
 }

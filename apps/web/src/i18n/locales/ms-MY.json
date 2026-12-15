@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Segmen alih suara {{0}}: {{1}}",
   "Ratio unavailable": "Nisbah tidak tersedia",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Melebihi had kelajuan 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Lebih panjang daripada tetingkap sumber"
+  "{{0}} · Longer than source window": "{{0}} · Lebih panjang daripada tetingkap sumber",
+  "Video subtitles": "Sari kata video",
+  "Single": "Satu bahasa",
+  "Bilingual": "Dwibahasa",
+  "None": "Tiada",
+  "No subtitles": "Tiada sari kata",
+  "Single subtitles": "Sari kata satu bahasa",
+  "Available when dubbing is enabled": "Tersedia apabila alih suara diaktifkan",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Video yang dieksport akan menyertakan alih suara tanpa sari kata terbenam. Fail SRT kekal tersedia untuk dimuat turun.",
+  "Replace the audio track with dubbing without burning subtitles": "Gantikan trek audio dengan alih suara tanpa membakar sari kata",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Jana video alih suara tanpa sari kata terbenam. Fail sebelumnya kekal dalam sejarah versi."
 }

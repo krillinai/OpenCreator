@@ -275,6 +275,9 @@ describe('VideoTranslationResultWorkspace', () => {
       expect(renderSubtitlePreview.mock.lastCall).toEqual([expect.arrayContaining([
         expect.objectContaining({ text: 'Shortened script', sourceText: 'Source first' })
       ]), expect.any(Number), expect.any(Number), expect.anything(), 'horizontal', 'target']);
+      fireEvent.click(within(subtitlesGroup).getByRole('button', { name: 'No subtitles' }));
+      expect(within(subtitlesGroup).getByRole('button', { name: 'No subtitles' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByText('First')).not.toBeInTheDocument();
       const compose = screen.getByRole('button', { name: 'Confirm composition' });
       await waitFor(() => expect(compose).toBeEnabled());
       expect(onRender).not.toHaveBeenCalled();
@@ -710,7 +713,7 @@ describe('VideoTranslationResultWorkspace', () => {
     const video = screen.getByLabelText('横屏字幕视频预览') as HTMLVideoElement;
     expect(video).toHaveAttribute('src', 'blob:source');
     expect(screen.getByText('Bilingual subtitle overlay')).toBeVisible();
-    expect(renderSubtitlePreview).toHaveBeenLastCalledWith(props.subtitleOutputs[0]!.cues, 1920, 1080, expect.objectContaining({ current: video }), 'horizontal');
+    expect(renderSubtitlePreview).toHaveBeenLastCalledWith(props.subtitleOutputs[0]!.cues, 1920, 1080, expect.objectContaining({ current: video }), 'horizontal', 'bilingual');
     expect(screen.queryByText('Portrait title')).toBeNull();
     expect(video.closest('.video-result-player-frame')).toHaveAttribute('data-ratio', '16:9');
     fireEvent.timeUpdate(video, { target: { currentTime: 0.5 } });
@@ -722,12 +725,12 @@ describe('VideoTranslationResultWorkspace', () => {
     expect(video).toHaveAttribute('src', 'blob:source');
     expect(video.currentTime).toBe(0.5);
     expect(screen.getByText('Bilingual subtitle overlay')).toBeVisible();
-    expect(renderSubtitlePreview).toHaveBeenLastCalledWith(props.subtitleOutputs[0]!.cues, 720, 1280, expect.objectContaining({ current: video }), 'vertical');
+    expect(renderSubtitlePreview).toHaveBeenLastCalledWith(props.subtitleOutputs[0]!.cues, 720, 1280, expect.objectContaining({ current: video }), 'vertical', 'bilingual');
     expect(video.closest('.video-result-player-frame')).toHaveAttribute('data-ratio', '9:16');
     expect(screen.queryByText('Portrait title')).toBeNull();
     rerender(<VideoTranslationResultWorkspace {...props} editorSettings={{ ...settings, previewFormat: 'horizontal' }} />);
     expect(video.closest('.video-result-player-frame')).toHaveAttribute('data-ratio', '16:9');
-    expect(renderSubtitlePreview).toHaveBeenLastCalledWith(props.subtitleOutputs[0]!.cues, 1920, 1080, expect.objectContaining({ current: video }), 'horizontal');
+    expect(renderSubtitlePreview).toHaveBeenLastCalledWith(props.subtitleOutputs[0]!.cues, 1920, 1080, expect.objectContaining({ current: video }), 'horizontal', 'bilingual');
     expect(screen.queryByText('Portrait title')).toBeNull();
     expect(video.currentTime).toBe(0.5);
     fireEvent.click(screen.getByRole('button', { name: '完成' }));
@@ -2010,6 +2013,265 @@ describe('VideoTranslationResultWorkspace', () => {
       cleanup();
       pause.mockRestore();
       objectURL.unstubAllGlobals();
+    }
+  });
+
+  it('falls back to target preview mode when original captions are absent even if subtitleEmbedMode is bilingual', () => {
+    const onSubtitleEmbedModeChange = vi.fn();
+    render(
+      <LanguageProvider initialPreference="zh-CN">
+        <VideoTranslationResultWorkspace
+          {...baseProps}
+          activeTab="subtitles"
+          immersive
+          compositionReview
+          dubbing
+          hasVoiceArtifact
+          subtitleVideoPreviews={{ horizontal: { artifactId: 'source', src: 'blob:source', source: true } }}
+          editorSettings={{
+            style: <p>Style settings</p>,
+            voice: null,
+            disabled: false,
+            onOpen: vi.fn(),
+            subtitleEmbedMode: 'bilingual',
+            onSubtitleEmbedModeChange,
+            canDisableSubtitles: true
+          }}
+        />
+      </LanguageProvider>
+    );
+    const subtitlesGroup = screen.getByRole('group', { name: '字幕' });
+    const bilingualBtn = within(subtitlesGroup).getByRole('button', { name: '双语' });
+    const targetBtn = within(subtitlesGroup).getByRole('button', { name: '译文' });
+    const noneBtn = within(subtitlesGroup).getByRole('button', { name: '无字幕' });
+
+    expect(bilingualBtn).toBeDisabled();
+    expect(bilingualBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(targetBtn).toBeEnabled();
+    expect(targetBtn).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(noneBtn);
+    expect(onSubtitleEmbedModeChange).toHaveBeenCalledWith('none');
+  });
+
+  it('auto-positions silent intros into a visible cue and seeks out of gaps on subtitle mode click', async () => {
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const objectURL = vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+      createObjectURL: () => 'blob:dubbed-track',
+      revokeObjectURL: () => {}
+    }));
+    const service = {
+      list: vi.fn(async () => ({
+        segments: [
+          {
+            id: 'seg-1', cueIndex: 1, cueIndexes: [1], startMs: 740, endMs: 4124,
+            text: 'Hello everyone', sourceText: '哈喽大家好',
+            adopted: {
+              id: 'take-1', text: 'Hello everyone', durationMs: 3349, naturalDurationMs: 3349,
+              actualStartMs: 775, actualEndMs: 4124,
+              shortCues: [{ startMs: 775, endMs: 4124, text: 'Hello everyone', sourceText: '哈喽大家好' }]
+            }
+          },
+          {
+            id: 'seg-2', cueIndex: 2, cueIndexes: [2], startMs: 8000, endMs: 10000,
+            text: 'Second line', sourceText: '第二句',
+            adopted: {
+              id: 'take-2', text: 'Second line', durationMs: 1930, naturalDurationMs: 1930,
+              actualStartMs: 8070, actualEndMs: 10000,
+              shortCues: [{ startMs: 8070, endMs: 10000, text: 'Second line', sourceText: '第二句' }]
+            }
+          }
+        ]
+      })),
+      open: vi.fn(async () => new Response(new Blob(['audio']))),
+      generate: vi.fn(),
+      decide: vi.fn()
+    };
+    const onSubtitleEmbedModeChange = vi.fn();
+    try {
+      render(
+        <LanguageProvider initialPreference="zh-CN">
+          <VideoTranslationResultWorkspace
+            {...baseProps}
+            workbench
+            immersive
+            compositionReview
+            activeTab="subtitles"
+            dubbing
+            hasVoiceArtifact
+            subtitleVideoPreviews={{ horizontal: { artifactId: 'source', src: 'blob:source', source: true } }}
+            subtitleOutputs={[{
+              ...baseProps.subtitleOutputs[0]!,
+              cues: [
+                { id: 1, start: '00:00:00,740', end: '00:00:04,124', text: 'Hello everyone', sourceText: '哈喽大家好' },
+                { id: 2, start: '00:00:08,000', end: '00:00:10,000', text: 'Second line', sourceText: '第二句' }
+              ]
+            }]}
+            renderSubtitlePreview={() => <span>实时字幕叠加</span>}
+            editorSettings={{
+              style: <p>Style</p>,
+              voice: null,
+              disabled: false,
+              onOpen: vi.fn(),
+              subtitleEmbedMode: 'bilingual',
+              onSubtitleEmbedModeChange,
+              canDisableSubtitles: true
+            }}
+            timelineDubbing={{
+              service, jobId: 'job', version: 1, subtitleId: 'sub', trackId: 'aud',
+              reviewed: true, speech: {}, disabled: false, legacy: false, onRender: vi.fn(async () => {})
+            }}
+          />
+        </LanguageProvider>
+      );
+      const list = await screen.findByRole('list', { name: '片段' });
+      await within(list).findByRole('button', { name: /02/ });
+      const video = screen.getByLabelText('横屏字幕视频预览') as HTMLVideoElement;
+      await waitFor(() => expect(video.currentTime).toBeCloseTo(0.775, 3));
+
+      // Scrub into the silent gap between cue 1 (4.124s) and cue 2 (8.07s)
+      video.currentTime = 4.5;
+      fireEvent.timeUpdate(video);
+      expect(video.currentTime).toBe(4.5);
+
+      const subtitlesGroup = screen.getByRole('group', { name: '字幕' });
+      fireEvent.click(within(subtitlesGroup).getByRole('button', { name: '译文' }));
+      expect(onSubtitleEmbedModeChange).toHaveBeenCalledWith('target');
+      expect(video.currentTime).not.toBe(4.5);
+      const landedInVisibleCue = (video.currentTime >= 0.775 && video.currentTime < 4.124)
+        || (video.currentTime >= 8.07 && video.currentTime < 10.0);
+      expect(landedInVisibleCue).toBe(true);
+    } finally {
+      cleanup();
+      pause.mockRestore();
+      objectURL.unstubAllGlobals();
+    }
+  });
+
+  it('seeks to adopted shortCues actual start time when clicking a dubbed segment', async () => {
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const objectURL = vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+      createObjectURL: () => 'blob:dubbed-track',
+      revokeObjectURL: () => {}
+    }));
+    const service = {
+      list: vi.fn(async () => ({
+        segments: [
+          {
+            id: 'seg-1', cueIndex: 1, cueIndexes: [1], startMs: 740, endMs: 4124,
+            text: 'Hello everyone', sourceText: '哈喽大家好',
+            adopted: {
+              id: 'take-1', text: 'Hello everyone', durationMs: 3349, naturalDurationMs: 3349,
+              actualStartMs: 775, actualEndMs: 4124,
+              shortCues: [{ startMs: 775, endMs: 4124, text: 'Hello everyone', sourceText: '哈喽大家好' }]
+            }
+          },
+          {
+            id: 'seg-2', cueIndex: 2, cueIndexes: [2], startMs: 8000, endMs: 12000,
+            text: 'Second line', sourceText: '第二句',
+            adopted: {
+              id: 'take-2', text: 'Second line', durationMs: 2830, naturalDurationMs: 2830,
+              actualStartMs: 8070, actualEndMs: 10900,
+              shortCues: [{ startMs: 8070, endMs: 10900, text: 'Second line', sourceText: '第二句' }]
+            }
+          }
+        ]
+      })),
+      open: vi.fn(async () => new Response(new Blob(['audio']))),
+      generate: vi.fn(),
+      decide: vi.fn()
+    };
+    try {
+      render(
+        <LanguageProvider initialPreference="zh-CN">
+          <VideoTranslationResultWorkspace
+            {...baseProps}
+            workbench
+            immersive
+            compositionReview
+            activeTab="subtitles"
+            dubbing
+            hasVoiceArtifact
+            subtitleVideoPreviews={{ horizontal: { artifactId: 'source', src: 'blob:source', source: true } }}
+            subtitleOutputs={[{
+              ...baseProps.subtitleOutputs[0]!,
+              cues: [
+                { id: 1, start: '00:00:00,740', end: '00:00:04,124', text: 'Hello everyone', sourceText: '哈喽大家好' },
+                { id: 2, start: '00:00:08,000', end: '00:00:12,000', text: 'Second line', sourceText: '第二句' }
+              ]
+            }]}
+            renderSubtitlePreview={() => <span>实时字幕叠加</span>}
+            timelineDubbing={{
+              service, jobId: 'job', version: 1, subtitleId: 'sub', trackId: 'aud',
+              reviewed: true, speech: {}, disabled: false, legacy: false, onRender: vi.fn(async () => {})
+            }}
+          />
+        </LanguageProvider>
+      );
+      const list = await screen.findByRole('list', { name: '片段' });
+      const seg1Btn = await within(list).findByRole('button', { name: /01/ });
+      const seg2Btn = await within(list).findByRole('button', { name: /02/ });
+      const video = screen.getByLabelText('横屏字幕视频预览') as HTMLVideoElement;
+
+      fireEvent.click(seg2Btn);
+      expect(video.currentTime).toBeCloseTo(8.07, 3);
+
+      fireEvent.click(seg1Btn);
+      expect(video.currentTime).toBeCloseTo(0.775, 3);
+    } finally {
+      cleanup();
+      pause.mockRestore();
+      objectURL.unstubAllGlobals();
+    }
+  });
+
+  it('switches from rendered video to live subtitle preview and seeks into the cue when interacting with review style settings', () => {
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    try {
+      render(
+        <LanguageProvider initialPreference="zh-CN">
+          <VideoTranslationResultWorkspace
+            {...baseProps}
+            workbench
+            immersive
+            compositionReview
+            preferCompletedVideoPreview
+            activeTab="subtitles"
+            videoOutputs={[{ artifactId: 'rendered', variant: 'horizontal', artifactVersion: 2, src: 'blob:rendered' }]}
+            subtitleVideoPreviews={{ horizontal: { artifactId: 'source', src: 'blob:source', source: true } }}
+            subtitleOutputs={[{
+              ...baseProps.subtitleOutputs[0]!,
+              cues: [{ id: 1, start: '00:00:00,775', end: '00:00:03,000', text: 'Hello everyone', sourceText: '哈喽大家好' }]
+            }]}
+            renderSubtitlePreview={() => <span>实时字幕叠加</span>}
+            editorSettings={{
+              style: <button type="button">经典</button>,
+              voice: null,
+              disabled: false,
+              onOpen: vi.fn(),
+              subtitleEmbedMode: 'bilingual',
+              onSubtitleEmbedModeChange: vi.fn(),
+              canDisableSubtitles: true
+            }}
+          />
+        </LanguageProvider>
+      );
+
+      const video = screen.getByLabelText('横屏字幕视频预览') as HTMLVideoElement;
+      expect(video).toHaveAttribute('src', 'blob:rendered');
+      expect(screen.getByRole('button', { name: '已生成成片' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByText('实时字幕叠加')).not.toBeInTheDocument();
+
+      const reviewDrawer = document.getElementById('subtitle-review-settings')!;
+      fireEvent.click(within(reviewDrawer).getByRole('button', { name: '经典' }));
+
+      expect(video).toHaveAttribute('src', 'blob:source');
+      expect(screen.getByRole('button', { name: '当前样式' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByText('实时字幕叠加')).toBeVisible();
+      expect(video.currentTime).toBeCloseTo(0.775, 3);
+    } finally {
+      cleanup();
+      pause.mockRestore();
     }
   });
 });

@@ -519,3 +519,28 @@ func TestStyleLoadFailureClassifiesUserStyleErrorsAsUsage(t *testing.T) {
 		t.Fatalf("Code = %q, want subtitle_style_load_failed", resp.Error.Code)
 	}
 }
+
+func TestParseRenderNoSubtitle(t *testing.T) {
+	cmd, err := Parse([]string{
+		"render-vertical",
+		"--workdir", "tasks/demo",
+		"--video", "origin.mp4",
+		"--audio", "dubbed.wav",
+		"--dubbed",
+		"--no-subtitle",
+	})
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if !cmd.Render.NoSubtitle || !cmd.Render.Dubbed || cmd.Render.Subtitle != "" {
+		t.Fatalf("Render = %+v, want NoSubtitle=true Dubbed=true Subtitle=\"\"", cmd.Render)
+	}
+	if _, err := Parse([]string{
+		"render-horizontal",
+		"--no-subtitle",
+		"--preview-width", "640",
+		"--preview-height", "360",
+	}); err == nil {
+		t.Fatal("Parse() accepted --no-subtitle combined with preview dimensions")
+	}
+}

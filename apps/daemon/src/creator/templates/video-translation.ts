@@ -29,6 +29,7 @@ function createVideoTranslationTemplateDefinition(version: 1 | 2): CreatorTempla
       preferPlatformCaptions: z.boolean().default(true),
       skipVideoDownload: z.boolean().default(false),
       bilingual: z.boolean().default(true),
+      embedSubtitles: z.boolean().default(true),
       subtitlePosition: z.enum(['top', 'bottom']).default('top'),
       ...(version === 2
         ? { subtitleStyle: creatorSubtitleStyleSchema }

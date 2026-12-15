@@ -590,6 +590,78 @@ describe('video translation workflow', () => {
     expect(fixture.service.getJob(fixture.jobId)?.state).not.toHaveProperty('needsInput');
     fixture.db.close();
   });
+
+  it('requires dubbing or a dubbed artifact when composing without subtitles', async () => {
+    const fixture = setup({ dubbing: false, embedSubtitles: false });
+    const config = createDefaultCreatorServicesConfig();
+    config.llm.apiKey = 'llm-key';
+    config.tts.openai.apiKey = 'tts-key';
+    const workflow = createVideoTranslationWorkflow({
+      creator: fixture.service,
+      dispatcher: fixture.dispatcher,
+      configStore: { read: vi.fn(async () => config) }
+    });
+    const runner = createCreatorStageRunner({
+      repository: fixture.repository,
+      templates: fixture.service.templates,
+      workRoot: join(tempDir, 'work'),
+      executors: [{
+        id: 'krillinai',
+        async run({ stageRun }) {
+          const outPath = join(tempDir, `${stageRun.stageId}.out`);
+          writeFileSync(outPath, 'fixture');
+          return {
+            outputs: [{
+              kind: stageRun.stageId === 'subtitle' ? 'target_subtitle' : 'dubbed_audio',
+              status: 'completed' as const,
+              path: outPath
+            }]
+          };
+        }
+      }]
+    });
+    try {
+      await expect(workflow.validateStage(fixture.service.getJob(fixture.jobId)!, 'render-horizontal'))
+        .rejects.toMatchObject({ code: 'creator_action_not_allowed' });
+
+      const subtitle = fixture.dispatcher.dispatch(fixture.jobId, {
+        action: 'run-stage',
+        expectedRevision: fixture.service.getJob(fixture.jobId)!.revision,
+        idempotencyKey: 'subtitle-step',
+        input: { stageId: 'subtitle' }
+      }, 'user').commandReceipt.stageRunId!;
+      await runner.runStageRun(subtitle);
+
+      fixture.dispatcher.dispatch(fixture.jobId, {
+        action: 'update-settings',
+        expectedRevision: fixture.service.getJob(fixture.jobId)!.revision,
+        idempotencyKey: 'enable-dubbing',
+        input: { patch: { dubbing: true } }
+      }, 'user');
+      await expect(workflow.validateStage(fixture.service.getJob(fixture.jobId)!, 'render-horizontal'))
+        .resolves.toBeUndefined();
+
+      const tts = fixture.dispatcher.dispatch(fixture.jobId, {
+        action: 'run-stage',
+        expectedRevision: fixture.service.getJob(fixture.jobId)!.revision,
+        idempotencyKey: 'tts-step',
+        input: { stageId: 'tts' }
+      }, 'user').commandReceipt.stageRunId!;
+      await runner.runStageRun(tts);
+
+      fixture.dispatcher.dispatch(fixture.jobId, {
+        action: 'update-settings',
+        expectedRevision: fixture.service.getJob(fixture.jobId)!.revision,
+        idempotencyKey: 'disable-dubbing',
+        input: { patch: { dubbing: false } }
+      }, 'user');
+      await expect(workflow.validateStage(fixture.service.getJob(fixture.jobId)!, 'render-vertical'))
+        .resolves.toBeUndefined();
+    } finally {
+      await runner.close();
+      fixture.db.close();
+    }
+  });
 });
 
 function setup(state: Record<string, unknown>) {

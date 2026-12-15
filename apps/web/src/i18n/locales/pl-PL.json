@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Segment dubbingu {{0}}: {{1}}",
   "Ratio unavailable": "Brak proporcji",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Przekracza limit prędkości 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Dłuższe niż okno źródłowe"
+  "{{0}} · Longer than source window": "{{0}} · Dłuższe niż okno źródłowe",
+  "Video subtitles": "Napisy w wideo",
+  "Single": "Jednojęzyczne",
+  "Bilingual": "Dwujęzyczne",
+  "None": "Brak",
+  "No subtitles": "Bez napisów",
+  "Single subtitles": "Jednojęzyczne napisy",
+  "Available when dubbing is enabled": "Dostępne po włączeniu dubbingu",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Wyeksportowane wideo będzie zawierać dubbing bez wtopionych napisów. Pliki SRT pozostaną dostępne do pobrania.",
+  "Replace the audio track with dubbing without burning subtitles": "Zastąp ścieżkę dźwiękową dubbingiem bez wtapiania napisów",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Wyrenderuj wideo z dubbingiem bez wtopionych napisów. Poprzednie pliki pozostaną w historii wersji."
 }

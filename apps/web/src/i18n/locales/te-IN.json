@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "డబ్బింగ్ విభాగం {{0}}: {{1}}",
   "Ratio unavailable": "నిష్పత్తి అందుబాటులో లేదు",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · 1.10x వేగ పరిమితిని మించిపోయింది",
-  "{{0}} · Longer than source window": "{{0}} · మూల విండో కంటే పొడవుగా ఉంది"
+  "{{0}} · Longer than source window": "{{0}} · మూల విండో కంటే పొడవుగా ఉంది",
+  "Video subtitles": "వీడియో సబ్‌టైటిల్స్",
+  "Single": "ఒక భాష",
+  "Bilingual": "ద్విభాష",
+  "None": "లేవు",
+  "No subtitles": "సబ్‌టైటిల్స్ లేకుండా",
+  "Single subtitles": "ఒక భాష సబ్‌టైటిల్స్",
+  "Available when dubbing is enabled": "డబ్బింగ్ ప్రారంభించినప్పుడు అందుబాటులో ఉంటుంది",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "ఎగుమతి చేసిన వీడియోలో బర్న్ చేసిన సబ్‌టైటిల్స్ లేకుండా డబ్బింగ్ ఉంటుంది. SRT ఫైల్‌లు డౌన్‌లోడ్ చేసుకోవడానికి అందుబాటులో ఉంటాయి.",
+  "Replace the audio track with dubbing without burning subtitles": "సబ్‌టైటిల్స్ బర్న్ చేయకుండా ఆడియో ట్రాక్‌ను డబ్బింగ్‌తో భర్తీ చేయండి",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "బర్న్ చేసిన సబ్‌టైటిల్స్ లేకుండా డబ్ చేసిన వీడియోను రెండర్ చేయండి. మునుపటి ఫైల్‌లు వెర్షన్ చరిత్రలో ఉంటాయి."
 }

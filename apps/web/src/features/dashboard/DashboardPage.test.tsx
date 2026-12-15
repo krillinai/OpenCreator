@@ -2188,7 +2188,7 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('button', { name: '选择译文颜色' }).parentElement).toHaveTextContent('#FFE45C');
     expect(screen.getByRole('button', { name: '选择原文颜色' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '完成' }));
-    fireEvent.click(screen.getByRole('switch', { name: '双语字幕' }));
+    fireEvent.click(within(screen.getByRole('group', { name: '成片字幕' })).getByRole('button', { name: '单语' }));
     fireEvent.click(screen.getByRole('button', { name: '自定义样式' }));
     expect(screen.queryByRole('button', { name: '选择原文颜色' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '选择译文颜色' }).parentElement).toHaveTextContent('#FFE45C');

@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Dubbningssegment {{0}}: {{1}}",
   "Ratio unavailable": "Talhastighet saknas",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Överskrider maxgränsen på 1,10x",
-  "{{0}} · Longer than source window": "{{0}} · Längre än originalet"
+  "{{0}} · Longer than source window": "{{0}} · Längre än originalet",
+  "Video subtitles": "Undertexter i video",
+  "Single": "Enspråkig",
+  "Bilingual": "Tvåspråkig",
+  "None": "Inga",
+  "No subtitles": "Inga undertexter",
+  "Single subtitles": "Enspråkiga undertexter",
+  "Available when dubbing is enabled": "Tillgängligt när dubbning är aktiverat",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Den renderade videon innehåller dubbning utan inbrända undertexter. SRT-filer kan fortfarande laddas ner.",
+  "Replace the audio track with dubbing without burning subtitles": "Ersätt ljudspåret med dubbning utan inbrända undertexter",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Rendera en dubbad video utan inbrända undertexter. Tidigare filer finns kvar i versionshistoriken."
 }

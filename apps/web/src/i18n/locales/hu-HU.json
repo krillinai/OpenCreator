@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "{{0}}. szinkronszakasz: {{1}}",
   "Ratio unavailable": "Arány nem elérhető",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Meghaladja az 1.10x sebességkorlátot",
-  "{{0}} · Longer than source window": "{{0}} · Hosszabb a forrásablaknál"
+  "{{0}} · Longer than source window": "{{0}} · Hosszabb a forrásablaknál",
+  "Video subtitles": "Videó feliratok",
+  "Single": "Egynyelvű",
+  "Bilingual": "Kétnyelvű",
+  "None": "Nincs",
+  "No subtitles": "Felirat nélkül",
+  "Single subtitles": "Egynyelvű feliratok",
+  "Available when dubbing is enabled": "Bekapcsolt szinkronizálással érhető el",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Az exportált videó beégetett feliratok nélkül fogja tartalmazni a szinkront. Az SRT fájlok továbbra is letölthetők maradnak.",
+  "Replace the audio track with dubbing without burning subtitles": "Hangsáv cseréje szinkronnal, feliratok beégetése nélkül",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Szinkronizált videó készítése beégetett feliratok nélkül. A korábbi fájlok megmaradnak a verzióelőzményekben."
 }

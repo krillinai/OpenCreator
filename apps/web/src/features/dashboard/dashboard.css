@@ -1255,6 +1255,18 @@
   box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 10%, transparent);
 }
 
+.video-translation-inline-setting button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.video-translation-no-subtitles-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 .video-translation-options {
   display: grid;
   gap: 10px;

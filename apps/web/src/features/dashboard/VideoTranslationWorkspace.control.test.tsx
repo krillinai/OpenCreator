@@ -612,7 +612,7 @@ describe('VideoTranslationWorkspace task controls', () => {
     expect(within(panel).getByRole('switch', { name: '导入已有字幕' })).toBeEnabled();
     expect(within(panel).getAllByRole('tab')).toHaveLength(4);
     fireEvent.click(within(panel).getByRole('tab', { name: '字幕样式' }));
-    expect(within(panel).getByRole('switch', { name: '双语字幕' })).not.toBeChecked();
+    expect(within(within(panel).getByRole('group', { name: '成片字幕' })).getByRole('button', { name: '单语' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(within(panel).getByRole('button', { name: '自定义样式' }));
     expect(screen.getByRole('combobox', { name: '字幕字体' })).toHaveValue('serif');
     expect(screen.getByRole('combobox', { name: '字幕大小' })).toHaveValue('large');
@@ -796,8 +796,9 @@ describe('VideoTranslationWorkspace task controls', () => {
     fireEvent.click(screen.getByRole('button', { name: setting === 'bilingual' ? '字幕样式' : '任务设置' }));
     const panel = screen.getByRole('complementary', { name: setting === 'bilingual' ? '字幕样式' : '任务设置' });
     if (setting === 'bilingual') {
-      fireEvent.click(within(panel).getByRole('switch', { name: '双语字幕' }));
+      fireEvent.click(within(within(panel).getByRole('group', { name: '成片字幕' })).getByRole('button', { name: '单语' }));
       await waitFor(() => expect(current.state.bilingual).toBe(false));
+      expect(current.state.embedSubtitles).toBe(true);
     } else {
       changeControl(within(panel).getByRole('combobox', { name: '翻译为' }), { target: { value: 'ja' } });
       await waitFor(() => expect(current.state.targetLanguage).toBe('ja'));
@@ -2730,6 +2731,144 @@ describe('VideoTranslationWorkspace task controls', () => {
     })));
     expect(within(workspace).queryByText('翻译进行中')).not.toBeInTheDocument();
     expect(within(workspace).queryByText('翻译任务已开始，进度会实时同步到创作动态')).not.toBeInTheDocument();
+  });
+
+  it('supports single, bilingual, and no-subtitles modes across preview, style panel, and localized copies', async () => {
+    const target = subtitleArtifact(1, '译文字幕');
+    const source = textSubtitleArtifact({ id: 'source_sub_v1', kind: 'source_subtitle', version: 1, fileName: 'source.srt', text: 'Source text' });
+    const voice: CreatorArtifact = { ...sourceVideoArtifact(1), id: 'dubbed_audio_v1', kind: 'dubbed_audio' };
+    const initialState = {
+      ...job({ status: 'completed', revision: 1, stages: [] }).state,
+      workspacePhase: 'result',
+      resultVersion: 1,
+      bilingual: true,
+      embedSubtitles: true,
+      dubbing: true,
+      composeVideo: true,
+      ttsProvider: 'openai',
+      ttsModel: 'gpt-4o-mini-tts',
+      voiceCode: 'alloy',
+      voiceName: 'Alloy'
+    };
+    let current = job({
+      status: 'completed',
+      revision: 1,
+      stages: [],
+      artifacts: [target, source, voice],
+      state: initialState
+    });
+    current.state.resultSnapshots = [{
+      version: 1,
+      createdAt: target.createdAt,
+      action: 'run-stage',
+      stageId: 'tts',
+      description: 'Dubbed',
+      artifactRefs: { target_subtitle: [target.id], source_subtitle: [source.id], dubbed_audio: [voice.id] },
+      changedArtifactIds: [voice.id],
+      staleArtifactIds: [],
+      state: initialState
+    }];
+    const applyAction = vi.fn(async (_id: string, request: { action: string; input: { patch?: Record<string, CreatorJson> } }) => {
+      current = { ...current, revision: current.revision + 1, state: { ...current.state, ...request.input.patch } };
+      return { job: current };
+    });
+
+    render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={current}
+      service={{ applyAction, runAgentTurn: vi.fn() } as never}>
+      <VideoTranslationWorkspace onBack={vi.fn()} />
+    </CreatorSessionProvider></LanguageProvider>);
+
+    fireEvent.click(screen.getByRole('button', { name: '字幕样式' }));
+    const panel = screen.getByRole('complementary', { name: '字幕样式' });
+    const modeGroup = within(panel).getByRole('group', { name: '成片字幕' });
+    expect(within(modeGroup).getByRole('button', { name: '单语' })).toBeEnabled();
+    expect(within(modeGroup).getByRole('button', { name: '双语' })).toHaveAttribute('aria-pressed', 'true');
+    const noneBtn = within(modeGroup).getByRole('button', { name: '无字幕' });
+    expect(noneBtn).toBeEnabled();
+
+    fireEvent.click(noneBtn);
+    await waitFor(() => expect(current.state.embedSubtitles).toBe(false));
+    expect(within(panel).queryByRole('group', { name: '译文位置' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: '自定义样式' })).not.toBeInTheDocument();
+    expect(within(panel).getByText('合成视频将仅替换配音音轨，不烧录硬字幕；SRT 字幕文件仍可随时下载。')).toBeVisible();
+
+    fireEvent.click(within(panel).getByRole('button', { name: '合成视频' }));
+    await waitFor(() => expect(applyAction).toHaveBeenCalledWith('job_control', expect.objectContaining({
+      action: 'run-stage',
+      input: { stageId: 'render-horizontal', workflow: true, baseResultVersion: 1, inputResultVersion: 1 }
+    })));
+  });
+
+  it('disables no-subtitles when dubbing is off and resets to embedded subtitles on disabling dubbing', async () => {
+    const target = subtitleArtifact(1, '译文字幕');
+    const initialState = {
+      ...job({ status: 'completed', revision: 1, stages: [] }).state,
+      workspacePhase: 'result',
+      resultVersion: 1,
+      bilingual: true,
+      embedSubtitles: true,
+      dubbing: false,
+      composeVideo: false
+    };
+    let current = job({
+      status: 'completed',
+      revision: 1,
+      stages: [],
+      artifacts: [target],
+      state: initialState
+    });
+    current.state.resultSnapshots = [{
+      version: 1,
+      createdAt: target.createdAt,
+      action: 'run-stage',
+      stageId: 'subtitle',
+      description: 'Subtitles',
+      artifactRefs: { target_subtitle: [target.id] },
+      changedArtifactIds: [target.id],
+      staleArtifactIds: [],
+      state: initialState
+    }];
+    const applyAction = vi.fn(async (_id: string, request: { action: string; input: { patch?: Record<string, CreatorJson> } }) => {
+      current = { ...current, revision: current.revision + 1, state: { ...current.state, ...request.input.patch } };
+      return { job: current };
+    });
+
+    const { unmount } = render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={current}
+      service={{ applyAction, runAgentTurn: vi.fn() } as never}>
+      <VideoTranslationWorkspace onBack={vi.fn()} />
+    </CreatorSessionProvider></LanguageProvider>);
+
+    fireEvent.click(screen.getByRole('button', { name: '字幕样式' }));
+    const panel = screen.getByRole('complementary', { name: '字幕样式' });
+    const modeGroup = within(panel).getByRole('group', { name: '成片字幕' });
+    expect(within(modeGroup).getByRole('button', { name: '无字幕' })).toBeDisabled();
+
+    fireEvent.click(within(panel).getByRole('tab', { name: '配音' }));
+    fireEvent.click(within(panel).getByRole('switch', { name: '启用配音' }));
+    fireEvent.click(within(panel).getByRole('tab', { name: '字幕样式' }));
+    fireEvent.click(within(within(panel).getByRole('group', { name: '成片字幕' })).getByRole('button', { name: '无字幕' }));
+    await waitFor(() => expect(current.state.embedSubtitles).toBe(false));
+
+    fireEvent.click(within(panel).getByRole('tab', { name: '配音' }));
+    fireEvent.click(within(panel).getByRole('switch', { name: '启用配音' }));
+    await waitFor(() => expect(current.state.embedSubtitles).toBe(true));
+    unmount();
+
+    for (const [language, styleTab, groupLabel, singleLabel, bilingualLabel, noneLabel] of [
+      ['en-US', 'Subtitle style', 'Video subtitles', 'Single', 'Bilingual', 'None'],
+      ['sv-SE', 'Undertextstil', 'Undertexter i video', 'Enspråkig', 'Tvåspråkig', 'Inga']
+    ] as const) {
+      const view = render(<LanguageProvider initialPreference={language}><CreatorSessionProvider initialJob={current}
+        service={{ applyAction, runAgentTurn: vi.fn() } as never}>
+        <VideoTranslationWorkspace onBack={vi.fn()} />
+      </CreatorSessionProvider></LanguageProvider>);
+      fireEvent.click(screen.getByRole('button', { name: styleTab }));
+      const localizedGroup = screen.getByRole('group', { name: groupLabel });
+      expect(within(localizedGroup).getByRole('button', { name: singleLabel })).toBeVisible();
+      expect(within(localizedGroup).getByRole('button', { name: bilingualLabel })).toBeVisible();
+      expect(within(localizedGroup).getByRole('button', { name: noneLabel })).toBeDisabled();
+      view.unmount();
+    }
   });
 });
 

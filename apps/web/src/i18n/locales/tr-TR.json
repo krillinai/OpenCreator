@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Dublaj segmenti {{0}}: {{1}}",
   "Ratio unavailable": "Oran kullanılamıyor",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · 1.10x hız sınırını aşıyor",
-  "{{0}} · Longer than source window": "{{0}} · Kaynak pencereden uzun"
+  "{{0}} · Longer than source window": "{{0}} · Kaynak pencereden uzun",
+  "Video subtitles": "Video altyazıları",
+  "Single": "Tek dil",
+  "Bilingual": "Çift dil",
+  "None": "Yok",
+  "No subtitles": "Altyazı yok",
+  "Single subtitles": "Tek dilli altyazı",
+  "Available when dubbing is enabled": "Dublaj etkinleştirildiğinde kullanılabilir",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Dışa aktarılan video, gömülü altyazı olmadan dublajı içerecektir. SRT dosyaları indirilmeye devam edilebilir.",
+  "Replace the audio track with dubbing without burning subtitles": "Altyazı gömmeden ses izini dublajla değiştir",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Gömülü altyazı olmadan dublajlı video oluştur. Önceki dosyalar sürüm geçmişinde kalır."
 }

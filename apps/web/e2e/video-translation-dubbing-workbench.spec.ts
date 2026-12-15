@@ -275,7 +275,12 @@ test('配音审校工作台全链路功能验收：筛选定位、AI改写与撤
     await expect(page.getByRole('button', { name: '全部 3' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: '待处理 0' })).toBeVisible();
     await expect(page.getByRole('button', { name: '语速偏快 1' })).toBeVisible();
-    await expect(page.getByText('将生成：横屏成片、竖屏成片')).toBeVisible();
+    await expect(page.getByText('将生成：横屏成片、竖屏成片 · 双语字幕')).toBeVisible();
+    const previewSubtitlesGroup = page.getByRole('group', { name: '字幕', exact: true });
+    await previewSubtitlesGroup.getByRole('button', { name: '无字幕' }).click();
+    await expect(page.getByText('将生成：横屏成片、竖屏成片 · 无字幕')).toBeVisible();
+    await previewSubtitlesGroup.getByRole('button', { name: '译文' }).click();
+    await expect(page.getByText('将生成：横屏成片、竖屏成片 · 单语字幕')).toBeVisible();
     const confirmCompose = page.getByRole('button', { name: '确认合成' });
     await expect(confirmCompose).toBeEnabled();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
@@ -536,6 +541,89 @@ test('仅完成翻译未开启配音时：不展示分段配音空壳，两步�
     expect(updatedJob.stages.at(-1)?.status).toBe('succeeded');
     await expect(page.getByRole('button', { name: '待处理 0' })).toBeVisible();
     await expect(page.getByRole('button', { name: '确认合成' })).toBeEnabled();
+  } finally {
+    await new Promise<void>(resolveClose => upstream.close(() => resolveClose()));
+  }
+});
+
+test('配音后选择无字幕确认合成：预览与设置抽屉同步隐藏字幕，成片仅替换配音音轨且不生成 ASS 字幕', async ({ page, runtime }, testInfo) => {
+  test.setTimeout(120_000);
+  const { job, upstream } = await setupDubbingJobWithUpstream(runtime, name => testInfo.outputPath(name));
+
+  try {
+    await page.addInitScript(() => localStorage.setItem('opencreator.agent-setup-confirmed.v1', '1'));
+    await runtime.openApp(page);
+    await page.goto(`${runtime.origin}/#/workbench?tool=video-translation&jobId=${encodeURIComponent(job.id)}`);
+
+    const previewRegion = page.getByRole('region', { name: '同步视频预览' });
+    const previewSubtitlesGroup = previewRegion.getByRole('group', { name: '字幕', exact: true });
+    await expect(previewRegion.locator('.subtitle-editor-styled-overlay')).toHaveCount(1);
+
+    await previewSubtitlesGroup.getByRole('button', { name: '无字幕' }).click();
+    await expect(previewSubtitlesGroup.getByRole('button', { name: '无字幕' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(previewRegion.locator('.subtitle-editor-styled-overlay')).toHaveCount(0);
+    await expect(page.getByText('将生成：横屏成片、竖屏成片 · 无字幕')).toBeVisible();
+
+    const styleToggle = previewRegion.getByRole('button', { name: '字幕样式' });
+    if ((await styleToggle.getAttribute('aria-expanded')) !== 'true') {
+      await styleToggle.click();
+    }
+    const drawer = page.locator('#subtitle-review-settings');
+    await expect(drawer.getByRole('group', { name: '成片字幕' }).getByRole('button', { name: '无字幕' }))
+      .toHaveAttribute('aria-pressed', 'true');
+    await expect(drawer.getByText('合成视频将仅替换配音音轨，不烧录硬字幕；SRT 字幕文件仍可随时下载。')).toBeVisible();
+
+    const stagesBeforeCompose = job.stages.length;
+    await page.getByRole('button', { name: '确认合成' }).click();
+    const waitCompositionDone = async (timeoutMs = 90_000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const current = (await runtime.api<{ job: CreatorJob }>('GET', `/creator/jobs/${encodeURIComponent(job.id)}`)).job;
+        const active = current.stages.some(stage => stage.status === 'queued' || stage.status === 'running');
+        if (current.stages.length > stagesBeforeCompose && !active) return current;
+        await delay(200);
+      }
+      throw new Error('Timed out waiting for no-subtitle video composition stages to complete');
+    };
+    const completedJob = await waitCompositionDone();
+    expect(completedJob.status).toBe('completed');
+    expect(completedJob.state.embedSubtitles).toBe(false);
+
+    const horizontalArtifact = [...completedJob.artifacts].reverse().find(a => a.kind === 'horizontal_video' && a.status === 'completed');
+    const verticalArtifact = [...completedJob.artifacts].reverse().find(a => a.kind === 'vertical_video' && a.status === 'completed');
+    expect(horizontalArtifact?.path && existsSync(horizontalArtifact.path)).toBe(true);
+    expect(verticalArtifact?.path && existsSync(verticalArtifact.path)).toBe(true);
+
+    const probeMedia = (filePath: string) => JSON.parse(execFileSync(ffprobeBin, [
+      '-v', 'error',
+      '-show_entries', 'stream=codec_type,width,height',
+      '-of', 'json',
+      filePath
+    ], { encoding: 'utf8' })) as { streams: Array<{ codec_type: string; width?: number; height?: number }> };
+
+    const horizontalProbe = probeMedia(horizontalArtifact!.path!);
+    expect(horizontalProbe.streams.some(s => s.codec_type === 'video' && (s.width ?? 0) > (s.height ?? 0))).toBe(true);
+    expect(horizontalProbe.streams.some(s => s.codec_type === 'audio')).toBe(true);
+
+    const verticalProbe = probeMedia(verticalArtifact!.path!);
+    expect(verticalProbe.streams.some(s => s.codec_type === 'video' && (s.height ?? 0) > (s.width ?? 0))).toBe(true);
+    expect(verticalProbe.streams.some(s => s.codec_type === 'audio')).toBe(true);
+
+    let jobWorkRoot = dirname(horizontalArtifact!.path!);
+    while (basename(jobWorkRoot) !== job.id && dirname(jobWorkRoot) !== jobWorkRoot) {
+      jobWorkRoot = dirname(jobWorkRoot);
+    }
+    const findAssFiles = (dir: string): string[] => {
+      if (!existsSync(dir)) return [];
+      const found: string[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) found.push(...findAssFiles(full));
+        else if (entry.name.endsWith('.ass')) found.push(full);
+      }
+      return found;
+    };
+    expect(findAssFiles(jobWorkRoot)).toEqual([]);
   } finally {
     await new Promise<void>(resolveClose => upstream.close(() => resolveClose()));
   }

@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "더빙 구간 {{0}}: {{1}}",
   "Ratio unavailable": "배율 없음",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · 1.10x 속도 상한 초과",
-  "{{0}} · Longer than source window": "{{0}} · 원본 구간보다 김"
+  "{{0}} · Longer than source window": "{{0}} · 원본 구간보다 김",
+  "Video subtitles": "영상 자막",
+  "Single": "단일 자막",
+  "Bilingual": "이중 언어",
+  "None": "없음",
+  "No subtitles": "자막 없음",
+  "Single subtitles": "단일 언어 자막",
+  "Available when dubbing is enabled": "더빙이 켜져 있을 때 사용할 수 있습니다",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "내보낸 영상에는 자막을 삽입하지 않고 더빙 오디오만 적용됩니다. SRT 자막 파일은 계속 다운로드할 수 있습니다.",
+  "Replace the audio track with dubbing without burning subtitles": "자막을 입히지 않고 오디오 트랙을 더빙으로 교체",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "자막이 없는 더빙 영상을 생성합니다. 이전 파일은 버전 기록에 유지됩니다."
 }

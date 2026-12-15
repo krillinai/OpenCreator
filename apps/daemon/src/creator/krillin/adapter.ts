@@ -369,6 +369,7 @@ export function buildKrillinStageOptions(input: CreatorExecutorInput): Record<st
     audioOnly: reviewedDubbing || input.job.templateId === 'video-translation' && state.sourceType === 'subtitle',
     reviewedDubbing,
     bilingual: input.stageRun.stageId === 'subtitles' || state.bilingual === true,
+    embedSubtitles: state.embedSubtitles !== false,
     bilingualTop: state.subtitlePosition !== 'bottom',
     ttsProvider: typeof state.ttsProvider === 'string' ? state.ttsProvider : undefined,
     ttsModel: typeof state.ttsModel === 'string' ? state.ttsModel : undefined,

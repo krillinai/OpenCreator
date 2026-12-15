@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "ช่วงเสียงพากย์ {{0}}: {{1}}",
   "Ratio unavailable": "ไม่มีอัตราส่วน",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · เกินขีดจำกัดความเร็ว 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · ยาวกว่าช่วงเวลาต้นฉบับ"
+  "{{0}} · Longer than source window": "{{0}} · ยาวกว่าช่วงเวลาต้นฉบับ",
+  "Video subtitles": "คำบรรยายวิดีโอ",
+  "Single": "ภาษาเดียว",
+  "Bilingual": "สองภาษา",
+  "None": "ไม่มี",
+  "No subtitles": "ไม่มีคำบรรยาย",
+  "Single subtitles": "คำบรรยายภาษาเดียว",
+  "Available when dubbing is enabled": "ใช้งานได้เมื่อเปิดเสียงพากย์",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "วิดีโอที่ส่งออกจะมีเสียงพากย์โดยไม่ฝังคำบรรยายในภาพ ไฟล์ SRT ยังคงดาวน์โหลดได้ตามปกติ",
+  "Replace the audio track with dubbing without burning subtitles": "แทนที่แทร็กเสียงด้วยเสียงพากย์โดยไม่ฝังคำบรรยาย",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "สร้างวิดีโอพากย์เสียงโดยไม่ฝังคำบรรยาย ไฟล์ก่อนหน้าจะยังคงอยู่ในประวัติเวอร์ชัน"
 }

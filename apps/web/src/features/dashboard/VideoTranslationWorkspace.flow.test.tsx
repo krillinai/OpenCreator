@@ -1172,7 +1172,7 @@ describe('video translation two-step flow', () => {
       state: { ...initial.state, resultSnapshots: null }
     }];
     mount(initial, undefined, configuredSpeech());
-    await waitFor(() => expect(screen.getByText('将生成：横屏成片、竖屏成片')).toBeVisible());
+    await waitFor(() => expect(screen.getByText('将生成：横屏成片、竖屏成片 · 双语字幕')).toBeVisible());
     const previewRegion = within(screen.getByRole('region', { name: '同步视频预览' }));
     const frame = document.querySelector('.video-result-player-frame');
     expect(frame).toHaveAttribute('data-ratio', '16:9');
@@ -1189,6 +1189,98 @@ describe('video translation two-step flow', () => {
     expect(within(styleFormatGroup).getByRole('button', { name: '竖屏 9:16' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(within(styleFormatGroup).getByRole('button', { name: '横屏 16:9' }));
     expect(frame).toHaveAttribute('data-ratio', '16:9');
+  });
+
+  it('syncs preview bar subtitle mode with the style drawer and confirms composition with embedSubtitles=false', async () => {
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    const objectURL = vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+      createObjectURL: vi.fn(() => 'blob:source-video'),
+      revokeObjectURL: vi.fn()
+    }));
+    const translated = subtitle('sub_sync', 'Hello world');
+    const source: CreatorArtifact = {
+      ...translated,
+      id: 'source_sub_sync',
+      kind: 'source_subtitle',
+      path: '/tmp/source.srt',
+      metadata: { resultVersion: 1, fileName: 'source.srt', cues: [{ id: 1, start: '00:00:00,000', end: '00:00:01,000', text: '你好世界' }] }
+    };
+    const sourceVideo: CreatorArtifact = {
+      ...translated,
+      id: 'source_video_sync',
+      kind: 'source_video',
+      path: '/tmp/source.mp4',
+      metadata: { resultVersion: 1, fileName: 'source.mp4', width: 1920, height: 1080 }
+    };
+    const audio: CreatorArtifact = {
+      ...translated,
+      id: 'reviewed_audio_sync',
+      kind: 'dubbed_audio',
+      path: '/tmp/dubbed.wav',
+      metadata: {
+        resultVersion: 1,
+        dubbingSubtitleId: translated.id,
+        dubbingSegments: [{ id: 'seg-1', cueIndex: 1, cueIndexes: [1], startMs: 0, endMs: 1000, text: 'Hello world' }]
+      }
+    };
+    const initial = initialJob({ compositionReview: true, dubbing: true, videoFormat: 'all', bilingual: true, ttsProvider: 'openai', ttsModel: 'gpt-4o-mini-tts', voiceCode: 'alloy', voiceName: 'alloy' }, [translated, source, sourceVideo, audio]);
+    initial.state.resultSnapshots = [{
+      version: 1,
+      createdAt: initial.createdAt,
+      action: 'run-stage',
+      stageId: 'tts',
+      description: 'Dubbed',
+      artifactRefs: { target_subtitle: [translated.id], source_subtitle: [source.id], source_video: [sourceVideo.id], dubbed_audio: [audio.id] },
+      changedArtifactIds: [audio.id],
+      staleArtifactIds: [],
+      state: { ...initial.state, resultSnapshots: null }
+    }];
+    const dubbing = {
+      list: vi.fn(async () => ({ segments: [{ id: 'seg-1', cueIndex: 1, cueIndexes: [1], startMs: 0, endMs: 1000, text: 'Hello world', adopted: { id: 'take-1', text: 'Hello world', durationMs: 800, naturalDurationMs: 800 } }] })),
+      open: vi.fn(async () => new Response(new Blob(['audio']))),
+      generate: vi.fn(),
+      decide: vi.fn(),
+      rewrite: vi.fn(),
+      undoRewrite: vi.fn()
+    };
+    let session: ReturnType<typeof mount> | undefined;
+    try {
+      session = mount(initial, undefined, configuredSpeech(), undefined, undefined, false, 'zh-CN', {
+        openArtifact: async () => new Response(new Blob(['video'], { type: 'video/mp4' })),
+        dubbing
+      });
+      const previewRegion = within(screen.getByRole('region', { name: '同步视频预览' }));
+      const previewSubtitlesGroup = await previewRegion.findByRole('group', { name: '字幕' });
+      expect(await screen.findByText('将生成：横屏成片、竖屏成片 · 双语字幕')).toBeVisible();
+
+      fireEvent.click(within(previewSubtitlesGroup).getByRole('button', { name: '无字幕' }));
+      await waitFor(() => expect(session!.current().state.embedSubtitles).toBe(false));
+      expect(screen.getByText('将生成：横屏成片、竖屏成片 · 无字幕')).toBeVisible();
+
+      const styleToggle = previewRegion.getByRole('button', { name: '字幕样式' });
+      if (styleToggle.getAttribute('aria-expanded') !== 'true') {
+        fireEvent.click(styleToggle);
+      }
+      const modeGroup = previewRegion.getByRole('group', { name: '成片字幕' });
+      expect(within(modeGroup).getByRole('button', { name: '无字幕' })).toHaveAttribute('aria-pressed', 'true');
+      expect(previewRegion.getByText('合成视频将仅替换配音音轨，不烧录硬字幕；SRT 字幕文件仍可随时下载。')).toBeVisible();
+
+      const confirmCompose = screen.getByRole('button', { name: '确认合成' });
+      await waitFor(() => expect(confirmCompose).toBeEnabled());
+      fireEvent.click(confirmCompose);
+      await waitFor(() => expect(stageCalls(session!.applyAction)[0]?.input).toMatchObject({
+        stageId: 'render-horizontal',
+        workflow: true,
+        compositionConfirmed: true,
+        segmentedDubbing: true,
+        dubbingTakeIds: ['take-1']
+      }));
+      expect(session!.current().state.embedSubtitles).toBe(false);
+    } finally {
+      session?.unmount();
+      pause.mockRestore();
+      objectURL.unstubAllGlobals();
+    }
   });
 
 });

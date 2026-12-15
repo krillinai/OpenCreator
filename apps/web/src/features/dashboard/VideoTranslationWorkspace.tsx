@@ -106,6 +106,7 @@ type SubtitleFont = 'system' | 'sans' | 'serif' | 'rounded';
 type SubtitleWeight = 'regular' | 'medium' | 'bold';
 type SubtitleSize = 'small' | 'medium' | 'large';
 type VideoFormat = 'horizontal' | 'vertical' | 'all';
+type SubtitleEmbedMode = 'target' | 'bilingual' | 'none';
 type VideoOrientation = 'landscape' | 'portrait';
 type WizardStep = 0 | 1;
 type WorkspacePhase = 'configure' | 'result';
@@ -117,6 +118,7 @@ type TranslationSettingsSnapshot = {
   sourceLanguage: string;
   targetLanguage: string;
   bilingual: boolean;
+  embedSubtitles: boolean;
   subtitlePosition: SubtitlePosition;
   preferPlatformCaptions: boolean;
   subtitleFont: SubtitleFont;
@@ -456,12 +458,16 @@ function sameSource(left: TranslationSourceSnapshot, right: TranslationSourceSna
 }
 
 function sameSettings(left: TranslationSettingsSnapshot, right: TranslationSettingsSnapshot) {
+  const sameSubtitleMode = left.embedSubtitles === right.embedSubtitles
+    && (!left.embedSubtitles || (
+      left.bilingual === right.bilingual
+      && left.subtitlePosition === right.subtitlePosition
+      && sameSubtitleStyle(left, right)
+    ));
   return left.sourceLanguage === right.sourceLanguage
     && left.targetLanguage === right.targetLanguage
-    && left.bilingual === right.bilingual
-    && left.subtitlePosition === right.subtitlePosition
+    && sameSubtitleMode
     && left.preferPlatformCaptions === right.preferPlatformCaptions
-    && sameSubtitleStyle(left, right)
     && left.dubbing === right.dubbing
     && left.ttsProvider === right.ttsProvider
     && left.ttsModel === right.ttsModel
@@ -511,15 +517,21 @@ function translationChanges(
   subtitleNeedsRegeneration: boolean,
   subtitleModelChanged = false
 ) {
+  const bothEmbedSubtitles = version.settings.embedSubtitles && settings.embedSubtitles;
   const subtitleInputsChanged = subtitleModelChanged || !canReuseSubtitleCues(version, settings, source)
-    || version.settings.bilingual !== settings.bilingual
-    || version.settings.subtitlePosition !== settings.subtitlePosition;
-  const subtitleStyleChanged = !sameSubtitleStyle(version.settings, settings);
+    || (bothEmbedSubtitles && (
+      version.settings.bilingual !== settings.bilingual
+      || version.settings.subtitlePosition !== settings.subtitlePosition
+    ));
+  const subtitleStyleChanged = settings.embedSubtitles && (
+    !version.settings.embedSubtitles || !sameSubtitleStyle(version.settings, settings)
+  );
   const voiceChanged = version.settings.dubbing !== settings.dubbing
     || version.settings.ttsProvider !== settings.ttsProvider
     || version.settings.ttsModel !== settings.ttsModel
     || version.settings.voiceCode !== settings.voiceCode;
   const outputChanged = version.settings.composeVideo !== settings.composeVideo
+    || version.settings.embedSubtitles !== settings.embedSubtitles
     || version.settings.videoFormat !== settings.videoFormat
     || version.settings.verticalTitle !== settings.verticalTitle
     || version.settings.verticalSubtitle !== settings.verticalSubtitle;
@@ -700,6 +712,9 @@ function deserializeResultVersions(value: CreatorJson | undefined): TranslationR
         sourceLanguage: settingsRecord.sourceLanguage,
         targetLanguage: settingsRecord.targetLanguage,
         bilingual: settingsRecord.bilingual,
+        embedSubtitles: typeof settingsRecord.embedSubtitles === 'boolean'
+          ? settingsRecord.embedSubtitles
+          : true,
         subtitlePosition: settingsRecord.subtitlePosition,
         preferPlatformCaptions: settingsRecord.preferPlatformCaptions,
         ...readSubtitleStyleSettings(settingsRecord, {}, undefined),
@@ -982,6 +997,9 @@ function legacyResultVersionsFromArtifacts(
           bilingual: typeof sourceState.bilingual === 'boolean'
             ? sourceState.bilingual
             : persisted?.settings.bilingual ?? true,
+          embedSubtitles: typeof sourceState.embedSubtitles === 'boolean'
+            ? sourceState.embedSubtitles
+            : persisted?.settings.embedSubtitles ?? true,
           subtitlePosition: sourceState.subtitlePosition === 'bottom'
             ? 'bottom'
             : persisted?.settings.subtitlePosition ?? 'top',
@@ -1096,6 +1114,7 @@ function resultVersionFromSnapshot(
       sourceLanguage: readStringSetting(sourceState, fallbackState, persisted, 'sourceLanguage', 'en'),
       targetLanguage: readStringSetting(sourceState, fallbackState, persisted, 'targetLanguage', 'zh_cn'),
       bilingual: readBooleanSetting(sourceState, fallbackState, persisted, 'bilingual', true),
+      embedSubtitles: readBooleanSetting(sourceState, fallbackState, persisted, 'embedSubtitles', true),
       subtitlePosition: sourceState.subtitlePosition === 'bottom'
         ? 'bottom'
         : sourceState.subtitlePosition === 'top'
@@ -1320,7 +1339,7 @@ function readBooleanSetting(
   state: Record<string, CreatorJson>,
   fallback: Record<string, CreatorJson>,
   persisted: TranslationResultVersion | undefined,
-  key: 'bilingual' | 'preferPlatformCaptions' | 'dubbing' | 'composeVideo',
+  key: 'bilingual' | 'embedSubtitles' | 'preferPlatformCaptions' | 'dubbing' | 'composeVideo',
   defaultValue: boolean
 ): boolean {
   const value = state[key] ?? fallback[key];
@@ -1936,6 +1955,7 @@ export default function VideoTranslationWorkspace(props: {
     });
   }
   const [bilingual, setBilingual] = useState(true);
+  const [embedSubtitles, setEmbedSubtitles] = useState(true);
   const [subtitlePosition, setSubtitlePosition] = useState<SubtitlePosition>('top');
   const [preferPlatformCaptions, setPreferPlatformCaptions] = useState(true);
   const [skipVideoDownload, setSkipVideoDownload] = useState(false);
@@ -2163,6 +2183,7 @@ export default function VideoTranslationWorkspace(props: {
     if (typeof persisted.sourceLanguage === 'string') setSourceLanguage(persisted.sourceLanguage);
     if (typeof persisted.targetLanguage === 'string') setTargetLanguage(persisted.targetLanguage);
     if (typeof persisted.bilingual === 'boolean') setBilingual(persisted.bilingual);
+    if (typeof persisted.embedSubtitles === 'boolean') setEmbedSubtitles(persisted.embedSubtitles);
     if (persisted.subtitlePosition === 'top' || persisted.subtitlePosition === 'bottom') setSubtitlePosition(persisted.subtitlePosition);
     if (typeof persisted.preferPlatformCaptions === 'boolean') setPreferPlatformCaptions(persisted.preferPlatformCaptions);
     setSkipVideoDownload(persisted.skipVideoDownload === true);
@@ -2316,6 +2337,7 @@ export default function VideoTranslationWorkspace(props: {
       sourceLanguage,
       targetLanguage,
       bilingual,
+      embedSubtitles,
       subtitlePosition,
       preferPlatformCaptions,
       skipVideoDownload,
@@ -2362,6 +2384,7 @@ export default function VideoTranslationWorkspace(props: {
     creatorSession,
     currentStep,
     dubbing,
+    embedSubtitles,
     furthestStep,
     preferPlatformCaptions,
     skipVideoDownload,
@@ -3122,6 +3145,9 @@ export default function VideoTranslationWorkspace(props: {
   const compositionReview = creatorSession?.state.compositionReview === true;
   const reviewedDubbingAudio = compositionReview && selectedVoiceArtifact?.metadata.dubbingSubtitleId === dubbingSubtitleArtifact?.id
     && dubbingSubtitleArtifact !== undefined;
+  const canDisableSubtitles = dubbing || hasVoiceArtifact || reviewedDubbingAudio || selectedVideoArtifacts.dubbed !== undefined;
+  const effectiveEmbedSubtitles = canDisableSubtitles ? embedSubtitles : true;
+  const currentSubtitleEmbedMode: SubtitleEmbedMode = !effectiveEmbedSubtitles ? 'none' : bilingual ? 'bilingual' : 'target';
   const subtitleNeedsRegeneration = !selectedSubtitleOnly && selectedResult
     ? JSON.stringify(stripSubtitleSourceText(displayedHorizontalSubtitleCues))
       !== selectedResult.generatedSubtitleSnapshot
@@ -3177,6 +3203,7 @@ export default function VideoTranslationWorkspace(props: {
       sourceLanguage,
       targetLanguage,
       bilingual,
+      embedSubtitles: effectiveEmbedSubtitles,
       subtitlePosition,
       preferPlatformCaptions,
       subtitleFont,
@@ -3222,6 +3249,7 @@ export default function VideoTranslationWorkspace(props: {
     setSourceLanguage(settings.sourceLanguage);
     setTargetLanguage(settings.targetLanguage);
     setBilingual(settings.bilingual);
+    setEmbedSubtitles(settings.embedSubtitles);
     setSubtitlePosition(settings.subtitlePosition);
     setPreferPlatformCaptions(settings.preferPlatformCaptions);
     setSubtitleFont(settings.subtitleFont);
@@ -3342,8 +3370,13 @@ export default function VideoTranslationWorkspace(props: {
     && (reusableDubbedAudio || reusableDubbedVideo) && hasPendingChanges
     ? l(`复用 V${resultVersion} 配音 · 更新字幕和视频`, `Reuse V${resultVersion} dubbing · update subtitles and video`)
     : undefined;
+  const compositionTargetSubtitleLabel = !(regenerationSettings?.embedSubtitles ?? effectiveEmbedSubtitles)
+    ? l('无字幕', 'No subtitles', 'Inga undertexter')
+    : (regenerationSettings?.bilingual ?? bilingual)
+      ? l('双语字幕', 'Bilingual subtitles', 'Tvåspråkiga undertexter')
+      : l('单语字幕', 'Single subtitles', 'Enspråkiga undertexter');
   const compositionTargetDetail = compositionReview && isVideoCompositionStage(plannedStage) && !outputUpToDate
-    ? l(
+    ? `${l(
         `将生成：${regenerationSettings?.videoFormat === 'all'
           ? '横屏成片、竖屏成片'
           : regenerationSettings?.videoFormat === 'vertical'
@@ -3359,7 +3392,7 @@ export default function VideoTranslationWorkspace(props: {
           : regenerationSettings?.videoFormat === 'vertical'
             ? 'Stående video'
             : 'Liggande video'}`
-      )
+      )} · ${compositionTargetSubtitleLabel}`
     : undefined;
   const outputActionDetail = reuseDubbingActionDetail ?? compositionTargetDetail;
   const generationSummary = plannedStage === 'subtitle' && resultProposal !== 'voice'
@@ -3370,6 +3403,8 @@ export default function VideoTranslationWorkspace(props: {
         : l('将根据当前字幕生成配音，然后自动合成到视频。', 'Generate dubbing from the current subtitles, then compose it into the video.')
       : reuseDubbingActionDetail
         ? l('将复用已有配音，仅更新字幕和视频。', 'Reuse the existing dubbing and update subtitles and video.')
+      : !(regenerationSettings?.embedSubtitles ?? effectiveEmbedSubtitles)
+        ? l('将使用当前配音生成无字幕视频。已有文件保留在历史版本中。', 'Render a dubbed video without burned-in subtitles. Previous files remain in version history.', 'Rendera en dubbad video utan inbrända undertexter. Tidigare filer finns kvar i versionshistoriken.')
       : l('将使用当前字幕、样式和配音设置生成视频。已有文件保留在历史版本中。', 'Render a video with the current subtitles, style, and dubbing settings. Previous files remain in version history.');
 
   const quickEnabledDubbingRef = useRef(false);
@@ -3496,6 +3531,17 @@ export default function VideoTranslationWorkspace(props: {
     setAttemptedContinue(false);
   }
 
+  function selectSubtitleEmbedMode(mode: SubtitleEmbedMode) {
+    prepareEditorSettings();
+    if (mode === 'none') {
+      if (!canDisableSubtitles) return;
+      setEmbedSubtitles(false);
+      return;
+    }
+    setEmbedSubtitles(true);
+    setBilingual(mode === 'bilingual');
+  }
+
   function updateSourceOrientation(width: number, height: number) {
     const orientation = videoOrientationFromDimensions(width, height);
     if (orientation === undefined) return;
@@ -3589,7 +3635,7 @@ export default function VideoTranslationWorkspace(props: {
     }
     const confirming = compositionReview && isVideoCompositionStage(stageId) && confirmation !== undefined;
     if (compositionReview && isVideoCompositionStage(stageId) && !confirming) return;
-    creatorSession.updateDraft({ composeVideo: confirming || composeVideo, dubbing, ttsProvider, ttsModel, voiceCode, voiceName, ...speech });
+    creatorSession.updateDraft({ composeVideo: confirming || composeVideo, dubbing, embedSubtitles: effectiveEmbedSubtitles, bilingual, subtitlePosition, ttsProvider, ttsModel, voiceCode, voiceName, ...speech });
     const selectedBaseVersion = selectedResult.value;
     const sourceChanged = !sameSource(regenerationSource, selectedResult.source);
 
@@ -4144,6 +4190,43 @@ export default function VideoTranslationWorkspace(props: {
     </>
   );
 
+  const resultSubtitleLayoutControls = (
+    <>
+      <div className="video-translation-inline-setting">
+        <span>{l('成片字幕', 'Video subtitles', 'Undertexter i video')}</span>
+        <div role="group" aria-label={l('成片字幕', 'Video subtitles', 'Undertexter i video')}>
+          {([
+            ['target', l('单语', 'Single', 'Enspråkig')],
+            ['bilingual', l('双语', 'Bilingual', 'Tvåspråkig')],
+            ['none', l('无字幕', 'None', 'Inga')]
+          ] as const).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={currentSubtitleEmbedMode === mode}
+              disabled={mode === 'none' && !canDisableSubtitles}
+              title={mode === 'none' && !canDisableSubtitles
+                ? l('添加配音后可导出无字幕成片', 'Available when dubbing is enabled', 'Tillgängligt när dubbning är aktiverat')
+                : undefined}
+              onClick={() => selectSubtitleEmbedMode(mode)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {effectiveEmbedSubtitles && bilingual ? (
+        <div className="video-translation-inline-setting">
+          <span>{l('译文位置', 'Translation position')}</span>
+          <div role="group" aria-label={l('译文位置', 'Translation position')}>
+            <button type="button" aria-pressed={subtitlePosition === 'top'} onClick={() => setSubtitlePosition('top')}>{l('在上', 'Above')}</button>
+            <button type="button" aria-pressed={subtitlePosition === 'bottom'} onClick={() => setSubtitlePosition('bottom')}>{l('在下', 'Below')}</button>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+
   const subtitleLayoutControls = (
     <>
       <Switch
@@ -4372,6 +4455,9 @@ export default function VideoTranslationWorkspace(props: {
             quickEnabledDubbingRef.current = false;
             setDubbing(value);
             if (value && !compositionReview) setComposeVideo(true);
+            if (!value && !hasVoiceArtifact && !reviewedDubbingAudio && selectedVideoArtifacts.dubbed === undefined) {
+              setEmbedSubtitles(true);
+            }
           }}
         />
       </div>
@@ -4423,9 +4509,11 @@ export default function VideoTranslationWorkspace(props: {
             <Switch
               checked={composeVideo}
               label={l('烧录字幕', 'Burn subtitles')}
-              description={bilingual
-                ? l('使用字幕样式中的双语字幕', 'Use bilingual subtitles from Subtitle style')
-                : l('使用字幕样式中的目标语言字幕', 'Use target-language subtitles from Subtitle style')}
+              description={!effectiveEmbedSubtitles
+                ? l('仅替换配音音轨，不烧录硬字幕', 'Replace the audio track with dubbing without burning subtitles', 'Ersätt ljudspåret med dubbning utan inbrända undertexter')
+                : bilingual
+                  ? l('使用字幕样式中的双语字幕', 'Use bilingual subtitles from Subtitle style')
+                  : l('使用字幕样式中的目标语言字幕', 'Use target-language subtitles from Subtitle style')}
               onChange={value => {
                 quickEnabledDubbingRef.current = false;
                 setComposeVideo(value);
@@ -4879,10 +4967,22 @@ export default function VideoTranslationWorkspace(props: {
                       </div>
                     </div>
                   ) : null}
-                  {subtitleLayoutControls}{subtitleStyleChoices}
+                  {resultSubtitleLayoutControls}
+                  {effectiveEmbedSubtitles ? subtitleStyleChoices : (
+                    <p className="video-translation-no-subtitles-note" role="status">
+                      {l(
+                        '合成视频将仅替换配音音轨，不烧录硬字幕；SRT 字幕文件仍可随时下载。',
+                        'The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.',
+                        'Den renderade videon innehåller dubbning utan inbrända undertexter. SRT-filer kan fortfarande laddas ner.'
+                      )}
+                    </p>
+                  )}
                 </>,
                 voice: dubbingSettings,
                 output: <><p>{l('选择画幅后合成带字幕的视频，字幕和样式修改会用于本次合成。', 'Choose a format to export a video with your current subtitles and style.')}</p>{outputFormatControl}{verticalTitleControls}</>,
+                subtitleEmbedMode: currentSubtitleEmbedMode,
+                onSubtitleEmbedModeChange: selectSubtitleEmbedMode,
+                canDisableSubtitles,
                 previewFormat: previewVerticalOutput ? 'vertical' : 'horizontal',
                 onPreviewFormatChange: videoFormat === 'all' ? setDualFormatPreview : undefined,
                 previewTitles: subtitlePreviewTitles,
@@ -4900,10 +5000,12 @@ export default function VideoTranslationWorkspace(props: {
                   if (quickEnabledDubbingRef.current && !hasVoiceArtifact && !reviewedDubbingAudio && activeStage?.stageId !== 'tts') {
                     quickEnabledDubbingRef.current = false;
                     setDubbing(false);
+                    setEmbedSubtitles(true);
                   }
                 }
               } : undefined}
               renderSubtitlePreview={creatorSession?.prepareSubtitleRender && creatorSession.openSubtitleFont ? (cues, width, height, videoRef, variant, captionMode) => {
+                if (captionMode === 'none' || (!effectiveEmbedSubtitles && captionMode === undefined)) return null;
                 const settings = subtitleImmersive ? undefined : selectedResultSettings;
                 const style = settings ? {
                   fontPreset: settings.subtitleFont, fontWeight: settings.subtitleWeight, fontSize: settings.subtitleSize,

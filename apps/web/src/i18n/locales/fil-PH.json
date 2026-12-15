@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Bahagi ng dubbing {{0}}: {{1}}",
   "Ratio unavailable": "Hindi magagamit ang ratio",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Lumampas sa 1.10x na limitasyon ng bilis",
-  "{{0}} · Longer than source window": "{{0}} · Mas mahaba kaysa sa orihinal na bintana"
+  "{{0}} · Longer than source window": "{{0}} · Mas mahaba kaysa sa orihinal na bintana",
+  "Video subtitles": "Mga subtitle ng video",
+  "Single": "Isang wika",
+  "Bilingual": "Dalawang wika",
+  "None": "Wala",
+  "No subtitles": "Walang subtitle",
+  "Single subtitles": "Isahang subtitle",
+  "Available when dubbing is enabled": "Available kapag naka-enable ang dubbing",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Ang na-export na video ay magkakaroon ng dubbing nang walang nakapaloob na subtitle. Maaari pa ring i-download ang mga SRT file.",
+  "Replace the audio track with dubbing without burning subtitles": "Palitan ang audio track ng dubbing nang hindi nilalagyan ng subtitle",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Gumawa ng may-dub na video nang walang nakapaloob na subtitle. Mananatili sa history ng bersyon ang mga nakaraang file."
 }

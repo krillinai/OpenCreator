@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Đoạn lồng tiếng {{0}}: {{1}}",
   "Ratio unavailable": "Chưa có tỷ lệ",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Vượt quá giới hạn tốc độ 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Dài hơn khung thời gian gốc"
+  "{{0}} · Longer than source window": "{{0}} · Dài hơn khung thời gian gốc",
+  "Video subtitles": "Phụ đề video",
+  "Single": "Đơn ngữ",
+  "Bilingual": "Song ngữ",
+  "None": "Không có",
+  "No subtitles": "Không phụ đề",
+  "Single subtitles": "Phụ đề đơn ngữ",
+  "Available when dubbing is enabled": "Khả dụng khi bật lồng tiếng",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Video xuất ra sẽ chỉ gồm âm thanh lồng tiếng và không gắn phụ đề cứng. Tệp SRT vẫn có thể tải xuống bất cứ lúc nào.",
+  "Replace the audio track with dubbing without burning subtitles": "Thay thế âm thanh gốc bằng lồng tiếng mà không gắn phụ đề",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Xuất video lồng tiếng không có phụ đề gắn sẵn. Các tệp trước đó vẫn được giữ trong lịch sử phiên bản."
 }

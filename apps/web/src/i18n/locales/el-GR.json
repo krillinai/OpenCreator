@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Τμήμα μεταγλώττισης {{0}}: {{1}}",
   "Ratio unavailable": "Η αναλογία δεν είναι διαθέσιμη",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Υπερβαίνει το όριο ταχύτητας 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Μεγαλύτερο από το παράθυρο πηγής"
+  "{{0}} · Longer than source window": "{{0}} · Μεγαλύτερο από το παράθυρο πηγής",
+  "Video subtitles": "Υπότιτλοι βίντεο",
+  "Single": "Μονόγλωσσοι",
+  "Bilingual": "Δίγλωσσοι",
+  "None": "Κανένας",
+  "No subtitles": "Χωρίς υπότιτλους",
+  "Single subtitles": "Μονόγλωσσοι υπότιτλοι",
+  "Available when dubbing is enabled": "Διαθέσιμο όταν είναι ενεργή η μεταγλώττιση",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Το εξαγόμενο βίντεο θα περιλαμβάνει τη μεταγλώττιση χωρίς ενσωματωμένους υπότιτλους. Τα αρχεία SRT παραμένουν διαθέσιμα για λήψη.",
+  "Replace the audio track with dubbing without burning subtitles": "Αντικατάσταση του ηχητικού καναλιού με μεταγλώττιση χωρίς ενσωμάτωση υποτίτλων",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Δημιουργία μεταγλωττισμένου βίντεο χωρίς ενσωματωμένους υπότιτλους. Τα προηγούμενα αρχεία διατηρούνται στο ιστορικό εκδόσεων."
 }

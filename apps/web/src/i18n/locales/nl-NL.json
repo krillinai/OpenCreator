@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "Nasynchronisatiesegment {{0}}: {{1}}",
   "Ratio unavailable": "Verhouding niet beschikbaar",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · Overschrijdt snelheidslimiet van 1.10x",
-  "{{0}} · Longer than source window": "{{0}} · Langer dan het bronvenster"
+  "{{0}} · Longer than source window": "{{0}} · Langer dan het bronvenster",
+  "Video subtitles": "Video-ondertitels",
+  "Single": "Enkel",
+  "Bilingual": "Tweetalig",
+  "None": "Geen",
+  "No subtitles": "Geen ondertitels",
+  "Single subtitles": "Enkele ondertitels",
+  "Available when dubbing is enabled": "Beschikbaar wanneer nasynchronisatie is ingeschakeld",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "De geëxporteerde video bevat de nasynchronisatie zonder ingebrande ondertitels. SRT-bestanden blijven beschikbaar om te downloaden.",
+  "Replace the audio track with dubbing without burning subtitles": "Vervang het audiospoor door nasynchronisatie zonder ondertitels in te branden",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Render een nagesynchroniseerde video zonder ingebrande ondertitels. Eerdere bestanden blijven behouden in de versiegeschiedenis."
 }

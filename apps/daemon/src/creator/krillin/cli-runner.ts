@@ -444,6 +444,33 @@ export function buildKrillinCliCommandArguments(
       );
     }
     const video = dubbed ? dubbedVideo ?? sourceVideo : sourceVideo;
+    const embedSubtitles = booleanOption(options, 'embedSubtitles', true);
+    if (!embedSubtitles) {
+      if (!dubbed) {
+        throw new CreatorExecutorError(
+          'creator_stage_input_missing',
+          'Dubbing is required to render a video without subtitles'
+        );
+      }
+      if (!video && !sourceUrl) {
+        throw new CreatorExecutorError('creator_stage_input_missing', 'Render video input is required');
+      }
+      return [
+        command,
+        ...common,
+        ...mediaCache,
+        ...(video ? ['--video', video] : ['--source-url', sourceUrl!]),
+        '--no-subtitle',
+        ...(dubbed && !dubbedVideo && dubbedAudio ? ['--audio', dubbedAudio] : []),
+        ...(dubbed ? ['--dubbed'] : []),
+        ...(command === 'render-vertical'
+          ? [
+              ...optionalArgument('--major-title', stringOption(options, 'verticalTitle')),
+              ...optionalArgument('--minor-title', stringOption(options, 'verticalSubtitle'))
+            ]
+          : [])
+      ];
+    }
     const vertical = artifactPath(artifacts, 'vertical_subtitle');
     const target = artifactPath(artifacts, 'target_subtitle');
     const bilingual = artifactPath(artifacts, 'bilingual_subtitle');

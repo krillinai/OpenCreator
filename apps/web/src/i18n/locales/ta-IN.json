@@ -3382,5 +3382,15 @@
   "Dubbing segment {{0}}: {{1}}": "டப்பிங் பகுதி {{0}}: {{1}}",
   "Ratio unavailable": "விகிதம் கிடைக்கவில்லை",
   "{{0}} · Exceeds 1.10x speed limit": "{{0}} · 1.10x வேக வரம்பை மீறுகிறது",
-  "{{0}} · Longer than source window": "{{0}} · மூல சாளரத்தை விட நீளமானது"
+  "{{0}} · Longer than source window": "{{0}} · மூல சாளரத்தை விட நீளமானது",
+  "Video subtitles": "வீடியோ துணைத்தலைப்புகள்",
+  "Single": "ஒற்றை மொழி",
+  "Bilingual": "இருமொழி",
+  "None": "இல்லை",
+  "No subtitles": "துணைத்தலைப்புகள் இல்லை",
+  "Single subtitles": "ஒற்றை துணைத்தலைப்புகள்",
+  "Available when dubbing is enabled": "டப்பிங் இயக்கப்பட்டிருக்கும் போது கிடைக்கும்",
+  "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "ஏற்றுமதி செய்யப்படும் வீடியோவில் துணைத்தலைப்புகள் சேர்க்கப்படாமல் டப்பிங் மட்டுமே இருக்கும். SRT கோப்புகளை எப்போதும் பதிவிறக்கலாம்.",
+  "Replace the audio track with dubbing without burning subtitles": "துணைத்தலைப்புகளை சேர்க்காமல் ஆடியோ தடத்தை டப்பிங்கால் மாற்றவும்",
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "துணைத்தலைப்புகள் இல்லாமல் டப் செய்யப்பட்ட வீடியோவை உருவாக்கவும். முந்தைய கோப்புகள் பதிப்பு வரலாற்றில் இருக்கும்."
 }
