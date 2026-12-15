@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "डबिंग चालू होने पर उपलब्ध",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "निर्यात किए गए वीडियो में हार्ड-बर्न सबटाइटल के बिना डबिंग शामिल होगी। SRT फ़ाइलें डाउनलोड के लिए उपलब्ध रहेंगी।",
   "Replace the audio track with dubbing without burning subtitles": "सबटाइटल जोड़े बिना ऑडियो ट्रैक को डबिंग से बदलें",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "बिना सबटाइटल के डब किया गया वीडियो रेंडर करें। पिछली फ़ाइलें वर्ज़न इतिहास में सुरक्षित रहेंगी।"
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "बिना सबटाइटल के डब किया गया वीडियो रेंडर करें। पिछली फ़ाइलें वर्ज़न इतिहास में सुरक्षित रहेंगी।",
+  "Insufficient credits. Add credits and try again.": "पर्याप्त क्रेडिट नहीं हैं। क्रेडिट जोड़ें और पुनः प्रयास करें।",
+  "The official service connection expired. Sign in again.": "आधिकारिक सेवा का कनेक्शन समाप्त हो गया है। फिर से साइन इन करें।",
+  "The official service is temporarily unavailable. Try again later.": "आधिकारिक सेवा अस्थायी रूप से अनुपलब्ध है। बाद में पुनः प्रयास करें।",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "आधिकारिक सेवा अस्थायी रूप से अनुपलब्ध है। बाद में पुनः प्रयास करें (अनुरोध आईडी: {{0}})।",
+  "The request timed out. Try again later.": "अनुरोध का समय समाप्त हो गया। बाद में पुनः प्रयास करें।",
+  "The service is temporarily unavailable. Try again later.": "सेवा अस्थायी रूप से अनुपलब्ध है। बाद में पुनः प्रयास करें।",
+  "This model does not support these settings. Adjust them and try again.": "यह मॉडल इन सेटिंग्स का समर्थन नहीं करता है। इन्हें बदलकर पुनः प्रयास करें।",
+  "Too many requests. Try again later.": "बहुत अधिक अनुरोध किए गए हैं। बाद में पुनः प्रयास करें।",
+  "The official service could not confirm the generation result. Try again.": "आधिकारिक सेवा जनरेशन परिणाम की पुष्टि नहीं कर सकी। पुनः प्रयास करें।",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "आधिकारिक सेवा जनरेशन परिणाम की पुष्टि नहीं कर सकी। पुनः प्रयास करें (अनुरोध आईडी: {{0}})।"
 }

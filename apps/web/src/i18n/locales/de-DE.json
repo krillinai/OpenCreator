@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Verfügbar, wenn Synchronisation aktiviert ist",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Das exportierte Video enthält die Synchronisation ohne eingebrannte Untertitel. SRT-Dateien stehen weiterhin zum Download bereit.",
   "Replace the audio track with dubbing without burning subtitles": "Audiospur ohne eingebrannte Untertitel durch Synchronisation ersetzen",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Synchronisiertes Video ohne eingebrannte Untertitel rendern. Vorherige Dateien bleiben im Versionsverlauf erhalten."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Synchronisiertes Video ohne eingebrannte Untertitel rendern. Vorherige Dateien bleiben im Versionsverlauf erhalten.",
+  "Insufficient credits. Add credits and try again.": "Nicht genügend Guthaben. Laden Sie Guthaben auf und versuchen Sie es erneut.",
+  "The official service connection expired. Sign in again.": "Die Verbindung zum offiziellen Dienst ist abgelaufen. Melden Sie sich erneut an.",
+  "The official service is temporarily unavailable. Try again later.": "Der offizielle Dienst ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Der offizielle Dienst ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut (Anfrage-ID: {{0}}).",
+  "The request timed out. Try again later.": "Zeitüberschreitung bei der Anfrage. Versuchen Sie es später erneut.",
+  "The service is temporarily unavailable. Try again later.": "Der Dienst ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.",
+  "This model does not support these settings. Adjust them and try again.": "Dieses Modell unterstützt diese Einstellungen nicht. Passen Sie sie an und versuchen Sie es erneut.",
+  "Too many requests. Try again later.": "Zu viele Anfragen. Versuchen Sie es später erneut.",
+  "The official service could not confirm the generation result. Try again.": "Der offizielle Dienst konnte das Generierungsergebnis nicht bestätigen. Versuchen Sie es erneut.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Der offizielle Dienst konnte das Generierungsergebnis nicht bestätigen. Versuchen Sie es erneut (Anfrage-ID: {{0}})."
 }

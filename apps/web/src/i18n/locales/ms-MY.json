@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Tersedia apabila alih suara diaktifkan",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Video yang dieksport akan menyertakan alih suara tanpa sari kata terbenam. Fail SRT kekal tersedia untuk dimuat turun.",
   "Replace the audio track with dubbing without burning subtitles": "Gantikan trek audio dengan alih suara tanpa membakar sari kata",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Jana video alih suara tanpa sari kata terbenam. Fail sebelumnya kekal dalam sejarah versi."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Jana video alih suara tanpa sari kata terbenam. Fail sebelumnya kekal dalam sejarah versi.",
+  "Insufficient credits. Add credits and try again.": "Kredit tidak mencukupi. Tambah kredit dan cuba lagi.",
+  "The official service connection expired. Sign in again.": "Sambungan perkhidmatan rasmi telah tamat tempoh. Log masuk semula.",
+  "The official service is temporarily unavailable. Try again later.": "Perkhidmatan rasmi tidak tersedia buat sementara waktu. Cuba lagi nanti.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Perkhidmatan rasmi tidak tersedia buat sementara waktu. Cuba lagi nanti (ID Permintaan: {{0}}).",
+  "The request timed out. Try again later.": "Permintaan tamat masa. Cuba lagi nanti.",
+  "The service is temporarily unavailable. Try again later.": "Perkhidmatan tidak tersedia buat sementara waktu. Cuba lagi nanti.",
+  "This model does not support these settings. Adjust them and try again.": "Model ini tidak menyokong tetapan ini. Laraskan tetapan dan cuba lagi.",
+  "Too many requests. Try again later.": "Terlalu banyak permintaan. Cuba lagi nanti.",
+  "The official service could not confirm the generation result. Try again.": "Perkhidmatan rasmi tidak dapat mengesahkan keputusan penjanaan. Cuba lagi.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Perkhidmatan rasmi tidak dapat mengesahkan keputusan penjanaan. Cuba lagi (ID Permintaan: {{0}})."
 }

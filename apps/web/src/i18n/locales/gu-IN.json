@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "ડબિંગ ચાલુ હોય ત્યારે ઉપલબ્ધ",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "નિકાસ કરેલા વિડિયોમાં બર્ન કરેલા સબટાઇટલ વિના ડબિંગ સામેલ હશે. SRT ફાઇલો ડાઉનલોડ માટે ઉપલબ્ધ રહેશે.",
   "Replace the audio track with dubbing without burning subtitles": "સબટાઇટલ બર્ન કર્યા વિના ઓડિયો ટ્રેકને ડબિંગ સાથે બદલો",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "બર્ન કરેલા સબટાઇટલ વિના ડબ કરેલો વિડિયો બનાવો. અગાઉની ફાઇલો વર્ઝન હિસ્ટ્રીમાં સુરક્ષિત રહેશે."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "બર્ન કરેલા સબટાઇટલ વિના ડબ કરેલો વિડિયો બનાવો. અગાઉની ફાઇલો વર્ઝન હિસ્ટ્રીમાં સુરક્ષિત રહેશે.",
+  "Insufficient credits. Add credits and try again.": "પૂરતી ક્રેડિટ નથી. ક્રેડિટ ઉમેરીને ફરી પ્રયાસ કરો.",
+  "The official service connection expired. Sign in again.": "સત્તાવાર સેવાનું કનેક્શન સમાપ્ત થઈ ગયું છે. ફરી સાઇન ઇન કરો.",
+  "The official service is temporarily unavailable. Try again later.": "સત્તાવાર સેવા અસ્થાયી રૂપે અનુપલબ્ધ છે. પછીથી ફરી પ્રયાસ કરો.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "સત્તાવાર સેવા અસ્થાયી રૂપે અનુપલબ્ધ છે. પછીથી ફરી પ્રયાસ કરો (વિનંતી ID: {{0}}).",
+  "The request timed out. Try again later.": "વિનંતીનો સમય સમાપ્ત થયો. પછીથી ફરી પ્રયાસ કરો.",
+  "The service is temporarily unavailable. Try again later.": "સેવા અસ્થાયી રૂપે અનુપલબ્ધ છે. પછીથી ફરી પ્રયાસ કરો.",
+  "This model does not support these settings. Adjust them and try again.": "આ મોડેલ આ સેટિંગ્સને સપોર્ટ કરતું નથી. તેમને બદલીને ફરી પ્રયાસ કરો.",
+  "Too many requests. Try again later.": "ઘણી બધી વિનંતીઓ છે. પછીથી ફરી પ્રયાસ કરો.",
+  "The official service could not confirm the generation result. Try again.": "સત્તાવાર સેવા જનરેશનના પરિણામની પુષ્ટિ કરી શકી નથી. ફરી પ્રયાસ કરો.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "સત્તાવાર સેવા જનરેશનના પરિણામની પુષ્ટિ કરી શકી નથી. ફરી પ્રયાસ કરો (વિનંતી ID: {{0}})."
 }

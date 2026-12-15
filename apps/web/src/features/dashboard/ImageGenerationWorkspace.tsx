@@ -42,7 +42,13 @@ import ImageGenerationSettings, { type ImageGenerationSettingSection } from './I
 import ImageGenerationDiscovery from './ImageGenerationDiscovery.js';
 import CreatorTaskSummary from './CreatorTaskSummary.js';
 import CreatorToolShell from './CreatorToolShell.js';
-import { publicErrorReason } from '../issues/issue-catalog.js';
+import {
+  containsHanScript,
+  isChineseLanguage,
+  isOfficialGatewayProvider,
+  officialGatewayWorkspaceError,
+  publicErrorReason
+} from '../issues/issue-catalog.js';
 import type { CreatorServicesSettingsService } from '../../services/creator-services-service.js';
 import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
 import {
@@ -203,9 +209,34 @@ export default function ImageGenerationWorkspace(props: {
   const latestStage = session?.job.stages.filter(stage => stage.stageId === 'generate').at(-1);
   const generating = latestStage?.status === 'queued' || latestStage?.status === 'running';
   const busy = generating || submitting;
+  const unresolvedImageRequests = useMemo(() => {
+    if (session === null || generating) return [];
+    const generateStageIds = new Set(
+      session.job.stages
+        .filter(stage => stage.stageId === 'generate' && stage.scopeKey === null)
+        .map(stage => stage.id)
+    );
+    return session.job.providerRequests.filter(request => (
+      request.status === 'unknown_remote_acceptance'
+      && generateStageIds.has(request.stageRunId)
+    ));
+  }, [generating, session?.job.providerRequests, session?.job.stages]);
+  const pendingImageRequest = unresolvedImageRequests.at(-1);
+  const latestStageFacts = latestStage === undefined
+    ? undefined
+    : session?.issues.find(issue => issue.stageRunId === latestStage.id)?.publicFacts;
+  const pendingRequestDescription = pendingImageRequest === undefined
+    ? undefined
+    : officialGatewayWorkspaceError({
+        kind: 'provider-failed',
+        provider: 'opencreator-gateway-image',
+        upstreamCode: 'request_outcome_unknown',
+        ...(pendingImageRequest.remoteTaskId ? { requestId: pendingImageRequest.remoteTaskId } : {})
+      }, l);
   const runtimeError = latestStage?.status === 'failed'
-    ? formatImageError({ code: latestStage.errorCode, message: latestStage.errorMessage,
-        publicFacts: session?.issues.find(issue => issue.stageRunId === latestStage.id)?.publicFacts }, l)
+    ? (latestStageFacts === undefined && pendingRequestDescription !== undefined
+        ? pendingRequestDescription
+        : formatImageError({ code: latestStage.errorCode, message: latestStage.errorMessage, publicFacts: latestStageFacts }, l))
     : session?.error === null || session?.error === undefined
       ? ''
       : formatImageError(session.error, l);
@@ -409,10 +440,14 @@ export default function ImageGenerationWorkspace(props: {
   }, [resultPreviewKey]);
 
   useEffect(() => {
-    if (latestVersion !== undefined && !generating) {
+    if (latestVersion !== undefined && !generating && latestStage?.status !== 'failed' && latestStage?.status !== 'interrupted') {
       setNotice(l('图片已生成，可以预览或下载', 'Images are ready to preview or download'));
     }
-  }, [generating, l, latestVersion]);
+  }, [generating, l, latestStage?.status, latestVersion]);
+
+  useEffect(() => {
+    if (latestStage?.status === 'failed' || latestStage?.status === 'interrupted') setNotice('');
+  }, [latestStage?.id, latestStage?.status]);
 
   function updatePrompt(value: string) {
     setPrompt(value);
@@ -554,15 +589,29 @@ export default function ImageGenerationWorkspace(props: {
         await session.uploadReferenceImage(referenceFile);
         setReferenceFile(null);
       }
+      for (const request of unresolvedImageRequests) {
+        await session.applyAction({
+          actor: 'user',
+          action: 'resolve-provider-request',
+          input: { ledgerId: request.id, decision: 'cancel-scope' }
+        });
+      }
       const next = await session.applyAction({
         actor: 'user',
         action: 'run-stage',
         input: { stageId: 'generate' }
       });
       const submittedStage = next.stages.filter(stage => stage.stageId === 'generate').at(-1);
-      setNotice(l('生成任务已提交，完成后会自动显示结果', 'Generation started. Results will appear automatically.'));
-      if (submittedStage?.status !== 'failed' && submittedStage?.status !== 'interrupted') props.onGenerated?.();
-    } catch {} finally {
+      if (submittedStage?.status !== 'failed' && submittedStage?.status !== 'interrupted') {
+        setNotice(l('生成任务已提交，完成后会自动显示结果', 'Generation started. Results will appear automatically.'));
+        props.onGenerated?.();
+      } else {
+        setNotice('');
+      }
+    } catch (caught) {
+      setNotice('');
+      setError(formatImageError(caught, l));
+    } finally {
       setSubmitting(false);
     }
   }
@@ -1049,7 +1098,7 @@ function formatBytes(size: number) {
   return `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function formatImageError(error: unknown, l: (zh: string, en: string) => string) {
+function formatImageError(error: unknown, l: LocalizeCopy) {
   if (error instanceof CreatorPreflightBlockedError) {
     const message = error.result.blocked.map(item => item.message).filter(Boolean).join('；');
     return message || l('启动前检查未通过，请检查任务配置', 'Preflight checks failed. Review the task settings.');
@@ -1058,10 +1107,20 @@ function formatImageError(error: unknown, l: (zh: string, en: string) => string)
   const code = typeof candidate?.code === 'string' ? candidate.code : '';
   const facts = candidate?.issue?.publicFacts ?? candidate?.publicFacts;
   if (facts !== undefined && (facts.kind !== 'unknown' || facts.upstreamMessage !== undefined)) {
+    if (isOfficialGatewayProvider(facts.provider)) {
+      return officialGatewayWorkspaceError(facts, l) ?? publicErrorReason({ ...facts, upstreamMessage: undefined }, l);
+    }
     return publicErrorReason(facts, l);
   }
+  if (code === 'creator_provider_resolution_required') {
+    return l(
+      '官方服务未能确认本次生成结果，请重试。',
+      'The official service could not confirm the generation result. Try again.',
+      'Den officiella tjänsten kunde inte bekräfta genereringsresultatet. Försök igen.'
+    );
+  }
   const message = safePublicErrorMessage(candidate?.message);
-  if (message && (code === 'image_generation_failed' || code === 'creator_stage_input_missing'
+  if (message && (isChineseLanguage(l) || !containsHanScript(message)) && (code === 'image_generation_failed' || code === 'creator_stage_input_missing'
     || code === 'unsupported_capability' || code === 'creator_image_config_missing')) return message;
   if (code === 'creator_image_config_missing') {
     return l('请先在设置的 AI 服务中配置所选图像服务', 'Configure the selected image provider in AI Services first');

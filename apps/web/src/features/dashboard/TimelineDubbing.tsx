@@ -3,7 +3,7 @@ import { Check, Download, Film, Headphones, Mic2, Square, X } from 'lucide-react
 import { isPublicErrorFacts, type CreatorDubbingSegment, type CreatorDubbingSynthesis, type CreatorDubbingTake } from '@opencreator/protocol';
 import { useLocalizedCopy, type LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
 import type { CreatorWebService } from '../../services/creator-service.js';
-import { publicErrorReason } from '../issues/issue-catalog.js';
+import { officialGatewayWorkspaceError, publicErrorReason } from '../issues/issue-catalog.js';
 import { subtitleSeconds, subtitleTimestamp } from './subtitle-editing.js';
 import type { SubtitleCue } from './VideoTranslationResultWorkspace.js';
 
@@ -233,7 +233,7 @@ export function dubbingErrorMessage(error: unknown, l: LocalizeCopy) {
   const code = typeof candidate?.code === 'string' ? candidate.code : undefined;
   const facts = candidate?.issue?.publicFacts ?? candidate?.publicFacts ?? candidate?.details?.publicFacts;
   if ((code === 'creator_tts_runtime_unavailable' || code === 'creator_tts_upstream_error') && isPublicErrorFacts(facts)) {
-    return publicErrorReason(facts, l);
+    return officialGatewayWorkspaceError(facts, l) ?? publicErrorReason(facts, l);
   }
   switch (code) {
     case 'creator_llm_config_missing': return l('请先配置文本模型。', 'Configure a text model first.', 'Konfigurera en textmodell först.');

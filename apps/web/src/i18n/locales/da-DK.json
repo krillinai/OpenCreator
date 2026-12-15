@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Tilgængelig, når eftersynkronisering er aktiveret",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Den eksporterede video vil indeholde eftersynkronisering uden indbrændte undertekster. SRT-filer kan stadig downloades.",
   "Replace the audio track with dubbing without burning subtitles": "Erstat lydsporet med eftersynkronisering uden at indbrænde undertekster",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Generer en eftersynkroniseret video uden indbrændte undertekster. Tidligere filer gemmes i versionshistorikken."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Generer en eftersynkroniseret video uden indbrændte undertekster. Tidligere filer gemmes i versionshistorikken.",
+  "Insufficient credits. Add credits and try again.": "Ikke nok kreditter. Tilføj kreditter og prøv igen.",
+  "The official service connection expired. Sign in again.": "Forbindelsen til den officielle tjeneste er udløbet. Log ind igen.",
+  "The official service is temporarily unavailable. Try again later.": "Den officielle tjeneste er midlertidigt utilgængelig. Prøv igen senere.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Den officielle tjeneste er midlertidigt utilgængelig. Prøv igen senere (Anmodnings-id: {{0}}).",
+  "The request timed out. Try again later.": "Anmodningen fik timeout. Prøv igen senere.",
+  "The service is temporarily unavailable. Try again later.": "Tjenesten er midlertidigt utilgængelig. Prøv igen senere.",
+  "This model does not support these settings. Adjust them and try again.": "Denne model understøtter ikke disse indstillinger. Juster dem og prøv igen.",
+  "Too many requests. Try again later.": "For mange anmodninger. Prøv igen senere.",
+  "The official service could not confirm the generation result. Try again.": "Den officielle tjeneste kunne ikke bekræfte genereringsresultatet. Prøv igen.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Den officielle tjeneste kunne ikke bekræfte genereringsresultatet. Prøv igen (Anmodnings-id: {{0}})."
 }

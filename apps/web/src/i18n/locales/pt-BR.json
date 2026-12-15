@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Disponível quando a dublagem está ativada",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "O vídeo exportado incluirá a dublagem sem legendas gravadas na imagem. Os arquivos SRT continuam disponíveis para download.",
   "Replace the audio track with dubbing without burning subtitles": "Substituir a faixa de áudio pela dublagem sem gravar legendas",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Gerar um vídeo dublado sem legendas gravadas. Os arquivos anteriores permanecem no histórico de versões."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Gerar um vídeo dublado sem legendas gravadas. Os arquivos anteriores permanecem no histórico de versões.",
+  "Insufficient credits. Add credits and try again.": "Créditos insuficientes. Adicione créditos e tente novamente.",
+  "The official service connection expired. Sign in again.": "A conexão com o serviço oficial expirou. Faça login novamente.",
+  "The official service is temporarily unavailable. Try again later.": "O serviço oficial está temporariamente indisponível. Tente novamente mais tarde.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "O serviço oficial está temporariamente indisponível. Tente novamente mais tarde (ID da solicitação: {{0}}).",
+  "The request timed out. Try again later.": "A solicitação atingiu o tempo limite. Tente novamente mais tarde.",
+  "The service is temporarily unavailable. Try again later.": "O serviço está temporariamente indisponível. Tente novamente mais tarde.",
+  "This model does not support these settings. Adjust them and try again.": "Este modelo não é compatível com essas configurações. Ajuste-as e tente novamente.",
+  "Too many requests. Try again later.": "Muitas solicitações. Tente novamente mais tarde.",
+  "The official service could not confirm the generation result. Try again.": "O serviço oficial não pôde confirmar o resultado da geração. Tente novamente.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "O serviço oficial não pôde confirmar o resultado da geração. Tente novamente (ID da solicitação: {{0}})."
 }

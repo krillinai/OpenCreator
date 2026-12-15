@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "ڈبنگ فعال ہونے پر دستیاب",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "برآمد شدہ ویڈیو میں مستقل سب ٹائٹلز کے بغیر ڈبنگ شامل ہوگی۔ SRT فائلیں ڈاؤن لوڈ کے لیے دستیاب رہیں گی۔",
   "Replace the audio track with dubbing without burning subtitles": "سب ٹائٹلز شامل کیے بغیر آڈیو ٹریک کو ڈبنگ سے تبدیل کریں",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "مستقل سب ٹائٹلز کے بغیر ڈب شدہ ویڈیو تیار کریں۔ پچھلی فائلیں ورژن ہسٹری میں محفوظ رہیں گی۔"
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "مستقل سب ٹائٹلز کے بغیر ڈب شدہ ویڈیو تیار کریں۔ پچھلی فائلیں ورژن ہسٹری میں محفوظ رہیں گی۔",
+  "Insufficient credits. Add credits and try again.": "کریڈٹ ناکافی ہیں۔ کریڈٹ شامل کریں اور دوبارہ کوشش کریں۔",
+  "The official service connection expired. Sign in again.": "سرکاری سروس کا کنکشن ختم ہو گیا ہے۔ دوبارہ سائن ان کریں۔",
+  "The official service is temporarily unavailable. Try again later.": "سرکاری سروس عارضی طور پر دستیاب نہیں ہے۔ بعد میں دوبارہ کوشش کریں۔",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "سرکاری سروس عارضی طور پر دستیاب نہیں ہے۔ بعد میں دوبارہ کوشش کریں (درخواست کی ID: {{0}})۔",
+  "The request timed out. Try again later.": "درخواست کا وقت ختم ہو گیا۔ بعد میں دوبارہ کوشش کریں۔",
+  "The service is temporarily unavailable. Try again later.": "سروس عارضی طور پر دستیاب نہیں ہے۔ بعد میں دوبارہ کوشش کریں۔",
+  "This model does not support these settings. Adjust them and try again.": "یہ ماڈل ان ترتیبات کی حمایت نہیں کرتا۔ انہیں تبدیل کر کے دوبارہ کوشش کریں۔",
+  "Too many requests. Try again later.": "بہت زیادہ درخواستیں ہیں۔ بعد میں دوبارہ کوشش کریں۔",
+  "The official service could not confirm the generation result. Try again.": "سرکاری سروس تخلیق کے نتیجے کی تصدیق نہیں کر سکی۔ دوبارہ کوشش کریں۔",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "سرکاری سروس تخلیق کے نتیجے کی تصدیق نہیں کر سکی۔ دوبارہ کوشش کریں (درخواست کی ID: {{0}})۔"
 }

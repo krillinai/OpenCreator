@@ -143,4 +143,44 @@ describe('additional language catalogs', () => {
     const videoSources = l('Enter a valid public YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, or Reddit video URL');
     for (const name of ['YouTube', 'Bilibili', 'TikTok', 'Instagram', 'Douyin', 'Facebook', 'Xiaohongshu', 'Pinterest', 'Reddit']) expect(videoSources).toContain(name);
   });
+
+  it('localizes official service unavailable and request-ID error copy in every additional language', () => {
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const locale = language as AppLanguage;
+      for (const message of [
+        'The official service is temporarily unavailable. Try again later.',
+        'The service is temporarily unavailable. Try again later.'
+      ]) {
+        expect(Object.hasOwn(catalog!, message), `${language}: ${message}`).toBe(true);
+        expect(translateEnglishCopy(locale, message), `${language}: ${message}`).not.toBe(message);
+      }
+      const withIdTemplate = 'The official service is temporarily unavailable. Try again later (Request ID: {{0}}).';
+      expect(Object.hasOwn(catalog!, withIdTemplate), `${language}: ${withIdTemplate}`).toBe(true);
+      const interpolated = translateEnglishCopy(
+        locale,
+        'The official service is temporarily unavailable. Try again later (Request ID: ocreq_test).'
+      );
+      expect(interpolated).toBe(catalog![withIdTemplate]!.replace('{{0}}', 'ocreq_test'));
+      expect(interpolated).toContain('ocreq_test');
+      expect(interpolated).not.toContain('temporarily unavailable');
+    }
+  });
+
+  it('localizes unconfirmed official generation result copy in every additional language', () => {
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const locale = language as AppLanguage;
+      const base = 'The official service could not confirm the generation result. Try again.';
+      expect(Object.hasOwn(catalog!, base), `${language}: ${base}`).toBe(true);
+      expect(translateEnglishCopy(locale, base), `${language}: ${base}`).not.toBe(base);
+      const withIdTemplate = 'The official service could not confirm the generation result. Try again (Request ID: {{0}}).';
+      expect(Object.hasOwn(catalog!, withIdTemplate), `${language}: ${withIdTemplate}`).toBe(true);
+      const interpolated = translateEnglishCopy(
+        locale,
+        'The official service could not confirm the generation result. Try again (Request ID: ocreq_pending).'
+      );
+      expect(interpolated).toBe(catalog![withIdTemplate]!.replace('{{0}}', 'ocreq_pending'));
+      expect(interpolated).toContain('ocreq_pending');
+      expect(interpolated).not.toContain('could not confirm');
+    }
+  });
 });

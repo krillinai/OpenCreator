@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Tersedia saat sulih suara diaktifkan",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Video yang diekspor akan menyertakan sulih suara tanpa subtitle permanen. File SRT tetap tersedia untuk diunduh.",
   "Replace the audio track with dubbing without burning subtitles": "Ganti trek audio dengan sulih suara tanpa menempelkan subtitle",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Buat video bersulih suara tanpa subtitle permanen. File sebelumnya tetap tersimpan di riwayat versi."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Buat video bersulih suara tanpa subtitle permanen. File sebelumnya tetap tersimpan di riwayat versi.",
+  "Insufficient credits. Add credits and try again.": "Kredit tidak mencukupi. Tambahkan kredit lalu coba lagi.",
+  "The official service connection expired. Sign in again.": "Koneksi layanan resmi telah kedaluwarsa. Masuk kembali.",
+  "The official service is temporarily unavailable. Try again later.": "Layanan resmi untuk sementara tidak tersedia. Coba lagi nanti.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Layanan resmi untuk sementara tidak tersedia. Coba lagi nanti (ID permintaan: {{0}}).",
+  "The request timed out. Try again later.": "Permintaan habis waktu. Coba lagi nanti.",
+  "The service is temporarily unavailable. Try again later.": "Layanan untuk sementara tidak tersedia. Coba lagi nanti.",
+  "This model does not support these settings. Adjust them and try again.": "Model ini tidak mendukung pengaturan ini. Sesuaikan pengaturan lalu coba lagi.",
+  "Too many requests. Try again later.": "Terlalu banyak permintaan. Coba lagi nanti.",
+  "The official service could not confirm the generation result. Try again.": "Layanan resmi tidak dapat mengonfirmasi hasil pembuatan. Coba lagi.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Layanan resmi tidak dapat mengonfirmasi hasil pembuatan. Coba lagi (ID permintaan: {{0}})."
 }

@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Disponible cuando el doblaje está activado",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "El video exportado incluirá el doblaje sin subtítulos incrustados. Los archivos SRT seguirán disponibles para descargar.",
   "Replace the audio track with dubbing without burning subtitles": "Reemplazar la pista de audio con doblaje sin incrustar subtítulos",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Genera un video doblado sin subtítulos incrustados. Los archivos anteriores se conservan en el historial de versiones."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Genera un video doblado sin subtítulos incrustados. Los archivos anteriores se conservan en el historial de versiones.",
+  "Insufficient credits. Add credits and try again.": "Créditos insuficientes. Añade créditos e inténtalo de nuevo.",
+  "The official service connection expired. Sign in again.": "La conexión con el servicio oficial ha caducado. Inicia sesión de nuevo.",
+  "The official service is temporarily unavailable. Try again later.": "El servicio oficial no está disponible temporalmente. Inténtalo de nuevo más tarde.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "El servicio oficial no está disponible temporalmente. Inténtalo de nuevo más tarde (ID de solicitud: {{0}}).",
+  "The request timed out. Try again later.": "La solicitud agotó el tiempo de espera. Inténtalo de nuevo más tarde.",
+  "The service is temporarily unavailable. Try again later.": "El servicio no está disponible temporalmente. Inténtalo de nuevo más tarde.",
+  "This model does not support these settings. Adjust them and try again.": "Este modelo no admite estos ajustes. Cámbialos e inténtalo de nuevo.",
+  "Too many requests. Try again later.": "Demasiadas solicitudes. Inténtalo de nuevo más tarde.",
+  "The official service could not confirm the generation result. Try again.": "El servicio oficial no pudo confirmar el resultado de la generación. Inténtalo de nuevo.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "El servicio oficial no pudo confirmar el resultado de la generación. Inténtalo de nuevo (ID de solicitud: {{0}})."
 }

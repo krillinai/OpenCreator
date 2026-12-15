@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "هنگام فعال بودن دوبله در دسترس است",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "ویدیوی خروجی شامل دوبله و بدون زیرنویس چسبیده خواهد بود. فایل‌های SRT همچنان قابل دانلود هستند.",
   "Replace the audio track with dubbing without burning subtitles": "جایگزینی صدای ویدیو با دوبله بدون درج زیرنویس",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "خروجی گرفتن ویدیوی دوبله‌شده بدون زیرنویس چسبیده. فایل‌های قبلی در تاریخچه نسخه‌ها باقی می‌مانند."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "خروجی گرفتن ویدیوی دوبله‌شده بدون زیرنویس چسبیده. فایل‌های قبلی در تاریخچه نسخه‌ها باقی می‌مانند.",
+  "Insufficient credits. Add credits and try again.": "اعتبار کافی نیست. اعتبار اضافه کنید و دوباره امتحان کنید.",
+  "The official service connection expired. Sign in again.": "اتصال سرویس رسمی منقضی شده است. دوباره وارد شوید.",
+  "The official service is temporarily unavailable. Try again later.": "سرویس رسمی موقتاً در دسترس نیست. بعداً دوباره امتحان کنید.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "سرویس رسمی موقتاً در دسترس نیست. بعداً دوباره امتحان کنید (شناسه درخواست: {{0}}).",
+  "The request timed out. Try again later.": "زمان درخواست به پایان رسید. بعداً دوباره امتحان کنید.",
+  "The service is temporarily unavailable. Try again later.": "سرویس موقتاً در دسترس نیست. بعداً دوباره امتحان کنید.",
+  "This model does not support these settings. Adjust them and try again.": "این مدل از این تنظیمات پشتیبانی نمی‌کند. آن‌ها را تغییر دهید و دوباره امتحان کنید.",
+  "Too many requests. Try again later.": "تعداد درخواست‌ها بیش از حد است. بعداً دوباره امتحان کنید.",
+  "The official service could not confirm the generation result. Try again.": "سرویس رسمی نتوانست نتیجه تولید را تأیید کند. دوباره امتحان کنید.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "سرویس رسمی نتوانست نتیجه تولید را تأیید کند. دوباره امتحان کنید (شناسه درخواست: {{0}})."
 }

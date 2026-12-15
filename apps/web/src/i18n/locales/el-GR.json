@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Διαθέσιμο όταν είναι ενεργή η μεταγλώττιση",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Το εξαγόμενο βίντεο θα περιλαμβάνει τη μεταγλώττιση χωρίς ενσωματωμένους υπότιτλους. Τα αρχεία SRT παραμένουν διαθέσιμα για λήψη.",
   "Replace the audio track with dubbing without burning subtitles": "Αντικατάσταση του ηχητικού καναλιού με μεταγλώττιση χωρίς ενσωμάτωση υποτίτλων",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Δημιουργία μεταγλωττισμένου βίντεο χωρίς ενσωματωμένους υπότιτλους. Τα προηγούμενα αρχεία διατηρούνται στο ιστορικό εκδόσεων."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Δημιουργία μεταγλωττισμένου βίντεο χωρίς ενσωματωμένους υπότιτλους. Τα προηγούμενα αρχεία διατηρούνται στο ιστορικό εκδόσεων.",
+  "Insufficient credits. Add credits and try again.": "Ανεπαρκείς πιστώσεις. Προσθέστε πιστώσεις και δοκιμάστε ξανά.",
+  "The official service connection expired. Sign in again.": "Η σύνδεση με την επίσημη υπηρεσία έληξε. Συνδεθείτε ξανά.",
+  "The official service is temporarily unavailable. Try again later.": "Η επίσημη υπηρεσία είναι προσωρινά μη διαθέσιμη. Δοκιμάστε ξανά αργότερα.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Η επίσημη υπηρεσία είναι προσωρινά μη διαθέσιμη. Δοκιμάστε ξανά αργότερα (Αναγνωριστικό αιτήματος: {{0}}).",
+  "The request timed out. Try again later.": "Το χρονικό όριο του αιτήματος έληξε. Δοκιμάστε ξανά αργότερα.",
+  "The service is temporarily unavailable. Try again later.": "Η υπηρεσία είναι προσωρινά μη διαθέσιμη. Δοκιμάστε ξανά αργότερα.",
+  "This model does not support these settings. Adjust them and try again.": "Αυτό το μοντέλο δεν υποστηρίζει αυτές τις ρυθμίσεις. Προσαρμόστε τις και δοκιμάστε ξανά.",
+  "Too many requests. Try again later.": "Πάρα πολλά αιτήματα. Δοκιμάστε ξανά αργότερα.",
+  "The official service could not confirm the generation result. Try again.": "Η επίσημη υπηρεσία δεν μπόρεσε να επιβεβαιώσει το αποτέλεσμα δημιουργίας. Δοκιμάστε ξανά.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Η επίσημη υπηρεσία δεν μπόρεσε να επιβεβαιώσει το αποτέλεσμα δημιουργίας. Δοκιμάστε ξανά (Αναγνωριστικό αιτήματος: {{0}})."
 }

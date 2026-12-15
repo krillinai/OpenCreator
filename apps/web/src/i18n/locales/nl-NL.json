@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Beschikbaar wanneer nasynchronisatie is ingeschakeld",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "De geëxporteerde video bevat de nasynchronisatie zonder ingebrande ondertitels. SRT-bestanden blijven beschikbaar om te downloaden.",
   "Replace the audio track with dubbing without burning subtitles": "Vervang het audiospoor door nasynchronisatie zonder ondertitels in te branden",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Render een nagesynchroniseerde video zonder ingebrande ondertitels. Eerdere bestanden blijven behouden in de versiegeschiedenis."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Render een nagesynchroniseerde video zonder ingebrande ondertitels. Eerdere bestanden blijven behouden in de versiegeschiedenis.",
+  "Insufficient credits. Add credits and try again.": "Onvoldoende credits. Voeg credits toe en probeer het opnieuw.",
+  "The official service connection expired. Sign in again.": "De verbinding met de officiële dienst is verlopen. Meld je opnieuw aan.",
+  "The official service is temporarily unavailable. Try again later.": "De officiële dienst is tijdelijk niet beschikbaar. Probeer het later opnieuw.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "De officiële dienst is tijdelijk niet beschikbaar. Probeer het later opnieuw (Verzoek-ID: {{0}}).",
+  "The request timed out. Try again later.": "Er is een time-out opgetreden voor het verzoek. Probeer het later opnieuw.",
+  "The service is temporarily unavailable. Try again later.": "De dienst is tijdelijk niet beschikbaar. Probeer het later opnieuw.",
+  "This model does not support these settings. Adjust them and try again.": "Dit model ondersteunt deze instellingen niet. Pas ze aan en probeer het opnieuw.",
+  "Too many requests. Try again later.": "Te veel verzoeken. Probeer het later opnieuw.",
+  "The official service could not confirm the generation result. Try again.": "De officiële dienst kon het generatieresultaat niet bevestigen. Probeer het opnieuw.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "De officiële dienst kon het generatieresultaat niet bevestigen. Probeer het opnieuw (Verzoek-ID: {{0}})."
 }

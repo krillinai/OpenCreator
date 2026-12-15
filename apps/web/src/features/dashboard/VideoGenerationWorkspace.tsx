@@ -35,7 +35,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocalizedCopy, type LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
-import { mediaContentSafetyReason, publicErrorReason } from '../issues/issue-catalog.js';
+import { mediaContentSafetyReason, officialGatewayWorkspaceError, publicErrorReason } from '../issues/issue-catalog.js';
 import OfficialModelSelect, { compareGatewayModelsByName } from '../../components/forms/OfficialModelSelect.js';
 import { useOfficialServices } from './official-services.js';
 import { readVideoReferences, videoReferenceIssue } from './OfficialVideoReferences.js';
@@ -1436,22 +1436,7 @@ function formatVideoError(
       if (suppliedFacts.upstreamCode === 'video_price_changed') return l(
         '视频生成未完成，请重试', 'Video generation did not complete. Try again.', 'Videogenereringen slutfördes inte. Försök igen.'
       );
-      if (suppliedFacts.upstreamCode === 'credits_insufficient') return l(
-        '积分不足，请充值后重试', 'Insufficient credits. Add credits and try again.', 'Krediterna räcker inte. Fyll på och försök igen.'
-      );
-      if (suppliedFacts.kind === 'rate-limited') return l(
-        '请求过于频繁，请稍后重试', 'Too many requests. Try again later.', 'För många förfrågningar. Försök igen senare.'
-      );
-      if (suppliedFacts.kind === 'unauthorized') return l(
-        '官方服务连接已失效，请重新登录', 'The official service connection expired. Sign in again.', 'Anslutningen till den officiella tjänsten har gått ut. Logga in igen.'
-      );
-      if (suppliedFacts.kind === 'timeout') return l(
-        '请求超时，请稍后重试', 'The request timed out. Try again later.', 'Förfrågan tog för lång tid. Försök igen senare.'
-      );
-      if (suppliedFacts.upstreamCode === 'invalid_parameters' || suppliedFacts.upstreamCode === 'invalid_parameter') return l(
-        '当前模型不支持这些参数，请调整设置后重试', 'This model does not support these settings. Adjust them and try again.', 'Modellen stöder inte dessa inställningar. Ändra dem och försök igen.'
-      );
-      return publicErrorReason({ ...suppliedFacts, upstreamMessage: undefined }, l);
+      return officialGatewayWorkspaceError(suppliedFacts, l) ?? publicErrorReason({ ...suppliedFacts, upstreamMessage: undefined }, l);
     }
     return publicErrorReason(suppliedFacts, l);
   }

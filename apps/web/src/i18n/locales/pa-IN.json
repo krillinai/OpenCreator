@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "ਡਬਿੰਗ ਚਾਲੂ ਹੋਣ ਤੇ ਉਪਲਬਧ",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "ਨਿਰਯਾਤ ਕੀਤੀ ਵੀਡੀਓ ਵਿੱਚ ਬਰਨ ਕੀਤੇ ਸਬਟਾਈਟਲਾਂ ਤੋਂ ਬਿਨਾਂ ਡਬਿੰਗ ਹੋਵੇਗੀ। SRT ਫ਼ਾਈਲਾਂ ਡਾਊਨਲੋਡ ਕਰਨ ਲਈ ਉਪਲਬਧ ਰਹਿਣਗੀਆਂ।",
   "Replace the audio track with dubbing without burning subtitles": "ਸਬਟਾਈਟਲ ਬਰਨ ਕੀਤੇ ਬਿਨਾਂ ਆਡੀਓ ਟ੍ਰੈਕ ਨੂੰ ਡਬਿੰਗ ਨਾਲ ਬਦਲੋ",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "ਬਿਨਾਂ ਬਰਨ ਕੀਤੇ ਸਬਟਾਈਟਲਾਂ ਦੇ ਡਬ ਕੀਤੀ ਵੀਡੀਓ ਰੈਂਡਰ ਕਰੋ। ਪਿਛਲੀਆਂ ਫ਼ਾਈਲਾਂ ਵਰਜ਼ਨ ਇਤਿਹਾਸ ਵਿੱਚ ਰਹਿਣਗੀਆਂ।"
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "ਬਿਨਾਂ ਬਰਨ ਕੀਤੇ ਸਬਟਾਈਟਲਾਂ ਦੇ ਡਬ ਕੀਤੀ ਵੀਡੀਓ ਰੈਂਡਰ ਕਰੋ। ਪਿਛਲੀਆਂ ਫ਼ਾਈਲਾਂ ਵਰਜ਼ਨ ਇਤਿਹਾਸ ਵਿੱਚ ਰਹਿਣਗੀਆਂ।",
+  "Insufficient credits. Add credits and try again.": "ਲੋੜੀਂਦੇ ਕ੍ਰੈਡਿਟ ਨਹੀਂ ਹਨ। ਕ੍ਰੈਡਿਟ ਜੋੜ ਕੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "The official service connection expired. Sign in again.": "ਸਰਕਾਰੀ ਸੇਵਾ ਦਾ ਕਨੈਕਸ਼ਨ ਸਮਾਪਤ ਹੋ ਗਿਆ ਹੈ। ਦੁਬਾਰਾ ਸਾਈਨ ਇਨ ਕਰੋ।",
+  "The official service is temporarily unavailable. Try again later.": "ਸਰਕਾਰੀ ਸੇਵਾ ਅਸਥਾਈ ਤੌਰ ਤੇ ਉਪਲਬਧ ਨਹੀਂ ਹੈ। ਬਾਅਦ ਵਿੱਚ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "ਸਰਕਾਰੀ ਸੇਵਾ ਅਸਥਾਈ ਤੌਰ ਤੇ ਉਪਲਬਧ ਨਹੀਂ ਹੈ। ਬਾਅਦ ਵਿੱਚ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ (ਬੇਨਤੀ ID: {{0}})।",
+  "The request timed out. Try again later.": "ਬੇਨਤੀ ਦਾ ਸਮਾਂ ਸਮਾਪਤ ਹੋ ਗਿਆ। ਬਾਅਦ ਵਿੱਚ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "The service is temporarily unavailable. Try again later.": "ਸੇਵਾ ਅਸਥਾਈ ਤੌਰ ਤੇ ਉਪਲਬਧ ਨਹੀਂ ਹੈ। ਬਾਅਦ ਵਿੱਚ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "This model does not support these settings. Adjust them and try again.": "ਇਹ ਮਾਡਲ ਇਹਨਾਂ ਸੈਟਿੰਗਾਂ ਦਾ ਸਮਰਥਨ ਨਹੀਂ ਕਰਦਾ। ਇਹਨਾਂ ਨੂੰ ਬਦਲ ਕੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "Too many requests. Try again later.": "ਬਹੁਤ ਜ਼ਿਆਦਾ ਬੇਨਤੀਆਂ ਹਨ। ਬਾਅਦ ਵਿੱਚ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "The official service could not confirm the generation result. Try again.": "ਸਰਕਾਰੀ ਸੇਵਾ ਜਨਰੇਸ਼ਨ ਦੇ ਨਤੀਜੇ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਕਰ ਸਕੀ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "ਸਰਕਾਰੀ ਸੇਵਾ ਜਨਰੇਸ਼ਨ ਦੇ ਨਤੀਜੇ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਕਰ ਸਕੀ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ (ਬੇਨਤੀ ID: {{0}})।"
 }

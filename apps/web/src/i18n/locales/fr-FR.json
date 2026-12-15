@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Disponible lorsque le doublage est activé",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "La vidéo exportée inclura le doublage sans sous-titres incrustés. Les fichiers SRT restent disponibles au téléchargement.",
   "Replace the audio track with dubbing without burning subtitles": "Remplacer la piste audio par le doublage sans incruster de sous-titres",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Générer une vidéo doublée sans sous-titres incrustés. Les fichiers précédents restent dans l’historique des versions."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Générer une vidéo doublée sans sous-titres incrustés. Les fichiers précédents restent dans l’historique des versions.",
+  "Insufficient credits. Add credits and try again.": "Crédits insuffisants. Ajoutez des crédits et réessayez.",
+  "The official service connection expired. Sign in again.": "La connexion au service officiel a expiré. Reconnectez-vous.",
+  "The official service is temporarily unavailable. Try again later.": "Le service officiel est temporairement indisponible. Réessayez plus tard.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Le service officiel est temporairement indisponible. Réessayez plus tard (ID de demande : {{0}}).",
+  "The request timed out. Try again later.": "La requête a expiré. Réessayez plus tard.",
+  "The service is temporarily unavailable. Try again later.": "Le service est temporairement indisponible. Réessayez plus tard.",
+  "This model does not support these settings. Adjust them and try again.": "Ce modèle ne prend pas en charge ces paramètres. Modifiez-les et réessayez.",
+  "Too many requests. Try again later.": "Trop de requêtes. Réessayez plus tard.",
+  "The official service could not confirm the generation result. Try again.": "Le service officiel n’a pas pu confirmer le résultat de la génération. Réessayez.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Le service officiel n’a pas pu confirmer le résultat de la génération. Réessayez (ID de demande : {{0}})."
 }

@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "ডাবিং চালু থাকলে ব্যবহারযোগ্য",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "এক্সপোর্ট করা ভিডিওতে হার্ড-বার্ন করা সাবটাইটেল ছাড়াই ডাবিং থাকবে। SRT ফাইল সবসময় ডাউনলোড করা যাবে।",
   "Replace the audio track with dubbing without burning subtitles": "সাবটাইটেল বার্ন না করেই অডিও ট্র্যাকটি ডাবিং দিয়ে প্রতিস্থাপন করুন",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "ইন-ভিডিও সাবটাইটেল ছাড়াই একটি ডাব করা ভিডিও তৈরি করুন। আগের ফাইলগুলো ভার্সন হিস্ট্রিতে থাকবে।"
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "ইন-ভিডিও সাবটাইটেল ছাড়াই একটি ডাব করা ভিডিও তৈরি করুন। আগের ফাইলগুলো ভার্সন হিস্ট্রিতে থাকবে।",
+  "Insufficient credits. Add credits and try again.": "পর্যাপ্ত ক্রেডিট নেই। ক্রেডিট যোগ করে আবার চেষ্টা করুন।",
+  "The official service connection expired. Sign in again.": "অফিশিয়াল সার্ভিসের সংযোগের মেয়াদ শেষ হয়েছে। আবার সাইন ইন করুন।",
+  "The official service is temporarily unavailable. Try again later.": "অফিশিয়াল সার্ভিস সাময়িকভাবে অনুপলব্ধ। পরে আবার চেষ্টা করুন।",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "অফিশিয়াল সার্ভিস সাময়িকভাবে অনুপলব্ধ। পরে আবার চেষ্টা করুন (অনুরোধ আইডি: {{0}})।",
+  "The request timed out. Try again later.": "অনুরোধের সময়সীমা শেষ হয়েছে। পরে আবার চেষ্টা করুন।",
+  "The service is temporarily unavailable. Try again later.": "পরিষেবাটি সাময়িকভাবে অনুপলব্ধ। পরে আবার চেষ্টা করুন।",
+  "This model does not support these settings. Adjust them and try again.": "এই মডেলটি এই সেটিংস সমর্থন করে না। সেগুলো পরিবর্তন করে আবার চেষ্টা করুন।",
+  "Too many requests. Try again later.": "অত্যধিক অনুরোধ পাঠানো হয়েছে। পরে আবার চেষ্টা করুন।",
+  "The official service could not confirm the generation result. Try again.": "অফিশিয়াল সার্ভিস জেনারেশনের ফলাফল নিশ্চিত করতে পারেনি। আবার চেষ্টা করুন।",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "অফিশিয়াল সার্ভিস জেনারেশনের ফলাফল নিশ্চিত করতে পারেনি। আবার চেষ্টা করুন (অনুরোধ আইডি: {{0}})।"
 }

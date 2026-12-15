@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "ใช้งานได้เมื่อเปิดเสียงพากย์",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "วิดีโอที่ส่งออกจะมีเสียงพากย์โดยไม่ฝังคำบรรยายในภาพ ไฟล์ SRT ยังคงดาวน์โหลดได้ตามปกติ",
   "Replace the audio track with dubbing without burning subtitles": "แทนที่แทร็กเสียงด้วยเสียงพากย์โดยไม่ฝังคำบรรยาย",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "สร้างวิดีโอพากย์เสียงโดยไม่ฝังคำบรรยาย ไฟล์ก่อนหน้าจะยังคงอยู่ในประวัติเวอร์ชัน"
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "สร้างวิดีโอพากย์เสียงโดยไม่ฝังคำบรรยาย ไฟล์ก่อนหน้าจะยังคงอยู่ในประวัติเวอร์ชัน",
+  "Insufficient credits. Add credits and try again.": "เครดิตไม่เพียงพอ กรุณาเติมเครดิตแล้วลองอีกครั้ง",
+  "The official service connection expired. Sign in again.": "การเชื่อมต่อบริการอย่างเป็นทางการหมดอายุแล้ว กรุณาลงชื่อเข้าใช้อีกครั้ง",
+  "The official service is temporarily unavailable. Try again later.": "บริการอย่างเป็นทางการไม่พร้อมใช้งานชั่วคราว โปรดลองอีกครั้งในภายหลัง",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "บริการอย่างเป็นทางการไม่พร้อมใช้งานชั่วคราว โปรดลองอีกครั้งในภายหลัง (รหัสคำขอ: {{0}})",
+  "The request timed out. Try again later.": "คำขอหมดเวลา โปรดลองอีกครั้งในภายหลัง",
+  "The service is temporarily unavailable. Try again later.": "บริการไม่พร้อมใช้งานชั่วคราว โปรดลองอีกครั้งในภายหลัง",
+  "This model does not support these settings. Adjust them and try again.": "โมเดลนี้ไม่รองรับการตั้งค่าเหล่านี้ โปรดปรับเปลี่ยนแล้วลองอีกครั้ง",
+  "Too many requests. Try again later.": "มีคำขอมากเกินไป โปรดลองอีกครั้งในภายหลัง",
+  "The official service could not confirm the generation result. Try again.": "บริการอย่างเป็นทางการไม่สามารถยืนยันผลลัพธ์การสร้างได้ โปรดลองอีกครั้ง",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "บริการอย่างเป็นทางการไม่สามารถยืนยันผลลัพธ์การสร้างได้ โปรดลองอีกครั้ง (รหัสคำขอ: {{0}})"
 }

@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Tillgängligt när dubbning är aktiverat",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Den renderade videon innehåller dubbning utan inbrända undertexter. SRT-filer kan fortfarande laddas ner.",
   "Replace the audio track with dubbing without burning subtitles": "Ersätt ljudspåret med dubbning utan inbrända undertexter",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Rendera en dubbad video utan inbrända undertexter. Tidigare filer finns kvar i versionshistoriken."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Rendera en dubbad video utan inbrända undertexter. Tidigare filer finns kvar i versionshistoriken.",
+  "Insufficient credits. Add credits and try again.": "Krediterna räcker inte. Fyll på och försök igen.",
+  "The official service connection expired. Sign in again.": "Anslutningen till den officiella tjänsten har gått ut. Logga in igen.",
+  "The official service is temporarily unavailable. Try again later.": "Den officiella tjänsten är tillfälligt otillgänglig. Försök igen senare.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Den officiella tjänsten är tillfälligt otillgänglig. Försök igen senare (Begärans-ID: {{0}}).",
+  "The request timed out. Try again later.": "Förfrågan tog för lång tid. Försök igen senare.",
+  "The service is temporarily unavailable. Try again later.": "Tjänsten är tillfälligt otillgänglig. Försök igen senare.",
+  "This model does not support these settings. Adjust them and try again.": "Modellen stöder inte dessa inställningar. Ändra dem och försök igen.",
+  "Too many requests. Try again later.": "För många förfrågningar. Försök igen senare.",
+  "The official service could not confirm the generation result. Try again.": "Den officiella tjänsten kunde inte bekräfta genereringsresultatet. Försök igen.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Den officiella tjänsten kunde inte bekräfta genereringsresultatet. Försök igen (Begärans-ID: {{0}})."
 }

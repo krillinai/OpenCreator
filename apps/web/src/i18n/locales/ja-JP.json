@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "ダビング有効時に選択できます",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "書き出し動画にはダビング音声のみを合成し、字幕は焼き込みません。SRT ファイルは引き続きダウンロードできます。",
   "Replace the audio track with dubbing without burning subtitles": "字幕を焼き込まず音声トラックをダビングに差し替えます",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "字幕なしでダビング済み動画を生成します。以前のファイルはバージョン履歴に保持されます。"
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "字幕なしでダビング済み動画を生成します。以前のファイルはバージョン履歴に保持されます。",
+  "Insufficient credits. Add credits and try again.": "クレジットが不足しています。クレジットを追加して再試行してください。",
+  "The official service connection expired. Sign in again.": "公式サービスとの接続期限が切れました。もう一度サインインしてください。",
+  "The official service is temporarily unavailable. Try again later.": "公式サービスは一時的に利用できません。後でもう一度お試しください。",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "公式サービスは一時的に利用できません。後でもう一度お試しください（リクエストID: {{0}}）。",
+  "The request timed out. Try again later.": "リクエストがタイムアウトしました。後でもう一度お試しください。",
+  "The service is temporarily unavailable. Try again later.": "サービスは一時的に利用できません。後でもう一度お試しください。",
+  "This model does not support these settings. Adjust them and try again.": "このモデルはこれらの設定に対応していません。設定を変更して再試行してください。",
+  "Too many requests. Try again later.": "リクエストが多すぎます。後でもう一度お試しください。",
+  "The official service could not confirm the generation result. Try again.": "公式サービスで生成結果を確認できませんでした。もう一度お試しください。",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "公式サービスで生成結果を確認できませんでした。もう一度お試しください（リクエストID: {{0}}）。"
 }

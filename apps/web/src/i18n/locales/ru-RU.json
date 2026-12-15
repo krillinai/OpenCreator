@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Доступно при включённом дубляже",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Экспортированное видео будет содержать дубляж без вшитых субтитров. Файлы SRT по-прежнему доступны для скачивания.",
   "Replace the audio track with dubbing without burning subtitles": "Заменить аудиодорожку дубляжом без вшивания субтитров",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Собрать дублированное видео без вшитых субтитров. Предыдущие файлы сохраняются в истории версий."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Собрать дублированное видео без вшитых субтитров. Предыдущие файлы сохраняются в истории версий.",
+  "Insufficient credits. Add credits and try again.": "Недостаточно кредитов. Пополните баланс и повторите попытку.",
+  "The official service connection expired. Sign in again.": "Подключение к официальному сервису устарело. Войдите снова.",
+  "The official service is temporarily unavailable. Try again later.": "Официальный сервис временно недоступен. Повторите попытку позже.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Официальный сервис временно недоступен. Повторите попытку позже (ID запроса: {{0}}).",
+  "The request timed out. Try again later.": "Превышено время ожидания запроса. Повторите попытку позже.",
+  "The service is temporarily unavailable. Try again later.": "Сервис временно недоступен. Повторите попытку позже.",
+  "This model does not support these settings. Adjust them and try again.": "Эта модель не поддерживает такие параметры. Измените их и повторите попытку.",
+  "Too many requests. Try again later.": "Слишком много запросов. Повторите попытку позже.",
+  "The official service could not confirm the generation result. Try again.": "Официальный сервис не смог подтвердить результат генерации. Повторите попытку.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Официальный сервис не смог подтвердить результат генерации. Повторите попытку (ID запроса: {{0}})."
 }

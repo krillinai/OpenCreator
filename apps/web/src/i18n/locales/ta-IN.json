@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "டப்பிங் இயக்கப்பட்டிருக்கும் போது கிடைக்கும்",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "ஏற்றுமதி செய்யப்படும் வீடியோவில் துணைத்தலைப்புகள் சேர்க்கப்படாமல் டப்பிங் மட்டுமே இருக்கும். SRT கோப்புகளை எப்போதும் பதிவிறக்கலாம்.",
   "Replace the audio track with dubbing without burning subtitles": "துணைத்தலைப்புகளை சேர்க்காமல் ஆடியோ தடத்தை டப்பிங்கால் மாற்றவும்",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "துணைத்தலைப்புகள் இல்லாமல் டப் செய்யப்பட்ட வீடியோவை உருவாக்கவும். முந்தைய கோப்புகள் பதிப்பு வரலாற்றில் இருக்கும்."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "துணைத்தலைப்புகள் இல்லாமல் டப் செய்யப்பட்ட வீடியோவை உருவாக்கவும். முந்தைய கோப்புகள் பதிப்பு வரலாற்றில் இருக்கும்.",
+  "Insufficient credits. Add credits and try again.": "போதுமான கிரெடிட்கள் இல்லை. கிரெடிட்களைச் சேர்த்து மீண்டும் முயற்சிக்கவும்.",
+  "The official service connection expired. Sign in again.": "அதிகாரப்பூர்வ சேவை இணைப்பு காலாவதியாகிவிட்டது. மீண்டும் உள்நுழையவும்.",
+  "The official service is temporarily unavailable. Try again later.": "அதிகாரப்பூர்வ சேவை தற்காலிகமாகக் கிடைக்கவில்லை. பிறகு மீண்டும் முயற்சிக்கவும்.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "அதிகாரப்பூர்வ சேவை தற்காலிகமாகக் கிடைக்கவில்லை. பிறகு மீண்டும் முயற்சிக்கவும் (கோரிக்கை ஐடி: {{0}}).",
+  "The request timed out. Try again later.": "கோரிக்கையின் நேரம் முடிந்தது. பிறகு மீண்டும் முயற்சிக்கவும்.",
+  "The service is temporarily unavailable. Try again later.": "சேவை தற்காலிகமாகக் கிடைக்கவில்லை. பிறகு மீண்டும் முயற்சிக்கவும்.",
+  "This model does not support these settings. Adjust them and try again.": "இந்த மாதிரி இந்த அமைப்புகளை ஆதரிக்கவில்லை. அவற்றை மாற்றி மீண்டும் முயற்சிக்கவும்.",
+  "Too many requests. Try again later.": "மிக அதிகமான கோரிக்கைகள் உள்ளன. பிறகு மீண்டும் முயற்சிக்கவும்.",
+  "The official service could not confirm the generation result. Try again.": "அதிகாரப்பூர்வ சேவையால் உருவாக்க முடிவை உறுதிப்படுத்த முடியவில்லை. மீண்டும் முயற்சிக்கவும்.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "அதிகாரப்பூர்வ சேவையால் உருவாக்க முடிவை உறுதிப்படுத்த முடியவில்லை. மீண்டும் முயற்சிக்கவும் (கோரிக்கை ஐடி: {{0}})."
 }

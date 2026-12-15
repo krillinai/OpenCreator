@@ -308,9 +308,137 @@ function transcriptionIssueCopy(code: string | undefined, localize: LocalizeCopy
   }
 }
 
+const hanScriptPattern = /\p{Script=Han}/u;
+const internalSupplierMessagePattern = /令牌额度不足|令牌分组|无可用渠道|pre_consume_token_quota_failed|请在控制台[「"']?API\s*密钥|提高该令牌的额度|设为无限配额/i;
+
+export function containsHanScript(value: string): boolean {
+  return hanScriptPattern.test(value);
+}
+
+export function isChineseLanguage(language: AppLanguage | LocalizeCopy): boolean {
+  if (typeof language === 'string') return language === 'zh-CN' || language === 'zh-TW';
+  return language('__oc_zh__', '__oc_en__', '__oc_sv__') === '__oc_zh__';
+}
+
+export function isOfficialGatewayProvider(provider: string | undefined): boolean {
+  return provider === 'opencreator-gateway' || provider?.startsWith('opencreator-gateway-') === true;
+}
+
+export function isOfficialGatewayServerError(facts: PublicErrorFacts): boolean {
+  return isOfficialGatewayProvider(facts.provider) && (
+    facts.kind === 'unavailable'
+    || (facts.httpStatus !== undefined && facts.httpStatus >= 500)
+    || facts.upstreamCode === 'upstream_service_unavailable'
+    || facts.upstreamCode === 'official_service_unavailable'
+    || facts.upstreamCode === 'pre_consume_token_quota_failed'
+  );
+}
+
+export function isInternalSupplierMessage(message: string): boolean {
+  return internalSupplierMessagePattern.test(message);
+}
+
+function localizedUpstreamMessage(
+  facts: PublicErrorFacts,
+  language: AppLanguage | LocalizeCopy,
+  localize: LocalizeCopy
+): string | undefined {
+  if (facts.upstreamMessage === undefined) return undefined;
+  const safetyReason = mediaContentSafetyReason(facts, localize);
+  if (safetyReason !== undefined) return safetyReason;
+  const size = /\bFile size \((\d+)\) is greater than 2 GiB\b/.exec(facts.upstreamMessage);
+  if (size !== null) {
+    return localize(
+      `文件为 ${size[1]} 字节（约 ${(Number(size[1]) / 1024 ** 3).toFixed(2)} GiB），超过本地单次读取的 2 GiB 限制`,
+      `The file is ${size[1]} bytes (about ${(Number(size[1]) / 1024 ** 3).toFixed(2)} GiB), exceeding the local 2 GiB limit for a single read`,
+      `Filen är ${size[1]} byte (cirka ${(Number(size[1]) / 1024 ** 3).toFixed(2)} GiB) och överskrider den lokala gränsen på 2 GiB för en enskild läsning`
+    );
+  }
+  if (isOfficialGatewayServerError(facts)) return undefined;
+  if (isOfficialGatewayProvider(facts.provider) && isInternalSupplierMessage(facts.upstreamMessage)) {
+    return undefined;
+  }
+  if (!isChineseLanguage(language) && containsHanScript(facts.upstreamMessage)) return undefined;
+  return facts.upstreamMessage;
+}
+
+export function officialGatewayWorkspaceError(
+  facts: PublicErrorFacts,
+  localize: LocalizeCopy
+): string | undefined {
+  if (!isOfficialGatewayProvider(facts.provider)) return undefined;
+  const contentReason = mediaContentSafetyReason(facts, localize);
+  if (contentReason !== undefined) return contentReason;
+  if (facts.upstreamCode === 'credits_insufficient') {
+    return localize(
+      '积分不足，请充值后重试',
+      'Insufficient credits. Add credits and try again.',
+      'Krediterna räcker inte. Fyll på och försök igen.'
+    );
+  }
+  if (facts.kind === 'rate-limited') {
+    return localize(
+      '请求过于频繁，请稍后重试',
+      'Too many requests. Try again later.',
+      'För många förfrågningar. Försök igen senare.'
+    );
+  }
+  if (facts.kind === 'unauthorized') {
+    return localize(
+      '官方服务连接已失效，请重新登录',
+      'The official service connection expired. Sign in again.',
+      'Anslutningen till den officiella tjänsten har gått ut. Logga in igen.'
+    );
+  }
+  if (facts.kind === 'timeout') {
+    return localize(
+      '请求超时，请稍后重试',
+      'The request timed out. Try again later.',
+      'Förfrågan tog för lång tid. Försök igen senare.'
+    );
+  }
+  if (facts.upstreamCode === 'request_outcome_unknown') {
+    if (facts.requestId !== undefined) {
+      return localize(
+        `官方服务未能确认本次生成结果，请重试（请求编号：${facts.requestId}）。`,
+        `The official service could not confirm the generation result. Try again (Request ID: ${facts.requestId}).`,
+        `Den officiella tjänsten kunde inte bekräfta genereringsresultatet. Försök igen (Begärans-ID: ${facts.requestId}).`
+      );
+    }
+    return localize(
+      '官方服务未能确认本次生成结果，请重试。',
+      'The official service could not confirm the generation result. Try again.',
+      'Den officiella tjänsten kunde inte bekräfta genereringsresultatet. Försök igen.'
+    );
+  }
+  if (isOfficialGatewayServerError(facts)) {
+    if (facts.requestId !== undefined) {
+      return localize(
+        `官方服务暂时不可用，请稍后重试（请求编号：${facts.requestId}）。`,
+        `The official service is temporarily unavailable. Try again later (Request ID: ${facts.requestId}).`,
+        `Den officiella tjänsten är tillfälligt otillgänglig. Försök igen senare (Begärans-ID: ${facts.requestId}).`
+      );
+    }
+    return localize(
+      '官方服务暂时不可用，请稍后重试。',
+      'The official service is temporarily unavailable. Try again later.',
+      'Den officiella tjänsten är tillfälligt otillgänglig. Försök igen senare.'
+    );
+  }
+  if (facts.upstreamCode === 'invalid_parameters' || facts.upstreamCode === 'invalid_parameter') {
+    return localize(
+      '当前模型不支持这些参数，请调整设置后重试',
+      'This model does not support these settings. Adjust them and try again.',
+      'Modellen stöder inte dessa inställningar. Ändra dem och försök igen.'
+    );
+  }
+  return undefined;
+}
+
 export function publicErrorReason(input: PublicErrorFacts, language: AppLanguage | LocalizeCopy): string {
   const facts = sanitizePublicErrorFacts(input);
   const localize = typeof language === 'function' ? language : createLocalizedCopy(language);
+  const officialServerError = isOfficialGatewayServerError(facts);
   const reasons: Record<PublicErrorFacts['kind'], { zh: string; en: string; sv?: string }> = {
     timeout: { zh: '请求超时', en: 'The request timed out' },
     dns: { zh: '域名解析失败', en: 'DNS resolution failed' },
@@ -341,16 +469,11 @@ export function publicErrorReason(input: PublicErrorFacts, language: AppLanguage
     parts.push(`provider: ${safeIdentifier(facts.provider)}`);
   }
   if (facts.httpStatus !== undefined) parts.push(`HTTP ${facts.httpStatus}`);
-  if (facts.upstreamCode !== undefined && safePublicErrorCode(facts.upstreamCode) !== undefined) {
+  if (!officialServerError && facts.upstreamCode !== undefined && safePublicErrorCode(facts.upstreamCode) !== undefined) {
     parts.push(localize(`底层错误码：${safeIdentifier(facts.upstreamCode)}`, `Upstream error code: ${safeIdentifier(facts.upstreamCode)}`, `Underliggande felkod: ${safeIdentifier(facts.upstreamCode)}`));
   }
-  if (facts.upstreamMessage !== undefined) {
-    const size = /\bFile size \((\d+)\) is greater than 2 GiB\b/.exec(facts.upstreamMessage);
-    const message = mediaContentSafetyReason(facts, localize) ?? (size === null ? facts.upstreamMessage : localize(
-      `文件为 ${size[1]} 字节（约 ${(Number(size[1]) / 1024 ** 3).toFixed(2)} GiB），超过本地单次读取的 2 GiB 限制`,
-      `The file is ${size[1]} bytes (about ${(Number(size[1]) / 1024 ** 3).toFixed(2)} GiB), exceeding the local 2 GiB limit for a single read`,
-      `Filen är ${size[1]} byte (cirka ${(Number(size[1]) / 1024 ** 3).toFixed(2)} GiB) och överskrider den lokala gränsen på 2 GiB för en enskild läsning`
-    ));
+  const message = localizedUpstreamMessage(facts, language, localize);
+  if (message !== undefined) {
     parts.push(localize(`服务说明：${message}`, `Provider message: ${message}`, `Leverantörens meddelande: ${message}`));
   }
   if (facts.requestId !== undefined) {
@@ -439,6 +562,10 @@ export function issueConversationText(
         : localize('请检查服务凭据和模型访问权限后重试。', 'Check the provider credentials and model access permissions before retrying.', 'Kontrollera leverantörens autentiseringsuppgifter och modellbehörigheter innan du försöker igen.')
     : issue.publicFacts?.kind === 'rate-limited'
       ? localize('请检查服务配额或稍后重试。', 'Check the provider quota or retry later.', 'Kontrollera leverantörens kvot eller försök igen senare.')
+    : facts !== undefined && isOfficialGatewayServerError(facts)
+      ? localize('官方服务暂时不可用，请稍后重试。', 'The official service is temporarily unavailable. Try again later.', 'Den officiella tjänsten är tillfälligt otillgänglig. Försök igen senare.')
+    : issue.publicFacts?.kind === 'unavailable'
+      ? localize('服务暂时不可用，请稍后重试。', 'The service is temporarily unavailable. Try again later.', 'Tjänsten är tillfälligt otillgänglig. Försök igen senare.')
     : issue.category === 'network'
     ? localize('请检查本地服务连接，然后重试。', 'Check the local service connection, then retry.', 'Kontrollera anslutningen till den lokala tjänsten och försök igen.')
     : issue.category === 'configuration'

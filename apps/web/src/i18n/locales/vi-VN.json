@@ -3392,5 +3392,15 @@
   "Available when dubbing is enabled": "Khả dụng khi bật lồng tiếng",
   "The exported video will include dubbing without burned-in subtitles. SRT files remain available to download.": "Video xuất ra sẽ chỉ gồm âm thanh lồng tiếng và không gắn phụ đề cứng. Tệp SRT vẫn có thể tải xuống bất cứ lúc nào.",
   "Replace the audio track with dubbing without burning subtitles": "Thay thế âm thanh gốc bằng lồng tiếng mà không gắn phụ đề",
-  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Xuất video lồng tiếng không có phụ đề gắn sẵn. Các tệp trước đó vẫn được giữ trong lịch sử phiên bản."
+  "Render a dubbed video without burned-in subtitles. Previous files remain in version history.": "Xuất video lồng tiếng không có phụ đề gắn sẵn. Các tệp trước đó vẫn được giữ trong lịch sử phiên bản.",
+  "Insufficient credits. Add credits and try again.": "Không đủ tín dụng. Vui lòng nạp thêm tín dụng và thử lại.",
+  "The official service connection expired. Sign in again.": "Kết nối với dịch vụ chính thức đã hết hạn. Vui lòng đăng nhập lại.",
+  "The official service is temporarily unavailable. Try again later.": "Dịch vụ chính thức tạm thời không khả dụng. Vui lòng thử lại sau.",
+  "The official service is temporarily unavailable. Try again later (Request ID: {{0}}).": "Dịch vụ chính thức tạm thời không khả dụng. Vui lòng thử lại sau (ID yêu cầu: {{0}}).",
+  "The request timed out. Try again later.": "Yêu cầu đã hết thời gian chờ. Vui lòng thử lại sau.",
+  "The service is temporarily unavailable. Try again later.": "Dịch vụ tạm thời không khả dụng. Vui lòng thử lại sau.",
+  "This model does not support these settings. Adjust them and try again.": "Mô hình này không hỗ trợ các cài đặt này. Hãy điều chỉnh và thử lại.",
+  "Too many requests. Try again later.": "Quá nhiều yêu cầu. Vui lòng thử lại sau.",
+  "The official service could not confirm the generation result. Try again.": "Dịch vụ chính thức không thể xác nhận kết quả tạo. Vui lòng thử lại.",
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Dịch vụ chính thức không thể xác nhận kết quả tạo. Vui lòng thử lại (ID yêu cầu: {{0}})."
 }
