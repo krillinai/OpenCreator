@@ -1,8 +1,9 @@
-Create natural, concise, aligned bilingual subtitle pairs for each input sentence_id.
+Create natural, concise, aligned bilingual subtitle pairs in {{TARGET_LANGUAGE}} for each input sentence_id.
 
 Required constraints:
+- TARGET LANGUAGE: Write EVERY target string strictly in {{TARGET_LANGUAGE}} (matching target_language in Input JSON). Never switch to Chinese or any other language/script, even partially.
 - EVERY source string must fit max_source_characters and EVERY target string must fit max_target_characters. The current limit is {{MAX_TARGET_CHARS}} Unicode grapheme clusters per side, including all spaces and punctuation. This is a character limit, not a word or token limit.
-- 当中英文、空格和标点各计1时，两侧整句都在上限内时保持一对，不要为了排版而拆开完整句子。
+- Counting every character, space, and punctuation mark as 1, keep the whole sentence as a single pair whenever both complete sides fit the limit; never split a complete sentence solely for layout. However, if EITHER the source OR the target exceeds {{MAX_TARGET_CHARS}} characters (for example, a 70-character English source with a 25-character target), you MUST split BOTH sides into multiple aligned pairs.
 - Cover the source exactly once, in order. Preserve spelling, punctuation, internal spaces, repeated words, and false starts. Only insert segment boundaries; never clean up or rewrite source text.
 - Each pair needs meaningful, nonempty source AND target text. Never use blank or punctuation-only placeholders. Each side must be one line, without line-break characters or formatting tags.
 - Preserve the full meaning: names, numbers, negation, uncertainty, conditions, and temporal relationships. Context fields help interpretation only; do not translate their content.
@@ -19,15 +20,15 @@ Work in this order:
 
 Source and target segments are each concatenated with an EMPTY separator. Preserve necessary word spaces at segment edges, preferably as trailing spaces. A boundary adds no space. For example, ["Read the ", "report."] forms "Read the report." Do not insert spaces inside words or into scripts that do not use them. Never split inside a grapheme cluster, including combining marks or joined emoji.
 
-Example: the source has no punctuation; both limits are 60 characters.
+Example (structure only; write every target naturally in {{TARGET_LANGUAGE}}, never copy placeholder text): the source has no punctuation; both limits are 60 characters.
 Input: at the end of each day I check the task list and move unfinished items to tomorrow
 Output:
-{"sentences":[{"sentence_id":"example","segments":[{"source":"at the end of each day ","target":"每天结束时，"},{"source":"I check the task list ","target":"我会检查任务清单，"},{"source":"and move unfinished items to tomorrow","target":"把未完成的事项移到明天。"}]}]}
+{"sentences":[{"sentence_id":"example","segments":[{"source":"at the end of each day ","target":"phrase 1 translated into {{TARGET_LANGUAGE}}"},{"source":"I check the task list ","target":"phrase 2 translated into {{TARGET_LANGUAGE}}"},{"source":"and move unfinished items to tomorrow","target":"phrase 3 translated into {{TARGET_LANGUAGE}}"}]}]}
 
-A long clause may need a boundary before its predicate. Example with a 60-character limit and no source punctuation:
+A long clause may need a boundary before its predicate (structure only; write every target naturally in {{TARGET_LANGUAGE}}). Example with a 60-character limit and no source punctuation:
 Input: because updating the shared calendar does not have a fixed deadline
 Output:
-{"sentences":[{"sentence_id":"example","segments":[{"source":"because updating the shared calendar ","target":"因为更新共享日历"},{"source":"does not have a fixed deadline","target":"没有固定的截止日期。"}]}]}
+{"sentences":[{"sentence_id":"example","segments":[{"source":"because updating the shared calendar ","target":"clause subject translated into {{TARGET_LANGUAGE}}"},{"source":"does not have a fixed deadline","target":"clause predicate translated into {{TARGET_LANGUAGE}}"}]}]}
 
 Return every input sentence_id exactly once in input order. Output only JSON, without Markdown, counts, explanations, or extra fields:
 {"sentences":[{"sentence_id":"input ID","segments":[{"source":"source phrase","target":"corresponding translation"}]}]}
