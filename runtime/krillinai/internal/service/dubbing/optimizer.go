@@ -8,7 +8,6 @@ import (
 	"krillin-ai/pkg/util"
 	"math"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -221,14 +220,10 @@ func (o *LLMOptimizer) optimizeWithSource(ctx context.Context, sourceText, targe
 }
 
 func (o *LLMOptimizer) validateRewriteLanguage(current, candidate string) error {
-	if o.targetLanguage != types.LanguageNameSimplifiedChinese && o.targetLanguage != types.LanguageNameTraditionalChinese {
+	if o == nil {
 		return nil
 	}
-	hasHan := func(r rune) bool { return unicode.Is(unicode.Han, r) }
-	if strings.IndexFunc(current, hasHan) >= 0 && strings.IndexFunc(candidate, hasHan) < 0 {
-		return fmt.Errorf("target subtitle rewrite lost Chinese text")
-	}
-	return nil
+	return validateDubbingTargetScript(current, candidate, o.targetLanguage)
 }
 
 func (o *LLMOptimizer) subtitleLimit() int {

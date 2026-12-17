@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"krillin-ai/config"
+	"krillin-ai/internal/service/dubbing"
 	"krillin-ai/internal/types"
 	"krillin-ai/pkg/util"
 	"sort"
@@ -113,6 +114,7 @@ type pairedTranslationSource struct {
 	SourceSpeechEndMS           int64    `json:"source_speech_end_ms,omitempty"`
 	SourceSpeechDurationMS      int64    `json:"source_speech_duration_ms,omitempty"`
 	SourceSpeechTimingEstimated bool     `json:"source_speech_timing_estimated,omitempty"`
+	TargetSpeechMaxChars        int      `json:"target_speech_max_chars,omitempty"`
 }
 
 // sourceSpeechTiming describes the time in which the source speaker actually
@@ -163,6 +165,9 @@ func buildPairedTranslationBatchesWithGuide(texts []string, timings []sourceSpee
 					source.SourceSpeechEndMS = timing.EndMS
 					source.SourceSpeechDurationMS = timing.EndMS - timing.StartMS
 					source.SourceSpeechTimingEstimated = timing.Estimated
+					if budget := dubbing.TargetSpeechCharBudget(source.SourceSpeechDurationMS, targetLang, timing.Estimated); budget > 0 {
+						source.TargetSpeechMaxChars = budget
+					}
 				}
 			}
 			// 上下文独立限长，避免相邻超长句重新扩大请求。

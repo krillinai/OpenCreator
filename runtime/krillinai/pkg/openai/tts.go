@@ -68,6 +68,10 @@ func NewTtsClient(baseURL, apiKey, model, proxy string) *TtsClient {
 	}
 }
 
+func (c *TtsClient) SupportsConcurrentRequests() bool {
+	return true
+}
+
 func (c *TtsClient) Text2Speech(text, voice, outputFile string) error {
 	return c.Synthesize(context.Background(), types.TTSSpeechOptions{
 		Text:       text,

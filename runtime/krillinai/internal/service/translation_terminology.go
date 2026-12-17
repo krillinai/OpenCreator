@@ -95,8 +95,8 @@ Glossary rules:
 
 Style guide rules ("guide"):
 - "tone": concise description of the speaker's spoken tone (e.g., direct casual coaching, calm formal lecture, playful banter).
-- "register": choose ONE consistent politeness level and second-person address form appropriate for target_language across the entire video (e.g., informal "tu" vs formal "vous" in French, consistent 해요체 or 반말 in Korean, consistent plain or polite です/ます in Japanese, consistent pronouns in Vietnamese). Never mix registers.
-- "context": one concise sentence summarizing any whole-video structure, roles, or recurring framing that helps disambiguate short or isolated lines (e.g., numbered list or countdown headings, Q&A, interview roles, recurring metaphor). Leave empty if none is needed.
+- "register": commit to ONE concrete politeness level and second-person/first-person address choice appropriate for target_language across the entire video (e.g., informal "tu" in French, casual 반말 in Korean, plain form in Japanese, one specific pronoun pair in Vietnamese). Never offer alternatives such as "A or B" and never mix registers.
+- "context": one concise sentence (under 200 characters) summarizing any whole-video structure, roles, or recurring framing that helps disambiguate short or isolated lines (e.g., numbered list or countdown headings, Q&A, interview roles, recurring metaphor). Leave empty if none is needed.
 
 Return only JSON: {"terms":[{"src":"source term","tgt":"target equivalent","note":"meaning in this video"}],"guide":{"tone":"speaker tone","register":"single consistent register/address form for target_language","context":"brief whole-video structural context"}}. Return {"terms":[],"guide":{"tone":"...","register":"...","context":"..."}} when there are no useful terms.`
 
@@ -234,6 +234,44 @@ func validateTranslationTermForTarget(term translationTerm, sourceText string, t
 	return term, true
 }
 
+func truncateAtWordBoundary(text string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(text)
+	if len(runes) <= maxRunes {
+		return text
+	}
+	trimTrailing := func(slice []rune) string {
+		return strings.TrimRight(string(slice), " \t,;:-—，；：、")
+	}
+	isSentenceEnd := func(r rune) bool {
+		return strings.ContainsRune(".!?。！？", r)
+	}
+	isClauseOrSpace := func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(",;:-—/，；、", r)
+	}
+	if unicode.IsSpace(runes[maxRunes]) || isSentenceEnd(runes[maxRunes]) || strings.ContainsRune(",;:-—/，；、", runes[maxRunes]) {
+		if trimmed := trimTrailing(runes[:maxRunes]); trimmed != "" {
+			return trimmed
+		}
+	}
+	minCut := maxRunes / 2
+	for i := maxRunes - 1; i >= minCut; i-- {
+		if isSentenceEnd(runes[i]) {
+			if trimmed := strings.TrimSpace(string(runes[:i+1])); trimmed != "" {
+				return trimmed
+			}
+		}
+		if isClauseOrSpace(runes[i]) {
+			if trimmed := trimTrailing(runes[:i]); trimmed != "" {
+				return trimmed
+			}
+		}
+	}
+	return strings.TrimSpace(string(runes[:maxRunes]))
+}
+
 func sanitizeGuideField(value string, maxRunes int, targetLang types.StandardLanguageCode) string {
 	cleaned := strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
 	if cleaned == "" {
@@ -246,11 +284,7 @@ func sanitizeGuideField(value string, maxRunes int, targetLang types.StandardLan
 	if isJpan && containsSimplifiedChineseOnlyRune(cleaned) {
 		return ""
 	}
-	runes := []rune(cleaned)
-	if len(runes) > maxRunes {
-		return string(runes[:maxRunes])
-	}
-	return cleaned
+	return truncateAtWordBoundary(cleaned, maxRunes)
 }
 
 func sanitizeTranslationGuide(raw *rawTranslationGuide, targetLang types.StandardLanguageCode) *translationGuide {
@@ -268,7 +302,7 @@ func sanitizeTranslationGuide(raw *rawTranslationGuide, targetLang types.Standar
 	guide := &translationGuide{
 		Tone:     sanitizeGuideField(raw.Tone, 160, targetLang),
 		Register: sanitizeGuideField(pick(raw.Register, raw.Address, raw.Politeness), 160, targetLang),
-		Context:  sanitizeGuideField(pick(raw.Context, raw.Structure, raw.VideoContext), 200, targetLang),
+		Context:  sanitizeGuideField(pick(raw.Context, raw.Structure, raw.VideoContext), 260, targetLang),
 	}
 	if guide.isEmpty() {
 		return nil

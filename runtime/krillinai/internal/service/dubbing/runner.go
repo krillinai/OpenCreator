@@ -195,6 +195,11 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 		return Result{}, err
 	}
 	plan = AllocateSafeBorrowing(plan, tailLimit)
+	plan, err = r.AdaptCompressOnly(ctx, plan, optimizer, segmentsDir, false)
+	if err != nil {
+		return Result{}, err
+	}
+	plan = AllocateSafeBorrowing(plan, tailLimit)
 	for _, item := range plan {
 		origWin := math.Max(0.05, item.OriginalEnd-item.OriginalStart)
 		borrWin := borrowedWindowDuration(item)
@@ -203,6 +208,11 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 		}
 	}
 	plan, err = r.mergeStubbornSegments(ctx, plan, nil, optimizer, segmentsDir, repairProgress.mark)
+	if err != nil {
+		return Result{}, err
+	}
+	plan = AllocateSafeBorrowing(plan, tailLimit)
+	plan, err = r.AdaptCompressOnly(ctx, plan, optimizer, segmentsDir, true)
 	if err != nil {
 		return Result{}, err
 	}

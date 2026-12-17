@@ -94,3 +94,10 @@ func TestSynthesizeHTTPDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+func TestTtsClientSupportsConcurrentRequests(t *testing.T) {
+	client := NewTtsClient("http://127.0.0.1", "k", "grok-tts", "")
+	if !client.SupportsConcurrentRequests() {
+		t.Fatal("SupportsConcurrentRequests() = false, want true")
+	}
+}
