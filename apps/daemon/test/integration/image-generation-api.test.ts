@@ -458,6 +458,44 @@ describe('image generation API', () => {
     expect((fetchImpl.mock.calls[0]?.[1]?.headers as Record<string, string>).Authorization).toMatch(/^Bearer /);
   });
 
+  it('submits, polls, and downloads a completed ImagineArt image generation', async () => {
+    const config = createDefaultCreatorServicesConfig();
+    config.image.imagineart.apiKey = 'imagineart-test';
+    config.image.imagineart.baseUrl = 'https://imagineart.example.test/v1';
+    const image = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('imagineart')]);
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) => {
+      const target = String(url);
+      if (target === 'https://cdn.example.test/imagineart.png') {
+        return new Response(image, { status: 200, headers: { 'Content-Type': 'image/png' } });
+      }
+      if (target.endsWith('/generations/gen_123/status')) {
+        return Response.json({ data: { id: 'gen_123', status: 'completed', images: [{ url: 'https://cdn.example.test/imagineart.png' }] } });
+      }
+      return Response.json({ data: { id: 'gen_123', status: 'processing' } });
+    });
+    await registerImageGenerationRoutes(server, createImageGenerationService({
+      dataDir,
+      configStore: createConfigStore(config),
+      fetchImpl: fetchImpl as typeof fetch,
+      createId: () => 'imagineart_result_1'
+    }));
+
+    const generated = await server.inject({
+      method: 'POST',
+      url: '/image-generation/results',
+      payload: { prompt: 'A product photo on a studio backdrop', provider: 'imagineart', size: '1536x1024', quality: 'medium', count: 1 }
+    });
+
+    expect(generated.statusCode).toBe(201);
+    expect(generated.json().result).toMatchObject({ provider: 'imagineart', model: 'imagineart-2.0' });
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toBe('https://imagineart.example.test/v1/image/generate');
+    expect((fetchImpl.mock.calls[0]?.[1]?.headers as Record<string, string>).Authorization).toBe('Bearer imagineart-test');
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({
+      model: 'imagineart-2.0',
+      input: { prompt: 'A product photo on a studio backdrop', aspect_ratio: '3:2' }
+    });
+  });
+
   it('validates requests and requires image service configuration', async () => {
     const config = createDefaultCreatorServicesConfig();
     await registerImageGenerationRoutes(server, createImageGenerationService({

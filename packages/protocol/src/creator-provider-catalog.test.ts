@@ -36,6 +36,16 @@ describe('creator provider catalog', () => {
       .filter(entry => entry.id !== 'codex-native')
       .every(entry => entry.status === 'supported')).toBe(true);
     expect(creatorProviderCatalogById.image.gemini?.status).toBe('supported');
+    expect(creatorProviderCatalogById.image.imagineart).toMatchObject({
+      label: 'ImagineArt',
+      defaultBaseUrl: 'https://api.imagine.art/v1',
+      credentials: ['apiKey'],
+      capabilities: ['text-to-image'],
+      status: 'supported',
+      models: expect.arrayContaining([
+        expect.objectContaining({ id: 'imagineart-2.0', recommended: true })
+      ])
+    });
   });
 
   it('describes Codex native image generation as credential-free and experimental', () => {

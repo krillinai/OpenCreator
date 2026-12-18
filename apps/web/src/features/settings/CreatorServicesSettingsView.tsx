@@ -1100,7 +1100,8 @@ function ImageSettings(props: SettingsGroupProps & {
           ['openai', 'GPT Image'],
           ['jimeng', l('即梦', 'Jimeng')],
           ['kling', l('可灵', 'Kling')],
-          ['gemini', 'Gemini']
+          ['gemini', 'Gemini'],
+          ['imagineart', 'ImagineArt']
         ]}
         onChange={value => props.update(config => {
           const nextProvider = value as CreatorServicesConfig['image']['provider'];
@@ -1121,6 +1122,7 @@ function ImageSettings(props: SettingsGroupProps & {
       {provider === 'jimeng' ? <OpenAiFields id="image-jimeng" credential="image.jimeng.apiKey" configuredCredentials={props.configuredCredentials} value={props.config.image.jimeng} modelPlaceholder="doubao-seedream-4-0-250828" modelSuggestions={creatorProviderOfKind('image', 'jimeng')?.models.map(model => model.id)} baseUrlPlaceholder="https://ark.cn-beijing.volces.com/api/v3" onChange={value => props.update(config => { config.image.jimeng = value; })} /> : null}
       {provider === 'kling' ? <KlingFields id="image-kling" accessKeyCredential="image.kling.accessKey" secretKeyCredential="image.kling.secretKey" configuredCredentials={props.configuredCredentials} value={props.config.image.kling} modelPlaceholder="kling-v2-1" modelSuggestions={creatorProviderOfKind('image', 'kling')?.models.map(model => model.id)} onChange={value => props.update(config => { config.image.kling = value; })} /> : null}
       {provider === 'gemini' ? <OpenAiFields id="image-gemini" credential="image.gemini.apiKey" configuredCredentials={props.configuredCredentials} value={props.config.image.gemini} modelPlaceholder="gemini-2.5-flash-image" modelSuggestions={creatorProviderOfKind('image', 'gemini')?.models.map(model => model.id)} baseUrlPlaceholder="https://generativelanguage.googleapis.com/v1beta" onChange={value => props.update(config => { config.image.gemini = value; })} /> : null}
+      {provider === 'imagineart' ? <OpenAiFields id="image-imagineart" credential="image.imagineart.apiKey" configuredCredentials={props.configuredCredentials} value={props.config.image.imagineart} modelPlaceholder="imagineart-2.0" modelSuggestions={creatorProviderOfKind('image', 'imagineart')?.models.map(model => model.id)} baseUrlPlaceholder="https://api.imagine.art/v1" onChange={value => props.update(config => { config.image.imagineart = value; })} /> : null}
     </SettingsFieldset>
   );
 }
