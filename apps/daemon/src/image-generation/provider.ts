@@ -579,7 +579,7 @@ async function generateImagineArtImages(
   const model = provider.model.trim() || 'imagineart-2.0';
   const parameters = manualImageParameters(request, 'imagineart', model);
   const headers = { Authorization: `Bearer ${provider.apiKey}`, 'Content-Type': 'application/json' };
-  const generateOne = async (): Promise<GeneratedImageContent> => {
+  const generateOne = async (batchSignal: AbortSignal): Promise<GeneratedImageContent> => {
     const endpoint = creatorProviderEndpoint(
       provider.baseUrl,
       'https://api.imagine.art/v1',
@@ -597,7 +597,7 @@ async function generateImagineArtImages(
         }
       }),
       proxy: config.proxy.trim(),
-      signal,
+      signal: batchSignal,
       maxResponseBytes: MAX_RESPONSE_BYTES,
       fetchImpl
     });
@@ -616,7 +616,8 @@ async function generateImagineArtImages(
       if (status === 'failed') {
         throw new ImageGenerationProviderError('upstream_error', 'ImagineArt image generation failed');
       }
-      await waitForRetry(signal);
+      await waitForRetry(batchSignal);
+      batchSignal.throwIfAborted();
       const statusResponse = await fetchCreatorService({
         endpoint: creatorProviderEndpoint(
           provider.baseUrl,
@@ -626,7 +627,7 @@ async function generateImagineArtImages(
         method: 'GET',
         headers: { Authorization: `Bearer ${provider.apiKey}` },
         proxy: config.proxy.trim(),
-        signal,
+        signal: batchSignal,
         maxResponseBytes: MAX_RESPONSE_BYTES,
         fetchImpl
       });
@@ -644,15 +645,38 @@ async function generateImagineArtImages(
       apiKey: provider.apiKey,
       authOrigin: endpoint.origin,
       proxy: config.proxy.trim(),
-      signal,
+      signal: batchSignal,
       fetchImpl
     });
     return contents[0]!;
   };
-  const contents = await Promise.all(
-    Array.from({ length: request.count }, () => generateOne())
-  );
-  return { model, contents };
+  const batch = new AbortController();
+  const abortBatch = () => batch.abort(signal.reason);
+  if (signal.aborted) abortBatch();
+  else signal.addEventListener('abort', abortBatch, { once: true });
+  let firstError: unknown;
+  let hasFirstError = false;
+  try {
+    const contents = await Promise.all(
+      Array.from({ length: request.count }, async () => {
+        try {
+          return await generateOne(batch.signal);
+        } catch (error) {
+          if (!hasFirstError) {
+            hasFirstError = true;
+            firstError = error;
+            batch.abort(error);
+          }
+          throw error;
+        }
+      })
+    );
+    return { model, contents };
+  } catch (error) {
+    throw hasFirstError ? firstError : error;
+  } finally {
+    signal.removeEventListener('abort', abortBatch);
+  }
 }
 
 function missingConfig(provider: CreateImageGenerationRequest['provider']): never {

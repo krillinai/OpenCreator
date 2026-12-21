@@ -496,6 +496,41 @@ describe('image generation API', () => {
     });
   });
 
+  it('stops polling the rest of an ImagineArt batch after one generation fails', async () => {
+    const config = createDefaultCreatorServicesConfig();
+    config.image.imagineart.apiKey = 'imagineart-test';
+    config.image.imagineart.baseUrl = 'https://imagineart.example.test/v1';
+    let submissions = 0;
+    const signals: AbortSignal[] = [];
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.signal) signals.push(init.signal);
+      if (String(url).includes('/status')) {
+        return Response.json({ data: { id: 'gen_slow', status: 'processing' } });
+      }
+      submissions += 1;
+      return submissions === 1
+        ? Response.json({ data: { id: 'gen_failed', status: 'failed' } })
+        : Response.json({ data: { id: 'gen_slow', status: 'processing' } });
+    });
+
+    vi.useFakeTimers();
+    try {
+      await expect(generateImageContents(
+        { prompt: 'A product photo', provider: 'imagineart', size: '1024x1024', quality: 'medium', count: 2 },
+        config,
+        { fetchImpl: fetchImpl as typeof fetch }
+      )).rejects.toThrow('ImagineArt image generation failed');
+      await vi.advanceTimersByTimeAsync(10_000);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(submissions).toBe(2);
+    expect(signals).toHaveLength(2);
+    expect(signals[1]?.aborted).toBe(true);
+    expect(fetchImpl.mock.calls.some(([url]) => String(url).includes('/status'))).toBe(false);
+  });
+
   it('validates requests and requires image service configuration', async () => {
     const config = createDefaultCreatorServicesConfig();
     await registerImageGenerationRoutes(server, createImageGenerationService({

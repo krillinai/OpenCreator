@@ -488,7 +488,13 @@ export function retainCreatorServicesCredentials(
   retainBlank(() => merged.image.kling.accessKey, value => { merged.image.kling.accessKey = value; }, current.image.kling.accessKey);
   retainBlank(() => merged.image.kling.secretKey, value => { merged.image.kling.secretKey = value; }, current.image.kling.secretKey);
   retainBlank(() => merged.image.gemini.apiKey, value => { merged.image.gemini.apiKey = value; }, current.image.gemini.apiKey);
-  retainBlank(() => merged.image.imagineart.apiKey, value => { merged.image.imagineart.apiKey = value; }, current.image.imagineart.apiKey);
+  if (merged.image.imagineart.baseUrl.replace(/\/+$/, '') === current.image.imagineart.baseUrl.replace(/\/+$/, '')) {
+    retainBlank(
+      () => merged.image.imagineart.apiKey,
+      value => { merged.image.imagineart.apiKey = value; },
+      current.image.imagineart.apiKey
+    );
+  }
   retainBlank(() => merged.video.seedance.apiKey, value => { merged.video.seedance.apiKey = value; }, current.video.seedance.apiKey);
   retainBlank(() => merged.video.kling.accessKey, value => { merged.video.kling.accessKey = value; }, current.video.kling.accessKey);
   retainBlank(() => merged.video.kling.secretKey, value => { merged.video.kling.secretKey = value; }, current.video.kling.secretKey);
