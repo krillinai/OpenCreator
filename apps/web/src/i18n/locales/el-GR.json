@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Αυτό το μοντέλο δεν υποστηρίζει αυτές τις ρυθμίσεις. Προσαρμόστε τις και δοκιμάστε ξανά.",
   "Too many requests. Try again later.": "Πάρα πολλά αιτήματα. Δοκιμάστε ξανά αργότερα.",
   "The official service could not confirm the generation result. Try again.": "Η επίσημη υπηρεσία δεν μπόρεσε να επιβεβαιώσει το αποτέλεσμα δημιουργίας. Δοκιμάστε ξανά.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Η επίσημη υπηρεσία δεν μπόρεσε να επιβεβαιώσει το αποτέλεσμα δημιουργίας. Δοκιμάστε ξανά (Αναγνωριστικό αιτήματος: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Η επίσημη υπηρεσία δεν μπόρεσε να επιβεβαιώσει το αποτέλεσμα δημιουργίας. Δοκιμάστε ξανά (Αναγνωριστικό αιτήματος: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "Δεν ήταν δυνατή η προετοιμασία του υλικού αναφοράς για το βίντεο. Οι δεσμευμένες μονάδες αποδεσμεύτηκαν."
 }

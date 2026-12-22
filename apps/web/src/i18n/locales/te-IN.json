@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "ఈ మోడల్ ఈ సెట్టింగ్‌లకు మద్దతు ఇవ్వదు. వాటిని మార్చి మళ్లీ ప్రయత్నించండి.",
   "Too many requests. Try again later.": "చాలా ఎక్కువ అభ్యర్థనలు వచ్చాయి. తర్వాత మళ్లీ ప్రయత్నించండి.",
   "The official service could not confirm the generation result. Try again.": "అధికారిక సేవ జనరేషన్ ఫలితాన్ని నిర్ధారించలేకపోయింది. మళ్లీ ప్రయత్నించండి.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "అధికారిక సేవ జనరేషన్ ఫలితాన్ని నిర్ధారించలేకపోయింది. మళ్లీ ప్రయత్నించండి (అభ్యర్థన ID: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "అధికారిక సేవ జనరేషన్ ఫలితాన్ని నిర్ధారించలేకపోయింది. మళ్లీ ప్రయత్నించండి (అభ్యర్థన ID: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "వీడియో కోసం రిఫరెన్స్ మెటీరియల్‌ను సిద్ధం చేయలేకపోయాము. రిజర్వ్ చేసిన క్రెడిట్‌లు మళ్లీ అందుబాటులో ఉన్నాయి."
 }

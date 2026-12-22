@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Ez a modell nem támogatja ezeket a beállításokat. Módosítsa őket, és próbálja újra.",
   "Too many requests. Try again later.": "Túl sok kérelem. Próbálja újra később.",
   "The official service could not confirm the generation result. Try again.": "A hivatalos szolgáltatás nem tudta megerősíteni a generálás eredményét. Próbálja újra.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "A hivatalos szolgáltatás nem tudta megerősíteni a generálás eredményét. Próbálja újra (Kérelem azonosítója: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "A hivatalos szolgáltatás nem tudta megerősíteni a generálás eredményét. Próbálja újra (Kérelem azonosítója: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "Nem sikerült előkészíteni a videó referenciaanyagait. A lefoglalt kreditek ismét felhasználhatók."
 }

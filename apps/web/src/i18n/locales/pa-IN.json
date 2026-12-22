@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "ਇਹ ਮਾਡਲ ਇਹਨਾਂ ਸੈਟਿੰਗਾਂ ਦਾ ਸਮਰਥਨ ਨਹੀਂ ਕਰਦਾ। ਇਹਨਾਂ ਨੂੰ ਬਦਲ ਕੇ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
   "Too many requests. Try again later.": "ਬਹੁਤ ਜ਼ਿਆਦਾ ਬੇਨਤੀਆਂ ਹਨ। ਬਾਅਦ ਵਿੱਚ ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
   "The official service could not confirm the generation result. Try again.": "ਸਰਕਾਰੀ ਸੇਵਾ ਜਨਰੇਸ਼ਨ ਦੇ ਨਤੀਜੇ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਕਰ ਸਕੀ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "ਸਰਕਾਰੀ ਸੇਵਾ ਜਨਰੇਸ਼ਨ ਦੇ ਨਤੀਜੇ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਕਰ ਸਕੀ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ (ਬੇਨਤੀ ID: {{0}})।"
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "ਸਰਕਾਰੀ ਸੇਵਾ ਜਨਰੇਸ਼ਨ ਦੇ ਨਤੀਜੇ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਕਰ ਸਕੀ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ (ਬੇਨਤੀ ID: {{0}})।",
+  "Could not prepare the video references. Reserved credits have been released.": "ਵੀਡੀਓ ਲਈ ਹਵਾਲਾ ਸਮੱਗਰੀ ਤਿਆਰ ਨਹੀਂ ਹੋ ਸਕੀ। ਰਾਖਵੇਂ ਕ੍ਰੈਡਿਟ ਹੁਣ ਦੁਬਾਰਾ ਉਪਲਬਧ ਹਨ।"
 }

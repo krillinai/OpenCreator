@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Эта модель не поддерживает такие параметры. Измените их и повторите попытку.",
   "Too many requests. Try again later.": "Слишком много запросов. Повторите попытку позже.",
   "The official service could not confirm the generation result. Try again.": "Официальный сервис не смог подтвердить результат генерации. Повторите попытку.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Официальный сервис не смог подтвердить результат генерации. Повторите попытку (ID запроса: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Официальный сервис не смог подтвердить результат генерации. Повторите попытку (ID запроса: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "Не удалось подготовить исходные материалы для видео. Зарезервированные кредиты снова доступны."
 }

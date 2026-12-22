@@ -4,6 +4,15 @@ import type { AppLanguage } from './language.js';
 import { openCreatorLanguages } from '@opencreator/protocol';
 
 describe('additional language catalogs', () => {
+  it('localizes video preparation failures in every additional language', () => {
+    const message = 'Could not prepare the video references. Reserved credits have been released.';
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const translated = translateEnglishCopy(language as AppLanguage, message);
+      expect(translated, language).toBe(catalog?.[message]);
+      expect(translated, language).not.toBe(message);
+    }
+  });
+
   it('localizes clip review scores, ordering and evidence navigation in every additional language', () => {
     for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
       const locale = language as AppLanguage;

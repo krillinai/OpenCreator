@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Tämä malli ei tue näitä asetuksia. Muuta niitä ja yritä uudelleen.",
   "Too many requests. Try again later.": "Liian monta pyyntöä. Yritä myöhemmin uudelleen.",
   "The official service could not confirm the generation result. Try again.": "Virallinen palvelu ei voinut vahvistaa generoinnin tulosta. Yritä uudelleen.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Virallinen palvelu ei voinut vahvistaa generoinnin tulosta. Yritä uudelleen (Pyynnön tunnus: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Virallinen palvelu ei voinut vahvistaa generoinnin tulosta. Yritä uudelleen (Pyynnön tunnus: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "Videon viitemateriaalin valmistelu epäonnistui. Varatut krediitit on vapautettu."
 }

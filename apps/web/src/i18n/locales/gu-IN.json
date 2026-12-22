@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "આ મોડેલ આ સેટિંગ્સને સપોર્ટ કરતું નથી. તેમને બદલીને ફરી પ્રયાસ કરો.",
   "Too many requests. Try again later.": "ઘણી બધી વિનંતીઓ છે. પછીથી ફરી પ્રયાસ કરો.",
   "The official service could not confirm the generation result. Try again.": "સત્તાવાર સેવા જનરેશનના પરિણામની પુષ્ટિ કરી શકી નથી. ફરી પ્રયાસ કરો.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "સત્તાવાર સેવા જનરેશનના પરિણામની પુષ્ટિ કરી શકી નથી. ફરી પ્રયાસ કરો (વિનંતી ID: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "સત્તાવાર સેવા જનરેશનના પરિણામની પુષ્ટિ કરી શકી નથી. ફરી પ્રયાસ કરો (વિનંતી ID: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "વિડિયો માટેની સંદર્ભ સામગ્રી તૈયાર કરી શકાઈ નથી. અનામત ક્રેડિટ હવે ફરીથી ઉપલબ્ધ છે."
 }

@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "हे मॉडेल या सेटिंग्जना सपोर्ट करत नाही. त्या बदलून पुन्हा प्रयत्न करा.",
   "Too many requests. Try again later.": "खूप जास्त विनंत्या आल्या आहेत. नंतर पुन्हा प्रयत्न करा.",
   "The official service could not confirm the generation result. Try again.": "अधिकृत सेवा जनरेशन निकालाची पुष्टी करू शकली नाही. पुन्हा प्रयत्न करा.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "अधिकृत सेवा जनरेशन निकालाची पुष्टी करू शकली नाही. पुन्हा प्रयत्न करा (विनंती आयडी: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "अधिकृत सेवा जनरेशन निकालाची पुष्टी करू शकली नाही. पुन्हा प्रयत्न करा (विनंती आयडी: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "व्हिडिओसाठी संदर्भ सामग्री तयार करता आली नाही. राखीव क्रेडिट पुन्हा उपलब्ध आहेत."
 }

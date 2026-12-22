@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Model ini tidak menyokong tetapan ini. Laraskan tetapan dan cuba lagi.",
   "Too many requests. Try again later.": "Terlalu banyak permintaan. Cuba lagi nanti.",
   "The official service could not confirm the generation result. Try again.": "Perkhidmatan rasmi tidak dapat mengesahkan keputusan penjanaan. Cuba lagi.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Perkhidmatan rasmi tidak dapat mengesahkan keputusan penjanaan. Cuba lagi (ID Permintaan: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Perkhidmatan rasmi tidak dapat mengesahkan keputusan penjanaan. Cuba lagi (ID Permintaan: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "Bahan rujukan video tidak dapat disediakan. Kredit yang diperuntukkan boleh digunakan semula."
 }

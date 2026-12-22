@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Acest model nu acceptă aceste setări. Ajustați-le și încercați din nou.",
   "Too many requests. Try again later.": "Prea multe cereri. Încercați din nou mai târziu.",
   "The official service could not confirm the generation result. Try again.": "Serviciul oficial nu a putut confirma rezultatul generării. Încercați din nou.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Serviciul oficial nu a putut confirma rezultatul generării. Încercați din nou (ID cerere: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Serviciul oficial nu a putut confirma rezultatul generării. Încercați din nou (ID cerere: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "Materialele de referință pentru videoclip nu au putut fi pregătite. Creditele rezervate sunt din nou disponibile."
 }

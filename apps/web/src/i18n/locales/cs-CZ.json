@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Tento model tato nastavení nepodporuje. Upravte je a zkuste to znovu.",
   "Too many requests. Try again later.": "Příliš mnoho požadavků. Zkuste to znovu později.",
   "The official service could not confirm the generation result. Try again.": "Oficiální službě se nepodařilo potvrdit výsledek generování. Zkuste to znovu.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Oficiální službě se nepodařilo potvrdit výsledek generování. Zkuste to znovu (ID požadavku: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Oficiální službě se nepodařilo potvrdit výsledek generování. Zkuste to znovu (ID požadavku: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "Referenční materiály pro video se nepodařilo připravit. Rezervované kredity byly uvolněny."
 }

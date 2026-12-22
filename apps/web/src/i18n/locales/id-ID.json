@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Model ini tidak mendukung pengaturan ini. Sesuaikan pengaturan lalu coba lagi.",
   "Too many requests. Try again later.": "Terlalu banyak permintaan. Coba lagi nanti.",
   "The official service could not confirm the generation result. Try again.": "Layanan resmi tidak dapat mengonfirmasi hasil pembuatan. Coba lagi.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Layanan resmi tidak dapat mengonfirmasi hasil pembuatan. Coba lagi (ID permintaan: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Layanan resmi tidak dapat mengonfirmasi hasil pembuatan. Coba lagi (ID permintaan: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "Materi referensi video tidak dapat disiapkan. Kredit yang dicadangkan sudah tersedia kembali."
 }

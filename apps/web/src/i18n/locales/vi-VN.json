@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Mô hình này không hỗ trợ các cài đặt này. Hãy điều chỉnh và thử lại.",
   "Too many requests. Try again later.": "Quá nhiều yêu cầu. Vui lòng thử lại sau.",
   "The official service could not confirm the generation result. Try again.": "Dịch vụ chính thức không thể xác nhận kết quả tạo. Vui lòng thử lại.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Dịch vụ chính thức không thể xác nhận kết quả tạo. Vui lòng thử lại (ID yêu cầu: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Dịch vụ chính thức không thể xác nhận kết quả tạo. Vui lòng thử lại (ID yêu cầu: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "Không thể chuẩn bị tư liệu tham chiếu cho video. Số tín dụng tạm giữ đã khả dụng trở lại."
 }

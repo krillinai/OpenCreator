@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Hindi sinusuportahan ng modelong ito ang mga setting na ito. Ayusin ang mga ito at subukan muli.",
   "Too many requests. Try again later.": "Masyadong maraming kahilingan. Subukan muli mamaya.",
   "The official service could not confirm the generation result. Try again.": "Hindi nakumpirma ng opisyal na serbisyo ang resulta ng pagbuo. Subukan muli.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Hindi nakumpirma ng opisyal na serbisyo ang resulta ng pagbuo. Subukan muli (ID ng kahilingan: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Hindi nakumpirma ng opisyal na serbisyo ang resulta ng pagbuo. Subukan muli (ID ng kahilingan: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "Hindi maihanda ang mga sanggunian para sa video. Magagamit na muli ang mga nakalaang credit."
 }
