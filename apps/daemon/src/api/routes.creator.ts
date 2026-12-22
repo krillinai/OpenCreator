@@ -17,7 +17,7 @@ import type {
   OpenCreatorIssue,
   RuntimeErrorCode
 } from '@opencreator/protocol';
-import { isCreateCreatorJobRequest, isOpenCreatorIssue } from '@opencreator/protocol';
+import { isCreateCreatorJobRequest, isOpenCreatorIssue, translationSetupSteps } from '@opencreator/protocol';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { rm, stat } from 'node:fs/promises';
@@ -548,6 +548,21 @@ export async function registerCreatorRoutes(
       }
     );
   }
+
+  server.post('/creator/translation-setup', { bodyLimit: 512 }, async (request, reply) => {
+    const body = request.body as Record<string, unknown> | null;
+    const sessionId = body?.sessionId;
+    const step = translationSetupSteps.find(value => value === body?.step);
+    const jobId = body?.jobId;
+    if (typeof sessionId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)
+      || !step || Object.keys(body ?? {}).some(key => !['sessionId', 'step', 'jobId'].includes(key))
+      || (step === 'submitted' ? typeof jobId !== 'string' || service.getJob(jobId)?.templateId !== 'video-translation'
+        : jobId !== undefined)) {
+      return reply.code(400).send({ code: 'invalid_translation_setup' });
+    }
+    options.telemetry?.translationSetup({ sessionId, step, ...(typeof jobId === 'string' ? { jobId } : {}) });
+    return { ok: true };
+  });
 
   server.get('/creator/templates', async () => ({
     templates: service.templates.list().map(template => ({

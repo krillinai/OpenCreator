@@ -18,6 +18,12 @@ import VideoTranslationWorkspace from './VideoTranslationWorkspace.js';
 import { LanguageSwitchControls } from '../../test/LanguageSwitchControls.js';
 import { normalizePageIssue } from '../issues/page-issue-state.js';
 
+const localTextService = {
+  getConfig: async () => ({ config: createDefaultCreatorServicesConfig(), configuredCredentials: [] }),
+  getCapabilities: async () => ({ transcription: { providers: [] } }),
+  getCodexModelStatus: async () => ({ authentication: 'chatgpt', apiKeyConfigured: false, baseUrl: '', model: '' })
+} as never;
+
 describe('VideoTranslationWorkspace task controls', () => {
   it('uses the uploaded source language, allows correction and resets only the source when changing files', async () => {
     let current = job({ status: 'draft', revision: 0, templateVersion: 2, stages: [],
@@ -75,7 +81,7 @@ describe('VideoTranslationWorkspace task controls', () => {
       source: 'stage' as const, stageId: 'subtitle', stageRunId: 'subtitle_timeout', status: 'open' as const };
     render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={failed} externalIssues={[issue]}
       service={{ applyAction, runAgentTurn: vi.fn() } as never}>
-      <VideoTranslationWorkspace embedded backToParentOnExit onBack={onBack} />
+      <VideoTranslationWorkspace creatorServicesService={localTextService} embedded backToParentOnExit onBack={onBack} />
     </CreatorSessionProvider></LanguageProvider>);
 
     const workspace = await screen.findByRole('region', { name: '视频翻译 操作区' });
@@ -103,7 +109,7 @@ describe('VideoTranslationWorkspace task controls', () => {
 
     expect(within(failureNotice).queryByRole('button', { name: '重试当前阶段' })).not.toBeInTheDocument();
     const form = within(workspace).getByRole('form', { name: '视频翻译' });
-    const retry = within(form).getByRole('button', { name: '重试当前阶段' });
+    const retry = await within(form).findByRole('button', { name: '重试当前阶段' });
     expect(retry).toHaveAttribute('type', 'submit');
     expect(retry.closest('.image-generation-submit-row')).not.toBeNull();
     fireEvent.click(retry);
@@ -140,7 +146,7 @@ describe('VideoTranslationWorkspace task controls', () => {
     const onBack = vi.fn();
     render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={failure}
       service={{ applyAction, runAgentTurn: vi.fn() } as never}>
-      <VideoTranslationWorkspace embedded backToParentOnExit onBack={onBack} />
+      <VideoTranslationWorkspace creatorServicesService={localTextService} embedded backToParentOnExit onBack={onBack} />
     </CreatorSessionProvider></LanguageProvider>);
 
     const workspace = await screen.findByRole('region', { name: '视频翻译 操作区' });
@@ -156,7 +162,7 @@ describe('VideoTranslationWorkspace task controls', () => {
     changeControl(within(settings).getByRole('combobox', { name: '翻译为' }), { target: { value: 'ja' } });
     expect(within(workspace).getByRole('button', { name: '翻译设置' })).toHaveTextContent('日本語');
     expect(screen.getByText('译文语言不符合目标语言', { selector: '.creator-collaboration-context strong' })).toBeVisible();
-    fireEvent.click(within(workspace).getByRole('button', { name: '重试当前阶段' }));
+    fireEvent.click(await within(workspace).findByRole('button', { name: '重试当前阶段' }));
     await waitFor(() => expect(applyAction).toHaveBeenCalledWith('job_control', expect.objectContaining({
       action: 'update-settings', input: expect.objectContaining({ patch: expect.objectContaining({ targetLanguage: 'ja' }) })
     })));
@@ -190,7 +196,7 @@ describe('VideoTranslationWorkspace task controls', () => {
     const openArtifact = vi.fn(async () => new Response(new Blob([kind], { type: mimeType })));
     const view = render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={failure}
       service={{ applyAction: vi.fn(), openArtifact, runAgentTurn: vi.fn() } as never}>
-      <VideoTranslationWorkspace embedded onBack={vi.fn()} />
+      <VideoTranslationWorkspace creatorServicesService={localTextService} embedded onBack={vi.fn()} />
     </CreatorSessionProvider></LanguageProvider>);
     try {
       const workspace = await screen.findByRole('region', { name: '视频翻译 操作区' });
@@ -200,7 +206,7 @@ describe('VideoTranslationWorkspace task controls', () => {
       expect(within(workspace).getByText(fileName)).toBeVisible();
       expect(within(workspace).queryByRole('textbox', { name: '视频链接' })).not.toBeInTheDocument();
       expect(openArtifact).toHaveBeenCalledWith('job_control', source.id);
-      expect(within(workspace).getByRole('button', { name: '重试当前阶段' })).toBeVisible();
+      expect(await within(workspace).findByRole('button', { name: '重试当前阶段' })).toBeVisible();
     } finally {
       view.unmount();
       restoreUrlMethod('createObjectURL', objectUrlDescriptor);
@@ -434,7 +440,7 @@ describe('VideoTranslationWorkspace task controls', () => {
 
     render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={running}
       service={{ applyAction: vi.fn(), runAgentTurn: vi.fn() } as never}>
-      <VideoTranslationWorkspace embedded forceComposer onBack={vi.fn()} />
+      <VideoTranslationWorkspace creatorServicesService={localTextService} embedded forceComposer onBack={vi.fn()} />
     </CreatorSessionProvider></LanguageProvider>);
 
     expect(await screen.findByRole('button', { name: '开始翻译' })).toBeVisible();
@@ -602,7 +608,7 @@ describe('VideoTranslationWorkspace task controls', () => {
     });
     render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={current}
       service={{ applyAction, runAgentTurn: vi.fn() } as never}>
-      <VideoTranslationWorkspace onBack={vi.fn()} />
+      <VideoTranslationWorkspace creatorServicesService={localTextService} onBack={vi.fn()} />
     </CreatorSessionProvider></LanguageProvider>);
     fireEvent.click(screen.getByRole('button', { name: '任务设置' }));
     const panel = screen.getByRole('complementary', { name: '任务设置' });
@@ -655,7 +661,7 @@ describe('VideoTranslationWorkspace task controls', () => {
       return { job: current };
     });
     render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={current}
-      service={{ applyAction, runAgentTurn: vi.fn() } as never}><VideoTranslationWorkspace onBack={vi.fn()} />
+      service={{ applyAction, runAgentTurn: vi.fn() } as never}><VideoTranslationWorkspace creatorServicesService={localTextService} onBack={vi.fn()} />
     </CreatorSessionProvider></LanguageProvider>);
     fireEvent.click(screen.getByRole('button', { name: '任务设置' }));
     changeControl(screen.getByRole('combobox', { name: '翻译为' }), { target: { value: 'de' } });
@@ -998,12 +1004,12 @@ describe('VideoTranslationWorkspace task controls', () => {
       initialJob={job({ status: 'draft', revision: 0, stages: [], artifacts: [source], state: {
         sourceType: 'subtitle', currentStep: 1, furthestStep: 1, sourceLanguage: 'auto', importedSourceSubtitleId: source.id
       } })} service={{ applyAction, runAgentTurn: vi.fn() } as never}>
-      <VideoTranslationWorkspace onBack={vi.fn()} />
+      <VideoTranslationWorkspace creatorServicesService={localTextService} onBack={vi.fn()} />
     </CreatorSessionProvider></LanguageProvider>);
     expect(screen.getByRole('combobox', { name: '源语言' })).toHaveValue('auto');
     expect(screen.getByRole('combobox', { name: '源语言' })).toHaveTextContent('请选择语言');
     expect(screen.getByText('未能可靠识别字幕语言，请手动选择源语言。')).toBeVisible();
-    fireEvent.click(within(screen.getByRole('region', { name: '视频翻译操作区' })).getByRole('button', { name: '开始翻译' }));
+    fireEvent.click(await within(screen.getByRole('region', { name: '视频翻译操作区' })).findByRole('button', { name: '开始翻译' }));
     expect(applyAction.mock.calls.some(([, request]) => request.action === 'run-stage')).toBe(false);
     changeControl(screen.getByRole('combobox', { name: '源语言' }), { target: { value: 'hi' } });
     expect(screen.getByRole('combobox', { name: '源语言' })).toHaveValue('hi');
@@ -1119,7 +1125,7 @@ describe('VideoTranslationWorkspace task controls', () => {
     const uploadSourceVideo = vi.fn();
     render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={current}
       service={{ applyAction, uploadSourceVideo, runAgentTurn: vi.fn(), preflight: vi.fn(async () => ({ canStart: true, ready: [], blocked: [], warning: [] })) } as never}>
-      <VideoTranslationWorkspace onBack={vi.fn()} />
+      <VideoTranslationWorkspace creatorServicesService={localTextService} onBack={vi.fn()} />
     </CreatorSessionProvider></LanguageProvider>);
     const workspace = screen.getByRole('region', { name: '视频翻译操作区' });
     expect(within(workspace).getByRole('tab', { name: '翻译字幕' })).toHaveAttribute('aria-selected', 'true');
@@ -1138,7 +1144,7 @@ describe('VideoTranslationWorkspace task controls', () => {
     expect(within(workspace).getByRole('heading', { name: '设置翻译语言' })).toBeVisible();
     expect(within(workspace).queryByRole('switch', { name: '优先使用平台字幕' })).not.toBeInTheDocument();
     expect(within(workspace).queryByRole('button', { name: /视频与字幕/ })).not.toBeInTheDocument();
-    fireEvent.click(within(workspace).getByRole('button', { name: '开始翻译' }));
+    fireEvent.click(await within(workspace).findByRole('button', { name: '开始翻译' }));
     await waitFor(() => expect(applyAction).toHaveBeenCalledWith('job_control', expect.objectContaining({ action: 'run-stage', input: { stageId: 'subtitle', workflow: true } })));
     expect(uploadSourceVideo).not.toHaveBeenCalled();
     expect(screen.getByRole('tab', { name: '字幕' })).toHaveAttribute('aria-selected', 'true');
@@ -1424,11 +1430,11 @@ describe('VideoTranslationWorkspace task controls', () => {
     }
   });
 
-  it('shows English subtitle import controls on the final creation step', () => {
+  it('shows English subtitle import controls on the final creation step', async () => {
     render(<LanguageProvider initialPreference="en-US"><CreatorSessionProvider
       initialJob={job({ status: 'draft', revision: 0, stages: [], state: { currentStep: 1, composeVideo: true } })}
       service={{ applyAction: vi.fn(), runAgentTurn: vi.fn() } as never}
-    ><VideoTranslationWorkspace onBack={vi.fn()} /></CreatorSessionProvider></LanguageProvider>);
+    ><VideoTranslationWorkspace creatorServicesService={localTextService} onBack={vi.fn()} /></CreatorSessionProvider></LanguageProvider>);
 
     fireEvent.click(screen.getByRole('switch', { name: 'Import existing subtitles' }));
     expect(screen.getByRole('button', { name: 'Choose file' })).toBeInTheDocument();
@@ -1437,17 +1443,17 @@ describe('VideoTranslationWorkspace task controls', () => {
 
     expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: 'Render subtitled video' })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Start translation' }).length).toBeGreaterThan(0);
+    expect((await screen.findAllByRole('button', { name: 'Start translation' })).length).toBeGreaterThan(0);
     expect(screen.queryByText('双画幅')).not.toBeInTheDocument();
   });
 
-  it('restores an old fourth-step draft on the language step of the two-step workflow', () => {
+  it('restores an old fourth-step draft on the language step of the two-step workflow', async () => {
     render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider
       initialJob={job({ status: 'draft', revision: 0, stages: [], state: {
         currentStep: 3, furthestStep: 3, composeVideo: true, dubbing: true, voiceCode: 'marin', voiceName: 'Marin'
       } })}
       service={{ applyAction: vi.fn(), runAgentTurn: vi.fn() } as never}
-    ><VideoTranslationWorkspace onBack={vi.fn()} /></CreatorSessionProvider></LanguageProvider>);
+    ><VideoTranslationWorkspace creatorServicesService={localTextService} onBack={vi.fn()} /></CreatorSessionProvider></LanguageProvider>);
 
     const steps = screen.getByRole('navigation', { name: '翻译流程' });
     expect(within(steps).getAllByRole('button')).toHaveLength(2);
@@ -1455,7 +1461,7 @@ describe('VideoTranslationWorkspace task controls', () => {
     expect(screen.queryByRole('switch', { name: '启用配音' })).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '翻译为' })).toBeVisible();
     expect(screen.queryByRole('button', { name: '继续' })).not.toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: '视频翻译操作区' })).getByRole('button', { name: '开始翻译' })).toBeInTheDocument();
+    expect(await within(screen.getByRole('region', { name: '视频翻译操作区' })).findByRole('button', { name: '开始翻译' })).toBeInTheDocument();
   });
 
   it('preserves the selected voice but starts restored composition drafts with subtitles only', async () => {
@@ -1470,10 +1476,10 @@ describe('VideoTranslationWorkspace task controls', () => {
     });
     render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={current}
       service={{ applyAction, runAgentTurn: vi.fn() } as never}
-    ><VideoTranslationWorkspace onBack={vi.fn()} /></CreatorSessionProvider></LanguageProvider>);
+    ><VideoTranslationWorkspace creatorServicesService={localTextService} onBack={vi.fn()} /></CreatorSessionProvider></LanguageProvider>);
 
     expect(screen.queryByRole('switch', { name: '合成字幕视频' })).not.toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole('region', { name: '视频翻译操作区' })).getByRole('button', { name: '开始翻译' }));
+    fireEvent.click(await within(screen.getByRole('region', { name: '视频翻译操作区' })).findByRole('button', { name: '开始翻译' }));
     await waitFor(() => expect(stageSettings).toEqual([expect.objectContaining({ composeVideo: false, dubbing: false, voiceCode: 'marin' })]));
   });
 
@@ -2596,7 +2602,7 @@ describe('VideoTranslationWorkspace task controls', () => {
             runAgentTurn: vi.fn()
           } as never}
         >
-          <VideoTranslationWorkspace onBack={vi.fn()} />
+          <VideoTranslationWorkspace creatorServicesService={localTextService} onBack={vi.fn()} />
         </CreatorSessionProvider>
       </LanguageProvider>
     );
@@ -2700,13 +2706,13 @@ describe('VideoTranslationWorkspace task controls', () => {
           service={{ applyAction, runAgentTurn: vi.fn() } as never}
         >
           <SessionCapture />
-          <VideoTranslationWorkspace onBack={vi.fn()} />
+          <VideoTranslationWorkspace creatorServicesService={localTextService} onBack={vi.fn()} />
         </CreatorSessionProvider>
       </LanguageProvider>
     );
 
     const workspace = screen.getByRole('region', { name: '视频翻译操作区' });
-    fireEvent.click(within(workspace).getByRole('button', { name: '开始翻译' }));
+    fireEvent.click(await within(workspace).findByRole('button', { name: '开始翻译' }));
     await waitFor(() => expect(rejectStart).toBeTypeOf('function'));
 
     act(() => currentSession!.applyRemoteSnapshot(runningJob));

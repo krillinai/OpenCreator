@@ -526,6 +526,19 @@ describe('creator preflight', () => {
     expect(result.blocked.map(item => item.id)).toContain('transcription-config');
   });
 
+  it('rejects a non-HTTP custom translation endpoint before execution', async () => {
+    root = await mkdtemp(join(tmpdir(), 'creator-preflight-'));
+    const config = createDefaultCreatorServicesConfig();
+    Object.assign(config.llm, { source: 'custom', baseUrl: 'file:///invalid', model: 'text', apiKey: 'configured' });
+    const result = await createCreatorPreflight({
+      configStore: { read: async () => config },
+      readCapabilities: () => createKrillinCreatorServicesCapabilities('darwin', 'arm64'),
+      resourceRoot: root, jobsRoot: join(root, 'jobs'), executorIds: ['krillinai'], validateRuntimeAssets: false
+    }).check(fakeJob('video-translation', { sourceType: 'url', sourceUrl: 'https://youtu.be/example' }),
+      createVideoTranslationTemplate().stages.find(candidate => candidate.id === 'subtitle')!);
+    expect(result.blocked.map(item => item.id)).toContain('llm');
+  });
+
   it('accepts automatically resolved Codex credentials for subtitle translation', async () => {
     root = await mkdtemp(join(tmpdir(), 'creator-preflight-'));
     const config = createDefaultCreatorServicesConfig();

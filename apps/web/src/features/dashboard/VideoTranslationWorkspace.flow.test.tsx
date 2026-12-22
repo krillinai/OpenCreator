@@ -53,7 +53,7 @@ function mount(initial = initialJob(), beforeAction?: (action: string) => Promis
     {accessGate ? <DashboardGenerationAccess gatewayState={account} gatewayAccountService={catalogService as never} onGatewayStateChange={onGatewayStateChange}>{content()}</DashboardGenerationAccess> : content()}
   </CreatorSessionProvider></OfficialServicesContext.Provider></LanguageProvider></StrictMode>;
   const view = render(workspace(gateway));
-  return { unmount: view.unmount, applyAction, onBack, onGatewayStateChange, current: () => current, draft: () => session.state,
+  return { unmount: view.unmount, applyAction, onBack, onGatewayStateChange, current: () => current, draft: () => session.state, flush: () => session.flush(),
     updateGateway: (value: GatewayAccountState) => view.rerender(workspace(value)), push: (value: CreatorJob) => { current = value; session.applyRemoteSnapshot(value); } };
 }
 function stageCalls(applyAction: ReturnType<typeof mount>['applyAction']) {
@@ -72,6 +72,181 @@ function configuredSpeech() {
 }
 
 describe('video translation two-step flow', () => {
+  const manual: GatewayAccountState = { source: 'manual', authState: 'signed_out', activationState: 'inactive',
+    account: null, bindingVersion: null, models: [], activationError: null };
+  const catalog = { getTextCatalog: async () => ({ models: [] }) };
+
+  it.each([
+    ['zh-CN', '登录 · 官方服务', '开始翻译 · 官方服务'],
+    ['en-US', 'Sign in · Official service', 'Start translation · Official service'],
+    ['fr-FR', 'Se connecter · Service officiel', 'Commencer la traduction · Service officiel']
+  ] as const)('tracks one setup through login and waits for explicit confirmation (%s)', async (language, login, start) => {
+    const recordTranslationSetup = vi.fn(async (_event: { sessionId: string; step: string; jobId?: string }) => {});
+    const services = { ...configuredSpeech(), recordTranslationSetup };
+    services.getCodexModelStatus.mockResolvedValue({ authentication: 'none', apiKeyConfigured: false, baseUrl: '', model: '' });
+    const session = mount(initialJob({}, []), undefined, services, manual, catalog, true, language);
+    fireEvent.click(await screen.findByRole('button', { name: login }));
+    session.updateGateway({ ...manual, source: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'account', email: 'test@example.test', verified: true }, bindingVersion: '1',
+      models: [{ id: 'vendor/text', modality: 'text', capabilities: ['chat', 'responses'] }] });
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+    fireEvent.click(await screen.findByRole('button', { name: start }));
+    await waitFor(() => expect(recordTranslationSetup).toHaveBeenCalledTimes(4));
+    const events = recordTranslationSetup.mock.calls.map(([event]) => event);
+    expect(events.map(event => event.step)).toEqual(['entered', 'blocked', 'configured', 'submitted']);
+    expect(new Set(events.map(event => event.sessionId)).size).toBe(1);
+    expect(events.at(-1)?.jobId).toBe('flow_job');
+    expect(JSON.stringify(events)).not.toMatch(/youtube|example.test|apiKey/i);
+  });
+
+  it('blocks while loading, retries a read failure, and never starts on retrying settings', async () => {
+    const services = configuredSpeech();
+    services.getConfig.mockRejectedValue(new Error('unavailable'));
+    const session = mount(initialJob({}, []), undefined, services, manual, catalog, true);
+    expect(screen.getByRole('button', { name: '正在检查…' })).toBeDisabled();
+    expect(await screen.findByText('配置读取失败，请重试。')).toBeVisible();
+    services.getConfig.mockResolvedValue(await configuredSpeech().getConfig());
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByRole('button', { name: '开始翻译' })).toBeEnabled();
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+  });
+
+  it('opens the official selector for an unavailable selection and never dispatches until confirmed', async () => {
+    const session = mount(initialJob({ officialModels: { text: 'unavailable' } }, []), undefined, configuredSpeech(), {
+      ...manual, source: 'gateway', authState: 'signed_in', activationState: 'ready', bindingVersion: '1',
+      account: { id: 'account', email: 'test@example.test', verified: true },
+      models: [{ id: 'vendor/other', name: 'Alternative', modality: 'text', capabilities: ['chat', 'responses'] }]
+    }, catalog, true);
+    fireEvent.click(screen.getByRole('button', { name: '选择翻译模型' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Alternative' }));
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+    expect(screen.getByRole('button', { name: '开始翻译 · 官方服务' })).toBeEnabled();
+  });
+
+  it('guides a signed-out user without starting translation or losing the draft on cancel', async () => {
+    const services = configuredSpeech();
+    services.getCodexModelStatus.mockResolvedValue({ authentication: 'none', apiKeyConfigured: false, baseUrl: '', model: '' });
+    const session = mount(initialJob({}, []), undefined, services, manual, catalog, true);
+    await waitFor(() => expect(services.getCodexModelStatus).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await act(async () => { fireEvent.submit(screen.getByRole('form', { name: '视频翻译' })); });
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+    expect(screen.getByRole('dialog', { name: '登录后继续创作' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '关闭登录窗口' }));
+    expect(session.draft()).toMatchObject({ sourceUrl: 'https://www.youtube.com/watch?v=flow-test', targetLanguage: 'zh_cn' });
+    fireEvent.click(screen.getByRole('button', { name: '使用自己的模型' }));
+    expect(await screen.findByRole('dialog', { name: '翻译模型设置' })).toBeVisible();
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+  });
+
+  it('rechecks a masked custom credential on submit and stops before dispatch when removed', async () => {
+    const services = configuredSpeech();
+    const response = await services.getConfig();
+    response.config.llm = { ...response.config.llm, source: 'custom', baseUrl: 'https://example.test/v1', model: 'local-text', apiKey: '' };
+    services.getConfig.mockResolvedValue({ ...response, configuredCredentials: ['llm.apiKey'] });
+    const session = mount(initialJob({}, []), undefined, services, manual, catalog, true);
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '翻译模型' })).toHaveValue('local-text'));
+    services.getConfig.mockResolvedValue({ ...response, configuredCredentials: [] });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '开始翻译' })); });
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+    expect(screen.getByText(/API Key 未配置/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '完善模型配置' }));
+    const dialog = await screen.findByRole('dialog', { name: '翻译模型设置' });
+    services.getConfig.mockResolvedValue({ ...response, configuredCredentials: ['llm.apiKey'] });
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭模型设置' }));
+    const start = await screen.findByRole('button', { name: '开始翻译' });
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+    fireEvent.click(start);
+    await waitFor(() => expect(stageCalls(session.applyAction)).toHaveLength(1));
+  });
+
+  it.each(['none', 'chatgpt'] as const)('saving custom settings never submits the translation form (Codex %s)', async authentication => {
+    const services = configuredSpeech();
+    const response = await services.getConfig();
+    services.getCodexModelStatus.mockResolvedValue({ authentication, apiKeyConfigured: false, baseUrl: '', model: '' });
+    services.getCapabilities.mockResolvedValue({ transcription: { providers: [
+      { provider: response.config.transcription.provider, available: true, kind: 'remote' }
+    ] } } as never);
+    const saveConfig = vi.fn(async (config: typeof response.config) => {
+      const saved = { config: { ...config, llm: { ...config.llm, apiKey: '' } },
+        configuredCredentials: config.llm.apiKey ? ['llm.apiKey'] : [] };
+      services.getConfig.mockResolvedValue(saved);
+      return saved;
+    });
+    const session = mount(initialJob({}, []), undefined, { ...services, saveConfig } as typeof services, manual, catalog, true);
+    if (authentication === 'chatgpt') await screen.findByRole('button', { name: '开始翻译' });
+    fireEvent.click(await screen.findByRole('button', { name: authentication === 'none' ? '使用自己的模型' : '设置翻译模型' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '翻译模型设置' }));
+    fireEvent.click(await dialog.findByRole('button', { name: '自定义模型服务' }));
+    fireEvent.change(dialog.getByLabelText('Base URL'), { target: { value: 'https://example.test/v1' } });
+    fireEvent.change(dialog.getByLabelText('模型'), { target: { value: 'test-model' } });
+    if (authentication === 'chatgpt') {
+      fireEvent.change(dialog.getByLabelText('API Key'), { target: { value: 'fixture-key' } });
+    }
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: '保存配置' })); });
+    expect(saveConfig).toHaveBeenCalledTimes(1);
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    if (authentication === 'none') expect(screen.getByText('API Key 未配置')).toBeVisible();
+    else expect(screen.getByRole('combobox', { name: '翻译模型' })).toHaveValue('test-model');
+    expect(session.onBack).not.toHaveBeenCalled();
+  });
+
+  it('focuses a missing credential and returns from saving without auto-starting', async () => {
+    const services = configuredSpeech();
+    const response = await services.getConfig();
+    response.config.llm = { ...response.config.llm, source: 'custom', baseUrl: 'https://example.test/v1', model: 'local-text', apiKey: '' };
+    services.getCapabilities.mockResolvedValue({ transcription: { providers: [
+      { provider: response.config.transcription.provider, available: true, kind: 'remote' }
+    ] } } as never);
+    const saveConfig = vi.fn(async () => {
+      const saved = { ...response, configuredCredentials: ['llm.apiKey'] };
+      services.getConfig.mockResolvedValue(saved);
+      return saved;
+    });
+    const session = mount(initialJob({}, []), undefined, { ...services, saveConfig } as typeof services, manual, catalog, true);
+    fireEvent.click(await screen.findByRole('button', { name: '完善模型配置' }));
+    const dialog = await screen.findByRole('dialog', { name: '翻译模型设置' });
+    await waitFor(() => expect(document.activeElement?.id).toBe('llm-api-key'));
+    fireEvent.change(document.activeElement!, { target: { value: 'fixture-key' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存配置' }));
+    await waitFor(() => expect(saveConfig).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('button', { name: '开始翻译' })).toBeEnabled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+  });
+
+  it('blocks a subtitle retry when the previously working local model is no longer configured', async () => {
+    const initial = initialJob({}, []);
+    initial.status = 'failed';
+    initial.stages = [{ id: 'failed_subtitle', jobId: initial.id, stageId: 'subtitle', executor: 'krillinai',
+      status: 'failed', dispatchStatus: 'finished', claimOwner: null, claimExpiresAt: null, attempt: 1,
+      idempotencyKey: null, scopeKey: null, inputFingerprint: null, progress: { workflow: true },
+      errorCode: 'creator_stage_failed', errorMessage: null, startedAt: initial.createdAt, finishedAt: initial.updatedAt }];
+    const services = configuredSpeech();
+    const session = mount(initial, undefined, services, manual, catalog, true);
+    const retry = await within(screen.getByRole('form', { name: '视频翻译' })).findByRole('button', { name: '重试当前阶段' });
+    services.getCodexModelStatus.mockResolvedValue({ authentication: 'none', apiKeyConfigured: false, baseUrl: '', model: '' });
+    fireEvent.click(retry);
+    expect(await screen.findByRole('button', { name: '完善模型配置' })).toBeVisible();
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+  });
+
+  it('keeps the old subtitles when retranslation needs model configuration', async () => {
+    const services = configuredSpeech();
+    services.getCodexModelStatus.mockResolvedValue({ authentication: 'none', apiKeyConfigured: false, baseUrl: '', model: '' });
+    const session = mount(initialJob(), undefined, services, manual, catalog);
+    fireEvent.click(screen.getByRole('button', { name: '任务设置' }));
+    const settings = within(screen.getByRole('complementary', { name: '任务设置' }));
+    changeControl(settings.getByRole('combobox', { name: '翻译为' }), { target: { value: 'de' } });
+    expect(await settings.findByText('本机 Codex 尚未配置')).toBeVisible();
+    fireEvent.click(settings.getByRole('button', { name: '重新翻译字幕' }));
+    fireEvent.click(settings.getByRole('button', { name: '确认重新翻译字幕' }));
+    expect(await screen.findByRole('dialog', { name: '翻译模型设置' })).toBeVisible();
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+    expect(session.current().artifacts[0]?.id).toBe('subtitle_1');
+  });
+
   it.each([
     ['zh-CN', '翻译设置', '自动识别'],
     ['en-US', 'Translation settings', 'Auto detect'],
@@ -242,6 +417,28 @@ describe('video translation two-step flow', () => {
     expect(getTextCatalog).toHaveBeenCalledTimes(2);
   });
 
+  it('preserves an explicit model selection made while the login catalog is refreshing', async () => {
+    const requested = { id: 'vendor/requested', name: 'Requested', modality: 'text' as const, capabilities: ['chat', 'responses'] };
+    const alternative = { ...requested, id: 'vendor/alternative', name: 'Alternative' };
+    const signedIn: GatewayAccountState = { ...manual, source: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'account', email: 'test@example.test', verified: true }, bindingVersion: '1', models: [requested, alternative] };
+    let resolve!: (state: GatewayAccountState) => void;
+    const getState = vi.fn(() => new Promise<GatewayAccountState>(done => { resolve = done; }));
+    const session = mount(initialJob({}, []), undefined, configuredSpeech(), manual,
+      { getTextCatalog: async () => ({ models: [requested] }), getState }, true);
+    const selector = screen.getByRole('combobox', { name: '翻译模型' });
+    fireEvent.click(selector);
+    fireEvent.click(await screen.findByRole('option', { name: 'Requested' }));
+    session.updateGateway(signedIn);
+    await waitFor(() => expect(getState).toHaveBeenCalled());
+    fireEvent.click(selector);
+    fireEvent.click(screen.getByRole('option', { name: 'Alternative' }));
+    expect(session.draft().officialModels).toEqual({ text: alternative.id });
+    await act(async () => resolve(signedIn));
+    expect(session.draft().officialModels).toEqual({ text: alternative.id });
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+  });
+
   it('switches to the account recommendation when a requested public model is unavailable', async () => {
     const signedOut: GatewayAccountState = { source: 'manual', authState: 'signed_out', activationState: 'inactive', account: null, bindingVersion: null, models: [], activationError: null };
     const requested = { id: 'vendor/requested', name: 'Requested', vendor: 'Vendor', modality: 'text' as const, capabilities: ['chat', 'responses'] };
@@ -259,7 +456,9 @@ describe('video translation two-step flow', () => {
     expect(stageCalls(session.applyAction)).toHaveLength(0);
     fireEvent.click(screen.getByRole('combobox', { name: '翻译模型' }));
     fireEvent.click(screen.getByRole('option', { name: 'Alternative' }));
-    await waitFor(() => expect(session.current().state.officialModels).toEqual({ text: alternative.id }));
+    expect(session.draft().officialModels).toEqual({ text: alternative.id });
+    await act(async () => session.flush());
+    expect(session.current().state.officialModels).toEqual({ text: alternative.id });
     expect(screen.queryByRole('status', { name: '翻译模型' })).not.toBeInTheDocument();
   });
 
@@ -538,7 +737,7 @@ describe('video translation two-step flow', () => {
       errorCode, errorMessage: null, startedAt: initial.createdAt, finishedAt: initial.updatedAt }];
     const session = mount(initial);
     const failure = screen.getByRole('region', { name: '视频翻译 操作区' });
-    fireEvent.click(within(failure).getByRole('button', { name: action }));
+    fireEvent.click(await within(failure).findByRole('button', { name: action }));
     await waitFor(() => expect(stageCalls(session.applyAction)[0]?.input).toMatchObject({
       stageId: 'subtitle', resumedFromStageRunId: 'failed_transcription', workflow: true
     }));
@@ -567,7 +766,7 @@ describe('video translation two-step flow', () => {
     expect(screen.getByText('翻译任务失败', { selector: '.creator-collaboration-context strong' })).toBeVisible();
     expect(failure).not.toHaveTextContent('原视频预览准备失败');
     expect(within(failure).getByRole('progressbar', { name: '原视频下载进度' })).toHaveAttribute('aria-valuenow', '7');
-    expect(within(failure).getByRole('button', { name: '重试当前阶段' })).toBeDisabled();
+    expect(await within(failure).findByRole('button', { name: '重试当前阶段' })).toBeDisabled();
 
     await act(async () => session.push({ ...initial, revision: 2, stages: [failedSubtitle,
       { ...preview, status: 'failed', dispatchStatus: 'finished', finishedAt: initial.updatedAt }] }));
@@ -748,7 +947,7 @@ describe('video translation two-step flow', () => {
     const toggle = screen.getByRole('switch', { name: '暂不下载原视频' });
     expect(toggle).not.toBeChecked();
     fireEvent.click(toggle);
-    fireEvent.click(within(screen.getByRole('region', { name: '视频翻译操作区' })).getByRole('button', { name: '开始翻译' }));
+    fireEvent.click(await within(screen.getByRole('region', { name: '视频翻译操作区' })).findByRole('button', { name: '开始翻译' }));
     await waitFor(() => expect(stageCalls(session.applyAction)).toHaveLength(1));
     expect(session.current().state.skipVideoDownload).toBe(true);
     expect(stageCalls(session.applyAction)[0]!.input.stageId).toBe('subtitle');
@@ -822,7 +1021,7 @@ describe('video translation two-step flow', () => {
     expect(workspace.getByRole('navigation', { name: '翻译流程' }).querySelectorAll('li')).toHaveLength(2);
     expect(screen.getByRole('heading', { name: '设置翻译语言' })).toBeVisible();
     expect(screen.queryByRole('switch', { name: '合成字幕视频' })).not.toBeInTheDocument();
-    fireEvent.click(workspace.getByRole('button', { name: '开始翻译' }));
+    fireEvent.click(await workspace.findByRole('button', { name: '开始翻译' }));
     await waitFor(() => expect(stageCalls(session.applyAction), document.body.textContent ?? '').toHaveLength(1));
     expect(session.current().state).toMatchObject({ composeVideo: false, dubbing: false });
     expect(stageCalls(session.applyAction)[0]!.input).toMatchObject({ stageId: 'subtitle', workflow: true });

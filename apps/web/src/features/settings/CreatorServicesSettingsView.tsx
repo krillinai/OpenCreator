@@ -66,6 +66,8 @@ export function CreatorServicesSettingsView(props: {
   service: CreatorServicesSettingsService | null;
   modelService?: ModelSettingsService | null;
   initialSection?: CreatorServicesSection;
+  initialTextField?: 'baseUrl' | 'model' | 'apiKey';
+  onTextSaved?(): void;
   modeControls?: ReactNode;
   onReturnToTranslation?(): void;
 }) {
@@ -94,6 +96,12 @@ export function CreatorServicesSettingsView(props: {
   const [notice, setNotice] = useState<string>();
   const [reloadToken, setReloadToken] = useState(0);
   const pageIssues = usePageIssueState('settings-creator-services');
+  const settingsRoot = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (loading || !props.initialTextField || activeSection !== 'text') return;
+    const field = { baseUrl: 'base-url', model: 'model', apiKey: 'api-key' }[props.initialTextField];
+    settingsRoot.current?.querySelector<HTMLElement>(`#llm-${field}`)?.focus();
+  }, [loading, props.initialTextField, activeSection]);
 
   useEffect(() => {
     if (props.initialSection !== undefined) setActiveSection(props.initialSection);
@@ -320,6 +328,7 @@ export function CreatorServicesSettingsView(props: {
       setSavedTranscriptionSelection(transcriptionSelection(savedConfig));
       pageIssues.resolveOperation('settings.creator-services.save');
       setNotice(l('配置已安全保存', 'Settings saved securely'));
+      if (activeSection === 'text') props.onTextSaved?.();
       const pending = readTranslationContinuation();
       if (activeSection === 'tts' && props.onReturnToTranslation && pending?.status === 'configure') {
         if (!ttsServiceConfigured(response, response.config.tts.provider)) {
@@ -383,7 +392,7 @@ export function CreatorServicesSettingsView(props: {
   }
 
   return (
-    <section className="settings-section creator-services-settings" aria-labelledby="creator-services-title">
+    <section ref={settingsRoot} className="settings-section creator-services-settings" aria-labelledby="creator-services-title">
       <header className="creator-services-header">
         <div>
           <h1 id="creator-services-title">{l('AI 服务', 'AI Services')}</h1>

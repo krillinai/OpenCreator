@@ -12,7 +12,7 @@ export function supportsCreatorTaskTrace(feature: string): boolean {
 
 export type CreatorTaskTrace = {
   event_id: string;
-  event_type: 'task_started' | 'task_state' | 'preflight_rejected' | 'stage_started' | 'stage_finished' | 'request_started' | 'request_finished';
+  event_type: 'translation_setup' | 'task_started' | 'task_state' | 'preflight_rejected' | 'stage_started' | 'stage_finished' | 'request_started' | 'request_finished';
   occurred_at: string;
   task_id: string;
   feature: string;

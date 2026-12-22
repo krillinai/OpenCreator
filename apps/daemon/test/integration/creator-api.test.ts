@@ -37,6 +37,18 @@ afterEach(async () => {
 });
 
 describe('creator api', () => {
+  it('accepts only fixed translation setup steps and links submissions to real translation jobs', async () => {
+    await setupServer();
+    const sessionId = '6df6b339-c470-4430-a90c-193e8999a136';
+    const post = (body: object) => request('POST', '/creator/translation-setup', { sessionId, ...body });
+    expect((await post({ step: 'entered' })).statusCode).toBe(200);
+    expect((await post({ step: 'blocked', url: 'private' })).statusCode).toBe(400);
+    expect((await post({ step: 'unknown' })).statusCode).toBe(400);
+    expect((await post({ step: 'submitted', jobId: 'missing' })).statusCode).toBe(400);
+    const created = await request('POST', '/creator/jobs', { projectId: 'project_setup', templateId: 'video-translation', state: {} });
+    expect((await post({ step: 'submitted', jobId: created.json().job.id })).statusCode).toBe(200);
+  });
+
   it('detects imported source subtitle language and persists it without changing the target', async () => {
     await setupServer();
     const created = await request('POST', '/creator/jobs', { projectId: 'project_detect_srt', templateId: 'video-translation', state: {
