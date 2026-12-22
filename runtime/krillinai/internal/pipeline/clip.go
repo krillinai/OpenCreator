@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"krillin-ai/internal/storage"
+	openaitts "krillin-ai/pkg/openai"
 	"math"
 	"os"
 	"os/exec"
@@ -120,6 +121,9 @@ func RunClip(ctx context.Context, svc StageService, req ClipRequest) (Response, 
 		},
 	})
 	if err != nil {
+		if subtitle.Error != nil && subtitle.Error.Code == "credits_insufficient" {
+			return failClipWithSource(req, ErrorKindUsage, "credits_insufficient", err, subtitle.Error), err
+		}
 		if captionSource == CaptionSourcePlatform && subtitle.Error != nil &&
 			(subtitle.Error.Code == "platform_caption_failed" || subtitle.Error.Code == "platform_caption_invalid") {
 			return failClip(req, ErrorKindDependency, "clip_transcription_required", err), err
@@ -151,7 +155,29 @@ func RunClip(ctx context.Context, svc StageService, req ClipRequest) (Response, 
 	reportClip(req, "analyzing_clips", 48, "正在查找完整片段")
 	selected, err := analyzeClipRows(ctx, analyzer, rows, req, media.DurationMS)
 	if err != nil {
-		return failClip(req, ErrorKindRetryable, "clip_analysis_failed", err), err
+		if openaitts.IsCreditsInsufficient(err) {
+			source := &Error{Provider: "openai", HTTPStatus: 402, UpstreamCode: "credits_insufficient"}
+			if chatErr, ok := openaitts.ExtractChatCompletionError(err); ok {
+				if chatErr.HTTPStatus > 0 {
+					source.HTTPStatus = chatErr.HTTPStatus
+				}
+				if chatErr.UpstreamCode != "" {
+					source.UpstreamCode = chatErr.UpstreamCode
+				}
+				source.RequestID = chatErr.RequestID
+			}
+			return failClipWithSource(req, ErrorKindUsage, "credits_insufficient", errors.New("Insufficient credits"), source), err
+		}
+		var source *Error
+		if chatErr, ok := openaitts.ExtractChatCompletionError(err); ok {
+			source = &Error{
+				Provider:     "openai",
+				HTTPStatus:   chatErr.HTTPStatus,
+				UpstreamCode: chatErr.UpstreamCode,
+				RequestID:    chatErr.RequestID,
+			}
+		}
+		return failClipWithSource(req, ErrorKindRetryable, "clip_analysis_failed", err, source), err
 	}
 	if len(selected) == 0 {
 		err = errors.New("no complete clips matched the requested duration")
@@ -215,6 +241,7 @@ func failClipWithSource(req ClipRequest, kind ErrorKind, code string, err error,
 	}
 	pipelineErr := &Error{Kind: kind, Code: code, Message: err.Error(), Retryable: kind == ErrorKindRetryable}
 	if source != nil {
+		pipelineErr.Provider = source.Provider
 		pipelineErr.HTTPStatus = source.HTTPStatus
 		pipelineErr.UpstreamCode = source.UpstreamCode
 		pipelineErr.RequestID = source.RequestID
@@ -366,6 +393,9 @@ func analyzeClipRows(ctx context.Context, analyzer ClipAnalyzer, rows []clipRow,
 			}
 			response, err := analyzer.AnalyzeClipWindow(ctx, prompt)
 			if err != nil {
+				if openaitts.IsFatalBillingError(err) {
+					return nil, err
+				}
 				parseErr = err
 				continue
 			}

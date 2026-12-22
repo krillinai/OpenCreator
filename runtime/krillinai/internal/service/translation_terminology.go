@@ -554,6 +554,9 @@ func (t *Translator) translationBrief(ctx context.Context, texts []string, origi
 		return emptyBrief, ctx.Err()
 	}
 	if err != nil {
+		if isFatalTranslationError(err) {
+			return emptyBrief, err
+		}
 		log.GetLogger().Warn("术语提取未成功，继续翻译", zap.Error(err))
 		t.translationNotice("术语提取未成功，已继续翻译并保留原有质量检查")
 		brief = emptyBrief

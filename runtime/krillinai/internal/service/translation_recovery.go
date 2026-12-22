@@ -8,6 +8,7 @@ import (
 	"krillin-ai/config"
 	"krillin-ai/internal/types"
 	"krillin-ai/log"
+	openaitts "krillin-ai/pkg/openai"
 	"krillin-ai/pkg/util"
 	"net"
 	"net/http"
@@ -218,7 +219,14 @@ func translationRequestStatus(err error) int {
 	return 0
 }
 
+func isFatalTranslationError(err error) bool {
+	return openaitts.IsFatalBillingError(err)
+}
+
 func isTransientTranslationRequestError(err error) bool {
+	if isFatalTranslationError(err) {
+		return false
+	}
 	status := translationRequestStatus(err)
 	var networkError net.Error
 	return status == http.StatusTooManyRequests || status >= 500 && status < 600 ||
@@ -255,6 +263,9 @@ func (t *Translator) requestTranslation(ctx context.Context, prompt string, maxT
 		}
 		if ctx.Err() != nil {
 			return "", ctx.Err()
+		}
+		if isFatalTranslationError(err) {
+			return "", err
 		}
 		if !isTransientTranslationRequestError(err) {
 			return response, err
@@ -353,6 +364,9 @@ func (t *Translator) translatePairedBatch(ctx context.Context, input pairedTrans
 			if ctx.Err() != nil {
 				return remaining, ctx.Err()
 			}
+			if isFatalTranslationError(err) {
+				return remaining, err
+			}
 			// 请求预算耗尽也不丢失其他句；已有译文直接交付，未译句明确降级。
 			next := remaining
 			next.Sentences = nil
@@ -410,7 +424,11 @@ func (t *Translator) translatePairedBatch(ctx context.Context, input pairedTrans
 			// 无显式完整译文时，保留已有原文切片，只重译空目标片段。
 			// 这一步必须早于整句恢复，否则一个空目标会把整组片段压成单行。
 			if parseErr != nil && decodeErr == nil && exists && !duplicates[source.ID] && !canRecoverTarget {
-				if repaired, repairErr := t.repairMissingPairedTargets(ctx, remaining, source, item, requests, originLang, targetLang); repairErr == nil {
+				repaired, repairErr := t.repairMissingPairedTargets(ctx, remaining, source, item, requests, originLang, targetLang)
+				if repairErr != nil && isFatalTranslationError(repairErr) {
+					return remaining, repairErr
+				}
+				if repairErr == nil {
 					item = repaired
 					data, _ = json.Marshal(pairedTranslationOutput{Sentences: []pairedTranslationOutputSentence{item}})
 					parsed, parseErr = t.parsePairedTranslation(string(data), single, originLang, targetLang)
@@ -512,6 +530,9 @@ func (t *Translator) translatePairedBatch(ctx context.Context, input pairedTrans
 		if err != nil {
 			if ctx.Err() != nil {
 				return remaining, ctx.Err()
+			}
+			if isFatalTranslationError(err) {
+				return remaining, err
 			}
 			ok = false
 		}

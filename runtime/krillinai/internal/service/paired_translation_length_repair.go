@@ -189,6 +189,9 @@ func (t *Translator) repairPairedLengths(ctx context.Context, input pairedTransl
 			if ctx.Err() != nil {
 				return sentence, ctx.Err()
 			}
+			if isFatalTranslationError(err) {
+				return sentence, err
+			}
 			if translationOutputError(err) {
 				outputFloor = min(8192, max(outputFloor, maxTokens)*2)
 				feedback = "\nPrevious response was truncated or empty. Return only the complete requested JSON."

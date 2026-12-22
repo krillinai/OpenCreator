@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"krillin-ai/internal/types"
+	openaitts "krillin-ai/pkg/openai"
 	"krillin-ai/pkg/util"
 	"math"
 	"os"
@@ -839,6 +840,9 @@ func (r *Runner) runAdaptLoop(
 				}
 			}
 			mapped, callErr := callLLMBatchAdapt(ctx, optimizer, chunkInputs, r.deps.Language, chunkRound)
+			if callErr != nil && openaitts.IsFatalBillingError(callErr) {
+				return nil, callErr
+			}
 			var missingIdxs []int
 			for _, idx := range chunkIdxs {
 				uid := payloadByIdx[idx].UnitID
@@ -853,7 +857,11 @@ func (r *Runner) runAdaptLoop(
 				for k, idx := range missingIdxs {
 					retryInputs[k] = payloadByIdx[idx]
 				}
-				if retryMapped, retryErr := callLLMBatchAdapt(ctx, optimizer, retryInputs, r.deps.Language, chunkRound); retryErr == nil {
+				retryMapped, retryErr := callLLMBatchAdapt(ctx, optimizer, retryInputs, r.deps.Language, chunkRound)
+				if retryErr != nil && openaitts.IsFatalBillingError(retryErr) {
+					return nil, retryErr
+				}
+				if retryErr == nil {
 					for _, idx := range missingIdxs {
 						uid := payloadByIdx[idx].UnitID
 						if retryMapped[uid] != "" {
@@ -899,6 +907,9 @@ func (r *Runner) runAdaptLoop(
 
 		if len(ttsIdxs) > 0 {
 			if err := generateRawSegmentIndexes(ctx, r.deps.TTS, candPlan, ttsIdxs, r.deps.Voice, candidateDir, r.deps.FFmpeg, r.deps.Duration, r.cache, nil); err != nil {
+				if openaitts.IsFatalBillingError(err) {
+					return nil, err
+				}
 				if ctxErr := ctx.Err(); ctxErr != nil {
 					return nil, ctxErr
 				}
@@ -911,6 +922,9 @@ func (r *Runner) runAdaptLoop(
 					if singleErr := generateRawSegment(ctx, r.deps.TTS, &candPlan[idx], r.deps.Voice, candidateDir, r.deps.FFmpeg, r.deps.Duration, r.cache); singleErr == nil && candPlan[idx].ActualDuration > 0 {
 						succeededIdxs = append(succeededIdxs, idx)
 					} else {
+						if openaitts.IsFatalBillingError(singleErr) {
+							return nil, singleErr
+						}
 						if ctxErr := ctx.Err(); ctxErr != nil {
 							return nil, ctxErr
 						}

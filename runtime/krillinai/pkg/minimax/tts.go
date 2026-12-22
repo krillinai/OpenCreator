@@ -136,10 +136,21 @@ func decodeAudio(respBody []byte) ([]byte, error) {
 		return nil, fmt.Errorf("minimax tts decode response failed: %w", err)
 	}
 	if parsed.BaseResp.StatusCode != 0 {
-		return nil, fmt.Errorf("minimax tts api error: status_code=%d, status_msg=%s", parsed.BaseResp.StatusCode, parsed.BaseResp.StatusMsg)
+		code := parsed.BaseResp.StatusCode
+		return nil, &types.SpeechError{
+			Provider:     "minimax",
+			UpstreamCode: fmt.Sprintf("minimax_api_%d", code),
+			Message:      fmt.Sprintf("minimax tts api error: status_code=%d, status_msg=%s", code, parsed.BaseResp.StatusMsg),
+			Retryable:    code == 1000 || code == 1002 || code == 1039,
+		}
 	}
 	if parsed.Data.Audio == "" {
-		return nil, fmt.Errorf("minimax tts api returned empty audio")
+		return nil, &types.SpeechError{
+			Provider:     "minimax",
+			UpstreamCode: "tts_empty_audio",
+			Message:      "minimax tts api returned empty audio",
+			Retryable:    true,
+		}
 	}
 	// MiniMax 返回 hex 编码音频（非 base64）
 	audio, err := hex.DecodeString(parsed.Data.Audio)
@@ -160,7 +171,12 @@ func (c *TtsClient) Text2Speech(text, voice, outputFile string) error {
 
 func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptions) error {
 	if c.ApiKey == "" {
-		return fmt.Errorf("minimax tts api key is empty")
+		return &types.SpeechError{
+			Provider:     "minimax",
+			UpstreamCode: "tts_api_key_missing",
+			Message:      "minimax tts api key is empty",
+			Retryable:    false,
+		}
 	}
 
 	body, err := c.buildSpeechRequest(options)
@@ -182,6 +198,15 @@ func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptio
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		log.GetLogger().Error("minimax tts request failed", zap.Error(err))
+		if reason, retryable := types.ClassifyNetworkReason(err); reason != "" {
+			return &types.SpeechError{
+				Provider:     "minimax",
+				UpstreamCode: reason,
+				Message:      fmt.Sprintf("minimax tts request failed: %v", err),
+				Retryable:    retryable,
+				Cause:        err,
+			}
+		}
 		return err
 	}
 	defer resp.Body.Close()
@@ -191,8 +216,18 @@ func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptio
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		log.GetLogger().Error("minimax tts non-200 status", zap.Int("status_code", resp.StatusCode), zap.String("body", string(respBody)))
-		return fmt.Errorf("minimax tts none-200 status code: %d", resp.StatusCode)
+		bounded := strings.TrimSpace(string(respBody))
+		if len(bounded) > 300 {
+			bounded = bounded[:300]
+		}
+		log.GetLogger().Error("minimax tts non-200 status", zap.Int("status_code", resp.StatusCode), zap.String("body", bounded))
+		return &types.SpeechError{
+			Provider:     "minimax",
+			HTTPStatus:   resp.StatusCode,
+			UpstreamCode: fmt.Sprintf("minimax_http_%d", resp.StatusCode),
+			Message:      fmt.Sprintf("minimax tts returned HTTP %d: %s", resp.StatusCode, bounded),
+			Retryable:    types.IsRetryableHTTPStatus(resp.StatusCode),
+		}
 	}
 
 	audio, err := decodeAudio(respBody)

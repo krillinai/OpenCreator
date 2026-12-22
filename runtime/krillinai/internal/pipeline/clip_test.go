@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"krillin-ai/internal/service"
 	"krillin-ai/internal/types"
+	openaitts "krillin-ai/pkg/openai"
 	"krillin-ai/pkg/whisper"
 	"os"
 	"os/exec"
@@ -240,5 +241,35 @@ func TestClipAnalysisSkipsFailedWindowWhenAnotherWindowSucceeds(t *testing.T) {
 		ClipRequest{Count: 1, MinDurationSec: 90, MaxDurationSec: 120}, rows[len(rows)-1].EndMS)
 	if err != nil || len(selected) != 1 || selected[0].StartMS != 2500000 {
 		t.Fatalf("later window lost: %+v, %v", selected, err)
+	}
+}
+
+type billing402ClipAnalyzer struct {
+	calls int
+}
+
+func (a *billing402ClipAnalyzer) AnalyzeClipWindow(context.Context, string) (string, error) {
+	a.calls++
+	return "", &openaitts.ChatCompletionError{
+		Code:         "credits_insufficient",
+		HTTPStatus:   402,
+		UpstreamCode: "credits_insufficient",
+		RequestID:    "ocreq_" + strings.Repeat("d", 48),
+		Message:      "Insufficient credits",
+	}
+}
+
+func TestClipAnalysisShortCircuitsOn402(t *testing.T) {
+	rows := make([]clipRow, 260)
+	for index := range rows {
+		rows[index] = clipRow{StartMS: int64(index) * 10000, EndMS: int64(index+1) * 10000, Text: "complete sentence"}
+	}
+	analyzer := &billing402ClipAnalyzer{}
+	_, err := analyzeClipRows(context.Background(), analyzer, rows, ClipRequest{Count: 1, MinDurationSec: 90, MaxDurationSec: 120}, rows[len(rows)-1].EndMS)
+	if !openaitts.IsCreditsInsufficient(err) {
+		t.Fatalf("err = %v, want credits_insufficient", err)
+	}
+	if analyzer.calls != 1 {
+		t.Fatalf("calls = %d, want 1 (no retry and no second window)", analyzer.calls)
 	}
 }

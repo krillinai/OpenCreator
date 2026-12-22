@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -480,5 +481,94 @@ func TestTranslationCheckpointRejectsInvalidCachedTarget(t *testing.T) {
 	if err != nil || len(result) != 1 || result[0].FullTarget == "Original." {
 		data, _ := json.Marshal(result)
 		t.Fatalf("无效检查点被当作成功: %s err=%v", data, err)
+	}
+}
+
+type credits402ContextCompleter struct {
+	calls atomic.Int32
+}
+
+func (c *credits402ContextCompleter) ChatCompletion(string) (string, error) {
+	c.calls.Add(1)
+	return "", &openaiapi.APIError{HTTPStatusCode: 402, Code: "credits_insufficient", Message: "insufficient credits"}
+}
+
+func (c *credits402ContextCompleter) ChatCompletionContext(_ context.Context, _ string) (string, error) {
+	c.calls.Add(1)
+	return "", &openaiapi.APIError{HTTPStatusCode: 402, Code: "credits_insufficient", Message: "insufficient credits"}
+}
+
+func TestTranslationShortCircuitsOnCreditsInsufficient(t *testing.T) {
+	previous := config.Conf
+	t.Cleanup(func() { config.Conf = previous })
+	config.Conf.App.TranslateParallelNum = 3
+	config.Conf.App.TranslateMaxAttempts = 3
+
+	completer := &credits402ContextCompleter{}
+	translator := &Translator{
+		terminologyEnabled: true,
+		naturalizeEnabled:  true,
+		chatCompleter:      completer,
+	}
+	texts := make([]string, 18)
+	for i := range texts {
+		texts[i] = fmt.Sprintf("Sentence number %d.", i+1)
+	}
+	result, err := translator.translatePairedSentences(context.Background(), texts, "en", "zh_cn", 50, 3, nil)
+	if err == nil || len(result) != 0 {
+		t.Fatalf("expected error on HTTP 402, got result=%d err=%v", len(result), err)
+	}
+	if calls := completer.calls.Load(); calls > 3 {
+		t.Fatalf("expected <= 3 LLM calls on 402 short-circuit, got %d", calls)
+	}
+
+	// Verify auxiliary passes also short-circuit immediately on HTTP 402.
+	paired := []pairedSentence{{ID: "1", FullSource: "Do not stop now.", FullTarget: "现在继续。", Source: []string{"Do not stop now."}, Target: []string{"现在继续。"}}}
+	blocks := []*util.SrtBlock{{Index: 1, Timestamp: "00:00:00,000 --> 00:00:00,500", OriginLanguageSentence: "Do not stop now.", TargetLanguageSentence: "这是一个故意超长需要压缩的中文翻译字幕内容。"}}
+
+	for name, fn := range map[string]func() error{
+		"translationBrief": func() error {
+			_, err := translator.translationBrief(context.Background(), texts, "en", "zh_cn")
+			return err
+		},
+		"naturalizePairedSentences": func() error {
+			_, err := translator.naturalizePairedSentences(context.Background(), paired, "en", "zh_cn", 50, nil)
+			return err
+		},
+		"reviewPairedSemanticRisksWithGuide": func() error {
+			_, err := translator.reviewPairedSemanticRisksWithGuide(context.Background(), paired, "en", "zh_cn", 50, nil, nil)
+			return err
+		},
+		"shortenTimedSubtitleBlocks": func() error {
+			_, err := translator.shortenTimedSubtitleBlocks(context.Background(), blocks, "en", "zh_cn")
+			return err
+		},
+		"repairPairedLengths": func() error {
+			longText := strings.Repeat("a", 80)
+			_, err := translator.repairPairedLengths(
+				context.Background(),
+				pairedTranslationInput{MaxTargetChars: 40, Sentences: []pairedTranslationSource{{ID: "1", Text: longText}}},
+				pairedTranslationSource{ID: "1", Text: longText},
+				pairedSentence{ID: "1", FullTarget: longText, Source: []string{longText}, Target: []string{longText}},
+				map[string]int{},
+				3,
+				func(pairedSentence, bool) error { return nil },
+			)
+			return err
+		},
+		"translateSentenceRange": func() error {
+			svc := Service{ChatCompleter: completer}
+			return svc.translateSentenceRange(context.Background(), []string{"A.", "B.", "C.", "D."}, 0, 4, "zh_cn", false, func(int, []*TranslatedItem) error { return nil })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			before := completer.calls.Load()
+			if err := fn(); err == nil {
+				t.Fatalf("%s returned nil, want HTTP 402 error", name)
+			}
+			if delta := completer.calls.Load() - before; delta != 1 {
+				t.Fatalf("%s made %d calls, want 1", name, delta)
+			}
+		})
 	}
 }

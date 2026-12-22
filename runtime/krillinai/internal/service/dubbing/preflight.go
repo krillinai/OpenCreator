@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"krillin-ai/internal/types"
+	openaitts "krillin-ai/pkg/openai"
 	"krillin-ai/pkg/util"
 
 	"golang.org/x/sync/errgroup"
@@ -108,24 +109,28 @@ func (r *Runner) synthesizeInitialPlan(ctx context.Context, plan []PlanItem, est
 			remaining = append(remaining, index)
 		}
 	}
-	synthesize := func(item *PlanItem) error {
-		return generateRawSegment(ctx, r.deps.TTS, item, r.deps.Voice, dir, r.deps.FFmpeg, r.deps.Duration, r.cache)
+	synthesize := func(jobCtx context.Context, item *PlanItem) error {
+		return generateRawSegment(jobCtx, r.deps.TTS, item, r.deps.Voice, dir, r.deps.FFmpeg, r.deps.Duration, r.cache)
 	}
-	err := runSegmentJobs(ctx, r.deps.TTS, len(plan), remaining, func(index int) error {
+	err := runSegmentJobs(ctx, r.deps.TTS, len(plan), remaining, func(jobCtx context.Context, index int) error {
 		item := &plan[index]
 		if text, ok := candidates[item.Index]; ok {
 			estimate, confidence, estimateErr := estimator.Estimate(text, r.deps.Language)
 			if estimateErr == nil && estimate < item.EstimatedDuration {
 				candidate := *item
 				candidate.SpokenText, candidate.EstimatedDuration, candidate.EstimateConfidence = text, estimate, confidence
-				if synthesize(&candidate) == nil {
+				candErr := synthesize(jobCtx, &candidate)
+				if candErr == nil {
 					candidate.PreflightRewritten = true
 					*item = candidate
 					return nil
 				}
+				if openaitts.IsFatalBillingError(candErr) || jobCtx.Err() != nil {
+					return candErr
+				}
 			}
 		}
-		return synthesize(item)
+		return synthesize(jobCtx, item)
 	}, onCompleted)
 	if report != nil {
 		for _, item := range plan {

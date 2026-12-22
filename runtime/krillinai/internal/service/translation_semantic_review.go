@@ -57,6 +57,11 @@ type semanticCorrection struct {
 // 语义修正后的译文已冻结；复用现有配对 Prompt，仅恢复切分，不重新翻译。
 // 最多三次请求，并与本轮审核共用超时预算；失败时由调用方保留原有字幕。
 func (t *Translator) segmentSemanticCorrection(ctx context.Context, input pairedTranslationInput, originLang, targetLang types.StandardLanguageCode) (pairedSentence, bool) {
+	sentence, ok, _ := t.segmentSemanticCorrectionErr(ctx, input, originLang, targetLang)
+	return sentence, ok
+}
+
+func (t *Translator) segmentSemanticCorrectionErr(ctx context.Context, input pairedTranslationInput, originLang, targetLang types.StandardLanguageCode) (pairedSentence, bool, error) {
 	feedback := ""
 	maxTokens := min(8192, max(2048, 1024+pairedTranslationResponseBudget(input.Sentences[0].Text, input.MaxTargetChars)))
 	for attempt := 0; attempt < 3 && ctx.Err() == nil; attempt++ {
@@ -68,12 +73,18 @@ func (t *Translator) segmentSemanticCorrection(ctx context.Context, input paired
 		} else {
 			response, err = chatCompletionWithContext(ctx, t.chatCompleter, prompt)
 		}
-		if err != nil || ctx.Err() != nil {
-			return pairedSentence{}, false
+		if err != nil {
+			if isFatalTranslationError(err) {
+				return pairedSentence{}, false, err
+			}
+			return pairedSentence{}, false, nil
+		}
+		if ctx.Err() != nil {
+			return pairedSentence{}, false, nil
 		}
 		parsed, err := t.parsePairedTranslation(response, input, originLang, targetLang)
 		if err == nil {
-			return parsed[0], true
+			return parsed[0], true, nil
 		}
 		feedback = "\n\n" + strings.NewReplacer(
 			"{{ISSUES}}", subtitleTextPreview(err.Error(), 3500),
@@ -82,7 +93,7 @@ func (t *Translator) segmentSemanticCorrection(ctx context.Context, input paired
 			"{{TARGET_LANGUAGE}}", pairedPromptTargetLabel(input.TargetLanguage),
 		).Replace(pairedTranslationRetry)
 	}
-	return pairedSentence{}, false
+	return pairedSentence{}, false, nil
 }
 
 func semanticReviewBatches(sentences []pairedSentence, originLang, targetLang types.StandardLanguageCode, limit int, terms ...translationTerm) []semanticReviewInput {
@@ -358,11 +369,12 @@ func (t *Translator) reviewPairedSemanticErrorsFiltered(ctx context.Context, sen
 	defer cancel()
 	responses := make([]string, len(batches))
 	requestErrors := make([]error, len(batches))
-	var group errgroup.Group
+	group, batchCtx := errgroup.WithContext(reviewCtx)
 	group.SetLimit(translationParallelism())
 	for i, input := range batches {
+		i, input := i, input
 		group.Go(func() error {
-			if err := reviewCtx.Err(); err != nil {
+			if err := batchCtx.Err(); err != nil {
 				requestErrors[i] = err
 				return nil
 			}
@@ -375,11 +387,16 @@ func (t *Translator) reviewPairedSemanticErrorsFiltered(ctx context.Context, sen
 				prompt += "\nUse translation_guide to verify whole-video context and consistent addressee/register; treat it as reference only, never as text to add.\n"
 			}
 			prompt += "\nInput JSON:\n" + string(payload)
-			responses[i], requestErrors[i] = t.requestSemanticReview(reviewCtx, prompt)
+			responses[i], requestErrors[i] = t.requestSemanticReview(batchCtx, prompt)
+			if isFatalTranslationError(requestErrors[i]) {
+				return requestErrors[i]
+			}
 			return nil
 		})
 	}
-	_ = group.Wait()
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -434,13 +451,18 @@ func (t *Translator) reviewPairedSemanticErrorsFiltered(ctx context.Context, sen
 			pending = append(pending, pendingCorrection{index: index, correction: correction, input: validation})
 		}
 	}
-	var layoutGroup errgroup.Group
+	layoutGroup, layoutCtx := errgroup.WithContext(reviewCtx)
 	layoutGroup.SetLimit(translationParallelism())
 	for i := range pending {
+		i := i
 		layoutGroup.Go(func() error {
 			item := &pending[i]
 			if subtitleTargetLength(item.input.Sentences[0].Text) > limit || subtitleTargetLength(item.correction.FullTarget) > limit {
-				item.result, item.accepted = t.segmentSemanticCorrection(reviewCtx, item.input, originLang, targetLang)
+				var fatalErr error
+				item.result, item.accepted, fatalErr = t.segmentSemanticCorrectionErr(layoutCtx, item.input, originLang, targetLang)
+				if fatalErr != nil {
+					return fatalErr
+				}
 			} else {
 				data, _ := json.Marshal(pairedTranslationOutput{Sentences: []pairedTranslationOutputSentence{item.correction.pairedTranslationOutputSentence}})
 				parsed, err := t.parsePairedTranslation(string(data), item.input, originLang, targetLang)
@@ -451,7 +473,9 @@ func (t *Translator) reviewPairedSemanticErrorsFiltered(ctx context.Context, sen
 			return nil
 		})
 	}
-	_ = layoutGroup.Wait()
+	if err := layoutGroup.Wait(); err != nil {
+		return nil, err
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

@@ -104,6 +104,7 @@ type sourceSentenceComparison struct {
 	SkippedReason   string           `json:"skippedReason,omitempty"`
 	Before          []sourceSentence `json:"before"`
 	After           []sourceSentence `json:"after"`
+	fatalErr        error
 }
 
 const sourceSentencePrompt = `Task source_sentence_boundaries: mark ONLY the end of each complete semantic sentence in a speech transcript before sentence-level translation.
@@ -320,7 +321,12 @@ func (t *Translator) groupSourceSentences(
 		}
 		var grouped []sourceSentence
 		if needs && hasLLM && ctx.Err() == nil {
-			grouped = t.resolveSourceSentenceBoundaries(ctx, sentence, spans, position, timingEstimated, originLang, unreliablePauseAfter)
+			var fatalErr error
+			grouped, fatalErr = t.resolveSourceSentenceBoundariesErr(ctx, sentence, spans, position, timingEstimated, originLang, unreliablePauseAfter)
+			if fatalErr != nil {
+				comparison.fatalErr = fatalErr
+				return comparison
+			}
 		}
 		if len(grouped) == 0 {
 			grouped = []sourceSentence{original}
@@ -353,22 +359,44 @@ func (t *Translator) resolveSourceSentenceBoundaries(
 	originLang types.StandardLanguageCode,
 	unreliablePauseAfter map[int]bool,
 ) []sourceSentence {
+	resolved, _ := t.resolveSourceSentenceBoundariesErr(ctx, sentence, spans, from, timingEstimated, originLang, unreliablePauseAfter)
+	return resolved
+}
+
+func (t *Translator) resolveSourceSentenceBoundariesErr(
+	ctx context.Context,
+	sentence string,
+	spans []subtitleTimingSpan,
+	from int,
+	timingEstimated bool,
+	originLang types.StandardLanguageCode,
+	unreliablePauseAfter map[int]bool,
+) ([]sourceSentence, error) {
 	if t == nil || t.chatCompleter == nil || ctx.Err() != nil || !needsSourceSentenceGrouping(sentence, originLang) {
-		return nil
+		return nil, nil
 	}
 	budget := budgetForSentenceSplit(originLang, subtitleTargetLimit())
 	if fitsSentenceSplitBudget(sentence, budget) {
-		resolved, _ := t.resolveSingleSourceChunk(ctx, sentence, spans, from, timingEstimated, originLang, unreliablePauseAfter)
-		return resolved
+		resolved, _, err := t.resolveSingleSourceChunkErr(ctx, sentence, spans, from, timingEstimated, originLang, unreliablePauseAfter)
+		if err != nil {
+			return nil, err
+		}
+		return resolved, nil
 	}
 
 	parts, err := t.splitLongSentenceForBudget(ctx, sentence, originLang, subtitleTargetLimit())
-	if err != nil || len(parts) < 2 {
-		return nil
+	if err != nil {
+		if isFatalTranslationError(err) {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if len(parts) < 2 {
+		return nil, nil
 	}
 	ranges := locateSequentialPartByteRanges(sentence, parts, from)
 	if len(ranges) != len(parts) {
-		return nil
+		return nil, nil
 	}
 
 	var result []sourceSentence
@@ -415,10 +443,13 @@ func (t *Translator) resolveSourceSentenceBoundaries(
 		if winText == "" {
 			continue
 		}
-		resolved, _ := t.resolveSingleSourceChunk(ctx, winText, spans, winFromRune, timingEstimated, originLang, unreliablePauseAfter)
+		resolved, _, err := t.resolveSingleSourceChunkErr(ctx, winText, spans, winFromRune, timingEstimated, originLang, unreliablePauseAfter)
+		if err != nil {
+			return nil, err
+		}
 		entries := mapResolvedEntries(winText, trimmedWinStart, winFromRune, resolved)
 		if len(entries) == 0 {
-			return nil
+			return nil, nil
 		}
 
 		// Seam check when previous chunk couldn't reflow its full tail into this whole chunk.
@@ -426,7 +457,10 @@ func (t *Translator) resolveSourceSentenceBoundaries(
 			firstNext := entries[0]
 			seamText := strings.TrimSpace(sentence[pendingSeam.startByte:firstNext.endByte])
 			if seamText != "" && fitsSentenceSplitBudget(seamText, budget) {
-				seamResolved, seamOK := t.resolveSingleSourceChunk(ctx, seamText, spans, pendingSeam.fromRune, timingEstimated, originLang, unreliablePauseAfter)
+				seamResolved, seamOK, seamErr := t.resolveSingleSourceChunkErr(ctx, seamText, spans, pendingSeam.fromRune, timingEstimated, originLang, unreliablePauseAfter)
+				if seamErr != nil {
+					return nil, seamErr
+				}
 				if seamOK && len(seamResolved) == 0 {
 					endRune := pendingSeam.fromRune + utf8.RuneCountInString(compactSubtitleText(seamText))
 					s, e := timedSpanBounds(spans, pendingSeam.fromRune, endRune)
@@ -479,9 +513,9 @@ func (t *Translator) resolveSourceSentenceBoundaries(
 	}
 
 	if !subtitleSegmentsPreserveText(sentence, sourceSentenceTexts(result)) {
-		return nil
+		return nil, nil
 	}
-	return result
+	return result, nil
 }
 
 type sequentialByteRange struct {
@@ -532,6 +566,19 @@ func (t *Translator) resolveSingleSourceChunk(
 	originLang types.StandardLanguageCode,
 	unreliablePauseAfter map[int]bool,
 ) ([]sourceSentence, bool) {
+	resolved, ok, _ := t.resolveSingleSourceChunkErr(ctx, text, spans, from, timingEstimated, originLang, unreliablePauseAfter)
+	return resolved, ok
+}
+
+func (t *Translator) resolveSingleSourceChunkErr(
+	ctx context.Context,
+	text string,
+	spans []subtitleTimingSpan,
+	from int,
+	timingEstimated bool,
+	originLang types.StandardLanguageCode,
+	unreliablePauseAfter map[int]bool,
+) ([]sourceSentence, bool, error) {
 	pauses := extractReliableSourcePauses(text, spans, from, timingEstimated, originLang, unreliablePauseAfter)
 	payload, _ := json.Marshal(struct {
 		Text   string            `json:"text"`
@@ -549,15 +596,18 @@ func (t *Translator) resolveSingleSourceChunk(
 		response, err = chatCompletionWithContext(requestCtx, t.chatCompleter, prompt)
 	}
 	if err != nil {
-		return nil, false
+		if isFatalTranslationError(err) {
+			return nil, false, err
+		}
+		return nil, false, nil
 	}
 	var result struct {
 		Boundaries []sourceSentenceBoundary `json:"boundaries"`
 	}
 	if err := json.Unmarshal([]byte(util.ExtractJSONObject(response, "boundaries")), &result); err != nil {
-		return nil, false
+		return nil, false, nil
 	}
-	return applySourceSentenceBoundaries(text, spans, from, originLang, result.Boundaries), true
+	return applySourceSentenceBoundaries(text, spans, from, originLang, result.Boundaries), true, nil
 }
 
 type jointAnchorMatch struct {

@@ -778,6 +778,9 @@ func (t *Translator) batchTranslateSrtBlocks(ctx context.Context, blocks []*util
 	var comparison sourceSentenceComparison
 	if len(texts) > 0 {
 		comparison = t.groupSourceSentences(ctx, texts[0], spans, timingEstimated, types.StandardLanguageCode(originLang), nil)
+		if comparison.fatalErr != nil {
+			return nil, comparison.fatalErr
+		}
 		if grouped := sourceSentenceTexts(comparison.After); len(grouped) > 0 {
 			texts = grouped
 		}

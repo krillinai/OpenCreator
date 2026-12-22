@@ -62,6 +62,9 @@ func (t *Translator) splitOriginLongSentence(sentence string) ([]string, error) 
 	for i := range 3 {
 		response, err = t.chatCompleter.ChatCompletion(prompt)
 		if err != nil {
+			if isFatalTranslationError(err) {
+				return nil, err
+			}
 			log.GetLogger().Error("splitOriginLongSentence chat completion error", zap.Error(err), zap.String("sentence", sentence), zap.Any("time", i))
 			continue
 		}
@@ -174,6 +177,9 @@ func (t *Translator) translateWithRetry(prompt, originText string, originLang, t
 	for attempt := 0; attempt < maxRetries; attempt++ {
 		translatedText, err := t.chatCompleter.ChatCompletion(prompt)
 		if err != nil {
+			if isFatalTranslationError(err) {
+				return "", err
+			}
 			lastErr = err
 			log.GetLogger().Warn("translate attempt failed",
 				zap.Error(err),
@@ -585,6 +591,9 @@ Required JSON format (output ONLY this structure):
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
+			}
+			if isFatalTranslationError(err) {
+				return nil, err
 			}
 			lastErr = err
 			log.GetLogger().Warn("批量翻译LLM调用失败，重试",

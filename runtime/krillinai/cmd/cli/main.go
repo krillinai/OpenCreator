@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"krillin-ai/config"
@@ -11,6 +12,7 @@ import (
 	"krillin-ai/internal/pipeline"
 	"krillin-ai/internal/service"
 	"krillin-ai/internal/service/dubbing"
+	"krillin-ai/internal/types"
 	"krillin-ai/log"
 	"os"
 	"sync"
@@ -177,14 +179,23 @@ func requiresTranscriptionAtStart(cmd cli.Command) bool {
 }
 
 func errorResponse(err error, kind pipeline.ErrorKind) pipeline.Response {
+	pipelineErr := &pipeline.Error{
+		Kind:      kind,
+		Code:      string(kind),
+		Message:   err.Error(),
+		Retryable: kind == pipeline.ErrorKindRetryable,
+	}
+	var diag types.TTSDiagnosticError
+	if errors.As(err, &diag) {
+		pipelineErr.Provider = diag.TTSProvider()
+		pipelineErr.HTTPStatus = diag.TTSHTTPStatus()
+		pipelineErr.UpstreamCode = types.SafeDiagnosticCode(diag.TTSUpstreamCode())
+		pipelineErr.RequestID = types.SafeGatewayRequestID(diag.TTSRequestID())
+		pipelineErr.Retryable = diag.TTSRetryable()
+	}
 	return pipeline.Response{
-		OK: false,
-		Error: &pipeline.Error{
-			Kind:      kind,
-			Code:      string(kind),
-			Message:   err.Error(),
-			Retryable: kind == pipeline.ErrorKindRetryable,
-		},
+		OK:    false,
+		Error: pipelineErr,
 	}
 }
 
