@@ -51,7 +51,7 @@ func TestGenerateRawSegmentsRetriesAndWritesFiles(t *testing.T) {
 }
 
 func TestRetryTTSRejectsNonPositiveAttempts(t *testing.T) {
-	err := retryTTS(&fakeTTS{}, "hello", "voice", filepath.Join(t.TempDir(), "out.wav"), 0)
+	err := retryTTS(context.Background(), &fakeTTS{}, "hello", "voice", filepath.Join(t.TempDir(), "out.wav"), 0)
 	if err == nil || !strings.Contains(err.Error(), "attempts must be > 0") {
 		t.Fatalf("retryTTS() error = %v, want attempts validation", err)
 	}
@@ -64,7 +64,7 @@ func TestRetryTTSDoesNotTreatStaleOutputAsSuccess(t *testing.T) {
 	}
 
 	tts := &fakeTTS{writeOnReturn: false}
-	err := retryTTS(tts, "hello", "voice", output, 1)
+	err := retryTTS(context.Background(), tts, "hello", "voice", output, 1)
 	if err == nil {
 		t.Fatal("retryTTS() error = nil, want missing output error")
 	}

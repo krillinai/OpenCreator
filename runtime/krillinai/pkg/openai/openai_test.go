@@ -281,3 +281,45 @@ func setTestModel(t *testing.T) {
 		config.Conf.Llm.ModelName = previousModelName
 	})
 }
+
+func TestChatCompletionClassifiesCreditsInsufficientAndRequestID(t *testing.T) {
+	setTestModel(t)
+	requestID := "ocreq_" + strings.Repeat("a", 48)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("X-Request-ID", requestID)
+		w.WriteHeader(http.StatusPaymentRequired)
+		_, _ = w.Write([]byte(`{"error":{"code":"credits_insufficient","type":"billing_error","message":"balance exhausted"}}`))
+	}))
+	defer server.Close()
+
+	_, err := newClient(server.URL, "test-key", "", time.Second).ChatCompletion("translate")
+	var ce *ChatCompletionError
+	if !errors.As(err, &ce) {
+		t.Fatalf("expected ChatCompletionError, got %T: %v", err, err)
+	}
+	if ce.Code != "credits_insufficient" || ce.HTTPStatus != http.StatusPaymentRequired || ce.UpstreamCode != "credits_insufficient" || ce.RequestID != requestID {
+		t.Fatalf("unexpected ChatCompletionError: %+v", ce)
+	}
+	if !IsCreditsInsufficient(err) || !IsFatalBillingError(err) || ce.Retryable() {
+		t.Fatalf("expected non-retryable fatal credits_insufficient error: %+v", ce)
+	}
+}
+
+func TestChatCompletion402ModelTestBudgetIsFatalButNotCreditsInsufficient(t *testing.T) {
+	setTestModel(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusPaymentRequired)
+		_, _ = w.Write([]byte(`{"error":{"message":"model_test_budget_exceeded"}}`))
+	}))
+	defer server.Close()
+
+	_, err := newClient(server.URL, "test-key", "", time.Second).ChatCompletion("translate")
+	if IsCreditsInsufficient(err) {
+		t.Fatalf("model_test_budget_exceeded should not be credits_insufficient: %v", err)
+	}
+	if !IsFatalBillingError(err) {
+		t.Fatalf("HTTP 402 should still be fatal billing error: %v", err)
+	}
+}

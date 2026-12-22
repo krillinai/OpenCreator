@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Bu model bu ayarları desteklemiyor. Ayarları değiştirip tekrar deneyin.",
   "Too many requests. Try again later.": "Çok fazla istek gönderildi. Daha sonra tekrar deneyin.",
   "The official service could not confirm the generation result. Try again.": "Resmî hizmet oluşturma sonucunu doğrulayamadı. Tekrar deneyin.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Resmî hizmet oluşturma sonucunu doğrulayamadı. Tekrar deneyin (İstek kimliği: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Resmî hizmet oluşturma sonucunu doğrulayamadı. Tekrar deneyin (İstek kimliği: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "Video için referans materyalleri hazırlanamadı. Ayrılan krediler tekrar kullanıma açıldı."
 }

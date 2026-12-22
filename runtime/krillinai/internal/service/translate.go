@@ -62,6 +62,9 @@ func (t *Translator) splitOriginLongSentence(sentence string) ([]string, error) 
 	for i := range 3 {
 		response, err = t.chatCompleter.ChatCompletion(prompt)
 		if err != nil {
+			if isFatalTranslationError(err) {
+				return nil, err
+			}
 			log.GetLogger().Error("splitOriginLongSentence chat completion error", zap.Error(err), zap.String("sentence", sentence), zap.Any("time", i))
 			continue
 		}
@@ -174,6 +177,9 @@ func (t *Translator) translateWithRetry(prompt, originText string, originLang, t
 	for attempt := 0; attempt < maxRetries; attempt++ {
 		translatedText, err := t.chatCompleter.ChatCompletion(prompt)
 		if err != nil {
+			if isFatalTranslationError(err) {
+				return "", err
+			}
 			lastErr = err
 			log.GetLogger().Warn("translate attempt failed",
 				zap.Error(err),
@@ -224,10 +230,87 @@ func (t *Translator) isTranslationValid(originText, translatedText string, origi
 		return true
 	}
 	if strings.EqualFold(originText, translatedText) {
-		return t.isSpecialContent(originText)
+		return t.isSpecialContent(originText) || isValidSameScriptCognate(originText, originLang, targetLang)
 	}
 
 	return t.hasTargetLanguageCharacteristics(translatedText, targetLang)
+}
+
+var universalLatinCognates = map[string]bool{
+	"ok": true, "okay": true, "oh": true, "ah": true, "eh": true, "hm": true, "hmm": true,
+	"hey": true, "wow": true, "aha": true, "haha": true, "hahaha": true, "bravo": true, "bingo": true,
+	"boom": true, "stop": true, "pause": true, "super": true, "cool": true, "extra": true, "ultra": true,
+	"mega": true, "mini": true, "video": true, "audio": true, "radio": true, "taxi": true, "menu": true,
+	"hotel": true, "club": true, "bar": true, "wifi": true, "email": true, "app": true, "blog": true,
+	"podcast": true, "spoiler": true, "tiktok": true, "google": true, "instagram": true, "reddit": true,
+	"netflix": true, "spotify": true, "apple": true, "microsoft": true, "amazon": true, "tesla": true,
+	"meta": true, "iphone": true, "android": true, "linux": true, "python": true, "docker": true, "github": true,
+}
+
+var languageLatinCognates = map[types.StandardLanguageCode]map[string]bool{
+	types.LanguageNameFrench: {
+		"six": true, "silence": true, "action": true, "attention": true, "exact": true, "correct": true,
+		"normal": true, "simple": true, "important": true, "impossible": true, "possible": true,
+		"terrible": true, "horrible": true, "excellent": true, "courage": true, "respect": true,
+		"effort": true, "patience": true, "chance": true, "question": true, "solution": true,
+		"option": true, "mission": true, "passion": true, "version": true, "vision": true, "plan": true,
+		"test": true, "guide": true, "table": true, "orange": true, "minute": true, "million": true,
+		"billion": true, "focus": true, "stress": true, "zero": true, "double": true, "triple": true,
+		"unique": true, "public": true, "classic": true, "plastic": true, "panic": true, "magic": true,
+		"logic": true, "music": true, "comic": true, "ironic": true, "tragic": true, "toxic": true, "epic": true,
+	},
+	types.LanguageNameSpanish: {
+		"no": true, "plan": true, "final": true, "normal": true, "simple": true, "natural": true,
+		"real": true, "total": true, "brutal": true, "fatal": true, "legal": true, "local": true,
+		"global": true, "social": true, "mental": true, "error": true, "color": true, "honor": true,
+		"motor": true, "doctor": true, "actor": true, "director": true, "control": true, "hospital": true,
+		"animal": true, "festival": true, "material": true, "capital": true, "terrible": true, "horrible": true,
+		"ideal": true, "crucial": true, "vital": true, "viral": true, "original": true, "personal": true,
+		"general": true, "central": true, "digital": true, "visual": true, "manual": true, "regular": true,
+		"popular": true, "similar": true, "familiar": true, "particular": true, "singular": true, "solar": true,
+		"nuclear": true, "radar": true, "laser": true, "horror": true, "humor": true, "mentor": true,
+		"editor": true, "creator": true, "monitor": true, "factor": true, "sector": true, "vector": true,
+	},
+	types.LanguageNameGerman: {
+		"start": true, "test": true, "plan": true, "name": true, "hand": true, "finger": true,
+		"arm": true, "ring": true, "gold": true, "wind": true, "warm": true, "mild": true, "wild": true,
+		"auto": true, "film": true, "text": true, "link": true, "moment": true, "problem": true,
+		"system": true, "bank": true, "park": true, "sport": true, "hospital": true, "boss": true,
+		"job": true, "team": true, "hit": true, "fit": true, "bit": true, "plus": true, "minus": true,
+		"focus": true, "stress": true, "standard": true, "trend": true, "trick": true, "trip": true,
+		"tip": true, "top": true, "pop": true, "rock": true, "jazz": true, "punk": true, "metal": true,
+		"rap": true, "star": true, "fan": true, "bus": true, "zoo": true, "baby": true, "party": true,
+		"hobby": true, "euro": true, "cent": true, "dollar": true, "meter": true, "liter": true,
+		"gram": true, "kilo": true, "watt": true, "volt": true, "normal": true, "ideal": true,
+		"real": true, "total": true, "brutal": true, "fatal": true, "legal": true, "local": true,
+		"global": true, "mental": true, "original": true, "digital": true, "minimal": true,
+		"maximal": true, "optimal": true,
+	},
+}
+
+func isValidSameScriptCognate(text string, originLang, targetLang types.StandardLanguageCode) bool {
+	originMeta, ok1 := types.LookupLanguage(originLang)
+	targetMeta, ok2 := types.LookupLanguage(targetLang)
+	if !ok1 || !ok2 || originMeta.Script != "Latn" || targetMeta.Script != "Latn" {
+		return false
+	}
+	fields := strings.Fields(text)
+	if len(fields) != 1 {
+		return false
+	}
+	word := strings.ToLower(strings.TrimFunc(fields[0], func(r rune) bool {
+		return unicode.IsPunct(r) || unicode.IsSymbol(r)
+	}))
+	if word == "" {
+		return false
+	}
+	if universalLatinCognates[word] {
+		return true
+	}
+	if cognates, ok := languageLatinCognates[types.NormalizeLanguage(string(targetLang))]; ok {
+		return cognates[word]
+	}
+	return false
 }
 
 // isSpecialContent 检查是否是专有名词、数字等特殊内容
@@ -275,43 +358,126 @@ func (t *Translator) isSpecialContent(text string) bool {
 	return true
 }
 
+func containsSimplifiedChineseOnlyRune(text string) bool {
+	return strings.ContainsAny(text, "你您们这吗么呢吧啊咱哪啥俩还说对时个为给让过从话请谢错关开书样种应帮选习笔评费课讲觉现经问题频视脑东该剧")
+}
+
+func unicodeScriptTable(script string) *unicode.RangeTable {
+	switch script {
+	case "Cyrl":
+		return unicode.Cyrillic
+	case "Arab":
+		return unicode.Arabic
+	case "Deva":
+		return unicode.Devanagari
+	case "Thai":
+		return unicode.Thai
+	case "Beng":
+		return unicode.Bengali
+	case "Hebr":
+		return unicode.Hebrew
+	case "Grek":
+		return unicode.Greek
+	case "Ethi":
+		return unicode.Ethiopic
+	case "Guru":
+		return unicode.Gurmukhi
+	case "Taml":
+		return unicode.Tamil
+	case "Telu":
+		return unicode.Telugu
+	case "Mlym":
+		return unicode.Malayalam
+	case "Knda":
+		return unicode.Kannada
+	case "Orya":
+		return unicode.Oriya
+	case "Khmr":
+		return unicode.Khmer
+	case "Laoo":
+		return unicode.Lao
+	case "Geor":
+		return unicode.Georgian
+	case "Armn":
+		return unicode.Armenian
+	case "Sinh":
+		return unicode.Sinhala
+	case "Gujr":
+		return unicode.Gujarati
+	case "Mymr":
+		return unicode.Myanmar
+	case "Tibt":
+		return unicode.Tibetan
+	default:
+		return nil
+	}
+}
+
 // hasTargetLanguageCharacteristics 检查文本是否具有目标语言特征
 func (t *Translator) hasTargetLanguageCharacteristics(text string, targetLang types.StandardLanguageCode) bool {
-	switch targetLang {
-	case types.LanguageNameSimplifiedChinese, types.LanguageNameTraditionalChinese: // 中文
-		// 检查是否包含中文字符
-		for _, r := range text {
-			if r >= '\u4e00' && r <= '\u9fff' { // 基本汉字范围
-				return true
-			}
+	var totalLetters, hanCount, kanaCount, hangulCount, latinCount int
+	for _, r := range text {
+		if unicode.IsLetter(r) {
+			totalLetters++
 		}
-		return false
-
-	case types.LanguageNameEnglish: // 英文
-		// 检查是否主要包含拉丁字母
-		letterCount := 0
-		for _, r := range text {
-			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
-				letterCount++
-			}
+		if unicode.Is(unicode.Han, r) {
+			hanCount++
 		}
-		// 至少50%的字符应该是字母
-		return float64(letterCount) >= float64(len(strings.ReplaceAll(text, " ", "")))*0.5
-
-	case types.LanguageNameJapanese: // 日文
-		// 检查是否包含平假名、片假名或汉字
-		for _, r := range text {
-			if (r >= '\u3040' && r <= '\u309f') || // 平假名
-				(r >= '\u30a0' && r <= '\u30ff') || // 片假名
-				(r >= '\u4e00' && r <= '\u9fff') { // 汉字
-				return true
-			}
+		if unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) {
+			kanaCount++
 		}
-		return false
+		if unicode.Is(unicode.Hangul, r) {
+			hangulCount++
+		}
+		if unicode.Is(unicode.Latin, r) {
+			latinCount++
+		}
+	}
 
-	default:
-		// 对于其他语言，暂时返回true
+	meta, ok := types.LookupLanguage(targetLang)
+	script := meta.Script
+	if !ok {
+		switch targetLang {
+		case types.LanguageNameSimplifiedChinese, types.LanguageNameTraditionalChinese:
+			script = "Han"
+		case types.LanguageNameJapanese:
+			script = "Jpan"
+		case types.LanguageNameKorean:
+			script = "Hang"
+		case types.LanguageNameEnglish:
+			script = "Latn"
+		}
+	}
+
+	switch script {
+	case "Han":
+		return hanCount > 0
+	case "Jpan":
+		if kanaCount == 0 && hanCount == 0 {
+			return false
+		}
+		if containsSimplifiedChineseOnlyRune(text) {
+			return false
+		}
+		if kanaCount == 0 && hanCount >= 6 {
+			return false
+		}
 		return true
+	case "Hang":
+		return hangulCount > 0 && hanCount == 0
+	case "Latn":
+		return latinCount > 0 && hanCount == 0 && kanaCount == 0 && hangulCount == 0 && latinCount*2 >= totalLetters
+	default:
+		if table := unicodeScriptTable(script); table != nil {
+			scriptCount := 0
+			for _, r := range text {
+				if unicode.Is(table, r) {
+					scriptCount++
+				}
+			}
+			return scriptCount > 0 && hanCount == 0
+		}
+		return hanCount == 0
 	}
 }
 
@@ -425,6 +591,9 @@ Required JSON format (output ONLY this structure):
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
+			}
+			if isFatalTranslationError(err) {
+				return nil, err
 			}
 			lastErr = err
 			log.GetLogger().Warn("批量翻译LLM调用失败，重试",

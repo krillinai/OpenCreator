@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "이 모델은 이 설정을 지원하지 않습니다. 설정을 변경한 후 다시 시도하세요.",
   "Too many requests. Try again later.": "요청이 너무 많습니다. 나중에 다시 시도하세요.",
   "The official service could not confirm the generation result. Try again.": "공식 서비스에서 생성 결과를 확인하지 못했습니다. 다시 시도하세요.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "공식 서비스에서 생성 결과를 확인하지 못했습니다. 다시 시도하세요(요청 ID: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "공식 서비스에서 생성 결과를 확인하지 못했습니다. 다시 시도하세요(요청 ID: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "동영상 참조 자료를 준비하지 못했습니다. 보류된 크레딧을 다시 사용할 수 있습니다."
 }

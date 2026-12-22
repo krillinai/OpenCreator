@@ -171,6 +171,21 @@ describe('creator telemetry outbox', () => {
     await new Promise<void>(resolve => setImmediate(resolve));
   });
 
+  it('respects opt-out and uses a separate deduplication key for each translation setup step', async () => {
+    const enqueueTrace = vi.fn<ReturnType<typeof createCreatorTelemetryOutbox>['enqueueTrace']>(async () => {});
+    const sink = createCreatorTelemetrySink({ outbox: { enqueueTrace, clear: vi.fn() } as unknown as ReturnType<typeof createCreatorTelemetryOutbox>,
+      readAccount: () => account, enabled: false });
+    const sessionId = '6df6b339-c470-4430-a90c-193e8999a136';
+    sink.translationSetup({ sessionId, step: 'entered' });
+    sink.setEnabled(true);
+    for (const step of ['blocked', 'blocked', 'configured'] as const) sink.translationSetup({ sessionId, step });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const traces = enqueueTrace.mock.calls[0]![0];
+    expect(traces.map(trace => trace.code)).toEqual(['blocked', 'blocked', 'configured']);
+    expect(new Set(traces.map(trace => trace.event_id)).size).toBe(2);
+    expect(traces.every(trace => trace.event_type === 'translation_setup' && trace.task_id === `setup:${sessionId}`)).toBe(true);
+  });
+
   it('reports only a source category for video translation launches', async () => {
     const enqueueTrace = vi.fn<ReturnType<typeof createCreatorTelemetryOutbox>['enqueueTrace']>(async () => {});
     const sink = createCreatorTelemetrySink({ outbox: { enqueueTrace } as unknown as ReturnType<typeof createCreatorTelemetryOutbox>, readAccount: () => account });
@@ -200,14 +215,15 @@ describe('creator telemetry outbox', () => {
     const path = join(tempDir, 'app.sqlite');
     let db = openRuntimeDatabase(path);
     let outbox = createCreatorTelemetryOutbox(db, { maxPendingEvents: 50 });
-    outbox.enqueue(event(), 'attempt:task_finished');
-    outbox.enqueue({ ...event(), event_id: 'c5a6e39d-383e-4a24-bfba-5563a6b72dd1' }, 'attempt:task_finished');
+    const recent = { ...event(), occurred_at: new Date().toISOString() };
+    outbox.enqueue(recent, 'attempt:task_finished');
+    outbox.enqueue({ ...recent, event_id: 'c5a6e39d-383e-4a24-bfba-5563a6b72dd1' }, 'attempt:task_finished');
     expect(outbox.count()).toBe(1);
     db.close();
 
     db = openRuntimeDatabase(path);
     outbox = createCreatorTelemetryOutbox(db);
-    expect(outbox.list()).toEqual([event()]);
+    expect(outbox.list()).toEqual([recent]);
     const app = Fastify();
     void registerTelemetryRoutes(app, outbox);
     return app.ready().then(async () => {
@@ -333,6 +349,56 @@ describe('creator telemetry event safety', () => {
       output: 'ERROR: Connection refused', proxy: '', sourceUrl: 'https://www.bilibili.com/video/test' });
     expect(proxy.network).toMatchObject({ route: 'proxy', peer: 'proxy', proxy_scope: 'loopback' });
     expect(direct.network).toMatchObject({ route: 'direct', peer: 'platform', platform: 'bilibili' });
+  });
+
+  it('recognizes Go TTS errors and structured diagnostics without false missing markers', () => {
+    const requestId = `ocreq_${'d'.repeat(48)}`;
+    const edgeHttp = processFailureDiagnostic({
+      operation: 'krillinai.tts',
+      tool: 'krillinai',
+      version: '3.3.6',
+      exitCode: 2,
+      output: 'edge-tts failed: exit status 1: WSServerHandshakeError: 403',
+      proxy: '',
+      errorCode: 'generate_speech_failed',
+      upstreamCode: 'edge_tts_http_403',
+      httpStatus: 403,
+      provider: 'edge-tts'
+    });
+    expect(edgeHttp.evidence).toContain('http_403');
+    expect(edgeHttp.network).toMatchObject({ route: 'direct', peer: 'platform' });
+    expect(edgeHttp.missing).toBeUndefined();
+
+    const gateway402 = processFailureDiagnostic({
+      operation: 'krillinai.subtitle',
+      tool: 'krillinai',
+      version: '3.3.6',
+      exitCode: 1,
+      output: 'Insufficient credits',
+      proxy: '',
+      errorCode: 'credits_insufficient',
+      upstreamCode: 'credits_insufficient',
+      httpStatus: 402,
+      provider: 'openai',
+      requestId
+    });
+    expect(gateway402.evidence).toEqual(['http_402']);
+    expect(gateway402.network).toMatchObject({ route: 'direct', peer: 'gateway' });
+    expect(gateway402.missing).toBeUndefined();
+
+    const localOverrun = processFailureDiagnostic({
+      operation: 'krillinai.tts',
+      tool: 'krillinai',
+      version: '3.3.6',
+      exitCode: 2,
+      output: 'dubbing blocked due to 2 segment(s) exceeding 1.10x hard speed ceiling',
+      proxy: '',
+      errorCode: 'generate_speech_failed',
+      upstreamCode: 'tts_timing_overrun',
+      provider: 'dubbing'
+    });
+    expect(localOverrun.network).toBeUndefined();
+    expect(localOverrun.missing).toBeUndefined();
   });
   it('drops arbitrary details and never emits raw error content', () => {
     const sanitized = sanitizeCreatorTelemetryEvent({

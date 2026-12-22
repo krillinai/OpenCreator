@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "מודל זה אינו תומך בהגדרות אלה. שנה אותן ונסה שוב.",
   "Too many requests. Try again later.": "יותר מדי בקשות. נסה שוב מאוחר יותר.",
   "The official service could not confirm the generation result. Try again.": "השירות הרשמי לא הצליח לאשר את תוצאת היצירה. נסה שוב.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "השירות הרשמי לא הצליח לאשר את תוצאת היצירה. נסה שוב (מזהה בקשה: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "השירות הרשמי לא הצליח לאשר את תוצאת היצירה. נסה שוב (מזהה בקשה: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "לא ניתן היה להכין את חומרי העזר לסרטון. הקרדיטים ששוריינו זמינים שוב לשימוש."
 }

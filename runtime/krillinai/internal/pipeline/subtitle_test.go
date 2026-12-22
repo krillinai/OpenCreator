@@ -9,6 +9,7 @@ import (
 	subtitlestyle "krillin-ai/internal/subtitle_style"
 	"krillin-ai/internal/types"
 	pkgimage "krillin-ai/pkg/image"
+	openaitts "krillin-ai/pkg/openai"
 	"krillin-ai/pkg/util"
 	"krillin-ai/pkg/whisper"
 	"os"
@@ -805,4 +806,47 @@ func TestIsYouTubeInput(t *testing.T) {
 			t.Fatalf("IsYouTubeInput(%q) = %v, want %v", test.input, got, test.want)
 		}
 	}
+}
+
+func TestGenerateSubtitlesClassifiesCreditsInsufficientAcrossAllPaths(t *testing.T) {
+	reqID := "ocreq_" + strings.Repeat("f", 48)
+	creditErr := &openaitts.ChatCompletionError{
+		Code:         "credits_insufficient",
+		Message:      "Insufficient credits",
+		HTTPStatus:   402,
+		UpstreamCode: "credits_insufficient",
+		RequestID:    reqID,
+	}
+
+	t.Run("import_srt", func(t *testing.T) {
+		dir := t.TempDir()
+		srt := filepath.Join(dir, "in.srt")
+		if err := os.WriteFile(srt, []byte("1\n00:00:00,000 --> 00:00:01,000\nHello\n\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := GenerateSubtitles(context.Background(), &fakeStageService{processErr: fmt.Errorf("batch: %w", creditErr)}, SubtitleRequest{
+			Input: "local:demo.mp4", InputSRT: srt, Workdir: dir, TaskID: "t1", OriginLang: "en", TargetLang: "zh_cn",
+		})
+		if err == nil || resp.Error == nil || resp.Error.Code != "credits_insufficient" || resp.Error.Kind != ErrorKindUsage || resp.Error.Retryable || resp.Error.Provider != "openai" || resp.Error.HTTPStatus != 402 || resp.Error.UpstreamCode != "credits_insufficient" || resp.Error.RequestID != reqID {
+			t.Fatalf("import_srt error = %+v, err=%v", resp.Error, err)
+		}
+	})
+
+	t.Run("youtube_captions", func(t *testing.T) {
+		resp, err := GenerateSubtitles(context.Background(), &fakeStageService{processErr: fmt.Errorf("translate: %w", creditErr)}, SubtitleRequest{
+			Input: "https://www.youtube.com/watch?v=demo", Workdir: t.TempDir(), TaskID: "t2", OriginLang: "en", TargetLang: "zh_cn", CaptionSource: CaptionSourceAny,
+		})
+		if err == nil || resp.Error == nil || resp.Error.Code != "credits_insufficient" || resp.Error.Kind != ErrorKindUsage || resp.Error.Retryable || resp.Error.Provider != "openai" || resp.Error.HTTPStatus != 402 || resp.Error.UpstreamCode != "credits_insufficient" || resp.Error.RequestID != reqID {
+			t.Fatalf("youtube_captions error = %+v, err=%v", resp.Error, err)
+		}
+	})
+
+	t.Run("audio_transcription", func(t *testing.T) {
+		resp, err := GenerateSubtitles(context.Background(), &fakeStageService{audioErr: fmt.Errorf("translate: %w", creditErr)}, SubtitleRequest{
+			Input: "local:demo.mp4", Workdir: t.TempDir(), TaskID: "t3", OriginLang: "en", TargetLang: "zh_cn", CaptionSource: CaptionSourceWhisper,
+		})
+		if err == nil || resp.Error == nil || resp.Error.Code != "credits_insufficient" || resp.Error.Kind != ErrorKindUsage || resp.Error.Retryable || resp.Error.Provider != "openai" || resp.Error.HTTPStatus != 402 || resp.Error.UpstreamCode != "credits_insufficient" || resp.Error.RequestID != reqID {
+			t.Fatalf("audio_transcription error = %+v, err=%v", resp.Error, err)
+		}
+	})
 }

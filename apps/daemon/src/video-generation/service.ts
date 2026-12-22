@@ -165,9 +165,14 @@ export function createVideoGenerationService(input: {
     }
     const progressKnown = typeof payload.progress === 'number' && Number.isFinite(payload.progress) && payload.progress >= 0 && payload.progress <= 100;
     const phase = completed || payload.phase === 'downloading' ? 'downloading' : payload.state === 'outcome_unknown' ? 'reconciling' : payload.status === 'queued' ? 'queued' : payload.phase === 'preparing' ? 'preparing' : 'generating';
+    const failureMessage = payload.errorCode === 'video_preparation_failed'
+      ? 'Could not prepare the video references. Reserved credits have been released.'
+      : payload.errorCode === 'video_reconciliation_expired'
+        ? 'The video task could not be confirmed; reserved credits have been released'
+        : 'The official video service could not complete this task';
     stored.result = { ...stored.result, status: failed ? 'failed' : phase === 'queued' || phase === 'preparing' ? 'queued' : 'in_progress',
       phase, progress: completed ? 90 : progressKnown ? Math.min(payload.progress!, 90) : 0, progressKnown: completed || progressKnown,
-      ...(failed ? { error: payload.errorCode === 'video_reconciliation_expired' ? 'The video task could not be confirmed; reserved credits have been released' : 'The official video service could not complete this task',
+      ...(failed ? { error: failureMessage,
         publicFacts: failureFacts ?? { kind: 'provider-failed', provider: 'opencreator-gateway-video',
           ...(payload.errorCode ? { upstreamCode: payload.errorCode } : {}), requestId: stored.upstreamId } } : {}), updatedAt: now().toISOString() };
     await writeStored(stored);

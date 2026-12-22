@@ -597,6 +597,7 @@ export function CreatorTaskProgressNotice(props: { stageId?: string; stage?: Cre
 
 export function useCreatorTaskProgress(options: {
   starting?: boolean;
+  beforeRetry?(stageId: string): Promise<boolean>;
   onCompleted?(version: number | undefined, key: string, stageId: string): void;
 } = {}) {
   const l = useLocalizedCopy();
@@ -665,8 +666,12 @@ export function useCreatorTaskProgress(options: {
       || retryingRef.current || session.job.stages.some(run => run.status === 'queued' || run.status === 'running')) return false;
     retryingRef.current = true;
     setRetryState({ id: stage.id, pending: true });
-    session.clearError();
     try {
+      if (options.beforeRetry && !await options.beforeRetry(stage.stageId)) {
+        setRetryState(undefined);
+        return false;
+      }
+      session.clearError();
       const issue = session.issues.find(candidate => candidate.status === 'open' && candidate.stageRunId === stage.id
         && candidate.repairActions.some(action => action.kind === 'retry-operation' && action.operationId === 'creator.retry-stage'));
       // Retry the same stage and version instead of generating all upstream outputs again.

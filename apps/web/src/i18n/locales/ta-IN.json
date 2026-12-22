@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "இந்த மாதிரி இந்த அமைப்புகளை ஆதரிக்கவில்லை. அவற்றை மாற்றி மீண்டும் முயற்சிக்கவும்.",
   "Too many requests. Try again later.": "மிக அதிகமான கோரிக்கைகள் உள்ளன. பிறகு மீண்டும் முயற்சிக்கவும்.",
   "The official service could not confirm the generation result. Try again.": "அதிகாரப்பூர்வ சேவையால் உருவாக்க முடிவை உறுதிப்படுத்த முடியவில்லை. மீண்டும் முயற்சிக்கவும்.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "அதிகாரப்பூர்வ சேவையால் உருவாக்க முடிவை உறுதிப்படுத்த முடியவில்லை. மீண்டும் முயற்சிக்கவும் (கோரிக்கை ஐடி: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "அதிகாரப்பூர்வ சேவையால் உருவாக்க முடிவை உறுதிப்படுத்த முடியவில்லை. மீண்டும் முயற்சிக்கவும் (கோரிக்கை ஐடி: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "வீடியோவுக்கான குறிப்புப் பொருட்களைத் தயாரிக்க முடியவில்லை. ஒதுக்கப்பட்ட கிரெடிட்களை மீண்டும் பயன்படுத்தலாம்."
 }

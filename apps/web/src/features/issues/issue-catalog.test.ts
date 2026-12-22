@@ -7,6 +7,18 @@ const raw = '后台原文：操作无法完成';
 const issue = normalizePageIssue('runtime', 'creator.prepare', new Error(raw), raw);
 
 describe('localized issue copy', () => {
+  it.each([
+    ['zh-CN', '视频参考素材准备失败，预留积分已释放。'],
+    ['en-US', 'Could not prepare the video references. Reserved credits have been released.'],
+    ['sv-SE', 'Det gick inte att förbereda videons referensmaterial. De reserverade krediterna har frigjorts.'],
+    ['ja-JP', '動画の参照素材を準備できませんでした。確保していたクレジットは解放されました。']
+  ] as const)('explains video preparation failure and released credits in %s', (language, expected) => {
+    const facts = { kind: 'provider-failed' as const, provider: 'opencreator-gateway-video', upstreamCode: 'video_preparation_failed' };
+    expect(officialGatewayWorkspaceError(facts, createLocalizedCopy(language))).toBe(expected);
+    expect(publicErrorReason(facts, language)).toBe(expected);
+    expect(officialGatewayWorkspaceError({ ...facts, provider: 'opencreator-gateway-image' }, createLocalizedCopy(language))).toBeUndefined();
+  });
+
   it.each(['zh-CN', 'en-US', 'sv-SE'] as const)('routes confirmed yt-dlp network and extractor failures without guessing from unrelated provider errors in %s', language => {
     const network = { ...issue, code: 'network_unavailable', source: 'stage' as const,
       publicFacts: { kind: 'connection-refused' as const, provider: 'yt-dlp' } };

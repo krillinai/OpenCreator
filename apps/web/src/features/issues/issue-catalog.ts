@@ -362,11 +362,22 @@ function localizedUpstreamMessage(
   return facts.upstreamMessage;
 }
 
+function videoPreparationError(facts: PublicErrorFacts, localize: LocalizeCopy): string | undefined {
+  if (facts.provider !== 'opencreator-gateway-video' || facts.upstreamCode !== 'video_preparation_failed') return undefined;
+  return localize(
+    '视频参考素材准备失败，预留积分已释放。',
+    'Could not prepare the video references. Reserved credits have been released.',
+    'Det gick inte att förbereda videons referensmaterial. De reserverade krediterna har frigjorts.'
+  );
+}
+
 export function officialGatewayWorkspaceError(
   facts: PublicErrorFacts,
   localize: LocalizeCopy
 ): string | undefined {
   if (!isOfficialGatewayProvider(facts.provider)) return undefined;
+  const preparationError = videoPreparationError(facts, localize);
+  if (preparationError) return preparationError;
   const contentReason = mediaContentSafetyReason(facts, localize);
   if (contentReason !== undefined) return contentReason;
   if (facts.upstreamCode === 'credits_insufficient') {
@@ -438,6 +449,8 @@ export function officialGatewayWorkspaceError(
 export function publicErrorReason(input: PublicErrorFacts, language: AppLanguage | LocalizeCopy): string {
   const facts = sanitizePublicErrorFacts(input);
   const localize = typeof language === 'function' ? language : createLocalizedCopy(language);
+  const preparationError = videoPreparationError(facts, localize);
+  if (preparationError) return preparationError;
   const officialServerError = isOfficialGatewayServerError(facts);
   const reasons: Record<PublicErrorFacts['kind'], { zh: string; en: string; sv?: string }> = {
     timeout: { zh: '请求超时', en: 'The request timed out' },

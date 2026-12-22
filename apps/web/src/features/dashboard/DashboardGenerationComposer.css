@@ -817,6 +817,41 @@
   padding: 0;
 }
 
+.creator-tool-embedded .dashboard-translation-composer:has(.translation-service-guide) {
+  height: auto;
+  max-height: none;
+}
+
+.creator-tool-embedded .dashboard-translation-composer:has(.translation-service-guide) .image-generation-fields {
+  height: auto;
+  grid-template-rows: minmax(178px, auto) auto auto;
+}
+
+.translation-service-guide {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 4px 16px 8px;
+  line-height: 1.45;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.translation-service-guide button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 0;
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.translation-service-guide button:hover { text-decoration: underline; }
+
 .dashboard-translation-model-notice {
   order: -1;
   flex: 1 0 100%;

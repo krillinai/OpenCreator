@@ -11,6 +11,8 @@ import type {
 } from '@opencreator/protocol';
 import {
   creatorPreflightFailure,
+  needsTranslationModel,
+  translationModelIssues,
   imagePromptRequiresReference,
   volcengineTtsUsesApiKey,
   volcengineAsrCredentialsReady
@@ -183,7 +185,7 @@ export function createCreatorPreflight(input: {
       }
       // Translation starts a workflow; validate its downstream models before processing the video.
       if (job.templateId === 'video-translation' && ['download', 'subtitle'].includes(stage.id)) {
-        modalities.add('text');
+        if (needsTranslationModel(inputState, job.artifacts)) modalities.add('text');
         if (inputState.sourceType !== 'subtitle' && !hasImportedSubtitle({ ...job, state: inputState }) && !canTryPlatformCaptions({ ...job, state: inputState })) modalities.add('transcription');
         if (inputState.dubbing === true) modalities.add('speech');
       }
@@ -364,14 +366,7 @@ async function checkProviderConfig(
 ): Promise<void> {
   const needs = new Set<string>();
   if (stage.executor === 'krillinai') {
-    if (
-      stage.id === 'subtitle'
-      && !job.artifacts.some(artifact => (
-        artifact.id === job.state.importedTargetSubtitleId
-        && artifact.kind === 'target_subtitle'
-        && artifact.status === 'completed'
-      ))
-    ) needs.add('llm');
+    if (stage.id === 'subtitle' && needsTranslationModel(job.state, job.artifacts)) needs.add('llm');
     if (stage.id === 'tts' && job.state.dubbing === true) needs.add('tts');
   }
   if (stage.executor === 'clip') needs.add('llm');
@@ -395,6 +390,11 @@ async function checkProviderConfig(
         message: `Local Codex / ${config.llm.model || 'Runtime'} is enabled.`,
         executionMode: 'local'
       });
+    } else if (job.templateId === 'video-translation' && config.llm.source === 'custom'
+      && translationModelIssues(config.llm, !!config.llm.apiKey.trim()).length) {
+      add('blocked', { id: 'llm', title: 'Text model configuration incomplete',
+        message: 'Complete the HTTP(S) Base URL, model, and API key for Text model.', executionMode: 'remote' },
+      { label: 'Open AI service settings', deepLink: '#/settings?tab=ai-services&section=text' });
     } else {
       checkOpenAi(config.llm, 'llm', 'Text model', '#/settings?tab=ai-services&section=text', add);
     }

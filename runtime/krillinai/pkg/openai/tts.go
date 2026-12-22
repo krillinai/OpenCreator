@@ -42,6 +42,42 @@ type SpeechHTTPError struct {
 
 func (e *SpeechHTTPError) Error() string { return e.Message }
 
+func (e *SpeechHTTPError) TTSProvider() string { return "openai" }
+
+func (e *SpeechHTTPError) TTSHTTPStatus() int {
+	if e == nil {
+		return 0
+	}
+	return e.StatusCode
+}
+
+func (e *SpeechHTTPError) TTSUpstreamCode() string {
+	if e == nil {
+		return ""
+	}
+	if e.UpstreamCode != "" {
+		return e.UpstreamCode
+	}
+	if e.StatusCode > 0 {
+		return fmt.Sprintf("http_%d", e.StatusCode)
+	}
+	return ""
+}
+
+func (e *SpeechHTTPError) TTSRequestID() string {
+	if e == nil {
+		return ""
+	}
+	return e.RequestID
+}
+
+func (e *SpeechHTTPError) TTSRetryable() bool {
+	if e == nil {
+		return false
+	}
+	return types.IsRetryableHTTPStatus(e.StatusCode)
+}
+
 var speechDiagnosticCode = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
 var speechGatewayRequestID = regexp.MustCompile(`^ocreq_[0-9a-f]{48}$`)
 
@@ -68,6 +104,10 @@ func NewTtsClient(baseURL, apiKey, model, proxy string) *TtsClient {
 	}
 }
 
+func (c *TtsClient) SupportsConcurrentRequests() bool {
+	return true
+}
+
 func (c *TtsClient) Text2Speech(text, voice, outputFile string) error {
 	return c.Synthesize(context.Background(), types.TTSSpeechOptions{
 		Text:       text,
@@ -78,7 +118,12 @@ func (c *TtsClient) Text2Speech(text, voice, outputFile string) error {
 
 func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptions) error {
 	if c.APIKey == "" {
-		return fmt.Errorf("openai tts api key is empty")
+		return &types.SpeechError{
+			Provider:     "openai",
+			UpstreamCode: "tts_api_key_missing",
+			Message:      "openai tts api key is empty",
+			Retryable:    false,
+		}
 	}
 	voice := strings.TrimSpace(options.Voice)
 	if voice == "" {
@@ -113,6 +158,15 @@ func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptio
 	req.Header.Set("Content-Type", "application/json")
 	response, err := c.httpClient.Do(req)
 	if err != nil {
+		if reason, retryable := types.ClassifyNetworkReason(err); reason != "" {
+			return &types.SpeechError{
+				Provider:     "openai",
+				UpstreamCode: reason,
+				Message:      fmt.Sprintf("openai tts request failed: %v", err),
+				Retryable:    retryable,
+				Cause:        err,
+			}
+		}
 		return err
 	}
 	defer response.Body.Close()
@@ -147,7 +201,15 @@ func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptio
 		return err
 	}
 	defer file.Close()
-	_, err = io.Copy(file, io.LimitReader(response.Body, 100<<20))
+	n, err := io.Copy(file, io.LimitReader(response.Body, 100<<20))
+	if err == nil && n == 0 {
+		return &types.SpeechError{
+			Provider:     "openai",
+			UpstreamCode: "tts_empty_audio",
+			Message:      "openai tts returned empty audio",
+			Retryable:    true,
+		}
+	}
 	return err
 }
 

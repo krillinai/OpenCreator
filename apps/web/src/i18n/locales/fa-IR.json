@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "این مدل از این تنظیمات پشتیبانی نمی‌کند. آن‌ها را تغییر دهید و دوباره امتحان کنید.",
   "Too many requests. Try again later.": "تعداد درخواست‌ها بیش از حد است. بعداً دوباره امتحان کنید.",
   "The official service could not confirm the generation result. Try again.": "سرویس رسمی نتوانست نتیجه تولید را تأیید کند. دوباره امتحان کنید.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "سرویس رسمی نتوانست نتیجه تولید را تأیید کند. دوباره امتحان کنید (شناسه درخواست: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "سرویس رسمی نتوانست نتیجه تولید را تأیید کند. دوباره امتحان کنید (شناسه درخواست: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "آماده‌سازی محتوای مرجع ویدیو انجام نشد. اعتبار رزروشده آزاد شد."
 }

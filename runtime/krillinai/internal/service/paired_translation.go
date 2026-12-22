@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"krillin-ai/config"
+	"krillin-ai/internal/service/dubbing"
 	"krillin-ai/internal/types"
 	"krillin-ai/pkg/util"
 	"sort"
@@ -48,10 +49,24 @@ type pairedTranslationOutputSentence struct {
 }
 
 // 新配对格式仅输出 segments；保留旧格式供已有结果和整句修正复用。
-func completePairedTranslationTarget(item pairedTranslationOutputSentence) pairedTranslationOutputSentence {
+func completePairedTranslationTarget(item pairedTranslationOutputSentence, targetLang types.StandardLanguageCode) pairedTranslationOutputSentence {
 	if item.FullTarget == "" {
+		usesSpaces := types.LanguageUsesWordSpaces(targetLang)
 		var target strings.Builder
 		for _, segment := range item.Segments {
+			if segment.Target == "" {
+				continue
+			}
+			if usesSpaces && target.Len() > 0 {
+				prevStr := target.String()
+				prevLast, _ := utf8.DecodeLastRuneInString(prevStr)
+				currFirst, _ := utf8.DecodeRuneInString(segment.Target)
+				if !unicode.IsSpace(prevLast) && !unicode.IsSpace(currFirst) &&
+					((strings.ContainsRune(",;:!?", prevLast) && unicode.IsLetter(currFirst)) ||
+						(prevLast == '.' && unicode.IsUpper(currFirst))) {
+					target.WriteByte(' ')
+				}
+			}
 			target.WriteString(segment.Target)
 		}
 		item.FullTarget = strings.TrimSpace(target.String())
@@ -85,6 +100,7 @@ type pairedTranslationInput struct {
 	MaxSourceChars    int                       `json:"max_source_characters"`
 	MaxFullwidthChars int                       `json:"max_fullwidth_chars"`
 	Terminology       []translationTerm         `json:"terminology,omitempty"`
+	Guide             *translationGuide         `json:"translation_guide,omitempty"`
 	Sentences         []pairedTranslationSource `json:"sentences"`
 }
 
@@ -98,6 +114,7 @@ type pairedTranslationSource struct {
 	SourceSpeechEndMS           int64    `json:"source_speech_end_ms,omitempty"`
 	SourceSpeechDurationMS      int64    `json:"source_speech_duration_ms,omitempty"`
 	SourceSpeechTimingEstimated bool     `json:"source_speech_timing_estimated,omitempty"`
+	TargetSpeechMaxChars        int      `json:"target_speech_max_chars,omitempty"`
 }
 
 // sourceSpeechTiming describes the time in which the source speaker actually
@@ -127,11 +144,16 @@ func pairedTranslationResponseBudget(text string, limit int) int {
 }
 
 func buildPairedTranslationBatchesWithTimings(texts []string, timings []sourceSpeechTiming, originLang, targetLang types.StandardLanguageCode, limit, batchSize int, terms ...translationTerm) ([]pairedTranslationInput, error) {
+	return buildPairedTranslationBatchesWithGuide(texts, timings, originLang, targetLang, limit, batchSize, nil, terms...)
+}
+
+func buildPairedTranslationBatchesWithGuide(texts []string, timings []sourceSpeechTiming, originLang, targetLang types.StandardLanguageCode, limit, batchSize int, guide *translationGuide, terms ...translationTerm) ([]pairedTranslationInput, error) {
 	var batches []pairedTranslationInput
 	for start := 0; start < len(texts); {
 		input := pairedTranslationInput{
 			SourceLanguage: types.GetStandardLanguageName(originLang), TargetLanguage: types.GetStandardLanguageName(targetLang),
 			MaxSourceChars: limit, MaxTargetChars: limit, MaxFullwidthChars: limit,
+			Guide: guide,
 		}
 		outputBudget := 0
 		for i := start; i < min(len(texts), start+batchSize); i++ {
@@ -143,6 +165,9 @@ func buildPairedTranslationBatchesWithTimings(texts []string, timings []sourceSp
 					source.SourceSpeechEndMS = timing.EndMS
 					source.SourceSpeechDurationMS = timing.EndMS - timing.StartMS
 					source.SourceSpeechTimingEstimated = timing.Estimated
+					if budget := dubbing.TargetSpeechCharBudget(source.SourceSpeechDurationMS, targetLang, timing.Estimated); budget > 0 {
+						source.TargetSpeechMaxChars = budget
+					}
 				}
 			}
 			// 上下文独立限长，避免相邻超长句重新扩大请求。
@@ -319,15 +344,16 @@ func (t *Translator) translatePairedSentencesWithTimings(ctx context.Context, te
 		return nil, err
 	}
 	texts = protected
-	terms, err := t.translationTerminology(ctx, texts, originLang, targetLang)
+	brief, err := t.translationBrief(ctx, texts, originLang, targetLang)
 	if err != nil {
 		return nil, err
 	}
-	inputs, err := buildPairedTranslationBatchesWithTimings(texts, protectedTimings, originLang, targetLang, limit, batchSize, terms...)
+	terms := brief.Terms
+	inputs, err := buildPairedTranslationBatchesWithGuide(texts, protectedTimings, originLang, targetLang, limit, batchSize, brief.Guide, terms...)
 	if err != nil {
 		return nil, err
 	}
-	checkpoint, err := t.openTranslationCheckpoint(texts, originLang, targetLang, terms...)
+	checkpoint, err := t.openTranslationCheckpointWithGuide(texts, originLang, targetLang, brief.Guide, terms...)
 	if err != nil {
 		return nil, err
 	}
@@ -488,7 +514,7 @@ func (t *Translator) translatePairedSentencesWithTimings(ctx context.Context, te
 	if err != nil {
 		return nil, err
 	}
-	return t.reviewPairedSemanticRisks(ctx, result, originLang, targetLang, limit, checkpoint.save, terms...)
+	return t.reviewPairedSemanticRisksWithGuide(ctx, result, originLang, targetLang, limit, checkpoint.save, brief.Guide, terms...)
 }
 
 func (t *Translator) parsePairedTranslation(response string, input pairedTranslationInput, originLang, targetLang types.StandardLanguageCode) ([]pairedSentence, error) {
@@ -503,7 +529,7 @@ func (t *Translator) parsePairedTranslation(response string, input pairedTransla
 	var result []pairedSentence
 	var issues []error
 	for i, item := range output.Sentences {
-		item = completePairedTranslationTarget(item)
+		item = completePairedTranslationTarget(item, targetLang)
 		item = repairPairedTargetCommas(item, input.MaxTargetChars)
 		sentence := pairedSentence{ID: item.ID, FullTarget: item.FullTarget}
 		for _, segment := range item.Segments {
@@ -557,7 +583,8 @@ func (t *Translator) parsePairedTranslation(response string, input pairedTransla
 		}
 		// 检查完整句子，允许其中的专名片段保持原样及跨片段调整语序。
 		if !t.isTranslationValid(original.Text, sentence.FullTarget, originLang, targetLang) || sourceTranslationChanged(original, sentence.FullTarget) {
-			issues = append(issues, fmt.Errorf("句子%s没有有效目标语言译文或原样返回了整句原文", sentence.ID))
+			targetLabel := promptLanguageLabel(targetLang)
+			issues = append(issues, fmt.Errorf("sentence %s target is not valid %s (wrong language/script or untranslated source); translate strictly into %s", sentence.ID, targetLabel, targetLabel))
 		}
 	}
 	if len(issues) > 0 {
@@ -751,6 +778,9 @@ func (t *Translator) batchTranslateSrtBlocks(ctx context.Context, blocks []*util
 	var comparison sourceSentenceComparison
 	if len(texts) > 0 {
 		comparison = t.groupSourceSentences(ctx, texts[0], spans, timingEstimated, types.StandardLanguageCode(originLang), nil)
+		if comparison.fatalErr != nil {
+			return nil, comparison.fatalErr
+		}
 		if grouped := sourceSentenceTexts(comparison.After); len(grouped) > 0 {
 			texts = grouped
 		}

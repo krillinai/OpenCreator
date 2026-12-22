@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "এই মডেলটি এই সেটিংস সমর্থন করে না। সেগুলো পরিবর্তন করে আবার চেষ্টা করুন।",
   "Too many requests. Try again later.": "অত্যধিক অনুরোধ পাঠানো হয়েছে। পরে আবার চেষ্টা করুন।",
   "The official service could not confirm the generation result. Try again.": "অফিশিয়াল সার্ভিস জেনারেশনের ফলাফল নিশ্চিত করতে পারেনি। আবার চেষ্টা করুন।",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "অফিশিয়াল সার্ভিস জেনারেশনের ফলাফল নিশ্চিত করতে পারেনি। আবার চেষ্টা করুন (অনুরোধ আইডি: {{0}})।"
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "অফিশিয়াল সার্ভিস জেনারেশনের ফলাফল নিশ্চিত করতে পারেনি। আবার চেষ্টা করুন (অনুরোধ আইডি: {{0}})।",
+  "Could not prepare the video references. Reserved credits have been released.": "ভিডিওর রেফারেন্স উপকরণ প্রস্তুত করা যায়নি। সংরক্ষিত ক্রেডিট আবার ব্যবহার করা যাবে।"
 }

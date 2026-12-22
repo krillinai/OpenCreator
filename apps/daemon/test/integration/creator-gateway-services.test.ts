@@ -437,6 +437,33 @@ it('keeps the signed-in gateway Veo model and its catalog parameters independent
   expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe('Bearer gateway-token');
 });
 
+it('keeps the final video preparation failure without resubmitting or fetching a result', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oc-gateway-video-preparation-'));
+  close.push(() => rm(root, { recursive: true, force: true }));
+  const requestId = `ocreq_${'d'.repeat(48)}`;
+  const headers = { 'X-Request-ID': requestId };
+  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith('/video/jobs')
+    ? Response.json({ requestId, state: 'submitting', phase: 'preparing', billingState: 'reserved' }, { status: 202, headers })
+    : Response.json({ requestId, state: 'failed', phase: 'finished', billingState: 'released',
+      errorCode: 'video_preparation_failed' }, { headers }));
+  const binding = { accountId: 'a', bindingVersion: 'a:1', baseUrl: 'https://gateway.example/v1', apiKey: 'local-token',
+    models: { video: 'gateway-video' }, catalog: [{ id: 'gateway-video', modality: 'video' as const,
+      capabilities: [], sizes: ['1280x720'], durations: [5] }] };
+  const service = createVideoGenerationService({ dataDir: root,
+    configStore: { read: async () => createDefaultCreatorServicesConfig(), write: async c => c,
+      reset: async () => createDefaultCreatorServicesConfig() }, fetchImpl: fetcher,
+    gatewaySource: { binding: async () => binding } });
+  const pending = await service.create({ prompt: 'test', provider: 'seedance', size: '1280x720', duration: 5 });
+  expect(pending).toMatchObject({ status: 'queued', phase: 'preparing' });
+  const failed = await service.refresh(pending.id);
+  expect(failed).toMatchObject({ status: 'failed', error: 'Could not prepare the video references. Reserved credits have been released.',
+    publicFacts: { provider: 'opencreator-gateway-video', upstreamCode: 'video_preparation_failed', requestId } });
+  await expect(service.refresh(pending.id)).resolves.toEqual(failed);
+  expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
+    `${binding.baseUrl}/video/jobs`, `${binding.baseUrl}/requests/${requestId}`
+  ]);
+});
+
 it('keeps a rejected official video task reason without another submission', async () => {
   const root = await mkdtemp(join(tmpdir(), 'oc-gateway-video-rejected-'));
   close.push(() => rm(root, { recursive: true, force: true }));

@@ -2,12 +2,36 @@ import { defaultVideoGenerationModels } from './media-generation.js';
 import { publicErrorKindForCode, safePublicErrorMessage } from './errors.js';
 import type { PublicErrorFacts } from './issues.js';
 import type { GatewayVoiceProfile } from './gateway-account.js';
+import type { CreatorArtifact, CreatorJson } from './creator.js';
 
 export type OpenAiCompatibleConfig = {
   baseUrl: string;
   apiKey: string;
   model: string;
 };
+
+export const translationSetupSteps = ['entered', 'blocked', 'configured', 'submitted'] as const;
+export type TranslationSetupEvent = {
+  sessionId: string;
+  step: typeof translationSetupSteps[number];
+  jobId?: string;
+};
+
+export function translationModelIssues(config: Pick<OpenAiCompatibleConfig, 'baseUrl' | 'model'>, hasCredential: boolean) {
+  const issues: (keyof OpenAiCompatibleConfig)[] = [];
+  try {
+    const url = new URL(config.baseUrl.trim());
+    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) issues.push('baseUrl');
+  } catch { issues.push('baseUrl'); }
+  if (!config.model.trim()) issues.push('model');
+  if (!hasCredential) issues.push('apiKey');
+  return issues;
+}
+
+export function needsTranslationModel(state: Record<string, CreatorJson>, artifacts: readonly CreatorArtifact[]): boolean {
+  return state.sourceType === 'subtitle' || !artifacts.some(artifact =>
+    artifact.id === state.importedTargetSubtitleId && artifact.kind === 'target_subtitle' && artifact.status === 'completed');
+}
 
 export const creatorTtsProviders = ['openai', 'aliyun', 'edge-tts', 'minimax', 'volcengine'] as const;
 export type CreatorTtsProvider = (typeof creatorTtsProviders)[number];

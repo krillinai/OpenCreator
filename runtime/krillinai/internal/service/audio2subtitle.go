@@ -770,6 +770,9 @@ func (s Service) splitTextAndTranslateRecoverable(
 ) ([]*TranslatedItem, error) {
 	return s.runPairedTranslationRecoverable(basePath, enableModalFilter, id, task, reportProgress, func(translator *Translator, onBatch func([]pairedSentence, int, int) error) ([]pairedSentence, error) {
 		comparison := translator.groupSourceSentences(ctx, inputText, nil, true, originLang, nil)
+		if comparison.fatalErr != nil {
+			return nil, comparison.fatalErr
+		}
 		sentences := sourceSentenceTexts(comparison.After)
 		if len(sentences) == 0 {
 			sentences = splitTranslationSentences(inputText)
@@ -805,6 +808,9 @@ func (s Service) splitTranscriptionAndTranslateRecoverable(
 	unreliable := unreliableTranscriptionPauseOffsets(transcription)
 	return s.runPairedTranslationRecoverable(basePath, enableModalFilter, id, task, reportProgress, func(translator *Translator, onBatch func([]pairedSentence, int, int) error) ([]pairedSentence, error) {
 		comparison := translator.groupSourceSentences(ctx, transcription.Text, spans, false, originLang, unreliable)
+		if comparison.fatalErr != nil {
+			return nil, comparison.fatalErr
+		}
 		sentences := sourceSentenceTexts(comparison.After)
 		if len(sentences) == 0 {
 			sentences = splitTranslationSentences(transcription.Text)
@@ -883,7 +889,7 @@ func (s Service) translateSentenceRange(
 		}
 	}
 
-	if end-start <= 1 {
+	if end-start <= 1 || isFatalTranslationError(err) {
 		return fmt.Errorf("translate subtitle sentence %d: %w", start+1, err)
 	}
 	log.GetLogger().Warn("translation batch failed, splitting batch",
@@ -2261,6 +2267,9 @@ func (s Service) splitOriginLongSentence(sentence string) ([]string, error) {
 	for i := range 3 {
 		response, err = s.ChatCompleter.ChatCompletion(prompt)
 		if err != nil {
+			if isFatalTranslationError(err) {
+				return nil, err
+			}
 			log.GetLogger().Error("splitOriginLongSentence chat completion error", zap.Error(err), zap.String("sentence", sentence), zap.Any("time", i))
 			continue
 		}

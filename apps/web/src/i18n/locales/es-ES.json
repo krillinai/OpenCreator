@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Este modelo no admite estos ajustes. Cámbialos e inténtalo de nuevo.",
   "Too many requests. Try again later.": "Demasiadas solicitudes. Inténtalo de nuevo más tarde.",
   "The official service could not confirm the generation result. Try again.": "El servicio oficial no pudo confirmar el resultado de la generación. Inténtalo de nuevo.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "El servicio oficial no pudo confirmar el resultado de la generación. Inténtalo de nuevo (ID de solicitud: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "El servicio oficial no pudo confirmar el resultado de la generación. Inténtalo de nuevo (ID de solicitud: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "No se pudo preparar el material de referencia del vídeo. Se han liberado los créditos reservados."
 }

@@ -3,7 +3,9 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"krillin-ai/internal/types"
 	openaitts "krillin-ai/pkg/openai"
 	"os"
 	"path/filepath"
@@ -237,5 +239,40 @@ func TestPrepareTTSOutputsRemovesPreviousArtifacts(t *testing.T) {
 	}
 	if manifest.Outputs.TTSAudio == "" || manifest.Outputs.VideoWithTTS == "" {
 		t.Fatalf("prepareTTSOutputs cleared manifest paths: %+v", manifest.Outputs)
+	}
+}
+
+func TestTTSFailureResponseClassifiesCreditsAndGranularDiagnostics(t *testing.T) {
+	reqID := "ocreq_" + strings.Repeat("e", 48)
+	creditErr := &openaitts.SpeechHTTPError{StatusCode: 402, UpstreamCode: "credits_insufficient", RequestID: reqID, Message: "HTTP 402"}
+	creditResp := ttsFailureResponse(TTSRequest{}, nil, ErrorKindRetryable, "generate_speech_failed", fmt.Errorf("tts segment 1: %w", creditErr))
+	if creditResp.Error == nil || creditResp.Error.Code != "credits_insufficient" || creditResp.Error.Kind != ErrorKindUsage || creditResp.Error.Retryable || creditResp.Error.Provider != "openai" || creditResp.Error.HTTPStatus != 402 || creditResp.Error.UpstreamCode != "credits_insufficient" || creditResp.Error.RequestID != reqID {
+		t.Fatalf("credits diagnostics = %+v", creditResp.Error)
+	}
+
+	edgeErr := &types.SpeechError{Provider: "edge-tts", HTTPStatus: 403, UpstreamCode: "edge_tts_http_403", Message: "edge-tts failed: 403", Retryable: false}
+	edgeResp := ttsFailureResponse(TTSRequest{}, nil, ErrorKindRetryable, "generate_speech_failed", fmt.Errorf("tts segment 2: %w", edgeErr))
+	if edgeResp.Error == nil || edgeResp.Error.Code != "generate_speech_failed" || edgeResp.Error.Kind != ErrorKindRetryable || edgeResp.Error.Retryable || edgeResp.Error.Provider != "edge-tts" || edgeResp.Error.HTTPStatus != 403 || edgeResp.Error.UpstreamCode != "edge_tts_http_403" {
+		t.Fatalf("edge diagnostics = %+v", edgeResp.Error)
+	}
+
+	fallbackCases := []struct {
+		err          error
+		wantProvider string
+		wantCode     string
+	}{
+		{errors.New("dubbing blocked due to 2 segment(s) exceeding 1.10x hard speed ceiling"), "dubbing", "tts_timing_overrun"},
+		{errors.New("no source subtitle overlaps dubbing cue 3"), "dubbing", "tts_subtitle_sync_failed"},
+		{errors.New("subtitle target.srt has an invalid cue"), "dubbing", "tts_input_srt_invalid"},
+		{errors.New("measure segment 1 duration failed"), "ffmpeg", "tts_audio_probe_failed"},
+		{errors.New("ffmpeg concat failed: exit status 1"), "ffmpeg", "tts_ffmpeg_failed"},
+		{errors.New("srtFileToSpeech CosyVoiceClone error: bad audio"), "aliyun", "tts_voice_clone_failed"},
+		{context.Canceled, "dubbing", "tts_canceled"},
+	}
+	for _, tc := range fallbackCases {
+		resp := ttsFailureResponse(TTSRequest{}, nil, ErrorKindRetryable, "generate_speech_failed", tc.err)
+		if resp.Error == nil || resp.Error.Code != "generate_speech_failed" || resp.Error.Kind != ErrorKindRetryable || resp.Error.Provider != tc.wantProvider || resp.Error.UpstreamCode != tc.wantCode {
+			t.Fatalf("err=%q -> %+v, want provider=%q upstream=%q", tc.err, resp.Error, tc.wantProvider, tc.wantCode)
+		}
 	}
 }

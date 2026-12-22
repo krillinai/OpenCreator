@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Denne model understøtter ikke disse indstillinger. Juster dem og prøv igen.",
   "Too many requests. Try again later.": "For mange anmodninger. Prøv igen senere.",
   "The official service could not confirm the generation result. Try again.": "Den officielle tjeneste kunne ikke bekræfte genereringsresultatet. Prøv igen.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Den officielle tjeneste kunne ikke bekræfte genereringsresultatet. Prøv igen (Anmodnings-id: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Den officielle tjeneste kunne ikke bekræfte genereringsresultatet. Prøv igen (Anmodnings-id: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "Videoreferencerne kunne ikke klargøres. De reserverede kreditter er frigivet."
 }

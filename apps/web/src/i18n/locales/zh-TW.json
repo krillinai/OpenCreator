@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "目前模型不支援這些參數，請調整設定後重試。",
   "Too many requests. Try again later.": "請求過於頻繁，請稍後再試。",
   "The official service could not confirm the generation result. Try again.": "官方服務未能確認本次產生結果，請重試。",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "官方服務未能確認本次產生結果，請重試（請求編號：{{0}}）。"
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "官方服務未能確認本次產生結果，請重試（請求編號：{{0}}）。",
+  "Could not prepare the video references. Reserved credits have been released.": "影片參考素材準備失敗，預留點數已釋出。"
 }

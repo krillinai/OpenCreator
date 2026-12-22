@@ -38,16 +38,16 @@ export function extractDiagnosticEvidence(text: string): string[] {
   add(/unable to download api page/i.test(text), 'api_page_failed');
   add(/(?:econnrefused|connection refused|\[errno (?:61|111)\])/i.test(text), 'connection_refused');
   add(/(?:econnreset|connection reset)/i.test(text), 'connection_reset');
-  add(/(?:enotfound|eai_again|name or service not known|failed to resolve|name resolution)/i.test(text), 'dns_failed');
-  add(/(?:timed? out|etimedout)/i.test(text), 'timeout');
-  add(/(?:certificate verify|tls handshake|ssl error)/i.test(text), 'tls_failed');
-  add(/(?:proxyerror|proxy connection|proxy server)/i.test(text), 'proxy_failed');
+  add(/(?:enotfound|eai_again|name or service not known|failed to resolve|name resolution|no such host)/i.test(text), 'dns_failed');
+  add(/(?:timed? out|etimedout|context deadline exceeded|i\/o timeout|执行超时)/i.test(text), 'timeout');
+  add(/(?:certificate verify|tls handshake|ssl error|x509:|tls:)/i.test(text), 'tls_failed');
+  add(/(?:proxyerror|proxy connection|proxy server|proxyconnect)/i.test(text), 'proxy_failed');
   add(/(?:network is unreachable|enetunreach)/i.test(text), 'network_unreachable');
   add(/(?:requested format is not available|no video formats found)/i.test(text), 'format_unavailable');
   add(/(?:sign in to confirm|login required|fresh cookies)/i.test(text), 'login_required');
   add(/(?:no space left|enospc)/i.test(text), 'disk_full');
   add(/(?:unable to extract|extractor error|signature extraction failed)/i.test(text), 'extractor_failed');
-  const status = /(?:http error|status code:?)\s*([1-5]\d\d)\b/i.exec(text);
+  const status = /(?:http error|status code:?|returned http|none-200 status code:?)\s*([1-5]\d\d)\b/i.exec(text);
   if (status) findings.push(`http_${status[1]}`);
   const attempts = /after\s+([1-9]\d{0,2})\s+attempts?\b/i.exec(text);
   if (attempts) findings.push(`internal_attempts_${attempts[1]}`);
@@ -90,6 +90,19 @@ function proxyDetails(proxy: string): Pick<NonNullable<FailureDiagnostic['networ
   }
 }
 
+function evidenceFromUpstreamCode(upstreamCode: string | undefined): string | undefined {
+  if (!upstreamCode) return undefined;
+  const lower = upstreamCode.toLowerCase();
+  if (lower.includes('timeout')) return 'timeout';
+  if (lower.includes('dns_failed')) return 'dns_failed';
+  if (lower.includes('tls_failed')) return 'tls_failed';
+  if (lower.includes('proxy_failed')) return 'proxy_failed';
+  if (lower.includes('connection_refused')) return 'connection_refused';
+  if (lower.includes('connection_reset')) return 'connection_reset';
+  if (lower.includes('network_unreachable')) return 'network_unreachable';
+  return undefined;
+}
+
 export function processFailureDiagnostic(input: {
   operation: string;
   tool: string;
@@ -98,20 +111,46 @@ export function processFailureDiagnostic(input: {
   output: string;
   proxy?: string;
   sourceUrl?: string;
+  errorCode?: string;
+  upstreamCode?: string;
+  httpStatus?: number;
+  provider?: string;
+  requestId?: string;
 }): FailureDiagnostic {
   try {
-    const evidence = extractDiagnosticEvidence(input.output);
-    const proxyError = /(?:proxyerror|proxy connection|proxy server)/i.test(input.output);
+    const evidenceSet = new Set(extractDiagnosticEvidence(input.output));
+    if (Number.isInteger(input.httpStatus) && input.httpStatus! >= 100 && input.httpStatus! <= 599) {
+      evidenceSet.add(`http_${input.httpStatus}`);
+    }
+    const mappedEvidence = evidenceFromUpstreamCode(input.upstreamCode);
+    if (mappedEvidence !== undefined) evidenceSet.add(mappedEvidence);
+    const evidence = [...evidenceSet].slice(0, 12);
+    const hasStructuredDiagnosis = Boolean(
+      input.httpStatus !== undefined
+      || (input.upstreamCode && input.upstreamCode !== input.errorCode)
+    );
+    const isLocalProvider = input.provider === 'dubbing' || input.provider === 'ffmpeg';
+    const proxyError = /(?:proxyerror|proxy connection|proxy server|proxyconnect)/i.test(input.output)
+      || mappedEvidence === 'proxy_failed';
     const reportedProxy = proxyError
       ? /\b(?:at|to)\s+(https?:\/\/[^\s)]+)/i.exec(input.output)?.[1]
       : undefined;
     const proxy = input.proxy?.trim() || reportedProxy;
     const route = proxyError || proxy ? 'proxy' : input.proxy === undefined ? 'unknown' : 'direct';
-    const peer = proxyError ? 'proxy'
-      : route === 'direct' && /(?:connection refused|econnrefused|\[errno (?:61|111)\])|(?:http error|status code:?)\s*[1-5]\d\d/i.test(input.output) ? 'platform'
-        : 'unknown';
     const reason = evidence.find(item => ['connection_refused', 'connection_reset', 'dns_failed', 'timeout', 'tls_failed', 'network_unreachable'].includes(item));
+    const peer = proxyError ? 'proxy'
+      : input.requestId?.startsWith('ocreq_') ? 'gateway'
+        : route === 'direct' && (
+          /(?:connection refused|econnrefused|\[errno (?:61|111)\])|(?:http error|status code:?|returned http|none-200 status code:?)\s*[1-5]\d\d/i.test(input.output)
+          || input.httpStatus !== undefined
+          || (!isLocalProvider && reason !== undefined)
+        ) ? 'platform'
+          : 'unknown';
     const platform = platformFromUrl(input.sourceUrl);
+    const missing: string[] = [];
+    if (evidence.length === 0 && !hasStructuredDiagnosis) missing.push('process_output_unrecognized');
+    if (peer === 'unknown' && !isLocalProvider) missing.push('network_peer_unknown');
+    const includeNetwork = !(isLocalProvider && evidence.length === 0);
     return sanitizeFailureDiagnostic({
       version: 1,
       operation: input.operation,
@@ -121,14 +160,16 @@ export function processFailureDiagnostic(input: {
         ...(input.version === undefined ? {} : { version: input.version }),
         ...(input.exitCode === null || input.exitCode === undefined ? {} : { exit_code: input.exitCode })
       },
-      network: {
-        route, peer,
-        ...(route === 'proxy' && proxy ? proxyDetails(proxy) : {}),
-        ...(platform === undefined ? {} : { platform }),
-        ...(reason === undefined ? {} : { reason })
-      },
-      ...(evidence.length ? { evidence } : { missing: ['process_output_unrecognized'] }),
-      ...(peer === 'unknown' ? { missing: [...(evidence.length ? [] : ['process_output_unrecognized']), 'network_peer_unknown'] } : {})
+      ...(includeNetwork ? {
+        network: {
+          route, peer,
+          ...(route === 'proxy' && proxy ? proxyDetails(proxy) : {}),
+          ...(platform === undefined ? {} : { platform }),
+          ...(reason === undefined ? {} : { reason })
+        }
+      } : {}),
+      ...(evidence.length ? { evidence } : {}),
+      ...(missing.length ? { missing } : {})
     }) ?? { version: 1, operation: 'unknown', causes: [], missing: ['process_output_unrecognized'] };
   } catch {
     return { version: 1, operation: 'unknown', causes: [], missing: ['process_output_unrecognized'] };

@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "Овај модел не подржава ова подешавања. Измените их и покушајте поново.",
   "Too many requests. Try again later.": "Превише захтева. Покушајте поново касније.",
   "The official service could not confirm the generation result. Try again.": "Званична услуга није могла да потврди резултат генерисања. Покушајте поново.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Званична услуга није могла да потврди резултат генерисања. Покушајте поново (ИД захтева: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "Званична услуга није могла да потврди резултат генерисања. Покушајте поново (ИД захтева: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "Није могуће припремити референтне материјале за видео. Резервисани кредити су поново доступни."
 }

@@ -301,7 +301,10 @@ func FitAndRenderSegmentsBounded(
 				var nudge float64
 				if realDur > borrWin+0.002 {
 					cand := roundSpeed4(renderSpeed * (realDur / math.Max(0.05, borrWin-0.005)))
-					if cand <= speedMax+timelineComparisonEpsilon {
+					if cand > speedMax {
+						cand = speedMax
+					}
+					if cand > renderSpeed+0.001 {
 						nudge = math.Min(speedMax, math.Max(renderSpeed+0.002, cand))
 					}
 				} else if effSpeed < speedMin-0.002 {
@@ -339,7 +342,10 @@ func FitAndRenderSegmentsBounded(
 					item.EffectiveSpeed = 1.0
 					item.FittedDuration = roundMillis(item.ActualDuration)
 					reason := "post_fit_wav_exceeds_hard_speed_max"
-					item.Warning = fmt.Sprintf("subtitle %d blocked overrun: fitted %.3fs / borrowed %.3fs (effSpeed %.2f > %.2f), reason=%s",
+					if realDur > borrWin+0.005 && effSpeed <= speedMax+0.005 {
+						reason = "post_fit_wav_exceeds_borrowed_window"
+					}
+					item.Warning = fmt.Sprintf("subtitle %d blocked overrun: fitted %.3fs / borrowed %.3fs (effSpeed %.2f, max %.2f), reason=%s",
 						item.Index, realDur, borrWin, effSpeed, speedMax, reason)
 				} else {
 					item.SpeedFactor = renderSpeed

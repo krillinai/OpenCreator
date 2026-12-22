@@ -3402,5 +3402,6 @@
   "This model does not support these settings. Adjust them and try again.": "هذا النموذج لا يدعم هذه الإعدادات. عدّلها وحاول مرة أخرى.",
   "Too many requests. Try again later.": "طلبات كثيرة جدًا. حاول مرة أخرى لاحقًا.",
   "The official service could not confirm the generation result. Try again.": "تعذّر على الخدمة الرسمية تأكيد نتيجة التوليد. حاول مرة أخرى.",
-  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "تعذّر على الخدمة الرسمية تأكيد نتيجة التوليد. حاول مرة أخرى (معرف الطلب: {{0}})."
+  "The official service could not confirm the generation result. Try again (Request ID: {{0}}).": "تعذّر على الخدمة الرسمية تأكيد نتيجة التوليد. حاول مرة أخرى (معرف الطلب: {{0}}).",
+  "Could not prepare the video references. Reserved credits have been released.": "تعذّر تجهيز المواد المرجعية للفيديو. أُعيدت النقاط المحجوزة إلى رصيدك المتاح."
 }
