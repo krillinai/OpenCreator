@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -502,6 +503,7 @@ func TestNativeEdgeTTSClockSkewRetryAndErrors(t *testing.T) {
 		}))
 		t.Cleanup(proxy.Close)
 		config.Conf.App.Proxy = proxy.URL
+		t.Cleanup(func() { config.Conf.App.Proxy = "" })
 		out := filepath.Join(t.TempDir(), "proxy.mp3")
 		client := &EdgeTtsClient{wssURL: wsURLFromHTTP(target.URL)}
 		if err := client.Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", Voice: "en-US-AriaNeural", OutputFile: out}); err != nil {
@@ -513,6 +515,132 @@ func TestNativeEdgeTTSClockSkewRetryAndErrors(t *testing.T) {
 		data, err := os.ReadFile(out)
 		if err != nil || string(data) != "PROXY" {
 			t.Fatalf("proxy audio = %q, err = %v", string(data), err)
+		}
+	})
+
+	t.Run("eof_before_turn_end_returns_error_without_writing_truncated_file", func(t *testing.T) {
+		server := newMockEdgeWSServer(t, func(_ http.ResponseWriter, _ *http.Request, conn net.Conn, br *bufio.Reader) {
+			_, _, _, _ = readWSFrame(br)
+			_, _, _, _ = readWSFrame(br)
+			_ = writeServerWSFrame(conn, wsOpBinary, buildAudioBinaryPayload([]byte("PARTIAL")))
+			// Close TCP without sending Path:turn.end.
+		})
+		out := filepath.Join(t.TempDir(), "truncated.mp3")
+		client := &EdgeTtsClient{wssURL: wsURLFromHTTP(server.URL)}
+		err := client.Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", Voice: "en-US-AriaNeural", OutputFile: out})
+		var diag types.TTSDiagnosticError
+		if !errors.As(err, &diag) || diag.TTSUpstreamCode() != "edge_tts_incomplete_stream" || !diag.TTSRetryable() {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if _, statErr := os.Stat(out); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("expected truncated file not to be written, statErr=%v", statErr)
+		}
+	})
+
+	t.Run("close_frame_1007_before_turn_end_parses_code_and_reason_non_retryable", func(t *testing.T) {
+		payload := make([]byte, 2+len("Invalid voice name"))
+		binary.BigEndian.PutUint16(payload[:2], 1007)
+		copy(payload[2:], "Invalid voice name")
+		server := newMockEdgeWSServer(t, func(_ http.ResponseWriter, _ *http.Request, conn net.Conn, br *bufio.Reader) {
+			_, _, _, _ = readWSFrame(br)
+			_, _, _, _ = readWSFrame(br)
+			_ = writeServerWSFrame(conn, wsOpBinary, buildAudioBinaryPayload([]byte("PARTIAL")))
+			_ = writeServerWSFrame(conn, wsOpClose, payload)
+		})
+		out := filepath.Join(t.TempDir(), "closed-invalid-voice.mp3")
+		client := &EdgeTtsClient{wssURL: wsURLFromHTTP(server.URL)}
+		err := client.Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", Voice: "bad-voice", OutputFile: out})
+		var diag types.TTSDiagnosticError
+		if !errors.As(err, &diag) || diag.TTSRetryable() || diag.TTSUpstreamCode() != "edge_tts_voice_invalid" || !strings.Contains(err.Error(), "1007") || !strings.Contains(err.Error(), "Invalid voice name") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if _, statErr := os.Stat(out); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("expected truncated file not to be written, statErr=%v", statErr)
+		}
+	})
+
+	t.Run("close_frame_1007_generic_reason_is_non_retryable", func(t *testing.T) {
+		payload := make([]byte, 2+len("bad payload"))
+		binary.BigEndian.PutUint16(payload[:2], 1007)
+		copy(payload[2:], "bad payload")
+		server := newMockEdgeWSServer(t, func(_ http.ResponseWriter, _ *http.Request, conn net.Conn, br *bufio.Reader) {
+			_, _, _, _ = readWSFrame(br)
+			_, _, _, _ = readWSFrame(br)
+			_ = writeServerWSFrame(conn, wsOpClose, payload)
+		})
+		client := &EdgeTtsClient{wssURL: wsURLFromHTTP(server.URL)}
+		err := client.Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", Voice: "en-US-AriaNeural", OutputFile: filepath.Join(t.TempDir(), "closed.mp3")})
+		var diag types.TTSDiagnosticError
+		if !errors.As(err, &diag) || diag.TTSRetryable() || diag.TTSUpstreamCode() != "edge_tts_ws_close_1007" {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("fragmented_message_exceeding_max_payload_returns_non_retryable_error", func(t *testing.T) {
+		clientConn, serverConn := net.Pipe()
+		t.Cleanup(func() {
+			_ = clientConn.Close()
+			_ = serverConn.Close()
+		})
+		go func() {
+			chunk := make([]byte, (edgeMaxWebSocketPayload/2)+1)
+			writeRaw := func(firstByte byte, data []byte) {
+				var hdr [10]byte
+				hdr[0] = firstByte
+				hdr[1] = 127
+				binary.BigEndian.PutUint64(hdr[2:], uint64(len(data)))
+				_, _ = serverConn.Write(hdr[:])
+				_, _ = serverConn.Write(data)
+			}
+			// Initial text frame (FIN=0, opcode=text)
+			writeRaw(wsOpText, chunk)
+			// Continuation frame (FIN=1, opcode=continuation) pushing total over edgeMaxWebSocketPayload
+			writeRaw(0x80|wsOpContinuation, chunk)
+		}()
+		_, err := readEdgeTTSAudioStream(clientConn, bufio.NewReader(clientConn))
+		var diag types.TTSDiagnosticError
+		if !errors.As(err, &diag) || diag.TTSRetryable() || diag.TTSUpstreamCode() != "edge_tts_frame_too_large" {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("rejects_socks5_https_proxy_from_env_non_retryable", func(t *testing.T) {
+		config.Conf.App.Proxy = ""
+		target, _ := url.Parse(edgeWssBaseURL)
+		if _, err := resolveEdgeProxyURL(target, "socks5://127.0.0.1:1080"); err == nil {
+			t.Fatal("expected error for configured socks5 proxy")
+		} else {
+			var diag types.TTSDiagnosticError
+			if !errors.As(err, &diag) || diag.TTSRetryable() || diag.TTSUpstreamCode() != "edge_tts_proxy_unsupported" {
+				t.Fatalf("resolveEdgeProxyURL(configured) unexpected error: %v", err)
+			}
+		}
+
+		// net/http.ProxyFromEnvironment caches env vars with sync.Once, so verify HTTPS_PROXY in a fresh subprocess.
+		if os.Getenv("EDGE_TTS_SOCKS5_SUBPROCESS") == "1" {
+			target, _ := url.Parse(edgeWssBaseURL)
+			_, err := resolveEdgeProxyURL(target, "")
+			var diag types.TTSDiagnosticError
+			if !errors.As(err, &diag) || diag.TTSRetryable() || diag.TTSUpstreamCode() != "edge_tts_proxy_unsupported" {
+				t.Fatalf("resolveEdgeProxyURL(env) unexpected error: %v", err)
+			}
+			client := &EdgeTtsClient{wssURL: edgeWssBaseURL}
+			err = client.Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", Voice: "en-US-AriaNeural", OutputFile: filepath.Join(t.TempDir(), "socks.mp3")})
+			if !errors.As(err, &diag) || diag.TTSRetryable() || diag.TTSUpstreamCode() != "edge_tts_proxy_unsupported" {
+				t.Fatalf("Synthesize(env) unexpected error: %v", err)
+			}
+			return
+		}
+		cmd := exec.Command(os.Args[0], "-test.run=^TestNativeEdgeTTSClockSkewRetryAndErrors/rejects_socks5_https_proxy_from_env_non_retryable$")
+		cmd.Env = append(os.Environ(),
+			"EDGE_TTS_SOCKS5_SUBPROCESS=1",
+			"HTTPS_PROXY=socks5://127.0.0.1:1080",
+			"https_proxy=socks5://127.0.0.1:1080",
+			"NO_PROXY=",
+			"no_proxy=",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("subprocess failed: %v\n%s", err, string(out))
 		}
 	})
 }

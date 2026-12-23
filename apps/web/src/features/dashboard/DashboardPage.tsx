@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { CreatorJob, CreatorJson, GatewayAccountState, OpenCreatorIssue } from '@opencreator/protocol';
 import { OfficialModelMemoryContext, OfficialServicesContext } from './official-services.js';
 import DashboardGenerationAccess from './DashboardGenerationAccess.js';
-import { BillingRechargeProvider } from '../account/billing-recharge.js';
 import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { createLocalizedCopy } from '../../i18n/localized-copy.js';
@@ -533,18 +532,12 @@ export default function DashboardPage(props: {
           onGatewayStateChange={props.onGatewayStateChange}
           openExternal={props.openExternal}
         >
-          <BillingRechargeProvider
-            gatewayAccountService={props.gatewayAccountService}
-            gatewayState={props.gatewayState}
-            openExternal={props.openExternal}
-          >
-            <OfficialModelMemoryContext.Provider value={props.gatewayAccountService?.rememberTaskModel ? {
-              service: { getState: props.gatewayAccountService.getState, rememberTaskModel: props.gatewayAccountService.rememberTaskModel },
-              onStateChange: props.onGatewayStateChange
-            } : null}>
-              <OfficialServicesContext.Provider value={props.gatewayState}>{content}</OfficialServicesContext.Provider>
-            </OfficialModelMemoryContext.Provider>
-          </BillingRechargeProvider>
+          <OfficialModelMemoryContext.Provider value={props.gatewayAccountService?.rememberTaskModel ? {
+            service: { getState: props.gatewayAccountService.getState, rememberTaskModel: props.gatewayAccountService.rememberTaskModel },
+            onStateChange: props.onGatewayStateChange
+          } : null}>
+            <OfficialServicesContext.Provider value={props.gatewayState}>{content}</OfficialServicesContext.Provider>
+          </OfficialModelMemoryContext.Provider>
         </DashboardGenerationAccess>
       </CreatorWorkspaceSession>
     );
@@ -909,12 +902,7 @@ export default function DashboardPage(props: {
   }
 
   return (
-    <BillingRechargeProvider
-      gatewayAccountService={props.gatewayAccountService}
-      gatewayState={props.gatewayState}
-      openExternal={props.openExternal}
-    >
-      <main className="opencreator-scroll-page creator-tools-page">
+    <main className="opencreator-scroll-page creator-tools-page">
       <div className="opencreator-page-content creator-tools-page-inner">
         <div className="dashboard-primary">
           <header className="creator-tools-page-header">
@@ -1009,8 +997,7 @@ export default function DashboardPage(props: {
           </div>
         </section>
       </div>
-      </main>
-    </BillingRechargeProvider>
+    </main>
   );
 }
 

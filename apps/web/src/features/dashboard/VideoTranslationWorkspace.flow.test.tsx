@@ -1518,6 +1518,27 @@ describe('video translation two-step flow', () => {
     expect(screen.getByText('vi-VN-HoaiMyNeural')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Use official speech model' })).toBeVisible();
     expect(screen.queryByText(/may produce inaccurate or garbled audio/i)).not.toBeInTheDocument();
+
+    // Switching target language while on Edge-TTS syncs the default native voice and clears unmapped languages.
+    fireEvent.click(screen.getByRole('button', { name: 'Task settings' }));
+    const targetSelect = screen.getByRole('combobox', { name: 'Translate to' });
+    changeControl(targetSelect, { target: { value: 'th' } });
+    await waitFor(() => expect(session.draft()).toMatchObject({
+      targetLanguage: 'th',
+      ttsProvider: 'edge-tts',
+      voiceCode: 'th-TH-PremwadeeNeural',
+      voiceName: 'th-TH-PremwadeeNeural'
+    }));
+    changeControl(targetSelect, { target: { value: 'en' } });
+    await waitFor(() => expect(session.draft()).toMatchObject({
+      targetLanguage: 'en',
+      ttsProvider: 'edge-tts',
+      voiceCode: '',
+      voiceName: ''
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dubbing' }));
+    expect(screen.queryByText('vi-VN-HoaiMyNeural')).not.toBeInTheDocument();
+    expect(screen.getByText('Auto-match voice')).toBeVisible();
   });
 
   it('shows Buy credits CTA on 402 failure, refreshes balance on window focus, and resumes from checkpoint', async () => {

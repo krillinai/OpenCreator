@@ -75,14 +75,23 @@ export function createSmartDubbingService(input: {
   async function synthesize(request: CreateSmartDubbingRequest) {
     validateRequest(request);
     try {
-      return await input.ttsService.synthesize({
+      const result = await input.ttsService.synthesize({
         text: request.text.trim(),
         voiceId: request.voice.trim(),
         format: request.format,
         speed: request.speed,
         instructions: smartDubbingInstructions(request.style)
       });
+      if (result.provider === 'edge-tts') {
+        throw new SmartDubbingError(
+          'SMART_DUBBING_PROVIDER_UNSUPPORTED',
+          'Smart dubbing does not support edge-tts',
+          409
+        );
+      }
+      return { ...result, provider: result.provider };
     } catch (error) {
+      if (error instanceof SmartDubbingError) throw error;
       throw mapTtsError(error);
     }
   }

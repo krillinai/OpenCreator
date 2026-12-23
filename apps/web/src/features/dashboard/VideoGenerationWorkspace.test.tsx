@@ -1502,6 +1502,30 @@ describe('VideoGenerationWorkspace', () => {
     });
   });
 
+  it('preserves 9:16 aspect ratio when reconciling a local draft saved with official size syntax', async () => {
+    const view = renderWorkspace(creatorJob({ state: {
+      prompt: 'Vertical clip', provider: 'seedance', size: '720p@9:16', duration: 6
+    } }));
+    await waitFor(() => expect(mergedSettingsPatch(view.applyAction.mock.calls)).toMatchObject({
+      size: '720x1280', duration: 5
+    }));
+    expect(screen.getByRole('button', { name: '视频设置' })).toHaveTextContent('9:16');
+    expect(screen.getByRole('button', { name: '视频设置' })).toHaveTextContent('5 秒');
+  });
+
+  it('does not show the OpenCreator Buy credits CTA for local BYOK HTTP 402 failures', async () => {
+    const failure = Object.assign(new Error('BYOK provider billing error'), {
+      publicFacts: { kind: 'http-rejected', provider: 'seedance', httpStatus: 402 }
+    });
+    const view = renderWorkspace(creatorJob({ state: {
+      prompt: 'City skyline', provider: 'seedance', size: '1280x720', duration: 5
+    } }), { runStageError: failure });
+    await waitFor(() => expect(screen.getByRole('button', { name: '生成' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '生成' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeVisible());
+    expect(screen.queryByRole('button', { name: '充值积分（$5 / ¥39）' })).not.toBeInTheDocument();
+  });
+
   it.each([
     ['zh-CN', '生成', '此任务使用了已停用的 Veo 直连模型，请使用 Gemini Omni Flash 重新生成。'],
     ['en-US', 'Generate', 'This task used a retired direct Veo model. Generate again with Gemini Omni Flash.'],

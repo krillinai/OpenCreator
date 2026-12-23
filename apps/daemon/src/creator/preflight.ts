@@ -176,9 +176,10 @@ export function createCreatorPreflight(input: {
     const gateway = gatewayCreatorBinding(config);
     if (gateway && blocked.length === 0 && input.validateOfficialModel) {
       const modalities = new Set<import('@opencreator/protocol').GatewayModel['modality']>();
+      const resolvedTtsProvider = readTtsProvider({ ...job, state: inputState }, config);
       for (const check of ready) {
         if (check.id === 'llm') modalities.add('text');
-        if (check.id === 'tts') modalities.add('speech');
+        if (check.id === 'tts' && resolvedTtsProvider !== 'edge-tts') modalities.add('speech');
         if (check.id === 'transcription-config') modalities.add('transcription');
         if (check.id === 'image-provider') modalities.add('image');
         if (check.id === 'video-provider') modalities.add('video');
@@ -187,7 +188,7 @@ export function createCreatorPreflight(input: {
       if (job.templateId === 'video-translation' && ['download', 'subtitle'].includes(stage.id)) {
         if (needsTranslationModel(inputState, job.artifacts)) modalities.add('text');
         if (inputState.sourceType !== 'subtitle' && !hasImportedSubtitle({ ...job, state: inputState }) && !canTryPlatformCaptions({ ...job, state: inputState })) modalities.add('transcription');
-        if (inputState.dubbing === true) modalities.add('speech');
+        if (inputState.dubbing === true && resolvedTtsProvider !== 'edge-tts') modalities.add('speech');
       }
       for (const modality of modalities) {
         const choices = inputState.officialModels;
@@ -401,11 +402,11 @@ async function checkProviderConfig(
   }
   if (needs.has('tts')) {
     const gateway = gatewayCreatorBinding(config);
-    if (gateway && (stage.executor === 'smart-dubbing' && typeof job.state.style === 'string' && job.state.style !== 'natural' && !gateway.capabilities?.speech?.includes('speech_instructions')
+    const provider = readTtsProvider(job, config);
+    if (gateway && provider !== 'edge-tts' && (stage.executor === 'smart-dubbing' && typeof job.state.style === 'string' && job.state.style !== 'natural' && !gateway.capabilities?.speech?.includes('speech_instructions')
       || typeof job.state.speed === 'number' && job.state.speed !== 1 && !gateway.capabilities?.speech?.includes('speech_speed'))) {
       add('blocked', { id: 'tts-style-capability', title: 'Unsupported speech settings', message: 'Style and speed controls are not verified for this official speech model. Select another TTS service.', executionMode: 'remote' }, { label: 'Open speech settings', deepLink: '#/settings?tab=ai-services&section=tts' });
     }
-    const provider = readTtsProvider(job, config);
     if (provider === 'edge-tts') add('ready', { id: 'tts', title: 'Speech service', message: 'Edge TTS does not require an API key.', executionMode: 'remote' });
     else checkTts(config, provider, add);
   }
@@ -573,6 +574,7 @@ async function checkInputs(
 }
 
 function readTtsProvider(job: CreatorJob, config: CreatorServicesConfig): CreatorServicesConfig['tts']['provider'] {
+  if (job.state.ttsProvider === 'edge-tts' && job.templateId !== 'smart-dubbing') return 'edge-tts';
   if (gatewayCreatorBinding(config)) return 'openai';
   const value = job.state.ttsProvider;
   return value === 'openai' || value === 'aliyun' || value === 'edge-tts' || value === 'minimax' || value === 'volcengine' ? value : config.tts.provider;

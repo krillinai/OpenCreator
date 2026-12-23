@@ -354,7 +354,20 @@ function reportDownloading(stage: CreatorExecutorInput): void {
   });
 }
 
+const THIRD_PARTY_BYOK_VIDEO_PROVIDERS = new Set([
+  'seedance',
+  'kling',
+  'veo',
+  'aliyun',
+  'minimax',
+  'volcengine'
+]);
+
 function isCreditsInsufficientVideoError(error: VideoGenerationError): boolean {
+  const provider = error.publicFacts?.provider?.trim().toLowerCase();
+  if (provider !== undefined && THIRD_PARTY_BYOK_VIDEO_PROVIDERS.has(provider)) {
+    return false;
+  }
   return error.code === 'credits_insufficient'
     || error.statusCode === 402
     || error.publicFacts?.httpStatus === 402

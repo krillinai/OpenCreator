@@ -118,6 +118,79 @@ describe('creator preflight', () => {
     expect(result.blocked).toEqual([]);
     expect(validateOfficialModel).toHaveBeenCalledExactlyOnceWith('text', 'official-text');
   });
+
+  it('bypasses official speech model validation when video-translation selects edge-tts', async () => {
+    root = await mkdtemp(join(tmpdir(), 'creator-edge-tts-official-preflight-'));
+    const path = join(root, 'source.srt');
+    await writeFile(path, '1\n00:00:01,000 --> 00:00:03,000\nXin chao\n');
+    const config = createDefaultCreatorServicesConfig();
+    const source = createGatewayCreatorSource({
+      account: {
+        peekState: () => ({
+          source: 'gateway', authState: 'signed_in', activationState: 'ready',
+          account: { id: 'a', email: 'a@example.test', verified: true },
+          bindingVersion: 'a:1', models: [], activationError: null
+        }),
+        modelCredentials: async () => ({
+          accountId: 'a', modelKey: 'customer-key', keyVersion: '1', bindingVersion: 'a:1',
+          baseUrl: 'https://gateway.example/v1', defaults: { text: 'official-text' }, models: []
+        })
+      },
+      manual: { read: async () => config, write: async c => c, reset: async () => config },
+      getLocalOrigin: () => 'http://127.0.0.1:39999'
+    });
+    const job = fakeJob('video-translation', {
+      sourceType: 'subtitle',
+      importedSourceSubtitleId: 'source-srt',
+      preferPlatformCaptions: false,
+      dubbing: true,
+      ttsProvider: 'edge-tts',
+      voiceCode: 'vi-VN-HoaiMyNeural',
+      resultVersion: 1,
+      resultSnapshots: [{
+        version: 1,
+        createdAt: '2026-09-07T00:00:00.000Z',
+        action: 'run-stage',
+        stageId: 'subtitle',
+        description: 'Translated subtitles',
+        artifactRefs: { target_subtitle: ['target-srt'] },
+        changedArtifactIds: ['target-srt'],
+        staleArtifactIds: [],
+        state: { sourceType: 'subtitle', dubbing: true, ttsProvider: 'edge-tts', voiceCode: 'vi-VN-HoaiMyNeural' }
+      }]
+    });
+    job.artifacts = [
+      {
+        id: 'source-srt', jobId: job.id, kind: 'source_subtitle', version: 1, status: 'completed', path,
+        scopeKey: null, inputFingerprint: null, sha256: null, sourceArtifactIds: [], metadata: {}, createdAt: job.createdAt
+      },
+      {
+        id: 'target-srt', jobId: job.id, kind: 'target_subtitle', version: 1, status: 'completed', path,
+        scopeKey: null, inputFingerprint: null, sha256: null, sourceArtifactIds: [], metadata: { resultVersion: 1 }, createdAt: job.createdAt
+      }
+    ];
+    const validateOfficialModel = vi.fn(async (modality: string) => {
+      if (modality === 'speech') throw Object.assign(new Error('speech unavailable'), { code: 'invalid_model' });
+    });
+    const preflight = createCreatorPreflight({
+      configStore: source.store,
+      validateOfficialModel,
+      readCapabilities: () => createKrillinCreatorServicesCapabilities('darwin', 'arm64'),
+      resourceRoot: root,
+      jobsRoot: join(root, 'jobs'),
+      executorIds: ['krillinai'],
+      validateRuntimeAssets: false
+    });
+    const template = createVideoTranslationTemplate();
+    const ttsResult = await preflight.check(job, template.stages.find(stage => stage.id === 'tts')!, { inputResultVersion: 1 });
+    expect(ttsResult.blocked).toEqual([]);
+    expect(ttsResult.canStart).toBe(true);
+    expect(validateOfficialModel).not.toHaveBeenCalledWith('speech', expect.anything());
+
+    const subtitleResult = await preflight.check(job, template.stages.find(stage => stage.id === 'subtitle')!);
+    expect(subtitleResult.blocked).toEqual([]);
+    expect(validateOfficialModel).not.toHaveBeenCalledWith('speech', expect.anything());
+  });
   it.each([false, true])('checks the task-selected model catalog without inference and blocks invalid choices (%s)', async denied => {
     root = await mkdtemp(join(tmpdir(), 'creator-model-probe-'));
     const config = createDefaultCreatorServicesConfig();

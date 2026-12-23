@@ -3,7 +3,6 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState, type
 import type { ExternalNavigation } from '../../host/bridge.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import type { LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
-import { ApiClientError } from '../../runtime/errors.js';
 import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
 import { creditPlansURL } from './billing-display.js';
 
@@ -59,12 +58,19 @@ export function BillingRechargeProvider(props: {
     setOpening(true);
     let navigation: ExternalNavigation | undefined;
     try {
-      const plansUrl = accountId ? service?.getCachedSummary?.(accountId)?.plansUrl : undefined;
+      navigation = props.prepareExternalNavigation?.();
+      let plansUrl = accountId ? service?.getCachedSummary?.(accountId)?.plansUrl : undefined;
+      if (!plansUrl && accountId && service?.getSummary) {
+        const summary = await service.getSummary().catch(() => undefined);
+        plansUrl = summary?.plansUrl;
+      }
       const fallback = buildStarterPacksURL(plansUrl, language, accountId, props.billingReturnUrl);
-      if (!fallback) return false;
+      if (!fallback) {
+        navigation?.close();
+        return false;
+      }
       const basePlans = creditPlansURL(plansUrl, language);
       let url = fallback;
-      navigation = props.prepareExternalNavigation?.();
       if (accountId && service?.openWebAccount) {
         try {
           const result = await service.openWebAccount('recharge', language === 'zh-CN' ? 'zh' : 'en');
@@ -80,9 +86,8 @@ export function BillingRechargeProvider(props: {
             throw new Error('Invalid account link');
           }
           url = target.href;
-        } catch (error) {
-          // Older gateways keep the direct pricing URL usable during rollout.
-          if (!(error instanceof ApiClientError && error.status === 404)) throw error;
+        } catch {
+          // Fall back to the direct starter-pack URL on older gateways, 5xx, network, or link mismatch errors.
         }
       }
       if (navigation) navigation.navigate(url);

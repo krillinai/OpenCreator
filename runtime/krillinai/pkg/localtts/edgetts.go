@@ -48,6 +48,10 @@ func (c *EdgeTtsClient) Text2Speech(text, voice, outputFile string) error {
 	})
 }
 
+func (c *EdgeTtsClient) ListVoices(context.Context) ([]types.TTSVoice, error) {
+	return []types.TTSVoice{}, nil
+}
+
 func (c *EdgeTtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptions) error {
 	if ctx == nil {
 		ctx = context.Background()

@@ -122,4 +122,153 @@ describe('official-credit-guard', () => {
     });
     expect(check?.allowed).toBe(true);
   });
+
+  it('never blocks at zero balance for settings saves, BYOK subtitle, imported SRT + Edge-TTS, or BYOK + platform captions', async () => {
+    const cases = [
+      {
+        name: 'saving settings (stageId undefined)',
+        stage: {
+          stageId: undefined,
+          usingOfficialText: true,
+          usingOfficialTranscription: true,
+          usingOfficialSpeech: true,
+          preferPlatformCaptions: false,
+          sourceType: 'url' as const,
+          hasImportedSubtitle: false
+        }
+      },
+      {
+        name: 'BYOK text + local Whisper subtitle',
+        stage: {
+          stageId: 'subtitle',
+          usingOfficialText: false,
+          usingOfficialTranscription: false,
+          usingOfficialSpeech: false,
+          preferPlatformCaptions: false,
+          sourceType: 'file' as const,
+          hasImportedSubtitle: false
+        }
+      },
+      {
+        name: 'imported translated SRT + Edge-TTS (subtitle + tts)',
+        stage: {
+          stageId: 'subtitle',
+          usingOfficialText: false,
+          usingOfficialTranscription: true,
+          usingOfficialSpeech: false,
+          preferPlatformCaptions: false,
+          sourceType: 'subtitle' as const,
+          hasImportedSubtitle: true
+        }
+      },
+      {
+        name: 'BYOK text + preferPlatformCaptions on URL source',
+        stage: {
+          stageId: 'subtitle',
+          usingOfficialText: false,
+          usingOfficialTranscription: true,
+          usingOfficialSpeech: false,
+          preferPlatformCaptions: true,
+          sourceType: 'url' as const,
+          hasImportedSubtitle: false
+        }
+      }
+    ];
+    for (const item of cases) {
+      const estimate = estimateOfficialTranslationUnits(item.stage);
+      expect(estimate, item.name).toBe(0n);
+      const service = makeService('0');
+      const { result } = renderHook(() => useOfficialCreditGuard({
+        enabled: true,
+        accountId: 'acc_zero',
+        gatewayAccountService: service,
+        estimatedUnits: 100_000_000n,
+        hasCreditsError: false
+      }));
+      let check: { allowed: boolean } | undefined;
+      await act(async () => {
+        check = await result.current.checkBeforeSubmit(estimate);
+      });
+      expect(check?.allowed, item.name).toBe(true);
+    }
+    const ttsEdge = estimateOfficialTranslationUnits({
+      stageId: 'tts',
+      usingOfficialText: true,
+      usingOfficialTranscription: true,
+      usingOfficialSpeech: false,
+      preferPlatformCaptions: false,
+      sourceType: 'subtitle',
+      hasImportedSubtitle: true
+    });
+    expect(ttsEdge).toBe(0n);
+
+    // When official transcription IS required and pricing metadata is missing, fall back to 1n and block at 0n.
+    const requiredMissingPrice = estimateOfficialTranslationUnits({
+      stageId: 'subtitle',
+      usingOfficialText: false,
+      usingOfficialTranscription: true,
+      usingOfficialSpeech: false,
+      preferPlatformCaptions: false,
+      sourceType: 'file',
+      hasImportedSubtitle: false
+    });
+    expect(requiredMissingPrice).toBe(1n);
+    const zeroService = makeService('0');
+    const { result } = renderHook(() => useOfficialCreditGuard({
+      enabled: true,
+      accountId: 'acc_req',
+      gatewayAccountService: zeroService,
+      estimatedUnits: requiredMissingPrice,
+      hasCreditsError: false
+    }));
+    let blockedCheck: { allowed: boolean } | undefined;
+    await act(async () => {
+      blockedCheck = await result.current.checkBeforeSubmit(requiredMissingPrice);
+    });
+    expect(blockedCheck?.allowed).toBe(false);
+  });
+
+  it('refreshes the real post-402 balance baseline instead of reusing a stale pre-run balance', async () => {
+    const service = makeService('100000000');
+    const { result, rerender } = renderHook(
+      ({ hasCreditsError }) => useOfficialCreditGuard({
+        enabled: true,
+        accountId: 'acc_stale',
+        gatewayAccountService: service,
+        estimatedUnits: 80_000_000n,
+        hasCreditsError
+      }),
+      { initialProps: { hasCreditsError: false } }
+    );
+
+    // Pre-run balance check caches 100 credits.
+    await act(async () => {
+      await result.current.checkBeforeSubmit(80_000_000n);
+    });
+    expect(result.current.availableUnits).toBe(100_000_000n);
+
+    // Server returns 402 and real post-402 balance is 20 credits.
+    vi.mocked(service.getBalance).mockResolvedValueOnce({
+      status: 'ready',
+      value: { availableUnits: '20000000', reservedUnits: '0', periodEnd: null, asOf: new Date().toISOString() }
+    });
+    rerender({ hasCreditsError: true });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current.availableUnits).toBe(20_000_000n);
+
+    // Small top-up raises balance to 70 credits (< 100 stale pre-run, > 20 post-402 baseline).
+    vi.mocked(service.getBalance).mockResolvedValueOnce({
+      status: 'ready',
+      value: { availableUnits: '70000000', reservedUnits: '0', periodEnd: null, asOf: new Date().toISOString() }
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current.replenished).toBe(true);
+  });
 });

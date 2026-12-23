@@ -1,5 +1,5 @@
 import { createDefaultCreatorServicesConfig } from '@opencreator/protocol';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -493,6 +493,148 @@ describe('KrillinTtsService', () => {
       code: 'creator_tts_config_missing',
       statusCode: 409
     } satisfies Partial<KrillinTtsServiceError>);
+  });
+
+  it('synthesizes edge-tts through krillinai-cli even when signed into official gateway mode', async () => {
+    const root = await temporaryRoot();
+    const config = createDefaultCreatorServicesConfig();
+    const gatewaySource = createGatewayCreatorSource({
+      account: {
+        peekState: () => ({
+          source: 'gateway',
+          authState: 'signed_in',
+          activationState: 'ready',
+          account: { id: 'acc_edge', email: 'edge@example.test', verified: true },
+          bindingVersion: 'acc_edge:1',
+          models: [],
+          activationError: null
+        }),
+        modelCredentials: async () => ({
+          accountId: 'acc_edge',
+          modelKey: 'gateway-key',
+          keyVersion: '1',
+          bindingVersion: 'acc_edge:1',
+          baseUrl: 'https://gateway.example/v1',
+          defaults: { speech: 'grok-tts' },
+          models: [{ id: 'grok-tts', modality: 'speech', capabilities: ['default_voice'], voices: ['alloy'] }]
+        })
+      },
+      manual: createConfigStore(config),
+      getLocalOrigin: () => 'http://127.0.0.1:39999'
+    });
+    const wavBytes = Buffer.from('RIFFedgeaudio');
+    const executeSynthesis = vi.fn();
+    const executeUtility = vi.fn(async ({ config: utilityConfig, args, launcherRoot }) => {
+      expect(utilityConfig.tts.provider).toBe('edge-tts');
+      expect(args.slice(0, 5)).toEqual(['speech', '--provider', 'edge-tts', '--voice', 'vi-VN-HoaiMyNeural']);
+      const outputIdx = args.indexOf('--output');
+      const outputPath = args[outputIdx + 1]!;
+      expect(outputPath.startsWith(launcherRoot)).toBe(true);
+      await writeFile(outputPath, wavBytes);
+      return { ok: true, outputs: { tts_audio: outputPath } };
+    });
+    const service = createKrillinTtsService({
+      resourceRoot: join(root, 'runtime'),
+      workRoot: join(root, 'work'),
+      configStore: gatewaySource.store,
+      executeUtility,
+      executeSynthesis
+    });
+
+    const result = await gatewaySource.runForJob('job_edge', 'stage_edge', () => service.synthesize({
+      text: 'Xin chao',
+      provider: 'edge-tts',
+      voiceId: 'vi-VN-HoaiMyNeural',
+      format: 'wav'
+    }));
+    expect(executeSynthesis).not.toHaveBeenCalled();
+    expect(executeUtility).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      provider: 'edge-tts',
+      model: '',
+      voiceId: 'vi-VN-HoaiMyNeural',
+      format: 'wav',
+      mime: 'audio/wav',
+      content: wavBytes
+    });
+  });
+
+  it('routes default local/BYOK edge-tts synthesis through krillinai-cli without a provider override', async () => {
+    const root = await temporaryRoot();
+    const config = createDefaultCreatorServicesConfig();
+    config.tts.provider = 'edge-tts';
+    const mp3Bytes = Buffer.from('ID3edgemp3');
+    const executeSynthesis = vi.fn();
+    const executeUtility = vi.fn(async ({ config: utilityConfig, args }) => {
+      expect(utilityConfig.tts.provider).toBe('edge-tts');
+      const outputPath = args[args.indexOf('--output') + 1]!;
+      await writeFile(outputPath, mp3Bytes);
+      return { ok: true, outputs: { tts_audio: outputPath } };
+    });
+    const service = createKrillinTtsService({
+      resourceRoot: join(root, 'runtime'),
+      workRoot: join(root, 'work'),
+      configStore: createConfigStore(config),
+      executeUtility,
+      executeSynthesis
+    });
+
+    const result = await service.synthesize({ text: 'Hello world', format: 'mp3' });
+    expect(executeSynthesis).not.toHaveBeenCalled();
+    expect(executeUtility).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      provider: 'edge-tts',
+      format: 'mp3',
+      mime: 'audio/mpeg',
+      content: mp3Bytes
+    });
+  });
+
+  it('injects KRILLINAI_OFFLINE_DEPENDENCIES=1 when running the packaged krillinai-cli utility', async () => {
+    const root = await temporaryRoot();
+    const runtimeRoot = join(root, 'runtime');
+    const binDir = join(runtimeRoot, 'bin');
+    await mkdir(binDir, { recursive: true });
+    const cliPath = join(binDir, 'krillinai-cli');
+    const script = [
+      '#!/usr/bin/env node',
+      "const fs = require('node:fs');",
+      'const args = process.argv.slice(2);',
+      "const out = args[args.indexOf('--output') + 1];",
+      "if (process.env.KRILLINAI_OFFLINE_DEPENDENCIES !== '1') process.exit(2);",
+      "fs.writeFileSync(out, Buffer.from('RIFFoffline'));",
+      'process.stdout.write(JSON.stringify({ ok: true, outputs: { tts_audio: out } }) + "\\n");'
+    ].join('\n') + '\n';
+    const { chmod } = await import('node:fs/promises');
+    const { createHash } = await import('node:crypto');
+    await writeFile(cliPath, script, { mode: 0o755 });
+    await chmod(cliPath, 0o755);
+    const bytes = Buffer.from(script);
+    const manifest = {
+      version: 1,
+      platform: process.platform,
+      arch: process.arch,
+      resources: [{
+        path: 'bin/krillinai-cli',
+        kind: 'executable',
+        sha256: createHash('sha256').update(bytes).digest('hex')
+      }]
+    };
+    await writeFile(join(runtimeRoot, 'manifest.json'), JSON.stringify(manifest));
+
+    const config = createDefaultCreatorServicesConfig();
+    const service = createKrillinTtsService({
+      resourceRoot: runtimeRoot,
+      workRoot: join(root, 'work'),
+      configStore: createConfigStore(config)
+    });
+    const result = await service.synthesize({
+      text: 'Offline check',
+      provider: 'edge-tts',
+      voiceId: 'vi-VN-HoaiMyNeural',
+      format: 'wav'
+    });
+    expect(result.content.toString('ascii')).toBe('RIFFoffline');
   });
 
   async function temporaryRoot() {

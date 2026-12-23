@@ -247,12 +247,25 @@ function localizedIssueSummary(issue: OpenCreatorIssue, localize: LocalizeCopy):
   return localize(entry.zh, entry.en);
 }
 
+const THIRD_PARTY_BYOK_PROVIDERS = new Set([
+  'seedance',
+  'kling',
+  'veo',
+  'aliyun',
+  'minimax',
+  'volcengine'
+]);
+
 export function isCreditsInsufficientError(input: {
   code?: string | null;
   publicFacts?: PublicErrorFacts;
   upstreamCode?: string | null;
 } | null | undefined): boolean {
   if (!input) return false;
+  const provider = input.publicFacts?.provider?.trim().toLowerCase();
+  if (provider !== undefined && THIRD_PARTY_BYOK_PROVIDERS.has(provider)) {
+    return false;
+  }
   return input.code === 'credits_insufficient'
     || input.code === 'model_probe_credits_insufficient'
     || input.publicFacts?.httpStatus === 402

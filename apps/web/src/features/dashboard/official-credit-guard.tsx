@@ -69,9 +69,10 @@ export function estimateOfficialTranslationUnits(input: {
   durationSeconds?: number;
   subtitleCharCount?: number;
 }): bigint | undefined {
-  if (!input.stageId) return undefined;
+  if (!input.stageId) return 0n;
   if (
-    input.stageId === 'render-horizontal'
+    input.stageId === 'download'
+    || input.stageId === 'render-horizontal'
     || input.stageId === 'render-vertical'
     || input.stageId === 'prepare-source-video'
     || input.stageId === 'preview-source-video'
@@ -79,8 +80,10 @@ export function estimateOfficialTranslationUnits(input: {
     return 0n;
   }
   if (input.stageId === 'subtitle') {
+    let requiresOfficial = false;
     let total = 0n;
     if (input.usingOfficialText) {
+      requiresOfficial = true;
       total += parsePositiveUnitString(input.textModel?.price?.estimates?.call?.creditUnits) ?? 1_000_000n;
     }
     if (
@@ -88,6 +91,7 @@ export function estimateOfficialTranslationUnits(input: {
       && !input.hasImportedSubtitle
       && (input.sourceType === 'file' || !input.preferPlatformCaptions)
     ) {
+      requiresOfficial = true;
       const minutes = Math.max(1, (input.durationSeconds ?? 60) / 60);
       const perMinute = input.transcriptionModel?.price?.perMinute;
       const estMinute = Number(input.transcriptionModel?.price?.estimates?.minute?.creditUnits);
@@ -97,7 +101,8 @@ export function estimateOfficialTranslationUnits(input: {
         total += BigInt(Math.round(estMinute * minutes));
       }
     }
-    return total > 0n ? total : undefined;
+    if (!requiresOfficial) return 0n;
+    return total > 0n ? total : 1n;
   }
   if (input.stageId === 'tts') {
     if (!input.usingOfficialSpeech) return 0n;
@@ -271,19 +276,20 @@ export function useOfficialCreditGuard(options: {
       }
       return;
     }
-    if (errorBaselineRef.current === undefined) {
-      if (availableUnitsRef.current !== undefined) {
-        errorBaselineRef.current = availableUnitsRef.current;
-      } else if (!baselinePromiseRef.current) {
-        const pending = fetchAvailableUnits(true).then(units => {
-          if (units !== undefined && errorBaselineRef.current === undefined) {
-            errorBaselineRef.current = units;
-          }
-        }).finally(() => {
-          if (baselinePromiseRef.current === pending) baselinePromiseRef.current = undefined;
-        });
-        baselinePromiseRef.current = pending;
-      }
+    if (!hadCreditsError) {
+      errorBaselineRef.current = undefined;
+      baselinePromiseRef.current = undefined;
+    }
+    if (errorBaselineRef.current === undefined && !baselinePromiseRef.current) {
+      const staleFallback = availableUnitsRef.current;
+      const pending = fetchAvailableUnits(true).then(units => {
+        if (errorBaselineRef.current === undefined) {
+          errorBaselineRef.current = units ?? staleFallback;
+        }
+      }).finally(() => {
+        if (baselinePromiseRef.current === pending) baselinePromiseRef.current = undefined;
+      });
+      baselinePromiseRef.current = pending;
     }
   }, [fetchAvailableUnits, hasCreditsError, preflightBlocked]);
 

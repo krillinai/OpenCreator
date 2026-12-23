@@ -465,23 +465,41 @@ func (c *bufferedConn) Read(p []byte) (int, error) {
 }
 
 func resolveEdgeProxyURL(target *url.URL, configuredProxy string) (*url.URL, error) {
+	var parsed *url.URL
+	var err error
 	if trimmed := strings.TrimSpace(configuredProxy); trimmed != "" {
-		parsed, err := url.Parse(trimmed)
-		if err != nil {
-			return nil, err
-		}
-		if parsed.Scheme != "http" && parsed.Scheme != "https" {
-			return nil, fmt.Errorf("unsupported proxy scheme %q", parsed.Scheme)
-		}
-		return parsed, nil
-	}
-	httpEquivalent := *target
-	if httpEquivalent.Scheme == "wss" {
-		httpEquivalent.Scheme = "https"
+		parsed, err = url.Parse(trimmed)
 	} else {
-		httpEquivalent.Scheme = "http"
+		httpEquivalent := *target
+		if httpEquivalent.Scheme == "wss" {
+			httpEquivalent.Scheme = "https"
+		} else {
+			httpEquivalent.Scheme = "http"
+		}
+		parsed, err = http.ProxyFromEnvironment(&http.Request{URL: &httpEquivalent})
 	}
-	return http.ProxyFromEnvironment(&http.Request{URL: &httpEquivalent})
+	if err != nil {
+		return nil, &types.SpeechError{
+			Provider:     "edge-tts",
+			UpstreamCode: "edge_tts_proxy_invalid",
+			Message:      fmt.Sprintf("invalid edge-tts proxy URL: %v", err),
+			Retryable:    false,
+			Cause:        err,
+		}
+	}
+	if parsed == nil {
+		return nil, nil
+	}
+	scheme := strings.ToLower(strings.TrimSpace(parsed.Scheme))
+	if scheme != "http" && scheme != "https" {
+		return nil, &types.SpeechError{
+			Provider:     "edge-tts",
+			UpstreamCode: "edge_tts_proxy_unsupported",
+			Message:      fmt.Sprintf("unsupported edge-tts proxy scheme %q (only http and https proxies are supported)", parsed.Scheme),
+			Retryable:    false,
+		}
+	}
+	return parsed, nil
 }
 
 func computeWebSocketAccept(key string) string {
@@ -568,6 +586,15 @@ func readWSFrame(br *bufio.Reader) (fin bool, opcode byte, payload []byte, err e
 	return fin, opcode, payload, nil
 }
 
+func isNonRetryableWSCloseCode(code uint16) bool {
+	switch code {
+	case 1002, 1003, 1007, 1008, 1009, 1010:
+		return true
+	default:
+		return false
+	}
+}
+
 func readEdgeTTSAudioStream(conn net.Conn, br *bufio.Reader) ([]byte, error) {
 	var (
 		audioBuf     bytes.Buffer
@@ -578,8 +605,14 @@ func readEdgeTTSAudioStream(conn net.Conn, br *bufio.Reader) ([]byte, error) {
 	for {
 		fin, opcode, payload, err := readWSFrame(br)
 		if err != nil {
-			if errors.Is(err, io.EOF) && audioBuf.Len() > 0 {
-				return audioBuf.Bytes(), nil
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return nil, &types.SpeechError{
+					Provider:     "edge-tts",
+					UpstreamCode: "edge_tts_incomplete_stream",
+					Message:      fmt.Sprintf("edge-tts stream ended before turn.end (%d bytes received): %v", audioBuf.Len(), err),
+					Retryable:    true,
+					Cause:        err,
+				}
 			}
 			return nil, err
 		}
@@ -591,10 +624,40 @@ func readEdgeTTSAudioStream(conn net.Conn, br *bufio.Reader) ([]byte, error) {
 			continue
 		case wsOpClose:
 			_ = writeWSFrame(conn, wsOpClose, nil)
-			return audioBuf.Bytes(), nil
+			var closeCode uint16
+			var reason string
+			if len(payload) >= 2 {
+				closeCode = binary.BigEndian.Uint16(payload[:2])
+				reason = strings.TrimSpace(string(payload[2:]))
+			}
+			invalidVoice := edgeTTSInvalidVoiceRegexp.MatchString(reason)
+			upstreamCode := "edge_tts_stream_closed"
+			if invalidVoice {
+				upstreamCode = "edge_tts_voice_invalid"
+			} else if closeCode != 0 {
+				upstreamCode = fmt.Sprintf("edge_tts_ws_close_%d", closeCode)
+			}
+			msg := fmt.Sprintf("edge-tts websocket closed before turn.end (code=%d, %d bytes received)", closeCode, audioBuf.Len())
+			if reason != "" {
+				msg = fmt.Sprintf("edge-tts websocket closed before turn.end (code=%d, reason=%q, %d bytes received)", closeCode, boundedEdgeTTSOutput(reason), audioBuf.Len())
+			}
+			return nil, &types.SpeechError{
+				Provider:     "edge-tts",
+				UpstreamCode: upstreamCode,
+				Message:      msg,
+				Retryable:    !invalidVoice && !isNonRetryableWSCloseCode(closeCode),
+			}
 		case wsOpContinuation:
 			if !inFragmented {
 				continue
+			}
+			if fragBuf.Len()+len(payload) > edgeMaxWebSocketPayload {
+				return nil, &types.SpeechError{
+					Provider:     "edge-tts",
+					UpstreamCode: "edge_tts_frame_too_large",
+					Message:      fmt.Sprintf("edge-tts fragmented websocket message exceeded %d bytes", edgeMaxWebSocketPayload),
+					Retryable:    false,
+				}
 			}
 			fragBuf.Write(payload)
 			if !fin {
@@ -692,6 +755,10 @@ func classifyNativeEdgeError(parentCtx, attemptCtx context.Context, err error, s
 			Retryable:    true,
 			Cause:        attemptCtx.Err(),
 		}
+	}
+	var speechErr *types.SpeechError
+	if errors.As(err, &speechErr) {
+		return speechErr
 	}
 	if statusCode >= 400 {
 		code := fmt.Sprintf("edge_tts_http_%d", statusCode)

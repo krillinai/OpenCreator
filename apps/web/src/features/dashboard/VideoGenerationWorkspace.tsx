@@ -167,9 +167,9 @@ export default function VideoGenerationWorkspace(props: {
     }
   }, [shouldDefaultOfficial, selectedSource, defaultOfficialModel?.id, official.ready, session?.job.id]);
   const [model, setModel] = useState(() => readModel(session?.state.model, initialProvider));
-  const [size, setSize] = useState<VideoGenerationSize>(() => readSize(session?.state.size, usingOfficial));
+  const [size, setSize] = useState<VideoGenerationSize>(() => readSize(session?.state.size, true));
   const [duration, setDuration] = useState<VideoGenerationDuration>(() => (
-    readDuration(session?.state.duration, readProvider(session?.state.provider), usingOfficial)
+    readDuration(session?.state.duration, readProvider(session?.state.provider), true)
   ));
   const resultVersion = session?.job.state.resultVersion;
   const [videoUrl, setVideoUrl] = useState('');
@@ -283,10 +283,12 @@ export default function VideoGenerationWorkspace(props: {
     : session?.error === null || session?.error === undefined
       ? ''
       : formatVideoError(session.error, l, selectedModelLabel, provider);
-  const stageOrSessionCreditsError = latestStage?.status === 'failed'
-    ? isCreditsInsufficientError({ code: latestStage.errorCode, publicFacts: latestStageIssue?.publicFacts })
-    : isCreditsInsufficientError(session?.error);
-  const hasVideoCreditsError = submissionErrorIsCredits || (!needsRecovery && stageOrSessionCreditsError);
+  const stageOrSessionCreditsError = usingOfficial && (
+    latestStage?.status === 'failed'
+      ? isCreditsInsufficientError({ code: latestStage.errorCode, publicFacts: latestStageIssue?.publicFacts })
+      : isCreditsInsufficientError(session?.error)
+  );
+  const hasVideoCreditsError = usingOfficial && (submissionErrorIsCredits || (!needsRecovery && stageOrSessionCreditsError));
   const estimatedVideoUnits = useMemo(
     () => (usingOfficial ? estimateOfficialVideoUnits(official.model, size, duration) : undefined),
     [usingOfficial, official.model, size, duration]
@@ -449,7 +451,9 @@ export default function VideoGenerationWorkspace(props: {
       generateAudio: persistedGenerateAudio,
       preserveLegacyLocalVeoSquare: true
     });
-    if (!reconciled.adjusted) return;
+    const stateSizeDiffers = session?.state.size !== undefined && session.state.size !== reconciled.size;
+    const stateDurationDiffers = session?.state.duration !== undefined && session.state.duration !== reconciled.duration;
+    if (!reconciled.adjusted && !stateSizeDiffers && !stateDurationDiffers) return;
     if (reconciled.size !== size) setSize(reconciled.size);
     if (reconciled.duration !== duration) setDuration(reconciled.duration);
     if (reconciled.clearReferenceImage) {
@@ -457,10 +461,10 @@ export default function VideoGenerationWorkspace(props: {
       setReferenceImageUrl('');
     }
     const patch: Record<string, CreatorJson> = {};
-    if (reconciled.size !== size || (session?.state.size !== undefined && session.state.size !== reconciled.size)) {
+    if (reconciled.size !== size || stateSizeDiffers) {
       patch.size = reconciled.size;
     }
-    if (reconciled.duration !== duration || (session?.state.duration !== undefined && session.state.duration !== reconciled.duration)) {
+    if (reconciled.duration !== duration || stateDurationDiffers) {
       patch.duration = reconciled.duration;
     }
     if (reconciled.clearReferenceImage) patch.referenceImageArtifactId = null;
@@ -479,6 +483,8 @@ export default function VideoGenerationWorkspace(props: {
     activeModel,
     size,
     duration,
+    session?.state.size,
+    session?.state.duration,
     referenceImageFile,
     hasLegacyReferenceArtifact,
     persistedGenerateAudio,

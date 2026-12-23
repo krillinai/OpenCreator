@@ -82,6 +82,14 @@ func main() {
 		if err := config.ValidateTTSConfig(); err != nil {
 			writeAndExit(output, errorResponse(err, pipeline.ErrorKindUsage))
 		}
+		if cmd.Speech.Provider == "edge-tts" || (cmd.Speech.Provider == "" && config.Conf.Tts.Provider == "edge-tts") {
+			if err := deps.CheckCoreDependencies(); err != nil {
+				writeAndExit(output, errorResponse(err, pipeline.ErrorKindDependency))
+			}
+			if err := deps.CheckTTSDependency(); err != nil {
+				writeAndExit(output, errorResponse(err, pipeline.ErrorKindDependency))
+			}
+		}
 		writeAndExit(output, cli.Execute(context.Background(), nil, cmd))
 		return
 	}

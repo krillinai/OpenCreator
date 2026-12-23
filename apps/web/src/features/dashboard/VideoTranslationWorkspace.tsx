@@ -1,6 +1,6 @@
 import AppSelect from '../../components/forms/Select.js';
 import { useGenerationAccess } from './DashboardGenerationAccess.js';
-import { gatewayModelIdMatches, gatewayModelReady, gatewayModelSupports, gatewayTranslationFlashModel, needsTranslationModel, normalizeSubtitleRenderCues } from '@opencreator/protocol';
+import { gatewayModelIdMatches, gatewayModelReady, gatewayModelSupports, gatewayTranslationFlashModel, needsTranslationModel, normalizeCreatorLanguage, normalizeSubtitleRenderCues } from '@opencreator/protocol';
 import { translationModelNotice, useTranslationModel, useTranslationSetupTrace } from './use-translation-model.js';
 import {
   useCallback,
@@ -55,7 +55,7 @@ import { CreatorTaskProgressBar, CreatorTaskProgressNotice, useCreatorTaskProgre
 import { creatorStageProgressPercent, videoTranslationTranscriptionRecovery } from './creator-panel-adapters.js';
 import { isCreditsInsufficientError, isYtDlpCaptionConnectionRefused, isYtDlpCaptionExtractorFailure, isYtDlpCaptionTimeout, isYtDlpPlatformLoginRequired } from '../issues/issue-catalog.js';
 import { OfficialCreditGuardBanner, estimateOfficialTranslationUnits, useOfficialCreditGuard } from './official-credit-guard.js';
-import { assessTtsLanguageCompatibility } from './tts-language-compatibility.js';
+import { NATIVE_EDGE_TTS_VOICE_BY_LANGUAGE, assessTtsLanguageCompatibility } from './tts-language-compatibility.js';
 import { clearTranslationContinuation, readTranslationContinuation, saveTranslationContinuation, ttsServiceConfigured, type TranslationEditorContext } from './video-translation-continuation.js';
 import VideoTranslationAgentPanel from './VideoTranslationAgentPanel.js';
 import CreatorToolShell from './CreatorToolShell.js';
@@ -1947,7 +1947,27 @@ export default function VideoTranslationWorkspace(props: {
   function chooseTargetLanguage(language: string) {
     chosenTargetRef.current = true;
     setTargetLanguage(language);
-    creatorSession?.updateDraft({ targetLanguage: language });
+    const draftPatch: Record<string, CreatorJson> = { targetLanguage: language };
+    if (ttsProvider === 'edge-tts') {
+      const normalized = normalizeCreatorLanguage(language).toLowerCase();
+      const nextVoice = NATIVE_EDGE_TTS_VOICE_BY_LANGUAGE[normalized] ?? '';
+      setVoiceCode(nextVoice);
+      setVoiceName(nextVoice);
+      speechDraftRef.current = {
+        ...speechDraftRef.current,
+        voiceCode: nextVoice,
+        voiceName: nextVoice
+      };
+      draftPatch.voiceCode = nextVoice;
+      draftPatch.voiceName = nextVoice;
+      const prevSelection = speechVoiceSelectionRef.current;
+      if (typeof prevSelection === 'object' && prevSelection !== null && !Array.isArray(prevSelection)) {
+        const selection = { ...prevSelection, voiceCode: nextVoice, voiceName: nextVoice };
+        speechVoiceSelectionRef.current = selection;
+        draftPatch.ttsVoiceSelection = selection;
+      }
+    }
+    creatorSession?.updateDraft(draftPatch);
     const accountId = gatewayAccount?.authState === 'signed_in' ? gatewayAccount.account?.id ?? null : null;
     if (!props.gatewayAccountService?.rememberTranslationTarget) return;
     if (gatewayAccount) props.onGatewayStateChange?.({ ...gatewayAccount, translationTargetLanguage: language });
@@ -3373,12 +3393,13 @@ export default function VideoTranslationWorkspace(props: {
       && isCreditsInsufficientError(issue)
     ))
   );
+  const needsText = needsTranslationModel({ ...creatorSession?.state, sourceType }, jobArtifacts);
   const sourceDurationSeconds = readArtifactNumber(registeredSourceArtifact, 'duration');
   const subtitleCharCount = selectedSubtitleCues.reduce((sum, cue) => sum + cue.text.length, 0) || undefined;
   function estimateTranslationCreditsForStage(stageId: string | undefined, activeSpeechProvider: CreatorTtsProvider = ttsProvider) {
     return estimateOfficialTranslationUnits({
       stageId,
-      usingOfficialText: officialText.official,
+      usingOfficialText: officialText.official && needsText,
       textModel: officialText.model,
       usingOfficialTranscription: officialTranscription.official,
       transcriptionModel: officialTranscription.model,
@@ -3392,8 +3413,11 @@ export default function VideoTranslationWorkspace(props: {
     });
   }
   const creditGuard = useOfficialCreditGuard({
-    enabled: (officialText.official || officialTranscription.official || (officialSpeech.official && ttsProvider !== 'edge-tts'))
-      && gatewayAccount?.authState === 'signed_in',
+    enabled: (
+      (officialText.official && needsText)
+      || officialTranscription.official
+      || (officialSpeech.official && dubbing && ttsProvider !== 'edge-tts')
+    ) && gatewayAccount?.authState === 'signed_in',
     accountId: gatewayAccount?.authState === 'signed_in' ? gatewayAccount.account?.id : undefined,
     gatewayAccountService: props.gatewayAccountService,
     estimatedUnits: estimateTranslationCreditsForStage(plannedStage ?? 'subtitle'),
@@ -3449,7 +3473,6 @@ export default function VideoTranslationWorkspace(props: {
     ? assessTtsLanguageCompatibility({ ttsProvider, ttsModel: effectiveSpeechModel, targetLanguage })
     : undefined;
   const retryExisting = failedWithoutResult && !startupIssue && officialStartAccountId === undefined;
-  const needsText = needsTranslationModel({ ...creatorSession?.state, sourceType }, jobArtifacts);
   const checksText = needsText && (retryExisting ? taskProgress?.stage?.stageId === 'subtitle'
     : selectedResult === undefined || plannedStage === 'subtitle');
   const canOfferLogin = gatewayAccount?.authState === 'signed_out' && !!props.gatewayAccountService
@@ -3873,7 +3896,7 @@ export default function VideoTranslationWorkspace(props: {
           )
         : 'subtitle';
       if (!await checkTranslationStart(stageId)) return;
-      if (isRegeneration || officialText.official || officialTranscription.official || (officialSpeech.official && ttsProvider !== 'edge-tts')) {
+      if (isRegeneration || (officialText.official && needsText) || officialTranscription.official || (officialSpeech.official && dubbing && ttsProvider !== 'edge-tts')) {
         const creditCheck = await creditGuard.checkBeforeSubmit(estimateTranslationCreditsForStage(stageId));
         if (!creditCheck.allowed) {
           pendingCreditActionRef.current = () => { void submit(); };
@@ -4678,7 +4701,7 @@ export default function VideoTranslationWorkspace(props: {
                   <span>{l('语音服务', 'Speech service')}</span>
                   <div>
                     <strong>Edge TTS</strong>
-                    <small>{voiceCode || 'vi-VN-HoaiMyNeural'}</small>
+                    <small>{voiceCode || NATIVE_EDGE_TTS_VOICE_BY_LANGUAGE[normalizeCreatorLanguage(targetLanguage).toLowerCase()] || l('自动匹配音色', 'Auto-match voice')}</small>
                   </div>
                 </div>
                 <button

@@ -810,10 +810,12 @@ func checkEdgeTts() error {
 		}
 	}
 
-	if path, err := packagedExecutable("edge-tts"); err == nil {
-		storage.EdgeTtsPath = path
-		log.GetLogger().Info("已找到打包的edge-tts", zap.String("path", path))
-		return nil
+	if _, hasRoot, _ := resourcepath.Root(); hasRoot {
+		if path, err := packagedExecutable("edge-tts"); err == nil {
+			storage.EdgeTtsPath = path
+			log.GetLogger().Info("已找到打包的edge-tts", zap.String("path", path))
+			return nil
+		}
 	}
 
 	// Default to the built-in Go-native Edge-TTS client (no external binary or runtime download).
