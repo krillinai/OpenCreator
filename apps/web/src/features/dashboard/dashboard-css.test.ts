@@ -6,10 +6,15 @@ const dashboardCss = readFileSync(
   'utf8'
 ).replaceAll('\r\n', '\n');
 
-function cssBlocks(selector: string): string[] {
+const officialServicesCss = readFileSync(
+  'src/features/dashboard/official-services.css',
+  'utf8'
+).replaceAll('\r\n', '\n');
+
+function cssBlocks(selector: string, source: string = dashboardCss): string[] {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return Array.from(
-    dashboardCss.matchAll(new RegExp(
+    source.matchAll(new RegExp(
       `(?:^|[}\\n])\\s*${escapedSelector}\\s*\\{(?<body>[^}]*)\\}`,
       'g'
     )),
@@ -326,5 +331,16 @@ describe('dashboard CSS contracts', () => {
     expect(reachableConnector[0]).toContain('background: var(--accent);');
     expect(visitedStep).toHaveLength(1);
     expect(visitedStep[0]).toContain('color: var(--text);');
+  });
+
+  it('stacks the active Edge TTS card vertically so narrow drawers never clip voice IDs', () => {
+    const card = cssBlocks('.video-translation-edge-tts-active', officialServicesCss);
+    const voice = cssBlocks('.video-translation-edge-tts-active-value small', officialServicesCss);
+
+    expect(card).toHaveLength(1);
+    expect(card[0]).toContain('flex-direction: column;');
+    expect(card[0]).toContain('min-width: 0;');
+    expect(voice).toHaveLength(1);
+    expect(voice[0]).toContain('overflow-wrap: anywhere;');
   });
 });

@@ -502,6 +502,34 @@ func executeSpeech(ctx context.Context, req SpeechRequest) pipeline.Response {
 }
 
 func speechFailure(provider, output, code string, err error) pipeline.Response {
+	pipelineErr := &pipeline.Error{
+		Kind:      pipeline.ErrorKindRetryable,
+		Code:      code,
+		Message:   err.Error(),
+		Retryable: true,
+	}
+	switch code {
+	case "speech_input_failed", "speech_input_empty", "speech_provider_unsupported":
+		pipelineErr.Kind = pipeline.ErrorKindUsage
+		pipelineErr.Retryable = false
+	}
+	var diag types.TTSDiagnosticError
+	if errors.As(err, &diag) {
+		diagProvider := strings.TrimSpace(diag.TTSProvider())
+		if diagProvider == "" {
+			diagProvider = provider
+		}
+		pipelineErr.Provider = diagProvider
+		pipelineErr.HTTPStatus = diag.TTSHTTPStatus()
+		pipelineErr.UpstreamCode = types.SafeDiagnosticCode(diag.TTSUpstreamCode())
+		pipelineErr.RequestID = types.SafeGatewayRequestID(diag.TTSRequestID())
+		pipelineErr.Retryable = diag.TTSRetryable()
+		if diag.TTSRetryable() {
+			pipelineErr.Kind = pipeline.ErrorKindRetryable
+		} else {
+			pipelineErr.Kind = nonRetryableSpeechErrorKind(pipelineErr.HTTPStatus, pipelineErr.UpstreamCode)
+		}
+	}
 	return pipeline.Response{
 		OK:    false,
 		Stage: pipeline.StageSpeech,
@@ -509,13 +537,18 @@ func speechFailure(provider, output, code string, err error) pipeline.Response {
 			"provider": provider,
 			"output":   output,
 		},
-		Error: &pipeline.Error{
-			Kind:      pipeline.ErrorKindRetryable,
-			Code:      code,
-			Message:   err.Error(),
-			Retryable: true,
-		},
+		Error: pipelineErr,
 	}
+}
+
+func nonRetryableSpeechErrorKind(httpStatus int, upstreamCode string) pipeline.ErrorKind {
+	if strings.HasSuffix(upstreamCode, "_binary_missing") {
+		return pipeline.ErrorKindDependency
+	}
+	if httpStatus == 402 || upstreamCode == "credits_insufficient" {
+		return pipeline.ErrorKindUsage
+	}
+	return pipeline.ErrorKindInternal
 }
 
 func parseCover(name string, args []string) (Command, error) {

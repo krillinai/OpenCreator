@@ -4707,10 +4707,10 @@ export default function VideoTranslationWorkspace(props: {
         <div className="video-translation-option-content video-translation-dubbing-row">
           {officialSpeech.official && ttsProvider !== 'edge-tts' ? <OfficialModelField label={l('语音合成模型', 'Speech model')} service={officialSpeech} />
             : officialSpeech.official && ttsProvider === 'edge-tts' ? (
-              <div className="video-translation-voice-source video-translation-edge-tts-active">
-                <div>
+              <div className="video-translation-edge-tts-active">
+                <div className="video-translation-edge-tts-active-meta">
                   <span>{l('语音服务', 'Speech service')}</span>
-                  <div>
+                  <div className="video-translation-edge-tts-active-value">
                     <strong>Edge TTS</strong>
                     <small>{voiceCode || defaultEdgeTtsVoiceForLanguage(targetLanguage)}</small>
                   </div>

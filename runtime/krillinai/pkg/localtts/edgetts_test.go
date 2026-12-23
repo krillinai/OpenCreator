@@ -204,20 +204,51 @@ func TestExplicitInvalidEdgeTTSCommandReturnsStructuredMissingError(t *testing.T
 }
 
 func TestGenerateSecMsGecDeterministic(t *testing.T) {
-	fixed := time.Date(2026, 1, 15, 12, 3, 45, 0, time.UTC)
-	got1 := generateSecMsGec(fixed)
-	// Same 5-minute window produces identical token.
-	got2 := generateSecMsGec(time.Date(2026, 1, 15, 12, 4, 59, 0, time.UTC))
-	// Next 5-minute window produces different token.
-	got3 := generateSecMsGec(time.Date(2026, 1, 15, 12, 5, 0, 0, time.UTC))
-	if len(got1) != 64 || got1 != strings.ToUpper(got1) {
-		t.Fatalf("token = %q, want 64-char uppercase hex", got1)
+	cases := []struct {
+		name string
+		at   time.Time
+		want string
+	}{
+		{
+			name: "window_start",
+			at:   time.Date(2026, 1, 15, 12, 3, 45, 0, time.UTC),
+			want: "DE5B0D56FA5408ED-9EEBBA3CDCF6E59787B0236485CCEBBA476CD41E962A8C649A390C403494CE5A",
+		},
+		{
+			name: "same_5min_window",
+			at:   time.Date(2026, 1, 15, 12, 4, 59, 0, time.UTC),
+			want: "DE5B0D56FA5408ED-9EEBBA3CDCF6E59787B0236485CCEBBA476CD41E962A8C649A390C403494CE5A",
+		},
+		{
+			name: "next_5min_window",
+			at:   time.Date(2026, 1, 15, 12, 5, 0, 0, time.UTC),
+			want: "0FE5D6FA1CC453FD-E62E63E8D8C8E691EC25DC61FD0B3D6CC046BE733F4B577F0A95949D525C22C0",
+		},
+		{
+			name: "feb_2026_1000",
+			at:   time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC),
+			want: "AD2F1B3CD82C2309-EE4D55CEB46733751538D304BB2F9494F2ABA66B8B56A48A4572542791A0D352",
+		},
+		{
+			name: "feb_2026_1020",
+			at:   time.Date(2026, 2, 1, 10, 20, 0, 0, time.UTC),
+			want: "5651B48C16D55863-9A5F73703F38BD35EA6C99FF56945387C19617B8A24A04F5B088319351ADD495",
+		},
 	}
-	if got1 != got2 {
-		t.Fatalf("tokens in same 5-minute window differ: %q vs %q", got1, got2)
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := generateSecMsGec(tc.at)
+			if len(got) != 81 || got[16] != '-' || got != strings.ToUpper(got) {
+				t.Fatalf("token format = %q, want <16 hex>-<64 hex> uppercase", got)
+			}
+			if got != tc.want {
+				t.Fatalf("generateSecMsGec(%s) = %q, want %q", tc.at.Format(time.RFC3339), got, tc.want)
+			}
+		})
 	}
-	if got1 == got3 {
-		t.Fatalf("tokens across 5-minute windows should differ: %q", got1)
+	if generateSecMsGec(cases[0].at) == generateSecMsGec(cases[2].at) {
+		t.Fatal("tokens across 5-minute windows should differ")
 	}
 }
 
@@ -301,13 +332,15 @@ func TestNativeEdgeTTSSynthesizesMP3AndWAV(t *testing.T) {
 
 	fixedTime := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC)
 	var gotQuery url.Values
-	var gotOrigin, gotCookie string
+	var gotOrigin, gotCookie, gotAcceptEncoding, gotUserAgent string
 	var gotConfig, gotSSML string
 
 	server := newMockEdgeWSServer(t, func(_ http.ResponseWriter, r *http.Request, conn net.Conn, br *bufio.Reader) {
 		gotQuery = r.URL.Query()
 		gotOrigin = r.Header.Get("Origin")
 		gotCookie = r.Header.Get("Cookie")
+		gotAcceptEncoding = r.Header.Get("Accept-Encoding")
+		gotUserAgent = r.Header.Get("User-Agent")
 		_, _, cfgPayload, err := readWSFrame(br)
 		if err != nil {
 			return
@@ -352,8 +385,14 @@ func TestNativeEdgeTTSSynthesizesMP3AndWAV(t *testing.T) {
 	if gotQuery.Get("Sec-MS-GEC") != generateSecMsGec(fixedTime) {
 		t.Fatalf("Sec-MS-GEC = %q, want %q", gotQuery.Get("Sec-MS-GEC"), generateSecMsGec(fixedTime))
 	}
-	if gotQuery.Get("Sec-MS-GEC-Version") != edgeSecMsGecVersion {
-		t.Fatalf("Sec-MS-GEC-Version = %q", gotQuery.Get("Sec-MS-GEC-Version"))
+	if gotQuery.Get("Sec-MS-GEC-Version") != "2-143.0.3650.75" {
+		t.Fatalf("Sec-MS-GEC-Version = %q, want 2-143.0.3650.75", gotQuery.Get("Sec-MS-GEC-Version"))
+	}
+	if gotAcceptEncoding != "gzip, deflate, br, zstd" {
+		t.Fatalf("Accept-Encoding = %q, want gzip, deflate, br, zstd", gotAcceptEncoding)
+	}
+	if gotUserAgent != edgeUserAgent {
+		t.Fatalf("User-Agent = %q, want %q", gotUserAgent, edgeUserAgent)
 	}
 	if gotQuery.Get("ConnectionId") == "" || gotOrigin != edgeOrigin || !strings.HasPrefix(gotCookie, "muid=") {
 		t.Fatalf("missing handshake metadata: connID=%q origin=%q cookie=%q", gotQuery.Get("ConnectionId"), gotOrigin, gotCookie)
