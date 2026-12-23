@@ -30,7 +30,11 @@ var (
 	edgeTTSInvalidVoiceRegexp = regexp.MustCompile(`(?i)(?:invalid voice|voice\s+[^\s]+\s+not\s+found|no voice found)`)
 )
 
-type EdgeTtsClient struct{}
+type EdgeTtsClient struct {
+	wssURL    string
+	now       func() time.Time
+	transcode func(ctx context.Context, mp3Data []byte, outputFile string) error
+}
 
 func NewEdgeTtsClient() *EdgeTtsClient {
 	return &EdgeTtsClient{}
@@ -57,16 +61,6 @@ func (c *EdgeTtsClient) Synthesize(ctx context.Context, options types.TTSSpeechO
 			Cause:        err,
 		}
 	}
-	binaryPath := strings.TrimSpace(storage.EdgeTtsPath)
-	if binaryPath == "" {
-		return &types.SpeechError{
-			Provider:     "edge-tts",
-			UpstreamCode: "edge_tts_binary_missing",
-			Message:      "edge-tts executable path is not configured",
-			Retryable:    false,
-		}
-	}
-
 	voice := strings.TrimSpace(options.Voice)
 	if voice == "" {
 		voice = defaultEdgeTTSVoice
@@ -82,6 +76,11 @@ func (c *EdgeTtsClient) Synthesize(ctx context.Context, options types.TTSSpeechO
 	if err != nil {
 		log.GetLogger().Error("获取输出文件绝对路径失败", zap.Error(err))
 		return fmt.Errorf("获取输出文件绝对路径失败: %w", err)
+	}
+
+	binaryPath := strings.TrimSpace(storage.EdgeTtsPath)
+	if binaryPath == "" {
+		return c.synthesizeNative(ctx, options, voice, absOutputFile)
 	}
 	absOutputDir := filepath.Dir(absOutputFile)
 

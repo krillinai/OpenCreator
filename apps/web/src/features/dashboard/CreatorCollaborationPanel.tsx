@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   ChevronRight,
   CircleDot,
+  CreditCard,
   Link2,
   LoaderCircle,
   LogIn,
@@ -30,7 +31,8 @@ import { MarkdownRenderer } from '../../components/markdown/MarkdownRenderer.js'
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { formatRoute, parseRoute } from '../../app/routes.js';
-import { issueConversationText, issueDiagnosticText, isYtDlpPlatformLoginRequired, ytDlpRecoveryTarget } from '../issues/issue-catalog.js';
+import { isCreditsInsufficientError, issueConversationText, issueDiagnosticText, isYtDlpPlatformLoginRequired, ytDlpRecoveryTarget } from '../issues/issue-catalog.js';
+import { buyCreditsCtaLabel, useBillingRecharge } from '../account/billing-recharge.js';
 import { creatorWorkspaceForTemplate } from './creator-workspace.js';
 import { OriginalErrorDetails } from '../issues/OriginalErrorDetails.js';
 import { creatorPreflightMessage } from './creator-preflight-copy.js';
@@ -440,7 +442,9 @@ function CollaborationIssueView(props: {
 }) {
   const l = useLocalizedCopy();
   const { language } = useAppLanguage();
+  const recharge = useBillingRecharge();
   const copy = issueConversationText(props.issue, language);
+  const creditsInsufficient = isCreditsInsufficientError(props.issue);
   const retryable = props.issue.stageId !== undefined
     && props.issue.repairActions.some(action => (
       action.kind === 'retry-operation'
@@ -461,6 +465,17 @@ function CollaborationIssueView(props: {
       </div>
       {props.issue.status === 'open' ? (
         <div className="creator-collaboration-issue-actions">
+          {creditsInsufficient ? (
+            <button
+              type="button"
+              className="creator-collaboration-login-action creator-collaboration-recharge-action"
+              disabled={recharge.opening}
+              onClick={() => void recharge.openRecharge()}
+            >
+              <CreditCard size={15} aria-hidden="true" />
+              {buyCreditsCtaLabel(l)}
+            </button>
+          ) : null}
           {isOpenCreatorAuthIssue(props.issue) ? (
             <a className="creator-collaboration-login-action" href="#/account">
               <LogIn size={15} aria-hidden="true" />
@@ -690,7 +705,13 @@ export function useCreatorTaskProgress(options: {
       return false;
     } finally { retryingRef.current = false; }
   }
-  return { workflow, stage, status, active, starting, canceling, retryBlocked, progress, percent, title, summary,
+  const creditsInsufficient = status === 'failed' && stage !== undefined && (
+    stage.errorCode === 'credits_insufficient'
+    || (session?.issues ?? []).some(issue => issue.status !== 'resolved'
+      && (issue.stageRunId === stage.id || issue.stageId === stage.stageId)
+      && isCreditsInsufficientError(issue))
+  );
+  return { workflow, stage, status, active, starting, canceling, retryBlocked, creditsInsufficient, progress, percent, title, summary,
     retry, retryLabel: stage ? adapter.stageRetryLabel?.(stage, l) : undefined,
     retryPending: retryState?.id === stage?.id && retryState?.pending === true,
     controlError: retryState?.id === stage?.id ? retryState?.error : undefined,
@@ -708,6 +729,7 @@ export function CreatorTaskProgressBar(props: {
   controlPending?: 'canceling' | 'resuming';
 }) {
   const l = useLocalizedCopy();
+  const recharge = useBillingRecharge();
   const { task } = props;
   const success = task.status === 'succeeded';
   const failed = task.status === 'failed';
@@ -741,6 +763,17 @@ export function CreatorTaskProgressBar(props: {
         {percentLabel ? <small>{percentLabel}</small> : null}{task.percent}<span>%</span>
       </strong> : null}
       <div className="creator-task-progress-bar-actions">
+        {failed && task.creditsInsufficient ? (
+          <button
+            type="button"
+            className="creator-task-progress-bar-recharge"
+            disabled={recharge.opening}
+            onClick={() => void recharge.openRecharge()}
+          >
+            <CreditCard size={13} aria-hidden="true" />
+            {buyCreditsCtaLabel(l)}
+          </button>
+        ) : null}
         {failed ? <button type="button" disabled={busy || task.retryBlocked}
           title={task.retryBlocked ? l('当前还有阶段正在运行，请等待完成后重试', 'Wait for the active stage to finish before retrying') : undefined}
           onClick={() => void task.retry()}>{task.retryPending ? l('正在重试…', 'Retrying…') : task.retryLabel ?? l('重试当前阶段', 'Retry stage')}</button> : null}

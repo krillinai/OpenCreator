@@ -802,6 +802,12 @@ func checkEdgeTts() error {
 			log.GetLogger().Info("已找到edge-tts", zap.String("path", resolved))
 			return nil
 		}
+		return &types.SpeechError{
+			Provider:     "edge-tts",
+			UpstreamCode: "edge_tts_binary_missing",
+			Message:      fmt.Sprintf("configured edge-tts executable is unavailable: %s", envCmd),
+			Retryable:    false,
+		}
 	}
 
 	if path, err := packagedExecutable("edge-tts"); err == nil {
@@ -810,92 +816,8 @@ func checkEdgeTts() error {
 		return nil
 	}
 
-	// 检查edge-tts是否已经安装
-	if resolved, err := exec.LookPath("edge-tts"); err == nil {
-		log.GetLogger().Info("已找到edge-tts", zap.String("path", resolved))
-		storage.EdgeTtsPath = resolved
-		return nil
-	}
-
-	if resourcepath.Offline() {
-		return &types.SpeechError{
-			Provider:     "edge-tts",
-			UpstreamCode: "edge_tts_binary_missing",
-			Message:      "edge-tts executable is not installed or packaged",
-			Retryable:    false,
-		}
-	}
-
-	EdgeTtsBinFilePath := "./bin/edge-tts"
-	if runtime.GOOS == "windows" {
-		EdgeTtsBinFilePath += ".exe"
-	}
-	// 先前下载过的
-	if _, err := os.Stat(EdgeTtsBinFilePath); err == nil {
-		log.GetLogger().Info("已找到edge-tts")
-		storage.EdgeTtsPath = EdgeTtsBinFilePath
-		return nil
-	}
-	log.GetLogger().Info("没有找到edge-tts，即将开始自动安装")
-	// 确保./bin目录存在
-	if err := os.MkdirAll("./bin", 0755); err != nil {
-		log.GetLogger().Error("创建./bin目录失败", zap.Error(err))
-	}
-
-	var downloadUrl string
-	if runtime.GOOS == "windows" {
-		downloadUrl = "https://github.com/puji4810/edge-tts-pkg/releases/download/v0.0.1/edge-tts-windows.exe"
-	} else if runtime.GOOS == "linux" {
-		if runtime.GOARCH == "amd64" {
-			downloadUrl = "https://github.com/puji4810/edge-tts-pkg/releases/download/v0.0.1/edge-tts-linux-amd64"
-		} else if runtime.GOARCH == "arm64" {
-			downloadUrl = "https://github.com/puji4810/edge-tts-pkg/releases/download/v0.0.1/edge-tts-linux-arm64"
-		} else {
-			log.GetLogger().Error("不支持你当前的操作系统", zap.String("当前系统", runtime.GOOS))
-			return &types.SpeechError{
-				Provider:     "edge-tts",
-				UpstreamCode: "edge_tts_binary_missing",
-				Message:      fmt.Sprintf("unsupported OS/arch for edge-tts: %s/%s", runtime.GOOS, runtime.GOARCH),
-				Retryable:    false,
-			}
-		}
-	} else if runtime.GOOS == "darwin" {
-		if runtime.GOARCH == "amd64" {
-			downloadUrl = "https://github.com/puji4810/edge-tts-pkg/releases/download/v0.0.1/edge-tts-macos-intel"
-		} else if runtime.GOARCH == "arm64" {
-			downloadUrl = "https://github.com/puji4810/edge-tts-pkg/releases/download/v0.0.1/edge-tts-macos-apple"
-		} else {
-			log.GetLogger().Error("不支持你当前的操作系统", zap.String("当前系统", runtime.GOOS))
-			return &types.SpeechError{
-				Provider:     "edge-tts",
-				UpstreamCode: "edge_tts_binary_missing",
-				Message:      fmt.Sprintf("unsupported OS/arch for edge-tts: %s/%s", runtime.GOOS, runtime.GOARCH),
-				Retryable:    false,
-			}
-		}
-	} else {
-		log.GetLogger().Error("不支持你当前的操作系统", zap.String("当前系统", runtime.GOOS))
-		return &types.SpeechError{
-			Provider:     "edge-tts",
-			UpstreamCode: "edge_tts_binary_missing",
-			Message:      fmt.Sprintf("unsupported OS for edge-tts: %s", runtime.GOOS),
-			Retryable:    false,
-		}
-	}
-	if err := util.DownloadFile(downloadUrl, EdgeTtsBinFilePath, config.Conf.App.Proxy); err != nil {
-		log.GetLogger().Error("下载edge-tts失败", zap.Error(err))
-		return &types.SpeechError{
-			Provider:     "edge-tts",
-			UpstreamCode: "edge_tts_binary_missing",
-			Message:      fmt.Sprintf("download edge-tts failed: %v", err),
-			Retryable:    true,
-			Cause:        err,
-		}
-	}
-	if runtime.GOOS != "windows" {
-		_ = os.Chmod(EdgeTtsBinFilePath, 0755)
-	}
-	storage.EdgeTtsPath = EdgeTtsBinFilePath
-	log.GetLogger().Info("edge-tts安装完成", zap.String("路径", EdgeTtsBinFilePath))
+	// Default to the built-in Go-native Edge-TTS client (no external binary or runtime download).
+	storage.EdgeTtsPath = ""
+	log.GetLogger().Info("使用内置Go原生edge-tts客户端")
 	return nil
 }

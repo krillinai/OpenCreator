@@ -56,6 +56,7 @@ describe('StartupAgentSetup', () => {
     expect(document.documentElement).toHaveAttribute('lang', 'en-US');
     expect(screen.getByRole('region', { name: 'Get started with Agent' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign-in mode' })).toBeInTheDocument();
+    expect(screen.getByText('Sign in to get 100 free credits (no API key needed)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Local mode' })).toBeInTheDocument();
     const englishSelector = screen.getByRole('combobox', { name: 'Display language' });
     expect(englishSelector).toHaveAttribute('data-value', 'en-US');
@@ -67,6 +68,7 @@ describe('StartupAgentSetup', () => {
     await user.click(screen.getByRole('option', { name: /Chinese \(Simplified\)/ }));
     expect(document.documentElement).toHaveAttribute('lang', 'zh-CN');
     expect(screen.getByRole('button', { name: '登录模式' })).toBeInTheDocument();
+    expect(screen.getByText('登录即领 100 免费积分（免配 API Key）')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '本地模式' })).toBeInTheDocument();
     const chineseSelector = screen.getByRole('combobox', { name: '显示语言' });
     expect(chineseSelector).toHaveAttribute('data-value', 'zh-CN');

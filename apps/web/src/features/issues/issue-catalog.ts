@@ -247,6 +247,19 @@ function localizedIssueSummary(issue: OpenCreatorIssue, localize: LocalizeCopy):
   return localize(entry.zh, entry.en);
 }
 
+export function isCreditsInsufficientError(input: {
+  code?: string | null;
+  publicFacts?: PublicErrorFacts;
+  upstreamCode?: string | null;
+} | null | undefined): boolean {
+  if (!input) return false;
+  return input.code === 'credits_insufficient'
+    || input.code === 'model_probe_credits_insufficient'
+    || input.publicFacts?.httpStatus === 402
+    || input.publicFacts?.upstreamCode === 'credits_insufficient'
+    || input.upstreamCode === 'credits_insufficient';
+}
+
 export function creditInsufficientCopy(localize: LocalizeCopy): { message: string; nextStep: string } {
   return {
     message: localize('积分不足。', 'Not enough credits.', 'Otillräckligt med krediter.'),

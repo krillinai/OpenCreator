@@ -354,6 +354,13 @@ function reportDownloading(stage: CreatorExecutorInput): void {
   });
 }
 
+function isCreditsInsufficientVideoError(error: VideoGenerationError): boolean {
+  return error.code === 'credits_insufficient'
+    || error.statusCode === 402
+    || error.publicFacts?.httpStatus === 402
+    || error.publicFacts?.upstreamCode === 'credits_insufficient';
+}
+
 function creatorVideoError(error: unknown): CreatorExecutorError {
   if (error instanceof CreatorExecutorError) return error;
   if (error instanceof VideoGenerationError) {
@@ -365,6 +372,9 @@ function creatorVideoError(error: unknown): CreatorExecutorError {
     }
     if (error.code === 'VIDEO_GENERATION_NOT_READY') {
       return CreatorExecutorError.from('creator_video_not_ready', error);
+    }
+    if (isCreditsInsufficientVideoError(error)) {
+      return CreatorExecutorError.from('credits_insufficient', error);
     }
     if (
       error.code === 'VIDEO_GENERATION_UPSTREAM_ERROR'
@@ -395,7 +405,8 @@ function isUnavailableModelError(message: string): boolean {
 
 function isRetryableRefreshError(error: unknown): boolean {
   return error instanceof VideoGenerationError
-    && error.code === 'VIDEO_GENERATION_UPSTREAM_ERROR';
+    && error.code === 'VIDEO_GENERATION_UPSTREAM_ERROR'
+    && !isCreditsInsufficientVideoError(error);
 }
 
 function readProvider(value: CreatorJson | undefined): VideoGenerationProvider {

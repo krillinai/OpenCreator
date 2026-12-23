@@ -1482,4 +1482,86 @@ describe('video translation two-step flow', () => {
     }
   });
 
+  it('warns on grok-tts for Vietnamese and switches persistently to free native Edge TTS in official mode', async () => {
+    const gateway: GatewayAccountState = {
+      source: 'gateway', transport: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'acc_vi', email: 'vi@example.com', verified: true }, bindingVersion: 'acc_vi:1',
+      selectedModels: { text: 'deepseek-flash', speech: 'grok-tts', transcription: 'whisper-1' },
+      models: [
+        { id: 'deepseek-flash', name: 'DeepSeek Flash', modality: 'text', capabilities: ['responses', 'chat'] },
+        { id: 'grok-tts', name: 'Grok TTS', modality: 'speech', capabilities: ['default_voice'], voices: ['alloy'] },
+        { id: 'whisper-1', name: 'Whisper 1', modality: 'transcription', capabilities: ['subtitle_timestamps'] }
+      ],
+      activationError: null
+    };
+    const job = initialJob({
+      dubbing: true,
+      targetLanguage: 'vi',
+      ttsProvider: 'openai',
+      ttsModel: 'grok-tts',
+      voiceCode: 'alloy',
+      voiceName: 'alloy',
+      officialModels: { text: 'deepseek-flash', speech: 'grok-tts', transcription: 'whisper-1' }
+    });
+    const session = mount(job, undefined, configuredSpeech(), gateway, undefined, false, 'en-US');
+    fireEvent.click(screen.getByRole('button', { name: 'Dubbing' }));
+    const warning = await screen.findByText(/may produce inaccurate or garbled audio/i);
+    expect(warning).toBeVisible();
+    const switchBtn = screen.getByRole('button', { name: 'Switch to free Edge TTS (vi-VN-HoaiMyNeural)' });
+    fireEvent.click(switchBtn);
+    await waitFor(() => expect(session.draft()).toMatchObject({
+      ttsProvider: 'edge-tts',
+      ttsModel: '',
+      voiceCode: 'vi-VN-HoaiMyNeural',
+      voiceName: 'vi-VN-HoaiMyNeural'
+    }));
+    expect(screen.getByText('vi-VN-HoaiMyNeural')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Use official speech model' })).toBeVisible();
+    expect(screen.queryByText(/may produce inaccurate or garbled audio/i)).not.toBeInTheDocument();
+  });
+
+  it('shows Buy credits CTA on 402 failure, refreshes balance on window focus, and resumes from checkpoint', async () => {
+    const gateway: GatewayAccountState = {
+      source: 'gateway', transport: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'acc_402', email: 'u@example.com', verified: true }, bindingVersion: 'acc_402:1',
+      selectedModels: { text: 'deepseek-flash', transcription: 'whisper-1' },
+      models: [
+        { id: 'deepseek-flash', name: 'DeepSeek Flash', modality: 'text', capabilities: ['responses', 'chat'], price: { version: 'v1', estimates: { call: { creditUnits: '3000000' } } } },
+        { id: 'whisper-1', name: 'Whisper 1', modality: 'transcription', capabilities: ['subtitle_timestamps'], price: { version: 'v1', perMinute: 6 } }
+      ],
+      activationError: null
+    };
+    const failedJob: CreatorJob = {
+      ...initialJob({
+        targetLanguage: 'en',
+        officialModels: { text: 'deepseek-flash', transcription: 'whisper-1' }
+      }, []),
+      status: 'failed',
+      stages: [{
+        id: 'subtitle_402', jobId: 'flow_job', stageId: 'subtitle', scopeKey: null, executor: 'krillinai',
+        status: 'failed', dispatchStatus: 'finished', claimOwner: null, claimExpiresAt: null, attempt: 1,
+        idempotencyKey: null, inputFingerprint: null,
+        errorCode: 'credits_insufficient', errorMessage: 'Insufficient credits',
+        progress: { phase: 'failed', percent: 25, workflow: true },
+        startedAt: '2026-10-21T00:00:00Z', finishedAt: '2026-10-21T00:00:05Z'
+      }]
+    };
+    const getBalance = vi.fn()
+      .mockResolvedValueOnce({ status: 'ready', value: { availableUnits: '0', reservedUnits: '0', periodEnd: null, asOf: new Date().toISOString() } })
+      .mockResolvedValueOnce({ status: 'ready', value: { availableUnits: '2500000000', reservedUnits: '0', periodEnd: null, asOf: new Date().toISOString() } });
+    const catalogService = {
+      getTextCatalog: vi.fn(async () => ({ models: [] })),
+      getBalance
+    };
+    const session = mount(failedJob, undefined, configuredSpeech(), gateway, catalogService as never, false, 'en-US');
+    expect(await screen.findByRole('button', { name: 'Buy credits ($5 / ¥39)' })).toBeVisible();
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    const resumeBtn = await screen.findByRole('button', { name: 'Resume from checkpoint' });
+    fireEvent.click(resumeBtn);
+    await waitFor(() => expect(stageCalls(session.applyAction)[0]?.input).toMatchObject({
+      stageId: 'subtitle',
+      resumedFromStageRunId: 'subtitle_402'
+    }));
+  });
+
 });

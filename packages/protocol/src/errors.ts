@@ -113,6 +113,7 @@ export type RuntimeErrorCode =
   | 'VIDEO_GENERATION_RESULT_NOT_FOUND'
   | 'VIDEO_GENERATION_NOT_READY'
   | 'VIDEO_GENERATION_STORAGE_FAILED'
+  | 'credits_insufficient'
   | 'VIDEO_METADATA_UNAVAILABLE'
   | 'creator_source_part_required'
   | 'creator_source_invalid_part'
@@ -186,7 +187,7 @@ export function publicErrorKindForCode(code: string): PublicErrorFacts['kind'] |
   if (normalized === 'CREATOR_TRANSCRIPTION_TIMESTAMPS_UNAVAILABLE') return 'unsupported';
   if (normalized === 'AUDIO_TRANSCRIPTION_API_FAILED') return 'provider-failed';
   if (normalized === 'GATEWAY_AUTH_REQUIRED') return 'unauthorized';
-  if (normalized === 'GATEWAY_ACCOUNT_DISABLED' || normalized === 'GATEWAY_CREDITS_INSUFFICIENT') return 'http-rejected';
+  if (normalized === 'GATEWAY_ACCOUNT_DISABLED' || normalized === 'GATEWAY_CREDITS_INSUFFICIENT' || normalized === 'CREDITS_INSUFFICIENT') return 'http-rejected';
   if (normalized === 'GATEWAY_SERVICES_NOT_READY') return 'configuration';
   if (normalized === 'GATEWAY_UNAVAILABLE') return 'unavailable';
   if (normalized === 'ENOTFOUND' || normalized === 'EAI_AGAIN') return 'dns';

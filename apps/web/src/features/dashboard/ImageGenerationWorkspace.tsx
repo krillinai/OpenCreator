@@ -45,6 +45,7 @@ import CreatorToolShell from './CreatorToolShell.js';
 import {
   containsHanScript,
   isChineseLanguage,
+  isCreditsInsufficientError,
   isOfficialGatewayProvider,
   officialGatewayWorkspaceError,
   publicErrorReason
@@ -240,6 +241,9 @@ export default function ImageGenerationWorkspace(props: {
     : session?.error === null || session?.error === undefined
       ? ''
       : formatImageError(session.error, l);
+  const imageCreditsInsufficient = latestStage?.status === 'failed'
+    ? isCreditsInsufficientError({ code: latestStage.errorCode, publicFacts: latestStageFacts })
+    : isCreditsInsufficientError(session?.error);
   const visibleError = error || (props.embedded ? '' : runtimeError || previewError);
   const resultSettings = selectedResult?.state;
   const resultSize = readSize(resultSettings?.size);
@@ -792,7 +796,8 @@ export default function ImageGenerationWorkspace(props: {
       currentIssue={visibleError || undefined}
       workspaceIssue={!props.embedded && visibleError ? {
         title: `${l('图片生成', 'Image generation')} · ${l('失败', 'Failed')}`,
-        description: visibleError
+        description: visibleError,
+        creditsInsufficient: !error && !previewError && imageCreditsInsufficient
       } : undefined}
       suggestions={[l('填入示例提示词', 'Use a sample prompt'), ...(showsImageFormat ? [l('生成横向图片', 'Create a landscape image')] : [])]}
       placeholder={props.promptHint ?? l('描述需要生成的图片', 'Describe the image to generate')}

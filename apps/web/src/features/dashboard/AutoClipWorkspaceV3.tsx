@@ -8,6 +8,7 @@ import { useLocalizedCopy, type LocalizeCopy } from '../../i18n/useLocalizedCopy
 import type { CreatorWebService } from '../../services/creator-service.js';
 import type { VideoMetadataService } from '../../services/video-metadata-service.js';
 import { CreatorTaskProgressNotice, useCreatorTaskProgress } from './CreatorCollaborationPanel.js';
+import { isCreditsInsufficientError } from '../issues/issue-catalog.js';
 import CreatorResultVersionMenu from './CreatorResultVersionMenu.js';
 import CreatorToolShell from './CreatorToolShell.js';
 import DashboardVideoTranslationSettings from './DashboardVideoTranslationSettings.js';
@@ -347,6 +348,7 @@ export default function AutoClipWorkspaceV3(props: {
         description: failure.reason,
         nextStep: failure.nextStep,
         detail: [errorCode, failureDetails].filter(Boolean).join('\n'),
+        creditsInsufficient: failure.creditsInsufficient,
         settingsLink
       }}
       onCancelTask={running && !submitting ? () => void session?.cancelJob().catch(() => undefined) : undefined}
@@ -476,9 +478,10 @@ export function clipFailureRecovery(code: string | null, message: string, public
         nextStep: l('请稍后重试；如果仍然失败，请检查语音转录服务设置。', 'Try again later. If it still fails, check the speech transcription service settings.', 'Försök igen senare. Om det fortfarande misslyckas, kontrollera inställningarna för taltranskribering.')
       };
     }
-    if (publicFacts?.httpStatus === 402 || upstreamCode === 'credits_insufficient') {
+    if (isCreditsInsufficientError({ code, publicFacts, upstreamCode })) {
       return {
         title,
+        creditsInsufficient: true,
         reason: l('平台字幕不可用，备用语音转录服务的积分不足。', 'Platform captions were unavailable, and the speech transcription service does not have enough credits.', 'Plattformstextning var inte tillgänglig och taltranskriberingstjänsten har inte tillräckligt med krediter.'),
         nextStep: l('请补充语音转录服务的积分后重试。', 'Top up the speech transcription service, then retry.', 'Fyll på krediterna för taltranskriberingstjänsten och försök igen.')
       };

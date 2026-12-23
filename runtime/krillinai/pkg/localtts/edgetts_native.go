@@ -1,0 +1,726 @@
+package localtts
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"krillin-ai/config"
+	"krillin-ai/internal/storage"
+	"krillin-ai/internal/types"
+	"math"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const (
+	edgeTrustedClientToken  = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
+	edgeSecMsGecVersion     = "1-143.0.3650.75"
+	edgeWssBaseURL          = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
+	edgeOrigin              = "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold"
+	edgeUserAgent           = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0"
+	edgeWinEpochOffset      = int64(11644473600)
+	edgeWebSocketGUID       = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+	edgeMaxWebSocketPayload = 16 << 20
+	edgeMaxAudioBytes       = 100 << 20
+	edgeMaxOutputBytes      = 400
+)
+
+var edgeVoiceLocalePattern = regexp.MustCompile(`^([A-Za-z]{2,3}-[A-Za-z]{2,4})(?:-|$)`)
+
+const (
+	wsOpContinuation = 0x0
+	wsOpText         = 0x1
+	wsOpBinary       = 0x2
+	wsOpClose        = 0x8
+	wsOpPing         = 0x9
+	wsOpPong         = 0xA
+)
+
+func generateSecMsGec(now time.Time) string {
+	secs := now.UTC().Unix() + edgeWinEpochOffset
+	secs -= secs % 300
+	ticks := secs * 10_000_000
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d%s", ticks, edgeTrustedClientToken)))
+	return strings.ToUpper(hex.EncodeToString(sum[:]))
+}
+
+func buildEdgeTTSWebSocketURL(baseURL string, now time.Time, connID string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil {
+		return "", fmt.Errorf("invalid edge-tts websocket URL: %w", err)
+	}
+	if parsed.Scheme != "wss" && parsed.Scheme != "ws" {
+		return "", fmt.Errorf("unsupported edge-tts websocket scheme: %s", parsed.Scheme)
+	}
+	query := parsed.Query()
+	query.Set("TrustedClientToken", edgeTrustedClientToken)
+	query.Set("ConnectionId", connID)
+	query.Set("Sec-MS-GEC", generateSecMsGec(now))
+	query.Set("Sec-MS-GEC-Version", edgeSecMsGecVersion)
+	parsed.RawQuery = query.Encode()
+	return parsed.String(), nil
+}
+
+func randomHexUpper(numBytes int) (string, error) {
+	buf := make([]byte, numBytes)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return strings.ToUpper(hex.EncodeToString(buf)), nil
+}
+
+func edgeVoiceLocale(voice string) string {
+	if match := edgeVoiceLocalePattern.FindStringSubmatch(strings.TrimSpace(voice)); len(match) == 2 {
+		return match[1]
+	}
+	return "en-US"
+}
+
+func edgeProsodyRate(speed float64) string {
+	if speed <= 0 || speed == 1 || math.IsNaN(speed) || math.IsInf(speed, 0) {
+		return "+0%"
+	}
+	pct := int(math.Round((speed - 1.0) * 100))
+	if pct > 100 {
+		pct = 100
+	}
+	if pct < -50 {
+		pct = -50
+	}
+	return fmt.Sprintf("%+d%%", pct)
+}
+
+func sanitizeEdgeTTSText(input string) string {
+	var b strings.Builder
+	b.Grow(len(input))
+	for _, r := range input {
+		if r < 0x20 && r != '\t' && r != '\n' && r != '\r' {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func buildEdgeTTSSpeechConfigFrame(ts string) string {
+	return fmt.Sprintf(
+		"X-Timestamp:%s\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"},\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}",
+		ts,
+	)
+}
+
+func buildEdgeTTSSSMLFrame(requestID, ts, voice, text string, speed float64) (string, error) {
+	var escaped bytes.Buffer
+	if err := xml.EscapeText(&escaped, []byte(sanitizeEdgeTTSText(text))); err != nil {
+		return "", err
+	}
+	var escapedVoice bytes.Buffer
+	if err := xml.EscapeText(&escapedVoice, []byte(voice)); err != nil {
+		return "", err
+	}
+	locale := edgeVoiceLocale(voice)
+	rate := edgeProsodyRate(speed)
+	ssml := fmt.Sprintf(
+		"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='%s'><voice name='%s'><prosody pitch='+0Hz' rate='%s' volume='+0%%'>%s</prosody></voice></speak>",
+		locale,
+		escapedVoice.String(),
+		rate,
+		escaped.String(),
+	)
+	return fmt.Sprintf(
+		"X-RequestId:%s\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:%s\r\nPath:ssml\r\n\r\n%s",
+		requestID,
+		ts,
+		ssml,
+	), nil
+}
+
+func edgeJSUTCTimestamp(now time.Time) string {
+	return now.UTC().Format("Mon Jan 02 2006 15:04:05 GMT+0000 (Coordinated Universal Time)")
+}
+
+func (c *EdgeTtsClient) synthesizeNative(ctx context.Context, options types.TTSSpeechOptions, voice, absOutputFile string) error {
+	attemptCtx, cancel := context.WithTimeout(ctx, defaultEdgeTTSTimeout)
+	defer cancel()
+
+	baseURL := strings.TrimSpace(c.wssURL)
+	if baseURL == "" {
+		baseURL = edgeWssBaseURL
+	}
+	nowFn := c.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+
+	var (
+		conn      net.Conn
+		br        *bufio.Reader
+		clockSkew time.Duration
+		err       error
+	)
+	for attempt := 0; attempt < 2; attempt++ {
+		reqTime := nowFn().Add(clockSkew)
+		connID, idErr := randomHexUpper(16)
+		if idErr != nil {
+			return idErr
+		}
+		muid, muidErr := randomHexUpper(16)
+		if muidErr != nil {
+			return muidErr
+		}
+		targetURL, urlErr := buildEdgeTTSWebSocketURL(baseURL, reqTime, connID)
+		if urlErr != nil {
+			return &types.SpeechError{
+				Provider:     "edge-tts",
+				UpstreamCode: "edge_tts_invalid_url",
+				Message:      urlErr.Error(),
+				Retryable:    false,
+				Cause:        urlErr,
+			}
+		}
+		var respDate string
+		var statusCode int
+		conn, br, statusCode, respDate, err = dialEdgeWebSocket(attemptCtx, targetURL, muid, config.Conf.App.Proxy)
+		if err == nil {
+			break
+		}
+		if statusCode == http.StatusForbidden && attempt == 0 && respDate != "" {
+			if serverTime, parseErr := http.ParseTime(respDate); parseErr == nil {
+				clockSkew = serverTime.Sub(reqTime)
+				continue
+			}
+		}
+		return classifyNativeEdgeError(ctx, attemptCtx, err, statusCode)
+	}
+	defer conn.Close()
+
+	// Ensure cancellation interrupts blocking socket reads/writes.
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-attemptCtx.Done():
+			_ = conn.SetDeadline(time.Now())
+		case <-done:
+		}
+	}()
+
+	if deadline, ok := attemptCtx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+
+	ts := edgeJSUTCTimestamp(nowFn().Add(clockSkew))
+	if err := writeWSFrame(conn, wsOpText, []byte(buildEdgeTTSSpeechConfigFrame(ts))); err != nil {
+		return classifyNativeEdgeError(ctx, attemptCtx, err, 0)
+	}
+
+	reqID, err := randomHexUpper(16)
+	if err != nil {
+		return err
+	}
+	ssmlFrame, err := buildEdgeTTSSSMLFrame(reqID, ts, voice, options.Text, options.Speed)
+	if err != nil {
+		return err
+	}
+	if err := writeWSFrame(conn, wsOpText, []byte(ssmlFrame)); err != nil {
+		return classifyNativeEdgeError(ctx, attemptCtx, err, 0)
+	}
+
+	audioBytes, err := readEdgeTTSAudioStream(conn, br)
+	if err != nil {
+		return classifyNativeEdgeError(ctx, attemptCtx, err, 0)
+	}
+	if len(audioBytes) == 0 {
+		return &types.SpeechError{
+			Provider:     "edge-tts",
+			UpstreamCode: "edge_tts_no_audio",
+			Message:      "edge-tts: no audio was received",
+			Retryable:    true,
+		}
+	}
+
+	if strings.EqualFold(filepath.Ext(absOutputFile), ".mp3") {
+		if err := os.WriteFile(absOutputFile, audioBytes, 0644); err != nil {
+			return err
+		}
+	} else {
+		transcode := c.transcode
+		if transcode == nil {
+			transcode = transcodeEdgeMP3ToWAV
+		}
+		if err := transcode(attemptCtx, audioBytes, absOutputFile); err != nil {
+			if errors.Is(ctx.Err(), context.Canceled) || errors.Is(attemptCtx.Err(), context.DeadlineExceeded) {
+				return classifyNativeEdgeError(ctx, attemptCtx, err, 0)
+			}
+			return &types.SpeechError{
+				Provider:     "edge-tts",
+				UpstreamCode: "edge_tts_transcode_failed",
+				Message:      fmt.Sprintf("edge-tts audio transcode failed: %v", err),
+				Retryable:    false,
+				Cause:        err,
+			}
+		}
+	}
+
+	info, err := os.Stat(absOutputFile)
+	if err != nil || info.Size() == 0 {
+		return &types.SpeechError{
+			Provider:     "edge-tts",
+			UpstreamCode: "edge_tts_empty_audio",
+			Message:      fmt.Sprintf("edge-tts produced an empty audio file: %s", absOutputFile),
+			Retryable:    true,
+			Cause:        err,
+		}
+	}
+	return nil
+}
+
+func dialEdgeWebSocket(ctx context.Context, targetURL, muid, configuredProxy string) (net.Conn, *bufio.Reader, int, string, error) {
+	parsed, err := url.Parse(targetURL)
+	if err != nil {
+		return nil, nil, 0, "", err
+	}
+	useTLS := parsed.Scheme == "wss"
+	host := parsed.Hostname()
+	port := parsed.Port()
+	if port == "" {
+		if useTLS {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	addr := net.JoinHostPort(host, port)
+
+	proxyURL, err := resolveEdgeProxyURL(parsed, configuredProxy)
+	if err != nil {
+		return nil, nil, 0, "", fmt.Errorf("proxyerror: %w", err)
+	}
+
+	dialer := &net.Dialer{Timeout: 15 * time.Second}
+	var rawConn net.Conn
+	var proxyReader *bufio.Reader
+	if proxyURL != nil {
+		proxyAddr := proxyURL.Host
+		if proxyURL.Port() == "" {
+			if proxyURL.Scheme == "https" {
+				proxyAddr = net.JoinHostPort(proxyURL.Hostname(), "443")
+			} else {
+				proxyAddr = net.JoinHostPort(proxyURL.Hostname(), "80")
+			}
+		}
+		if proxyURL.Scheme == "https" {
+			tlsDialer := &tls.Dialer{NetDialer: dialer, Config: &tls.Config{ServerName: proxyURL.Hostname()}}
+			rawConn, err = tlsDialer.DialContext(ctx, "tcp", proxyAddr)
+		} else {
+			rawConn, err = dialer.DialContext(ctx, "tcp", proxyAddr)
+		}
+		if err != nil {
+			return nil, nil, 0, "", fmt.Errorf("proxyconnect tcp: %w", err)
+		}
+		if deadline, ok := ctx.Deadline(); ok {
+			_ = rawConn.SetDeadline(deadline)
+		}
+		var connectReq strings.Builder
+		fmt.Fprintf(&connectReq, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n", addr, addr)
+		if proxyURL.User != nil {
+			password, _ := proxyURL.User.Password()
+			token := base64.StdEncoding.EncodeToString([]byte(proxyURL.User.Username() + ":" + password))
+			fmt.Fprintf(&connectReq, "Proxy-Authorization: Basic %s\r\n", token)
+		}
+		connectReq.WriteString("\r\n")
+		if _, err := io.WriteString(rawConn, connectReq.String()); err != nil {
+			_ = rawConn.Close()
+			return nil, nil, 0, "", fmt.Errorf("proxyconnect write: %w", err)
+		}
+		proxyReader = bufio.NewReader(rawConn)
+		resp, err := http.ReadResponse(proxyReader, &http.Request{Method: http.MethodConnect})
+		if err != nil {
+			_ = rawConn.Close()
+			return nil, nil, 0, "", fmt.Errorf("proxyconnect read: %w", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			_ = rawConn.Close()
+			return nil, nil, resp.StatusCode, resp.Header.Get("Date"), fmt.Errorf("proxyconnect status %d %s", resp.StatusCode, resp.Status)
+		}
+	} else {
+		rawConn, err = dialer.DialContext(ctx, "tcp", addr)
+		if err != nil {
+			return nil, nil, 0, "", err
+		}
+	}
+
+	conn := rawConn
+	var br *bufio.Reader
+	if useTLS {
+		if proxyReader != nil && proxyReader.Buffered() > 0 {
+			// Retain any bytes buffered by the proxy reader before TLS handshake.
+			conn = &bufferedConn{Conn: rawConn, br: proxyReader}
+		}
+		tlsConn := tls.Client(conn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = conn.Close()
+			return nil, nil, 0, "", err
+		}
+		conn = tlsConn
+		br = bufio.NewReader(conn)
+	} else {
+		if proxyReader != nil {
+			br = proxyReader
+		} else {
+			br = bufio.NewReader(conn)
+		}
+	}
+
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+
+	keyBytes := make([]byte, 16)
+	if _, err := rand.Read(keyBytes); err != nil {
+		_ = conn.Close()
+		return nil, nil, 0, "", err
+	}
+	wsKey := base64.StdEncoding.EncodeToString(keyBytes)
+
+	requestURI := parsed.RequestURI()
+	if requestURI == "" {
+		requestURI = "/"
+	}
+	var req strings.Builder
+	fmt.Fprintf(&req, "GET %s HTTP/1.1\r\n", requestURI)
+	fmt.Fprintf(&req, "Host: %s\r\n", parsed.Host)
+	req.WriteString("Upgrade: websocket\r\n")
+	req.WriteString("Connection: Upgrade\r\n")
+	fmt.Fprintf(&req, "Sec-WebSocket-Key: %s\r\n", wsKey)
+	req.WriteString("Sec-WebSocket-Version: 13\r\n")
+	req.WriteString("Pragma: no-cache\r\n")
+	req.WriteString("Cache-Control: no-cache\r\n")
+	fmt.Fprintf(&req, "Origin: %s\r\n", edgeOrigin)
+	fmt.Fprintf(&req, "User-Agent: %s\r\n", edgeUserAgent)
+	req.WriteString("Accept-Encoding: gzip, deflate, br\r\n")
+	req.WriteString("Accept-Language: en-US,en;q=0.9\r\n")
+	fmt.Fprintf(&req, "Cookie: muid=%s;\r\n", muid)
+	req.WriteString("\r\n")
+
+	if _, err := io.WriteString(conn, req.String()); err != nil {
+		_ = conn.Close()
+		return nil, nil, 0, "", err
+	}
+
+	httpReq := &http.Request{Method: http.MethodGet, URL: parsed}
+	resp, err := http.ReadResponse(br, httpReq)
+	if err != nil {
+		_ = conn.Close()
+		return nil, nil, 0, "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, edgeMaxOutputBytes))
+		snippet := strings.TrimSpace(string(body))
+		msg := fmt.Sprintf("edge-tts handshake failed with status %d", resp.StatusCode)
+		if snippet != "" {
+			msg = fmt.Sprintf("%s: %s", msg, snippet)
+		}
+		_ = conn.Close()
+		return nil, nil, resp.StatusCode, resp.Header.Get("Date"), errors.New(msg)
+	}
+
+	expectedAccept := computeWebSocketAccept(wsKey)
+	if resp.Header.Get("Sec-WebSocket-Accept") != expectedAccept {
+		_ = conn.Close()
+		return nil, nil, 0, "", errors.New("edge-tts invalid Sec-WebSocket-Accept header")
+	}
+
+	return conn, br, resp.StatusCode, resp.Header.Get("Date"), nil
+}
+
+type bufferedConn struct {
+	net.Conn
+	br *bufio.Reader
+}
+
+func (c *bufferedConn) Read(p []byte) (int, error) {
+	return c.br.Read(p)
+}
+
+func resolveEdgeProxyURL(target *url.URL, configuredProxy string) (*url.URL, error) {
+	if trimmed := strings.TrimSpace(configuredProxy); trimmed != "" {
+		parsed, err := url.Parse(trimmed)
+		if err != nil {
+			return nil, err
+		}
+		if parsed.Scheme != "http" && parsed.Scheme != "https" {
+			return nil, fmt.Errorf("unsupported proxy scheme %q", parsed.Scheme)
+		}
+		return parsed, nil
+	}
+	httpEquivalent := *target
+	if httpEquivalent.Scheme == "wss" {
+		httpEquivalent.Scheme = "https"
+	} else {
+		httpEquivalent.Scheme = "http"
+	}
+	return http.ProxyFromEnvironment(&http.Request{URL: &httpEquivalent})
+}
+
+func computeWebSocketAccept(key string) string {
+	h := sha1.New()
+	_, _ = io.WriteString(h, key+edgeWebSocketGUID)
+	return base64.StdEncoding.EncodeToString(h.Sum(nil))
+}
+
+func writeWSFrame(w io.Writer, opcode byte, payload []byte) error {
+	var header bytes.Buffer
+	header.WriteByte(0x80 | (opcode & 0x0F))
+	length := len(payload)
+	switch {
+	case length <= 125:
+		header.WriteByte(0x80 | byte(length))
+	case length <= 65535:
+		header.WriteByte(0x80 | 126)
+		var ext [2]byte
+		binary.BigEndian.PutUint16(ext[:], uint16(length))
+		header.Write(ext[:])
+	default:
+		header.WriteByte(0x80 | 127)
+		var ext [8]byte
+		binary.BigEndian.PutUint64(ext[:], uint64(length))
+		header.Write(ext[:])
+	}
+	var mask [4]byte
+	if _, err := rand.Read(mask[:]); err != nil {
+		return err
+	}
+	header.Write(mask[:])
+	masked := make([]byte, length)
+	for i := range payload {
+		masked[i] = payload[i] ^ mask[i%4]
+	}
+	header.Write(masked)
+	_, err := w.Write(header.Bytes())
+	return err
+}
+
+func readWSFrame(br *bufio.Reader) (fin bool, opcode byte, payload []byte, err error) {
+	var hdr [2]byte
+	if _, err = io.ReadFull(br, hdr[:]); err != nil {
+		return false, 0, nil, err
+	}
+	fin = hdr[0]&0x80 != 0
+	opcode = hdr[0] & 0x0F
+	masked := hdr[1]&0x80 != 0
+	length := uint64(hdr[1] & 0x7F)
+	switch length {
+	case 126:
+		var ext [2]byte
+		if _, err = io.ReadFull(br, ext[:]); err != nil {
+			return false, 0, nil, err
+		}
+		length = uint64(binary.BigEndian.Uint16(ext[:]))
+	case 127:
+		var ext [8]byte
+		if _, err = io.ReadFull(br, ext[:]); err != nil {
+			return false, 0, nil, err
+		}
+		length = binary.BigEndian.Uint64(ext[:])
+	}
+	if length > edgeMaxWebSocketPayload {
+		return false, 0, nil, fmt.Errorf("websocket frame too large: %d bytes", length)
+	}
+	var mask [4]byte
+	if masked {
+		if _, err = io.ReadFull(br, mask[:]); err != nil {
+			return false, 0, nil, err
+		}
+	}
+	payload = make([]byte, length)
+	if length > 0 {
+		if _, err = io.ReadFull(br, payload); err != nil {
+			return false, 0, nil, err
+		}
+		if masked {
+			for i := range payload {
+				payload[i] ^= mask[i%4]
+			}
+		}
+	}
+	return fin, opcode, payload, nil
+}
+
+func readEdgeTTSAudioStream(conn net.Conn, br *bufio.Reader) ([]byte, error) {
+	var (
+		audioBuf     bytes.Buffer
+		fragBuf      bytes.Buffer
+		fragOpcode   byte
+		inFragmented bool
+	)
+	for {
+		fin, opcode, payload, err := readWSFrame(br)
+		if err != nil {
+			if errors.Is(err, io.EOF) && audioBuf.Len() > 0 {
+				return audioBuf.Bytes(), nil
+			}
+			return nil, err
+		}
+		switch opcode {
+		case wsOpPing:
+			_ = writeWSFrame(conn, wsOpPong, payload)
+			continue
+		case wsOpPong:
+			continue
+		case wsOpClose:
+			_ = writeWSFrame(conn, wsOpClose, nil)
+			return audioBuf.Bytes(), nil
+		case wsOpContinuation:
+			if !inFragmented {
+				continue
+			}
+			fragBuf.Write(payload)
+			if !fin {
+				continue
+			}
+			opcode = fragOpcode
+			payload = fragBuf.Bytes()
+			fragBuf.Reset()
+			inFragmented = false
+		default:
+			if !fin {
+				fragOpcode = opcode
+				fragBuf.Reset()
+				fragBuf.Write(payload)
+				inFragmented = true
+				continue
+			}
+		}
+
+		if opcode == wsOpText {
+			if strings.Contains(string(payload), "Path:turn.end") {
+				_ = writeWSFrame(conn, wsOpClose, nil)
+				return audioBuf.Bytes(), nil
+			}
+			continue
+		}
+		if opcode == wsOpBinary {
+			if len(payload) < 2 {
+				continue
+			}
+			headerLen := int(binary.BigEndian.Uint16(payload[:2]))
+			if 2+headerLen > len(payload) {
+				continue
+			}
+			header := string(payload[2 : 2+headerLen])
+			if strings.Contains(header, "Path:audio") {
+				chunk := payload[2+headerLen:]
+				if audioBuf.Len()+len(chunk) > edgeMaxAudioBytes {
+					return nil, errors.New("edge-tts audio exceeded maximum size")
+				}
+				audioBuf.Write(chunk)
+			}
+		}
+	}
+}
+
+func transcodeEdgeMP3ToWAV(ctx context.Context, mp3Data []byte, absOutputFile string) error {
+	ffmpeg := strings.TrimSpace(storage.FfmpegPath)
+	if ffmpeg == "" {
+		resolved, err := exec.LookPath("ffmpeg")
+		if err != nil {
+			return errors.New("ffmpeg is unavailable for WAV conversion")
+		}
+		ffmpeg = resolved
+	}
+	cmd := exec.CommandContext(ctx, ffmpeg,
+		"-y",
+		"-hide_banner",
+		"-loglevel", "error",
+		"-f", "mp3",
+		"-i", "pipe:0",
+		"-ar", "44100",
+		"-ac", "1",
+		"-c:a", "pcm_s16le",
+		absOutputFile,
+	)
+	cmd.Stdin = bytes.NewReader(mp3Data)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		snippet := boundedEdgeTTSOutput(string(output))
+		if snippet != "" {
+			return fmt.Errorf("%w: %s", err, snippet)
+		}
+		return err
+	}
+	return nil
+}
+
+func classifyNativeEdgeError(parentCtx, attemptCtx context.Context, err error, statusCode int) *types.SpeechError {
+	msg := boundedEdgeTTSOutput(err.Error())
+	if errors.Is(parentCtx.Err(), context.Canceled) {
+		return &types.SpeechError{
+			Provider:     "edge-tts",
+			UpstreamCode: "edge_tts_canceled",
+			Message:      fmt.Sprintf("edge-tts canceled: %s", msg),
+			Retryable:    false,
+			Cause:        err,
+		}
+	}
+	if errors.Is(attemptCtx.Err(), context.DeadlineExceeded) {
+		return &types.SpeechError{
+			Provider:     "edge-tts",
+			UpstreamCode: "edge_tts_timeout",
+			Message:      fmt.Sprintf("edge-tts timed out: %s", msg),
+			Retryable:    true,
+			Cause:        attemptCtx.Err(),
+		}
+	}
+	if statusCode >= 400 {
+		code := fmt.Sprintf("edge_tts_http_%d", statusCode)
+		if statusCode == http.StatusTooManyRequests {
+			code = "edge_tts_rate_limited"
+		}
+		return &types.SpeechError{
+			Provider:     "edge-tts",
+			HTTPStatus:   statusCode,
+			UpstreamCode: code,
+			Message:      msg,
+			Retryable:    types.IsRetryableHTTPStatus(statusCode),
+			Cause:        err,
+		}
+	}
+	if reason, retryable := types.ClassifyNetworkReason(err); reason != "" {
+		return &types.SpeechError{
+			Provider:     "edge-tts",
+			UpstreamCode: "edge_tts_" + reason,
+			Message:      msg,
+			Retryable:    retryable,
+			Cause:        err,
+		}
+	}
+	return &types.SpeechError{
+		Provider:     "edge-tts",
+		UpstreamCode: "edge_tts_native_failed",
+		Message:      msg,
+		Retryable:    true,
+		Cause:        err,
+	}
+}

@@ -192,4 +192,23 @@ describe('additional language catalogs', () => {
       expect(interpolated).not.toContain('could not confirm');
     }
   });
+
+  it('localizes v3.3.8 credit CTA, resume, TTS warning, and onboarding trial credits in every additional language', () => {
+    const messages = [
+      'Buy credits ($5 / ¥39)',
+      'Sign in to get 100 free credits (no API key needed)',
+      'Resume from checkpoint',
+      'Not enough credits to start',
+      'Use official speech model'
+    ];
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const locale = language as AppLanguage;
+      for (const message of messages) {
+        expect(Object.hasOwn(catalog!, message), `${language}: ${message}`).toBe(true);
+        expect(translateEnglishCopy(locale, message), `${language}: ${message}`).not.toBe(message);
+      }
+      expect(translateEnglishCopy(locale, 'Switch to free Edge TTS (vi-VN-HoaiMyNeural)'))
+        .toBe(catalog!['Switch to free Edge TTS ({{0}})']!.replace('{{0}}', 'vi-VN-HoaiMyNeural'));
+    }
+  });
 });
