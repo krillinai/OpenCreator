@@ -56,6 +56,12 @@ func main() {
 		writeAndExit(output, cli.Execute(context.Background(), nil, cmd))
 		return
 	}
+	if cmd.Name == "speech" && cmd.Speech.CheckDeps {
+		_ = config.LoadConfig()
+		_ = config.CheckBaseConfig()
+		writeAndExit(output, runSpeechCheckDeps(cmd))
+		return
+	}
 	if cmd.Name == "compile-subtitles" {
 		writeAndExit(output, cli.Execute(context.Background(), nil, cmd))
 		return
@@ -177,6 +183,42 @@ func configureOpenCreatorProgress(cmd *cli.Command, output *jsonLineWriter) {
 		cmd.TTS.ReportProgress = writeProgress(cmd.TTS.ReportProgress)
 	case "render-horizontal", "render-vertical":
 		cmd.Render.ReportProgress = writeProgress(cmd.Render.ReportProgress)
+	}
+}
+
+func runSpeechCheckDeps(cmd cli.Command) pipeline.Response {
+	resolvedProvider := strings.TrimSpace(cmd.Speech.Provider)
+	if resolvedProvider == "" {
+		resolvedProvider = strings.TrimSpace(config.Conf.Tts.Provider)
+	}
+	if resolvedProvider == "" {
+		return errorResponse(errors.New("speech --check-deps requires --provider or configured tts.provider"), pipeline.ErrorKindUsage)
+	}
+	if resolvedProvider != "edge-tts" {
+		if err := config.ValidateTTSConfig(); err != nil {
+			return errorResponse(err, pipeline.ErrorKindUsage)
+		}
+		if err := deps.CheckFFmpegDependency(); err != nil {
+			return errorResponse(err, pipeline.ErrorKindDependency)
+		}
+		if err := deps.CheckTTSDependency(); err != nil {
+			return errorResponse(err, pipeline.ErrorKindDependency)
+		}
+	} else {
+		if err := deps.CheckFFmpegDependency(); err != nil {
+			return errorResponse(err, pipeline.ErrorKindDependency)
+		}
+		if err := deps.CheckEdgeTTSDependency(); err != nil {
+			return errorResponse(err, pipeline.ErrorKindDependency)
+		}
+	}
+	return pipeline.Response{
+		OK:    true,
+		Stage: pipeline.StageSpeech,
+		Inputs: map[string]string{
+			"provider": resolvedProvider,
+			"mode":     "check-deps",
+		},
 	}
 }
 

@@ -645,3 +645,16 @@ func TestSpeechFailurePropagatesTTSDiagnosticError(t *testing.T) {
 		}
 	})
 }
+
+func TestParseSpeechCheckDeps(t *testing.T) {
+	cmd, err := Parse([]string{"speech", "--provider", "edge-tts", "--check-deps"})
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if cmd.Name != "speech" || !cmd.Speech.CheckDeps || cmd.Speech.Provider != "edge-tts" {
+		t.Fatalf("unexpected command: %+v", cmd)
+	}
+	if _, err := Parse([]string{"speech", "--provider", "edge-tts", "--check-deps", "--speed", "3"}); err == nil {
+		t.Fatal("expected invalid --speed error with --check-deps")
+	}
+}

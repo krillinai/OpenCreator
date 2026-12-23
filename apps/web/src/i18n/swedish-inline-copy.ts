@@ -343,5 +343,17 @@ export const swedishInlineCopy: Readonly<Record<string, string>> = {
   'Adjusted format, duration, or references to match the selected model.': 'Format, längd eller referenser har anpassats efter den valda modellen.',
   'Not enough credits. The task paused and can resume from the last checkpoint after topping up.': 'Otillräckligt med krediter. Uppgiften pausades och kan fortsätta efter påfyllning.',
   'Your credit balance is too low. Completed upstream outputs are preserved.': 'Ditt kreditsaldo är för lågt. Slutförda steg bevaras.',
-  'Top up credits to resume from the last checkpoint without rerunning finished stages.': 'Fyll på krediter för att fortsätta från kontrollpunkten utan att köra om färdiga steg.'
+  'Top up credits to resume from the last checkpoint without rerunning finished stages.': 'Fyll på krediter för att fortsätta från kontrollpunkten utan att köra om färdiga steg.',
+  'Audio Transcription': 'Ljudtranskribering',
+  'Cover Generator': 'Omslagsgenerator',
+  'Creation navigation': 'Skapandenavigering',
+  'Image to Image': 'Bild till bild',
+  'Image to Video': 'Bild till video',
+  'Process': 'Bearbeta',
+  'Text': 'Text',
+  'Text to Image': 'Text till bild',
+  'Text to Video': 'Text till video',
+  'Translate': 'Översätt',
+  'Video Transcription': 'Videotranskribering',
+  'Voiceover': 'Röstpålägg'
 };

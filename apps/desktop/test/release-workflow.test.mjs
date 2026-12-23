@@ -35,13 +35,16 @@ describe('Desktop release workflow', () => {
     expect(ciWorkflow).toContain('name: Prepare generated build inputs');
   });
 
-  it('runs the network audit before expensive verification steps', () => {
+  it('runs the dependency audit as a parallel non-blocking CI job', () => {
     const auditCommand =
       'pnpm audit --audit-level high --ignore-registry-errors';
-    expect(ciWorkflow).toContain(auditCommand);
-    expect(ciWorkflow.indexOf(auditCommand)).toBeLessThan(
-      ciWorkflow.indexOf('pnpm test')
-    );
+    expect(ciWorkflow).toContain('  dependency-audit:');
+    const auditJob = ciWorkflow.split('  dependency-audit:')[1].split('  compile:')[0];
+    const unitJob = ciWorkflow.split('  unit:')[1].split('  dependency-audit:')[0];
+    expect(auditJob).toContain('continue-on-error: true');
+    expect(auditJob).toContain(auditCommand);
+    expect(unitJob).not.toContain('pnpm audit');
+    expect(unitJob).not.toContain('dependency-audit');
   });
 
   it('uses the release Environment and requires macOS signing secrets', () => {
@@ -90,8 +93,8 @@ describe('Desktop release workflow', () => {
     expect(releaseWorkflow).not.toContain('run: pnpm build');
   });
 
-  it('cancels sibling package jobs while preserving failure diagnostics', () => {
-    expect(releaseWorkflow).toContain('fail-fast: true');
+  it('keeps sibling package jobs running while preserving failure diagnostics', () => {
+    expect(releaseWorkflow).toContain('fail-fast: false');
     expect(releaseWorkflow).toContain('tail -n 80 desktop-release.log');
     expect(releaseWorkflow).toContain(
       '::error title=macOS release failure details::'

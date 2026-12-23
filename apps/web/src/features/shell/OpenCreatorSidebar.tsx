@@ -204,9 +204,9 @@ export function OpenCreatorSidebar(props: {
       label: l('视频', 'Video'),
       icon: Video,
       sections: [
-        { id: 'translate', label: 'Translate' },
-        { id: 'generate', label: 'Generate' },
-        { id: 'process', label: 'Process' }
+        { id: 'translate', label: l('翻译', 'Translate') },
+        { id: 'generate', label: l('生成', 'Generate') },
+        { id: 'process', label: l('处理', 'Process') }
       ],
       children: [
         { workspace: 'video-translation', label: l('视频翻译', 'Video Translation'), icon: Languages, section: 'translate' },

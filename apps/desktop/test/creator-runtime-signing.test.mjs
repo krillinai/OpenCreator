@@ -193,11 +193,14 @@ function createFixture(options = {}) {
     'creator-runtime',
     'krillinai'
   );
+  const portablePython = 'yt-dlp-runtime/python/bin/python3.13';
   const files = {
     'bin/krillinai-cli': 'krillin',
     'bin/ffmpeg': 'ffmpeg',
     'bin/ffprobe': 'ffprobe',
-    'bin/yt-dlp': 'yt-dlp',
+    [portablePython]: 'python3.13',
+    'yt-dlp-runtime/yt-dlp': '#!/usr/bin/env python3\n',
+    'yt-dlp-runtime/cacert.pem': '-----BEGIN CERTIFICATE-----\n',
     ...(options.javascriptRuntime ? { 'bin/node': 'node' } : {}),
     'build-record.json': JSON.stringify({ version: 1, ...metadata }),
     'subtitle-style.json': '{"version":1}'
@@ -210,7 +213,7 @@ function createFixture(options = {}) {
   const resources = Object.keys(files).map(path => ({
     path,
     sha256: hashFile(join(runtimeRoot, path)),
-    kind: path.startsWith('bin/') ? 'executable' : 'asset'
+    kind: path.startsWith('bin/') || path === portablePython ? 'executable' : 'asset'
   }));
   const manifest = {
     version: 1,
@@ -223,9 +226,12 @@ function createFixture(options = {}) {
     platform: 'darwin',
     arch: 'arm64',
     ytDlp: {
-      mode: 'standalone',
+      mode: 'python',
       version: 'test',
-      executable: 'bin/yt-dlp',
+      pythonVersion: '3.13.3',
+      executable: portablePython,
+      script: 'yt-dlp-runtime/yt-dlp',
+      certificateBundle: 'yt-dlp-runtime/cacert.pem',
       ...(options.javascriptRuntime ? { javascriptRuntime: {
         name: 'node', version: '22.23.2', executable: 'bin/node'
       } } : {})
@@ -244,7 +250,7 @@ function createFixture(options = {}) {
       join(runtimeRoot, 'bin', 'krillinai-cli'),
       join(runtimeRoot, 'bin', 'ffmpeg'),
       join(runtimeRoot, 'bin', 'ffprobe'),
-      join(runtimeRoot, 'bin', 'yt-dlp'),
+      join(runtimeRoot, 'yt-dlp-runtime', 'python', 'bin', 'python3.13'),
       ...(options.javascriptRuntime ? [join(runtimeRoot, 'bin', 'node')] : [])
     ]
   };

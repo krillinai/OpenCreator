@@ -142,7 +142,7 @@ jobs:
     needs: verify
     timeout-minutes: 90
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix: ${{ fromJSON(needs.verify.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     environment: release

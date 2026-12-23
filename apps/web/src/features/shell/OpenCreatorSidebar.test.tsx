@@ -138,7 +138,7 @@ describe('OpenCreatorSidebar', () => {
     await user.hover(video);
     expect(screen.getByRole('menu', { name: '视频' }).parentElement).toBe(document.body);
     expect(screen.getByRole('menu', { name: '视频' })).toHaveStyle({ left: '8px', top: '8px' });
-    for (const label of ['Translate', 'Generate', 'Process']) {
+    for (const label of ['翻译', '生成', '处理']) {
       expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
     }
     expect(screen.getByRole('menuitem', { name: '视频翻译' }).querySelector('.sidebar-creation-child-icon svg'))
@@ -198,6 +198,16 @@ describe('OpenCreatorSidebar', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(video).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('localizes video menu section headings in English', async () => {
+    const user = userEvent.setup();
+    renderSidebar({}, 'en-US');
+
+    await user.hover(screen.getByRole('button', { name: 'Video' }));
+    for (const label of ['Translate', 'Generate', 'Process']) {
+      expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
+    }
   });
 
   it('highlights only the first child when multiple entries open the same workspace', async () => {

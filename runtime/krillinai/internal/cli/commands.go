@@ -79,6 +79,7 @@ type SpeechRequest struct {
 	Format       string
 	Speed        float64
 	Instructions string
+	CheckDeps    bool
 }
 
 func Parse(args []string) (Command, error) {
@@ -425,6 +426,7 @@ func parseSpeech(name string, args []string) (Command, error) {
 	format := fs.String("format", "", "audio format")
 	speed := fs.Float64("speed", 1, "speaking rate")
 	instructions := fs.String("instructions", "", "delivery instructions")
+	checkDeps := fs.Bool("check-deps", false, "verify offline speech dependencies without synthesizing audio")
 	dryRun := fs.Bool("dry-run", false, "validate command without running external services")
 	if err := fs.Parse(args); err != nil {
 		return Command{}, err
@@ -432,11 +434,13 @@ func parseSpeech(name string, args []string) (Command, error) {
 	if fs.NArg() != 0 {
 		return Command{}, errors.New("speech does not accept positional arguments")
 	}
-	if (strings.TrimSpace(*text) == "") == (strings.TrimSpace(*textFile) == "") {
-		return Command{}, errors.New("speech requires exactly one of --text or --text-file")
-	}
-	if strings.TrimSpace(*output) == "" {
-		return Command{}, errors.New("speech requires --output")
+	if !*checkDeps {
+		if (strings.TrimSpace(*text) == "") == (strings.TrimSpace(*textFile) == "") {
+			return Command{}, errors.New("speech requires exactly one of --text or --text-file")
+		}
+		if strings.TrimSpace(*output) == "" {
+			return Command{}, errors.New("speech requires --output")
+		}
 	}
 	if *format != "" && *format != "wav" && *format != "mp3" {
 		return Command{}, errors.New("speech --format must be wav or mp3")
@@ -456,6 +460,7 @@ func parseSpeech(name string, args []string) (Command, error) {
 			Format:       *format,
 			Speed:        *speed,
 			Instructions: *instructions,
+			CheckDeps:    *checkDeps,
 		},
 	}, nil
 }
