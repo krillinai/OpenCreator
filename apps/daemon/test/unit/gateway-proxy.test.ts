@@ -1,3 +1,5 @@
+import { createServer as createHttpServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,7 +9,8 @@ import { createGatewayAccountService } from '../../src/gateway/account-service.j
 import { createGatewayConfigStore } from '../../src/gateway/config-store.js';
 import { createDirectRuntime } from '../../src/gateway/direct-runtime.js';
 import Fastify from 'fastify';
-import { createGatewayCreatorSource } from '../../src/gateway/creator-service-source.js';
+import { createGatewayCreatorSource, sanitizeTransportCauseCode } from '../../src/gateway/creator-service-source.js';
+import { creatorServiceErrorInfo } from '../../src/creator-services/upstream-fetch.js';
 import { createDefaultCreatorServicesConfig, gatewayRecommendedModelId } from '@opencreator/protocol';
 import { openRuntimeDatabase } from '../../src/storage/database.js';
 import { createCreatorRepository } from '../../src/creator/repository.js';
@@ -266,4 +269,230 @@ it('migrates defaults, follows new recommendations when idle and persists explic
     expect((await store.readConfiguration()).manualModels).toEqual({});
     expect(probe).not.toHaveBeenCalled();
   } finally { await service.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+it('routes gatewayRequest and queryProviderRequest through a real HTTP CONNECT proxy when fetcher is omitted', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oc-gateway-connect-proxy-'));
+  const db = openRuntimeDatabase(join(root, 'runtime.sqlite'));
+  const repository = createCreatorRepository(db);
+  const ledger = new CreatorProviderRequestLedger(repository);
+  const connectTargets: string[] = [];
+  const proxyServer = createHttpServer();
+  proxyServer.on('connect', (req, socket) => {
+    connectTargets.push(req.url ?? '');
+    socket.end('HTTP/1.1 502 Proxy Mock\r\n\r\n');
+  });
+  await new Promise<void>(resolve => proxyServer.listen(0, '127.0.0.1', resolve));
+  const proxyPort = (proxyServer.address() as AddressInfo).port;
+  const models = [
+    ...bootstrap.models,
+    { id: 'gpt-image-2', modality: 'image' as const, capabilities: ['generate', 'edit'], catalogSchema: 2 }
+  ];
+  const job = repository.createJob({ projectId: 'project_proxy', templateId: 'image-generation', templateVersion: 2, status: 'running', state: {} });
+  const stage = repository.createStageRun({ jobId: job.id, stageId: 'generate', executor: 'image', status: 'running' });
+  const manual = createDefaultCreatorServicesConfig();
+  manual.proxy = `http://127.0.0.1:${proxyPort}`;
+  const source = createGatewayCreatorSource({
+    account: {
+      peekState: () => ({ source: 'gateway', transport: 'gateway', authState: 'signed_in', activationState: 'ready',
+        account: bootstrap.account, bindingVersion: bootstrap.bindingVersion, models, selectedModels: { text: 'gpt-4o-mini', image: 'gpt-image-2' }, activationError: null }),
+      modelCredentials: async () => ({ accountId: bootstrap.account.id, transport: 'gateway', modelKey: 'device-token', keyVersion: '1',
+        bindingVersion: bootstrap.bindingVersion, baseUrl: 'https://gateway.example/v1', models, defaults: { text: 'gpt-4o-mini', image: 'gpt-image-2' } })
+    },
+    manual: { read: async () => manual, write: async value => value, reset: async () => manual },
+    getLocalOrigin: () => 'http://127.0.0.1:39999',
+    readJobBinding: () => ({ source: 'gateway', accountId: bootstrap.account.id, bindingVersion: bootstrap.bindingVersion,
+      models: { text: 'gpt-4o-mini', image: 'gpt-image-2' }, capabilities: { text: ['responses', 'chat'], image: ['generate', 'edit'] } }),
+    readStageRun: repository.getStageRun,
+    ledger
+  });
+  const app = Fastify();
+  try {
+    await source.register(app);
+    const response = await source.runForJob(job.id, stage.id, async () => {
+      const config = await source.store.read();
+      return app.inject({
+        method: 'POST',
+        url: '/internal/krillin-llm/gateway/v1/images/generations',
+        headers: { Authorization: `Bearer ${config.image.openai.apiKey}` },
+        payload: { model: 'gpt-image-2', prompt: 'A red apple', n: 1 }
+      });
+    });
+    expect(response.statusCode).toBe(502);
+    expect(connectTargets).toContain('gateway.example:443');
+
+    const countBeforeQuery = connectTargets.length;
+    const receipt = ledger.registerBeforeSubmit({
+      jobId: job.id,
+      stageRunId: stage.id,
+      provider: 'opencreator-gateway-images/generations',
+      requestKey: 'proxy-query-test',
+      request: { operation: 'images/generations' },
+      gateway: { accountId: bootstrap.account.id, bindingVersion: bootstrap.bindingVersion, logicalId: 'proxy-query-test' }
+    });
+    const submitting = ledger.markSubmitting(receipt.id);
+    await expect(source.queryProviderRequest(submitting)).rejects.toThrow();
+    expect(connectTargets.slice(countBeforeQuery)).toContain('gateway.example:443');
+  } finally {
+    await source.revoke();
+    await app.close();
+    proxyServer.closeAllConnections();
+    await new Promise<void>(resolve => proxyServer.close(() => resolve()));
+    db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('surfaces sanitized transport cause codes without leaking proxy credentials and preserves double-charge safety', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oc-gateway-transport-code-'));
+  const db = openRuntimeDatabase(join(root, 'runtime.sqlite'));
+  const repository = createCreatorRepository(db);
+  const ledger = new CreatorProviderRequestLedger(repository);
+  const job = repository.createJob({ projectId: 'project_transport', templateId: 'image-generation', templateVersion: 2, status: 'running', state: {} });
+  const stage = repository.createStageRun({ jobId: job.id, stageId: 'generate', executor: 'image', status: 'running' });
+  const models = [
+    ...bootstrap.models,
+    { id: 'gpt-image-2', modality: 'image' as const, capabilities: ['generate', 'edit'], catalogSchema: 2 }
+  ];
+  const manual = createDefaultCreatorServicesConfig();
+
+  const cases = [
+    {
+      label: 'UND_ERR_CONNECT_TIMEOUT',
+      error: new TypeError('fetch failed', {
+        cause: Object.assign(new Error('Connect Timeout Error (attempted address: 10.20.30.40:443 via http://alice:super-secret@proxy.internal:7897)'), {
+          code: 'UND_ERR_CONNECT_TIMEOUT'
+        })
+      }),
+      expectedCode: 'UND_ERR_CONNECT_TIMEOUT',
+      expectedKind: 'timeout'
+    },
+    {
+      label: 'UND_ERR_HEADERS_TIMEOUT',
+      error: new TypeError('fetch failed', {
+        cause: Object.assign(new Error('Headers Timeout Error http://bob:secret-pass@127.0.0.1:7897'), {
+          code: 'UND_ERR_HEADERS_TIMEOUT'
+        })
+      }),
+      expectedCode: 'UND_ERR_HEADERS_TIMEOUT',
+      expectedKind: 'timeout'
+    },
+    {
+      label: 'ECONNREFUSED',
+      error: new TypeError('fetch failed', {
+        cause: new AggregateError([
+          Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:7897'), { code: 'ECONNREFUSED' })
+        ], 'connect ECONNREFUSED http://proxy-user:proxy-secret@127.0.0.1:7897')
+      }),
+      expectedCode: 'ECONNREFUSED',
+      expectedKind: 'connection-refused'
+    },
+    {
+      label: 'ERR_TLS_SOCKET_DISCONNECTED',
+      error: Object.assign(new Error('Client network socket disconnected before secure TLS connection was established to secret-host.internal'), {
+        code: 'ERR_TLS_SOCKET_DISCONNECTED'
+      }),
+      expectedCode: 'ERR_TLS_SOCKET_DISCONNECTED',
+      expectedKind: 'tls'
+    },
+    {
+      label: 'ERR_SSL_WRONG_VERSION_NUMBER',
+      error: Object.assign(new Error('SSL routines::wrong version number via http://user:pass@proxy.local:8080'), {
+        code: 'ERR_SSL_WRONG_VERSION_NUMBER'
+      }),
+      expectedCode: 'ERR_SSL_WRONG_VERSION_NUMBER',
+      expectedKind: 'tls'
+    }
+  ] as const;
+
+  let activeError: unknown;
+  const fetcher = vi.fn<typeof fetch>(async () => { throw activeError; });
+  const trace = vi.fn();
+  const source = createGatewayCreatorSource({
+    account: {
+      peekState: () => ({ source: 'gateway', transport: 'gateway', authState: 'signed_in', activationState: 'ready',
+        account: bootstrap.account, bindingVersion: bootstrap.bindingVersion, models, selectedModels: { text: 'gpt-4o-mini', image: 'gpt-image-2' }, activationError: null }),
+      modelCredentials: async () => ({ accountId: bootstrap.account.id, transport: 'gateway', modelKey: 'device-token', keyVersion: '1',
+        bindingVersion: bootstrap.bindingVersion, baseUrl: 'https://gateway.example/v1', models, defaults: { text: 'gpt-4o-mini', image: 'gpt-image-2' } })
+    },
+    manual: { read: async () => manual, write: async value => value, reset: async () => manual },
+    getLocalOrigin: () => 'http://127.0.0.1:39999',
+    readJobBinding: () => ({ source: 'gateway', accountId: bootstrap.account.id, bindingVersion: bootstrap.bindingVersion,
+      models: { text: 'gpt-4o-mini', image: 'gpt-image-2' }, capabilities: { text: ['responses', 'chat'], image: ['generate', 'edit'] } }),
+    readJobTemplateId: () => 'image-generation',
+    readStageRun: repository.getStageRun,
+    ledger,
+    fetcher,
+    telemetry: { traceEnabled: () => true, gatewayCall: trace }
+  });
+  const app = Fastify();
+  const warnings: unknown[] = [];
+  app.addHook('onRequest', async request => {
+    const origWarn = request.log.warn.bind(request.log);
+    request.log.warn = ((...args: unknown[]) => {
+      warnings.push(args);
+      return (origWarn as (...a: unknown[]) => unknown)(...args);
+    }) as typeof request.log.warn;
+  });
+  try {
+    await source.register(app);
+    for (const [index, entry] of cases.entries()) {
+      activeError = entry.error;
+      const response = await source.runForJob(job.id, stage.id, async () => {
+        const config = await source.store.read();
+        return app.inject({
+          method: 'POST',
+          url: '/internal/krillin-llm/gateway/v1/images/generations',
+          headers: { Authorization: `Bearer ${config.image.openai.apiKey}` },
+          payload: { model: 'gpt-image-2', prompt: `Prompt ${index}`, n: 1 }
+        });
+      });
+      expect(response.statusCode).toBe(503);
+      const parsed = response.json();
+      expect(parsed).toEqual({
+        error: {
+          code: 'gateway_unavailable',
+          upstreamCode: entry.expectedCode,
+          transportCode: entry.expectedCode,
+          message: `Official service request could not be completed (${entry.expectedCode})`
+        }
+      });
+      const serialized = JSON.stringify(parsed);
+      expect(serialized).not.toMatch(/super-secret|secret-pass|proxy-secret|10\.20\.30\.40|127\.0\.0\.1|proxy\.internal|secret-host|proxy\.local|7897|8080/);
+      const info = await creatorServiceErrorInfo(
+        new Response(response.body, { status: response.statusCode, headers: { 'content-type': 'application/json' } }),
+        'Image generation',
+        'openai'
+      );
+      expect(info.publicFacts).toMatchObject({
+        kind: entry.expectedKind,
+        provider: 'openai',
+        httpStatus: 503,
+        upstreamCode: entry.expectedCode
+      });
+    }
+    const serializedWarnings = JSON.stringify(warnings);
+    expect(serializedWarnings).toContain('UND_ERR_CONNECT_TIMEOUT');
+    expect(serializedWarnings).toContain('UND_ERR_HEADERS_TIMEOUT');
+    expect(serializedWarnings).not.toMatch(/super-secret|secret-pass|proxy-secret|10\.20\.30\.40|proxy\.internal|secret-host/);
+    expect(trace.mock.calls.map(([event]) => event)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ event_type: 'request_finished', outcome: 'failed', code: 'UND_ERR_CONNECT_TIMEOUT' }),
+      expect.objectContaining({ event_type: 'request_finished', outcome: 'failed', code: 'UND_ERR_HEADERS_TIMEOUT' })
+    ]));
+    // Double-charge safety: ambiguous transport errors must stay unknown_remote_acceptance, never failed.
+    const requests = ledger.requestsForStage(stage.id);
+    expect(requests).toHaveLength(cases.length);
+    expect(requests.every(req => req.status === 'unknown_remote_acceptance')).toBe(true);
+
+    // Non-allowlisted / credential-bearing codes must never pass through sanitizeTransportCauseCode.
+    expect(sanitizeTransportCauseCode(Object.assign(new Error('boom'), { code: 'http://user:pass@127.0.0.1:7897' }))).toBeUndefined();
+    expect(sanitizeTransportCauseCode(Object.assign(new Error('boom'), { code: 'ERR_SSL_127.0.0.1' }))).toBeUndefined();
+    expect(sanitizeTransportCauseCode(Object.assign(new Error('boom'), { code: 'CUSTOM_SECRET_CODE' }))).toBeUndefined();
+    expect(sanitizeTransportCauseCode(new DOMException('timed out', 'TimeoutError'))).toBe('ETIMEDOUT');
+  } finally {
+    await source.revoke();
+    await app.close();
+    db.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });

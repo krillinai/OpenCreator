@@ -776,7 +776,7 @@ export async function buildServer(input: BuildServerInput) {
       storedCreatorServicesConfigStore,
       localCodexTextModelDefaults
     );
-  gatewayCreatorSource = createGatewayCreatorSource({ account: gatewayAccount, manual: manualCreatorServicesConfigStore, getLocalOrigin: getAgentToolBaseUrl, readJobBinding: creatorRepository.getServiceBinding, finalizeJobBinding: creatorRepository.finalizeServiceBinding, readJobState: id => creatorRepository.getJob(id)?.state, readJobTemplateId: id => creatorRepository.getJob(id)?.templateId, readStageRun: creatorRepository.getStageRun, ledger: creatorProviderRequestLedger, directRequestsRoot: join(dataDir, 'gateway', 'requests'), telemetry: creatorTelemetry });
+  gatewayCreatorSource = createGatewayCreatorSource({ account: gatewayAccount, manual: manualCreatorServicesConfigStore, getLocalOrigin: getAgentToolBaseUrl, fetcher: createOfficialFetch({ readProxy: readCommonProxy }), readJobBinding: creatorRepository.getServiceBinding, finalizeJobBinding: creatorRepository.finalizeServiceBinding, readJobState: id => creatorRepository.getJob(id)?.state, readJobTemplateId: id => creatorRepository.getJob(id)?.templateId, readStageRun: creatorRepository.getStageRun, ledger: creatorProviderRequestLedger, directRequestsRoot: join(dataDir, 'gateway', 'requests'), telemetry: creatorTelemetry });
   const creatorServicesConfigStore = gatewayCreatorSource.store;
   // Validation must resolve the same frozen binding and task model choices as execution.
   const readCreatorConfigForJob = (jobId: string) => gatewayCreatorSource!.runForJob(

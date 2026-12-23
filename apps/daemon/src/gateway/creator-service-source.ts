@@ -72,8 +72,9 @@ export function createGatewayCreatorSource(input: {
   const resolvingTranscriptions = new Map<string, Promise<{ response: Response; receipt: CreatorProviderRequest }>>();
   const remoteTasks = new Set<string>();
   const prefix = `${KRILLIN_LLM_ROUTE_PREFIX}/gateway/v1`;
+  const officialFetch = input.fetcher ?? createOfficialFetch({ readProxy: async () => (await input.manual.read()).proxy });
   const direct = input.directRequestsRoot ? createDirectTransport(input.directRequestsRoot,
-    input.fetcher ?? createOfficialFetch({ readProxy: async () => (await input.manual.read()).proxy }),
+    officialFetch,
     input.account.recoverModelCredentials ? async (accountId, failedKey, baseUrl) => {
       const current = await input.account.modelCredentials();
       if (current.accountId !== accountId) throw new GatewayError('auth_required', 401);
@@ -219,7 +220,7 @@ export function createGatewayCreatorSource(input: {
               ? await direct.request({ account: credentials.accountId, baseUrl: credentials.baseUrl, key: credentials.modelKey, resource: `requests/${requestId}`, method: 'GET', body: undefined, contentType: 'application/json', identity: '', fingerprint: '', signal,
                 onModelFailure: async (id, modality, facts) => { await input.account.reportModelFailure?.(credentials, id, modality, facts); },
                 onModelSuccess: async (id, modality, operation) => { await input.account.reportModelSuccess?.(credentials, id, modality, operation); } })
-              : await (input.fetcher ?? fetch)(`${credentials.baseUrl}/requests/${encodeURIComponent(requestId)}`, { method: 'GET', headers: { Authorization: `Bearer ${credentials.modelKey}` }, redirect: 'error', signal });
+              : await officialFetch(`${credentials.baseUrl}/requests/${encodeURIComponent(requestId)}`, { method: 'GET', headers: { Authorization: `Bearer ${credentials.modelKey}` }, redirect: 'error', signal });
           } catch (error) { if (error instanceof GatewayError && error.code === 'request_not_found') return { status: 'not_found' }; throw error; }
           if (response.status === 401 && !refreshedCredentials && credentials.transport === 'gateway' && input.account.recoverModelCredentials) {
             refreshedCredentials = true;
@@ -382,11 +383,14 @@ export function createGatewayCreatorSource(input: {
             clearInterval(heartbeat); reply.raw.removeListener('close', disconnected);
             inFlight.delete(controller); void releaseUse?.(); releaseUse = undefined; complete();
           };
-          const sendStreamError = (error: unknown) => {
+          const sendStreamError = (error: unknown, transportCode?: string) => {
             if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.end(`data: ${JSON.stringify({ error: {
               code: error instanceof GatewayError ? error.code : 'gateway_unavailable',
+              ...(transportCode ? { upstreamCode: transportCode, transportCode } : {}),
               type: 'upstream_error',
-              message: 'Official service request could not be completed'
+              message: transportCode
+                ? `Official service request could not be completed (${transportCode})`
+                : 'Official service request could not be completed'
             } })}\n\n`);
           };
           let receipt: CreatorProviderRequest | undefined;
@@ -395,7 +399,10 @@ export function createGatewayCreatorSource(input: {
             if (!receipt || !input.ledger) return;
             receipt = input.ledger.findLatest(receipt.provider, receipt.requestKey);
             if (receipt && ['submitting', 'waiting_remote'].includes(receipt.status)) receipt = input.ledger.markUnknownRemoteAcceptance(receipt.id, error);
-            if (error !== undefined) request.log.warn({ requestId: receipt?.remoteTaskId, code: error instanceof GatewayError ? error.code : 'gateway_status_lookup_failed' }, 'Gateway request status could not be confirmed');
+            if (error !== undefined) {
+              const transportCode = error instanceof GatewayError ? undefined : sanitizeTransportCauseCode(error);
+              request.log.warn({ requestId: receipt?.remoteTaskId, code: error instanceof GatewayError ? error.code : 'gateway_status_lookup_failed', ...(transportCode ? { transportCode } : {}) }, 'Gateway request status could not be confirmed');
+            }
           };
           try {
             // 提前建立 SSE 连接，避免账号协调和上游准备耗尽 Krillin 的响应头等待时间。
@@ -496,7 +503,7 @@ export function createGatewayCreatorSource(input: {
               }): Promise<Response> => {
                 const requestSignal = options?.probeSignal ?? signal;
                 const requestOnce = () => {
-                  const send = (requestHeaders: Record<string, string>) => (input.fetcher ?? fetch)(`${credentials.baseUrl}/${target}`, { method, headers: requestHeaders, body: payload, redirect: 'error', signal: requestSignal });
+                  const send = (requestHeaders: Record<string, string>) => officialFetch(`${credentials.baseUrl}/${target}`, { method, headers: requestHeaders, body: payload, redirect: 'error', signal: requestSignal });
                 if (videoTranscription && original.jobId && input.readJobBinding) {
                   assertSnapshot(input.readJobBinding(original.jobId), true);
                   if (capabilities.get(original.token) !== original) throw new GatewayError('auth_required', 401);
@@ -520,16 +527,17 @@ export function createGatewayCreatorSource(input: {
                   if (!trace) return send(headers);
                   const facts = trace;
                   const started = performance.now();
-                  const finish = (response?: Response) => {
+                  const finish = (response?: Response, error?: unknown) => {
                     try {
                       const id = response?.headers.get('x-request-id') ?? (target.startsWith('requests/') ? target.split('/')[1] : undefined);
+                      const transportCode = response ? undefined : sanitizeTransportCauseCode(error);
                       telemetry?.gatewayCall({ ...facts, event_type: 'request_finished',
                         outcome: response?.ok ? 'succeeded' : 'failed', duration_ms: Math.round(performance.now() - started),
-                        ...(response ? { http_status: response.status } : { code: requestSignal.aborted ? 'request_aborted' : 'transport_error' }),
+                        ...(response ? { http_status: response.status } : { code: requestSignal.aborted ? 'request_aborted' : transportCode ?? 'transport_error' }),
                         ...(id && /^ocreq_[0-9a-f]{48}$/.test(id) ? { gateway_request_id: id } : {}) });
                     } catch { /* Telemetry is best effort. */ }
                   };
-                  return send({ ...headers, 'X-OC-Call-ID': facts.call_id! }).then(response => { finish(response); return response; }, error => { finish(); throw error; });
+                  return send({ ...headers, 'X-OC-Call-ID': facts.call_id! }).then(response => { finish(response); return response; }, error => { finish(undefined, error); throw error; });
                 };
                 let result: Response;
                 try { result = await requestOnce(); }
@@ -749,11 +757,23 @@ export function createGatewayCreatorSource(input: {
             }
             return reply.send(stream);
           } catch (error) {
+            const transportCode = error instanceof GatewayError ? undefined : sanitizeTransportCauseCode(error);
             if (receipt?.remoteTaskId) await reconcile();
             else if (receipt && input.ledger && error instanceof GatewayError && [400, 401, 402, 403, 404, 422, 429].includes(error.status) && ['submitting', 'waiting_remote'].includes(receipt.status)) receipt = input.ledger.markFailed(receipt.id);
             else markUnknown();
-            if (chatStream) { sendStreamError(error); return reply; }
-            return reply.code(error instanceof GatewayError ? error.status : 503).send({ error: { code: error instanceof GatewayError ? error.code : 'gateway_unavailable', message: 'Official service request could not be completed' } });
+            if (transportCode) {
+              request.log.warn({ resource, code: 'gateway_unavailable', transportCode }, 'Official gateway transport request failed');
+            }
+            if (chatStream) { sendStreamError(error, transportCode); return reply; }
+            return reply.code(error instanceof GatewayError ? error.status : 503).send({
+              error: {
+                code: error instanceof GatewayError ? error.code : 'gateway_unavailable',
+                ...(transportCode ? { upstreamCode: transportCode, transportCode } : {}),
+                message: transportCode
+                  ? `Official service request could not be completed (${transportCode})`
+                  : 'Official service request could not be completed'
+              }
+            });
           } finally { if (!streaming) finish(); }
         } });
       });
@@ -776,4 +796,56 @@ function canonicalValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalValue);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([name, item]) => [name, canonicalValue(item)]));
   return value;
+}
+
+const TRANSPORT_CAUSE_CODES = new Set([
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_SOCKET',
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ETIMEDOUT',
+  'ECONNRESET',
+  'EPIPE',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ERR_TLS_SOCKET_DISCONNECTED',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+  'CERT_HAS_EXPIRED',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE'
+]);
+
+const SSL_TRANSPORT_CAUSE_CODE = /^ERR_SSL_[A-Z0-9_]{1,48}$/;
+
+function matchTransportCauseCode(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const code = value.trim();
+  return TRANSPORT_CAUSE_CODES.has(code) || SSL_TRANSPORT_CAUSE_CODE.test(code) ? code : undefined;
+}
+
+export function sanitizeTransportCauseCode(error: unknown): string | undefined {
+  const seen = new Set<unknown>();
+  let timedOut = false;
+  const inspect = (value: unknown, depth: number): string | undefined => {
+    if (depth >= 4 || value === null || typeof value !== 'object' || seen.has(value)) return undefined;
+    seen.add(value);
+    const code = matchTransportCauseCode((value as { code?: unknown }).code);
+    if (code !== undefined) return code;
+    if ((value as { name?: unknown }).name === 'TimeoutError') timedOut = true;
+    const fromCause = inspect((value as { cause?: unknown }).cause, depth + 1);
+    if (fromCause !== undefined) return fromCause;
+    const nested = (value as { errors?: unknown }).errors;
+    if (Array.isArray(nested)) {
+      for (const item of nested.slice(0, 4)) {
+        const fromItem = inspect(item, depth + 1);
+        if (fromItem !== undefined) return fromItem;
+      }
+    }
+    return undefined;
+  };
+  return inspect(error, 0) ?? (timedOut ? 'ETIMEDOUT' : undefined);
 }

@@ -351,6 +351,9 @@ export function isOfficialGatewayProvider(provider: string | undefined): boolean
 }
 
 export function isOfficialGatewayServerError(facts: PublicErrorFacts): boolean {
+  if (['timeout', 'dns', 'connection-refused', 'connection-reset', 'tls'].includes(facts.kind)) {
+    return false;
+  }
   return isOfficialGatewayProvider(facts.provider) && (
     facts.kind === 'unavailable'
     || (facts.httpStatus !== undefined && facts.httpStatus >= 500)

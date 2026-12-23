@@ -461,4 +461,19 @@ describe('localized issue copy', () => {
     })).toBe(true);
     expect(isCreditsInsufficientError({ code: 'credits_insufficient' })).toBe(true);
   });
+
+  it('surfaces client transport cause codes on official gateway 503 instead of masking as a server outage', () => {
+    const facts = {
+      kind: 'timeout' as const,
+      provider: 'opencreator-gateway-video',
+      httpStatus: 503,
+      upstreamCode: 'UND_ERR_CONNECT_TIMEOUT',
+      upstreamMessage: 'Official service request could not be completed (UND_ERR_CONNECT_TIMEOUT)'
+    };
+    const reason = publicErrorReason(facts, 'en-US');
+    expect(reason).toContain('The request timed out');
+    expect(reason).toContain('UND_ERR_CONNECT_TIMEOUT');
+    expect(reason).not.toContain('The service returned a server error');
+    expect(officialGatewayWorkspaceError(facts, createLocalizedCopy('en-US'))).toContain('timed out');
+  });
 });
