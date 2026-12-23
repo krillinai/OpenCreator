@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assessTtsLanguageCompatibility, isLimitedMultilingualTtsModel } from './tts-language-compatibility.js';
+import { assessTtsLanguageCompatibility, defaultEdgeTtsVoiceForLanguage, isLimitedMultilingualTtsModel } from './tts-language-compatibility.js';
 
 describe('tts-language-compatibility', () => {
   it('flags grok-tts, tts-1, and tts-1-hd for tonal and low-resource languages', () => {
@@ -55,5 +55,27 @@ describe('tts-language-compatibility', () => {
       ttsModel: 'gpt-4o-mini-tts',
       targetLanguage: 'vi'
     })).toBeUndefined();
+  });
+
+  it('resolves language-matched default Edge-TTS voices for major and low-resource languages', () => {
+    expect(defaultEdgeTtsVoiceForLanguage('en')).toBe('en-US-AriaNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('zh_cn')).toBe('zh-CN-XiaoxiaoNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('zh_tw')).toBe('zh-TW-HsiaoChenNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('ja')).toBe('ja-JP-NanamiNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('ko')).toBe('ko-KR-SunHiNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('es')).toBe('es-ES-ElviraNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('fr')).toBe('fr-FR-DeniseNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('de')).toBe('de-DE-KatjaNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('pt')).toBe('pt-BR-FranciscaNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('ru')).toBe('ru-RU-SvetlanaNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('ar')).toBe('ar-SA-ZariyahNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('hi')).toBe('hi-IN-SwaraNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('id')).toBe('id-ID-GadisNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('ms')).toBe('ms-MY-YasminNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('tr')).toBe('tr-TR-EmelNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('it')).toBe('it-IT-ElsaNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('vi')).toBe('vi-VN-HoaiMyNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('th-TH')).toBe('th-TH-PremwadeeNeural');
+    expect(defaultEdgeTtsVoiceForLanguage('unknown-lang')).toBe('en-US-AriaNeural');
   });
 });

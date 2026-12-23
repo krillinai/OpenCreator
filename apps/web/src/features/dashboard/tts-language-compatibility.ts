@@ -19,6 +19,36 @@ export const NATIVE_EDGE_TTS_VOICE_BY_LANGUAGE: Readonly<Record<string, string>>
   am: 'am-ET-MekdesNeural'
 };
 
+export const DEFAULT_EDGE_TTS_VOICE_BY_LANGUAGE: Readonly<Record<string, string>> = {
+  en: 'en-US-AriaNeural',
+  zh_cn: 'zh-CN-XiaoxiaoNeural',
+  zh: 'zh-CN-XiaoxiaoNeural',
+  zh_tw: 'zh-TW-HsiaoChenNeural',
+  ja: 'ja-JP-NanamiNeural',
+  ko: 'ko-KR-SunHiNeural',
+  es: 'es-ES-ElviraNeural',
+  fr: 'fr-FR-DeniseNeural',
+  de: 'de-DE-KatjaNeural',
+  pt: 'pt-BR-FranciscaNeural',
+  ru: 'ru-RU-SvetlanaNeural',
+  ar: 'ar-SA-ZariyahNeural',
+  hi: 'hi-IN-SwaraNeural',
+  id: 'id-ID-GadisNeural',
+  ms: 'ms-MY-YasminNeural',
+  tr: 'tr-TR-EmelNeural',
+  it: 'it-IT-ElsaNeural'
+};
+
+export function defaultEdgeTtsVoiceForLanguage(language: string): string {
+  const normalized = normalizeCreatorLanguage(language).toLowerCase();
+  const base = normalized.split(/[-_]/)[0] ?? normalized;
+  return NATIVE_EDGE_TTS_VOICE_BY_LANGUAGE[normalized]
+    ?? DEFAULT_EDGE_TTS_VOICE_BY_LANGUAGE[normalized]
+    ?? NATIVE_EDGE_TTS_VOICE_BY_LANGUAGE[base]
+    ?? DEFAULT_EDGE_TTS_VOICE_BY_LANGUAGE[base]
+    ?? 'en-US-AriaNeural';
+}
+
 const LIMITED_MULTILINGUAL_TTS_MODEL_PATTERN = /^(?:[^/]+\/)?(?:grok-tts(?:[-_].*)?|tts-1(?:-hd)?)$/i;
 
 export function isLimitedMultilingualTtsModel(modelId: string): boolean {

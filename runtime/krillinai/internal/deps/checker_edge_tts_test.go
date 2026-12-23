@@ -54,3 +54,61 @@ func TestCheckEdgeTTSIgnoresRelativeBinWithoutResourceRoot(t *testing.T) {
 		t.Fatalf("storage.EdgeTtsPath = %q, want empty (ignore stale ./bin/edge-tts without resource root)", storage.EdgeTtsPath)
 	}
 }
+
+func TestCheckFFmpegAndEdgeTTSOfflineWithoutYtDlp(t *testing.T) {
+	resourceRoot := t.TempDir()
+	binDir := filepath.Join(resourceRoot, "bin")
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		t.Fatalf("MkdirAll error = %v", err)
+	}
+	ffmpegName := "ffmpeg"
+	if runtime.GOOS == "windows" {
+		ffmpegName += ".exe"
+	}
+	ffmpegPath := filepath.Join(binDir, ffmpegName)
+	if err := os.WriteFile(ffmpegPath, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatalf("WriteFile error = %v", err)
+	}
+
+	prevProvider := config.Conf.Tts.Provider
+	prevFfmpegPath := storage.FfmpegPath
+	prevEdgePath := storage.EdgeTtsPath
+	t.Cleanup(func() {
+		config.Conf.Tts.Provider = prevProvider
+		storage.FfmpegPath = prevFfmpegPath
+		storage.EdgeTtsPath = prevEdgePath
+	})
+
+	t.Setenv("KRILLINAI_OFFLINE_DEPENDENCIES", "1")
+	t.Setenv(resourcepath.RootEnv, resourceRoot)
+	t.Setenv("OPENCREATOR_EDGE_TTS_COMMAND", "")
+	config.Conf.Tts.Provider = "openai"
+	storage.FfmpegPath = ""
+	storage.EdgeTtsPath = "stale-edge-tts"
+
+	if err := CheckFFmpegDependency(); err != nil {
+		t.Fatalf("CheckFFmpegDependency() error = %v", err)
+	}
+	if storage.FfmpegPath != ffmpegPath {
+		t.Fatalf("storage.FfmpegPath = %q, want %q", storage.FfmpegPath, ffmpegPath)
+	}
+
+	if err := CheckEdgeTTSDependency(); err != nil {
+		t.Fatalf("CheckEdgeTTSDependency() error = %v", err)
+	}
+	if storage.EdgeTtsPath != "" {
+		t.Fatalf("storage.EdgeTtsPath = %q, want empty after running checkEdgeTts even when config provider is openai", storage.EdgeTtsPath)
+	}
+
+	customEdge := filepath.Join(resourceRoot, "custom-edge-tts")
+	if err := os.WriteFile(customEdge, []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatalf("WriteFile(customEdge) error = %v", err)
+	}
+	t.Setenv("OPENCREATOR_EDGE_TTS_COMMAND", customEdge)
+	if err := CheckEdgeTTSDependency(); err != nil {
+		t.Fatalf("CheckEdgeTTSDependency(override) error = %v", err)
+	}
+	if storage.EdgeTtsPath != customEdge {
+		t.Fatalf("storage.EdgeTtsPath = %q, want %q", storage.EdgeTtsPath, customEdge)
+	}
+}

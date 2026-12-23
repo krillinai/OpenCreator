@@ -29,6 +29,21 @@ func CheckDependency() error {
 	return CheckTTSDependency()
 }
 
+func CheckFFmpegDependency() error {
+	if resourcepath.Offline() {
+		var err error
+		if storage.FfmpegPath, err = packagedExecutable("ffmpeg"); err != nil {
+			return err
+		}
+		return nil
+	}
+	if err := checkAndDownloadFfmpeg(); err != nil {
+		log.GetLogger().Error("ffmpeg环境准备失败", zap.Error(err))
+		return err
+	}
+	return nil
+}
+
 func CheckCoreDependencies() error {
 	if resourcepath.Offline() {
 		return configurePackagedCoreDependencies()
@@ -105,12 +120,17 @@ func CheckTranscriptionDependency() error {
 	return nil
 }
 
+func CheckEdgeTTSDependency() error {
+	if err := checkEdgeTts(); err != nil {
+		log.GetLogger().Error("edge-tts环境准备失败", zap.Error(err))
+		return err
+	}
+	return nil
+}
+
 func CheckTTSDependency() error {
 	if config.Conf.Tts.Provider == "edge-tts" {
-		if err := checkEdgeTts(); err != nil {
-			log.GetLogger().Error("edge-tts环境准备失败", zap.Error(err))
-			return err
-		}
+		return CheckEdgeTTSDependency()
 	}
 	return nil
 }

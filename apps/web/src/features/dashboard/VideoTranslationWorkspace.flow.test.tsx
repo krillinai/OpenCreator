@@ -1519,7 +1519,8 @@ describe('video translation two-step flow', () => {
     expect(screen.getByRole('button', { name: 'Use official speech model' })).toBeVisible();
     expect(screen.queryByText(/may produce inaccurate or garbled audio/i)).not.toBeInTheDocument();
 
-    // Switching target language while on Edge-TTS syncs the default native voice and clears unmapped languages.
+    // Switching target language while on Edge-TTS syncs the default native voice for low-resource languages
+    // and switches cleanly back to official speech for high-resource languages.
     fireEvent.click(screen.getByRole('button', { name: 'Task settings' }));
     const targetSelect = screen.getByRole('combobox', { name: 'Translate to' });
     changeControl(targetSelect, { target: { value: 'th' } });
@@ -1532,13 +1533,112 @@ describe('video translation two-step flow', () => {
     changeControl(targetSelect, { target: { value: 'en' } });
     await waitFor(() => expect(session.draft()).toMatchObject({
       targetLanguage: 'en',
-      ttsProvider: 'edge-tts',
-      voiceCode: '',
-      voiceName: ''
+      ttsProvider: 'openai',
+      ttsModel: 'grok-tts',
+      voiceCode: 'alloy',
+      voiceName: 'alloy'
     }));
     fireEvent.click(screen.getByRole('button', { name: 'Dubbing' }));
-    expect(screen.queryByText('vi-VN-HoaiMyNeural')).not.toBeInTheDocument();
-    expect(screen.getByText('Auto-match voice')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Use official speech model' })).not.toBeInTheDocument();
+  });
+
+  it('assigns language-matched Edge-TTS default voices when switching away from low-resource languages in non-official mode', async () => {
+    const edgeConfig = createDefaultCreatorServicesConfig();
+    edgeConfig.tts.provider = 'edge-tts';
+    const edgeServices = {
+      ...configuredSpeech(),
+      getConfig: vi.fn(async () => ({ config: edgeConfig, configuredCredentials: [] }))
+    };
+    const job = initialJob({
+      dubbing: true,
+      targetLanguage: 'vi',
+      ttsProvider: 'edge-tts',
+      ttsModel: '',
+      voiceCode: 'vi-VN-HoaiMyNeural',
+      voiceName: 'vi-VN-HoaiMyNeural'
+    });
+    const session = mount(job, undefined, edgeServices, manual, undefined, false, 'en-US');
+    fireEvent.click(screen.getByRole('button', { name: 'Task settings' }));
+    const targetSelect = screen.getByRole('combobox', { name: 'Translate to' });
+    changeControl(targetSelect, { target: { value: 'en' } });
+    await waitFor(() => expect(session.draft()).toMatchObject({
+      targetLanguage: 'en',
+      ttsProvider: 'edge-tts',
+      voiceCode: 'en-US-AriaNeural',
+      voiceName: 'en-US-AriaNeural'
+    }));
+    changeControl(targetSelect, { target: { value: 'ja' } });
+    await waitFor(() => expect(session.draft()).toMatchObject({
+      targetLanguage: 'ja',
+      ttsProvider: 'edge-tts',
+      voiceCode: 'ja-JP-NanamiNeural',
+      voiceName: 'ja-JP-NanamiNeural'
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dubbing' }));
+    expect(screen.queryByText('zh-CN-XiaoxiaoNeural')).not.toBeInTheDocument();
+  });
+
+  it('does not block local file + imported target subtitle + Edge-TTS at zero official credit balance', async () => {
+    const gateway: GatewayAccountState = {
+      source: 'gateway', transport: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'acc_zero_target', email: 'z@example.com', verified: true }, bindingVersion: 'acc_zero_target:1',
+      selectedModels: { text: 'deepseek-flash', transcription: 'whisper-1', speech: 'grok-tts' },
+      models: [
+        { id: 'deepseek-flash', name: 'DeepSeek Flash', modality: 'text', capabilities: ['responses', 'chat'], price: { version: 'v1', estimates: { call: { creditUnits: '3000000' } } } },
+        { id: 'whisper-1', name: 'Whisper 1', modality: 'transcription', capabilities: ['subtitle_timestamps'], price: { version: 'v1', perMinute: 6 } },
+        { id: 'grok-tts', name: 'Grok TTS', modality: 'speech', capabilities: ['default_voice'], voices: ['alloy'] }
+      ],
+      activationError: null
+    };
+    const sourceVideo: CreatorArtifact = {
+      id: 'source_video_1', jobId: 'flow_job', kind: 'source_video', version: 1, status: 'completed',
+      path: '/tmp/input.mp4', scopeKey: null, inputFingerprint: null, sha256: null, sourceArtifactIds: [],
+      createdAt: '2026-10-21T00:00:00Z', metadata: { source: 'local-upload', fileName: 'input.mp4', size: 1024, duration: 120 }
+    };
+    const importedTarget: CreatorArtifact = {
+      ...subtitle('imported_target_1', 'Xin chao'),
+      metadata: { fileName: 'target.srt', cues: [{ id: 1, start: '00:00:00,000', end: '00:00:01,000', text: 'Xin chao' }] }
+    };
+    const job = initialJob({
+      sourceType: 'file',
+      sourceUrl: '',
+      sourceArtifactId: 'source_video_1',
+      importedTargetSubtitleId: 'imported_target_1',
+      preferPlatformCaptions: false,
+      dubbing: true,
+      ttsProvider: 'edge-tts',
+      ttsModel: '',
+      voiceCode: 'vi-VN-HoaiMyNeural',
+      voiceName: 'vi-VN-HoaiMyNeural',
+      targetLanguage: 'vi',
+      officialModels: { text: 'deepseek-flash', transcription: 'whisper-1', speech: 'grok-tts' },
+      resultSnapshots: [{
+        version: 1,
+        createdAt: '2026-10-21T00:00:00Z',
+        action: 'import-subtitle',
+        stageId: 'import-subtitle',
+        description: 'Imported target subtitle',
+        artifactRefs: { target_subtitle: ['imported_target_1'] },
+        changedArtifactIds: ['imported_target_1'],
+        staleArtifactIds: [],
+        state: { sourceType: 'file', importedTargetSubtitleId: 'imported_target_1' }
+      }]
+    }, []);
+    job.artifacts = [sourceVideo, importedTarget];
+    const getBalance = vi.fn(async () => ({
+      status: 'ready' as const,
+      value: { availableUnits: '0', reservedUnits: '0', periodEnd: null, asOf: new Date().toISOString() }
+    }));
+    const catalogService = {
+      getTextCatalog: vi.fn(async () => ({ models: [] })),
+      getBalance
+    };
+    const session = mount(job, undefined, configuredSpeech(), gateway, catalogService as never, false, 'en-US');
+    const startBtn = await screen.findByRole('button', { name: 'Start translation' });
+    fireEvent.click(startBtn);
+    await waitFor(() => expect(stageCalls(session.applyAction)).toHaveLength(1));
+    expect(stageCalls(session.applyAction)[0]?.input).toMatchObject({ stageId: 'subtitle' });
+    expect(screen.queryByText(/Not enough credits to start/i)).not.toBeInTheDocument();
   });
 
   it('shows Buy credits CTA on 402 failure, refreshes balance on window focus, and resumes from checkpoint', async () => {

@@ -55,7 +55,7 @@ import { CreatorTaskProgressBar, CreatorTaskProgressNotice, useCreatorTaskProgre
 import { creatorStageProgressPercent, videoTranslationTranscriptionRecovery } from './creator-panel-adapters.js';
 import { isCreditsInsufficientError, isYtDlpCaptionConnectionRefused, isYtDlpCaptionExtractorFailure, isYtDlpCaptionTimeout, isYtDlpPlatformLoginRequired } from '../issues/issue-catalog.js';
 import { OfficialCreditGuardBanner, estimateOfficialTranslationUnits, useOfficialCreditGuard } from './official-credit-guard.js';
-import { NATIVE_EDGE_TTS_VOICE_BY_LANGUAGE, assessTtsLanguageCompatibility } from './tts-language-compatibility.js';
+import { NATIVE_EDGE_TTS_VOICE_BY_LANGUAGE, assessTtsLanguageCompatibility, defaultEdgeTtsVoiceForLanguage } from './tts-language-compatibility.js';
 import { clearTranslationContinuation, readTranslationContinuation, saveTranslationContinuation, ttsServiceConfigured, type TranslationEditorContext } from './video-translation-continuation.js';
 import VideoTranslationAgentPanel from './VideoTranslationAgentPanel.js';
 import CreatorToolShell from './CreatorToolShell.js';
@@ -1947,27 +1947,36 @@ export default function VideoTranslationWorkspace(props: {
   function chooseTargetLanguage(language: string) {
     chosenTargetRef.current = true;
     setTargetLanguage(language);
-    const draftPatch: Record<string, CreatorJson> = { targetLanguage: language };
     if (ttsProvider === 'edge-tts') {
       const normalized = normalizeCreatorLanguage(language).toLowerCase();
-      const nextVoice = NATIVE_EDGE_TTS_VOICE_BY_LANGUAGE[normalized] ?? '';
-      setVoiceCode(nextVoice);
-      setVoiceName(nextVoice);
-      speechDraftRef.current = {
-        ...speechDraftRef.current,
-        voiceCode: nextVoice,
-        voiceName: nextVoice
-      };
-      draftPatch.voiceCode = nextVoice;
-      draftPatch.voiceName = nextVoice;
-      const prevSelection = speechVoiceSelectionRef.current;
-      if (typeof prevSelection === 'object' && prevSelection !== null && !Array.isArray(prevSelection)) {
-        const selection = { ...prevSelection, voiceCode: nextVoice, voiceName: nextVoice };
-        speechVoiceSelectionRef.current = selection;
-        draftPatch.ttsVoiceSelection = selection;
+      const mappedLowResourceVoice = NATIVE_EDGE_TTS_VOICE_BY_LANGUAGE[normalized];
+      if (!mappedLowResourceVoice && officialSpeech.official) {
+        switchToOfficialSpeechModel({ targetLanguage: language });
+      } else {
+        const nextVoice = mappedLowResourceVoice ?? defaultEdgeTtsVoiceForLanguage(language);
+        const draftPatch: Record<string, CreatorJson> = {
+          targetLanguage: language,
+          voiceCode: nextVoice,
+          voiceName: nextVoice
+        };
+        setVoiceCode(nextVoice);
+        setVoiceName(nextVoice);
+        speechDraftRef.current = {
+          ...speechDraftRef.current,
+          voiceCode: nextVoice,
+          voiceName: nextVoice
+        };
+        const prevSelection = speechVoiceSelectionRef.current;
+        if (typeof prevSelection === 'object' && prevSelection !== null && !Array.isArray(prevSelection)) {
+          const selection = { ...prevSelection, voiceCode: nextVoice, voiceName: nextVoice };
+          speechVoiceSelectionRef.current = selection;
+          draftPatch.ttsVoiceSelection = selection;
+        }
+        creatorSession?.updateDraft(draftPatch);
       }
+    } else {
+      creatorSession?.updateDraft({ targetLanguage: language });
     }
-    creatorSession?.updateDraft(draftPatch);
     const accountId = gatewayAccount?.authState === 'signed_in' ? gatewayAccount.account?.id ?? null : null;
     if (!props.gatewayAccountService?.rememberTranslationTarget) return;
     if (gatewayAccount) props.onGatewayStateChange?.({ ...gatewayAccount, translationTargetLanguage: language });
@@ -2541,6 +2550,8 @@ export default function VideoTranslationWorkspace(props: {
     && sourceArtifactMatchesFile(registeredSourceArtifact, videoFile);
   const importedSourceSubtitle = creatorSession?.job.artifacts.find(artifact => artifact.id === creatorSession.state.importedSourceSubtitleId
     && artifact.kind === 'source_subtitle' && artifact.status === 'completed');
+  const importedTargetSubtitle = creatorSession?.job.artifacts.find(artifact => artifact.id === creatorSession.state.importedTargetSubtitleId
+    && artifact.kind === 'target_subtitle' && artifact.status === 'completed');
   const hasSource = subtitleOnly ? importedSourceSubtitle !== undefined : sourceType === 'url'
     ? isValidVideoUrl(videoUrl)
     : videoFile !== null || registeredSourceArtifact !== undefined;
@@ -3407,7 +3418,7 @@ export default function VideoTranslationWorkspace(props: {
       speechModel: officialSpeech.model,
       preferPlatformCaptions,
       sourceType,
-      hasImportedSubtitle: importedSourceSubtitle !== undefined,
+      hasImportedSubtitle: importedSourceSubtitle !== undefined || importedTargetSubtitle !== undefined,
       durationSeconds: sourceDurationSeconds,
       subtitleCharCount
     });
@@ -3450,7 +3461,7 @@ export default function VideoTranslationWorkspace(props: {
     creatorSession?.updateDraft({ ...speech, ttsVoiceSelection: selection }, { semantic: true });
     creditGuard.clearPreflightBlock();
   }
-  function switchToOfficialSpeechModel() {
+  function switchToOfficialSpeechModel(extraDraft?: Record<string, CreatorJson>) {
     const voices = officialSpeech.model?.voices ?? [];
     const voice = voices[0] ?? '';
     const speech: TranslationSpeechSettings = {
@@ -3463,7 +3474,7 @@ export default function VideoTranslationWorkspace(props: {
     speechVoiceSelectionRef.current = selection;
     lastOfficialSpeechModelRef.current = officialSpeech.model?.id;
     applySpeechSettings(speech);
-    creatorSession?.updateDraft({ ...speech, ttsVoiceSelection: selection }, { semantic: true });
+    creatorSession?.updateDraft({ ...speech, ttsVoiceSelection: selection, ...extraDraft }, { semantic: true });
     creditGuard.clearPreflightBlock();
   }
   const effectiveSpeechModel = ttsProvider === 'openai'
@@ -4701,13 +4712,13 @@ export default function VideoTranslationWorkspace(props: {
                   <span>{l('语音服务', 'Speech service')}</span>
                   <div>
                     <strong>Edge TTS</strong>
-                    <small>{voiceCode || NATIVE_EDGE_TTS_VOICE_BY_LANGUAGE[normalizeCreatorLanguage(targetLanguage).toLowerCase()] || l('自动匹配音色', 'Auto-match voice')}</small>
+                    <small>{voiceCode || defaultEdgeTtsVoiceForLanguage(targetLanguage)}</small>
                   </div>
                 </div>
                 <button
                   type="button"
                   disabled={speechSyncing || submitting || activeGenerationStage !== undefined}
-                  onClick={switchToOfficialSpeechModel}
+                  onClick={() => switchToOfficialSpeechModel()}
                 >
                   {l('改用官方语音模型', 'Use official speech model', 'Använd officiell röstmodell')}
                 </button>

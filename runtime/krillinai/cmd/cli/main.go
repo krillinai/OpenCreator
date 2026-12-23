@@ -15,6 +15,7 @@ import (
 	"krillin-ai/internal/types"
 	"krillin-ai/log"
 	"os"
+	"strings"
 	"sync"
 )
 
@@ -79,14 +80,20 @@ func main() {
 		writeAndExit(output, errorResponse(err, pipeline.ErrorKindUsage))
 	}
 	if cmd.Name == "speech" {
-		if err := config.ValidateTTSConfig(); err != nil {
-			writeAndExit(output, errorResponse(err, pipeline.ErrorKindUsage))
+		resolvedProvider := strings.TrimSpace(cmd.Speech.Provider)
+		if resolvedProvider == "" {
+			resolvedProvider = strings.TrimSpace(config.Conf.Tts.Provider)
 		}
-		if cmd.Speech.Provider == "edge-tts" || (cmd.Speech.Provider == "" && config.Conf.Tts.Provider == "edge-tts") {
-			if err := deps.CheckCoreDependencies(); err != nil {
+		if resolvedProvider != "edge-tts" {
+			if err := config.ValidateTTSConfig(); err != nil {
+				writeAndExit(output, errorResponse(err, pipeline.ErrorKindUsage))
+			}
+		}
+		if resolvedProvider == "edge-tts" {
+			if err := deps.CheckFFmpegDependency(); err != nil {
 				writeAndExit(output, errorResponse(err, pipeline.ErrorKindDependency))
 			}
-			if err := deps.CheckTTSDependency(); err != nil {
+			if err := deps.CheckEdgeTTSDependency(); err != nil {
 				writeAndExit(output, errorResponse(err, pipeline.ErrorKindDependency))
 			}
 		}
