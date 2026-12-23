@@ -30,11 +30,6 @@ import { prepareElectronBuilderCache } from './electron-builder-cache.mjs';
 import { runParallelStages, runStage } from './script-utils.mjs';
 import { stageReleaseAssets } from './release-assets.mjs';
 import { verifyCreatorRuntimeBuild } from './creator-runtime-build.mjs';
-import {
-  hashDirectory as hashStickmanDirectory,
-  hashFile as hashStickmanFile,
-  verifyStickmanRuntime
-} from './stickman-runtime-contract.mjs';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const desktopDir = resolve(scriptDir, '..');
@@ -124,35 +119,19 @@ const {
 });
 const packageWithSigningEnvironment = async builderEnv => {
   const packageStartedAt = Date.now();
-  await runStage('构建独立 Remotion 组件与轻量角色资源', process.execPath, [
-    resolve(scriptDir, 'prepare-stickman-runtime.mjs')
-  ], { cwd: rootDir, env: builderEnv, timeoutMs: 25 * 60_000 });
-  // Remotion is distributed separately; its notarization does not modify the App.
-  await runParallelStages([
-    async () => {
-      if (macSigning.mode !== 'developer-id' || mode !== 'release') return;
-      const componentNotaryArchive = resolve(desktopDir, '.pack', 'remotion-notarization.zip');
-      try {
-        await runStage('准备 Remotion 组件公证', 'ditto', ['-c', '-k', '--keepParent', resolve(desktopDir, '.pack', 'stickman-runtime'), componentNotaryArchive], { cwd: rootDir, env: builderEnv });
-        await submitAndWaitForNotarization(componentNotaryArchive, notarizationArgs);
-      } finally { rmSync(componentNotaryArchive, { force: true }); }
-    },
-    () => runStage(
-      mode === 'dir' ? '生成可运行目录' : '生成桌面安装包',
-      'electron-builder',
-      args,
-      {
-        cwd: desktopDir,
-        env: builderEnv,
-        timeoutMs: mode === 'dir' ? 20 * 60_000 : 50 * 60_000
-      }
-    )
-  ]);
+  await runStage(
+    mode === 'dir' ? '生成可运行目录' : '生成桌面安装包',
+    'electron-builder',
+    args,
+    {
+      cwd: desktopDir,
+      env: builderEnv,
+      timeoutMs: mode === 'dir' ? 20 * 60_000 : 50 * 60_000
+    }
+  );
 
   const packageRoot = findFreshPackageRoot(candidates);
   const artifacts = findFreshArtifacts(packageStartedAt, mode, platform);
-  const remotionComponent = JSON.parse(readFileSync(resolve(desktopDir, '.pack', 'components', 'remotion-component.json'), 'utf8'));
-  const componentArchive = resolve(desktopDir, '.pack', 'components', remotionComponent.fileName);
   if (macSigning.mode === 'developer-id' && mode === 'release') {
     await finalizeMacReleaseArtifacts(
       artifacts.filter(path => path.endsWith('.dmg')),
@@ -173,16 +152,6 @@ const packageWithSigningEnvironment = async builderEnv => {
   ));
   const creatorRuntimeManifest = verifyCreatorRuntimeBuild(
     resolve(desktopDir, '.pack/creator-runtime/krillinai'), platform, arch
-  );
-  const stickmanRuntimeRoot = resolve(desktopDir, '.pack', 'stickman-runtime');
-  const stickmanRuntimeManifest = verifyStickmanRuntime(
-    stickmanRuntimeRoot,
-    platform,
-    arch
-  );
-  const stickmanRuntime = hashStickmanDirectory(stickmanRuntimeRoot);
-  const stickmanRuntimeManifestSha256 = hashStickmanFile(
-    resolve(stickmanRuntimeRoot, 'manifest.json')
   );
   const creatorSubtitleFontSourceManifest = JSON.parse(readFileSync(
     resolve(rootDir, 'assets', 'creator-subtitle-fonts', 'manifest.json'),
@@ -245,12 +214,6 @@ const packageWithSigningEnvironment = async builderEnv => {
     webFileCount: webBuild.fileCount,
     creatorAgentRuntimeHash: creatorAgentRuntime.hash,
     creatorAgentRuntimeFileCount: creatorAgentRuntime.fileCount,
-    stickmanRuntimeHash: stickmanRuntime.hash,
-    stickmanRuntimeFileCount: stickmanRuntime.fileCount,
-    stickmanRuntimeManifestSha256,
-    remotionVersion: stickmanRuntimeManifest.remotionVersion,
-    chromiumVersion: stickmanRuntimeManifest.chromiumVersion,
-    remotionComponent,
     creatorPresetCatalogHash: creatorPresetManifest.catalogHash,
     creatorPresetAssetSetHash: creatorPresetManifest.assetSetHash,
     creatorPresetResourceCount: creatorPresetManifest.files.length,
@@ -276,7 +239,7 @@ const packageWithSigningEnvironment = async builderEnv => {
     ytDlpPythonVersion: creatorRuntimeManifest.ytDlp?.pythonVersion,
     macSigningMode: macSigning.mode,
     appleTeamId: macSigning.teamId ?? null,
-    artifacts: [...artifacts, componentArchive].map(path => ({
+    artifacts: artifacts.map(path => ({
       path,
       relativePath: relative(rootDir, path),
       bytes: statSync(path).size,

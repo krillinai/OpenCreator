@@ -307,44 +307,7 @@ function createInMemoryCreatorService(): CreatorWebService {
 }
 
 function dashboardVisualAssetCatalog() {
-  return [{
-    id: 'stickman.character.default',
-    revision: 1,
-    templateId: 'stickman-video',
-    kind: 'character' as const,
-    source: 'builtin' as const,
-    status: 'ready' as const,
-    name: { zhCN: '默认角色', en: 'Default character' },
-    description: { zhCN: '默认火柴人角色', en: 'Default stickman character' },
-    previewUrl: null,
-    referenceCount: 1,
-    recommended: true,
-    tags: []
-  }, {
-    id: 'stickman.style.paper-pencil',
-    revision: 1,
-    templateId: 'stickman-video',
-    kind: 'style' as const,
-    source: 'builtin' as const,
-    status: 'ready' as const,
-    name: { zhCN: '纸面铅笔手绘', en: 'Pencil sketch on paper' },
-    description: { zhCN: '纸面铅笔手绘风格', en: 'Pencil sketch style' },
-    previewUrl: null,
-    referenceCount: 0,
-    recommended: true,
-    tags: [],
-    styleAttributes: {
-      medium: { zhCN: '手绘线条', en: 'Hand-drawn lines' },
-      palette: { zhCN: '黑白灰', en: 'Monochrome' },
-      sceneDensity: { zhCN: '适中', en: 'Medium' },
-      swatch: {
-        background: '#ffffff',
-        foreground: '#171717',
-        accent: '#a3a3a3',
-        texture: 'paper' as const
-      }
-    }
-  }];
+  return [];
 }
 
 function completeSmartDubbingStage(current: CreatorJob): CreatorJob {
@@ -964,13 +927,13 @@ describe('DashboardPage', () => {
     const error = new ApiClientError({
       status: 500,
       code: 'INTERNAL_ERROR',
-      message: 'Unknown creator template: stickman-video@1'
+      message: 'Unknown creator template: cover@1'
     });
     const createJob = vi.fn(async () => { throw error; });
 
     await expect(createCreatorJobWithRecovery(
       { createJob } as unknown as CreatorWebService,
-      { projectId: 'project_1', templateId: 'stickman-video', templateVersion: 2 }
+      { projectId: 'project_1', templateId: 'cover', templateVersion: 2 }
     )).rejects.toBe(error);
     expect(createJob).toHaveBeenCalledTimes(1);
   });
@@ -1081,7 +1044,6 @@ describe('DashboardPage', () => {
     ['auto-clips', '视频切片'],
     ['smart-dubbing', '文本转语音'],
     ['short-video-script', '短视频脚本生成'],
-    ['stickman-video', '火柴人动画'],
     ['xiaohongshu-post', '小红书帖子生成器'],
     ['wechat-article', '文章写作']
   ] as const)('does not save an untouched %s project after default models load', async (workspace, form) => {
@@ -1102,7 +1064,7 @@ describe('DashboardPage', () => {
     };
     render(<DashboardPage onSelectPrompt={vi.fn()} workspace={workspace} creatorService={creatorService} gatewayState={gatewayState} />);
 
-    if (workspace === 'stickman-video' || workspace === 'xiaohongshu-post' || workspace === 'wechat-article') {
+    if (workspace === 'xiaohongshu-post' || workspace === 'wechat-article') {
       expect(await screen.findByRole('heading', { name: form })).toBeInTheDocument();
     } else {
       expect(await screen.findByRole('form', { name: form })).toBeInTheDocument();
@@ -2345,36 +2307,28 @@ describe('DashboardPage', () => {
     }
   });
 
-  it('keeps the stickman workspace available for a saved job', async () => {
+  it('ignores legacy stickman-video and stickman jobs in generation history without crashing', async () => {
     const creatorService = createInMemoryCreatorService();
-    const { job } = await creatorService.createJob({
+    await creatorService.createJob({
       projectId: 'project_1', templateId: 'stickman-video', templateVersion: 2
     });
-    const createJob = vi.spyOn(creatorService, 'createJob');
+    await creatorService.createJob({
+      projectId: 'project_1', templateId: 'stickman', templateVersion: 1
+    });
+    await creatorService.createJob({
+      projectId: 'project_1', templateId: 'cover', templateVersion: 2
+    });
     render(
       <DashboardPage
         onSelectPrompt={vi.fn()}
         creatorService={creatorService}
-        workspace="stickman-video"
-        jobId={job.id}
+        workspace="cover-generator"
       />
     );
 
-    expect(await screen.findByRole('heading', { name: '火柴人动画' })).toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: '火柴人视频制作步骤' })).toBeInTheDocument();
-    const characterPresets = screen.getByRole('radiogroup', { name: '角色预设' });
-    expect(await within(characterPresets).findByRole('radio', { name: '默认角色' }))
-      .toHaveAttribute('aria-checked', 'true');
-    expect(creatorService.listVisualAssets).toHaveBeenCalledWith('stickman-video');
-    expect(createJob).not.toHaveBeenCalled();
-  });
-
-  it('hides stick figure animation from the English video creation category', () => {
-    render(<LanguageProvider initialPreference="en-US"><DashboardPage onSelectPrompt={vi.fn()} /></LanguageProvider>);
-
-    fireEvent.click(screen.getByRole('tab', { name: 'Video Creation' }));
-    expect(screen.getByText('Video Generation', { selector: '.dashboard-app-title strong' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: /^Stick Figure Animation/ })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /生成记录/ }));
+    expect(await screen.findByText('还没有生成记录')).toBeInTheDocument();
+    expect(screen.queryByText(/stickman/i)).not.toBeInTheDocument();
   });
 
   it('previews an Auto Clips video from a link or local upload', async () => {

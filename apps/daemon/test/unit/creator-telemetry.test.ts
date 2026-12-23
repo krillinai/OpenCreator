@@ -90,7 +90,7 @@ describe('creator telemetry outbox', () => {
     }
   });
 
-  it.each(['video-download', 'transcription', 'image-generation', 'video-generation', 'smart-dubbing', 'auto-clip', 'stickman-video'])('scopes task lifecycle reporting to supported tasks: %s', async templateId => {
+  it.each(['video-download', 'transcription', 'image-generation', 'video-generation', 'smart-dubbing', 'auto-clip', 'unsupported-template'])('scopes task lifecycle reporting to supported tasks: %s', async templateId => {
     tempDir = mkdtempSync(join(tmpdir(), 'creator-task-lifecycle-'));
     const db = openRuntimeDatabase(join(tempDir, 'app.sqlite'));
     const outbox = createCreatorTelemetryOutbox(db);
@@ -105,7 +105,7 @@ describe('creator telemetry outbox', () => {
       await new Promise<void>(resolve => setImmediate(resolve));
       const traces = await outbox.listTrace();
       expect(outbox.list()).toHaveLength(1);
-      expect(traces.map(({ event_type, feature, outcome }) => [event_type, feature, outcome])).toEqual(templateId === 'stickman-video' ? [] : [
+      expect(traces.map(({ event_type, feature, outcome }) => [event_type, feature, outcome])).toEqual(templateId === 'unsupported-template' ? [] : [
         ['task_started', templateId, undefined], ['stage_started', templateId, undefined],
         ['task_state', templateId, 'failed'], ['stage_finished', templateId, 'failed']
       ]);

@@ -145,11 +145,13 @@ export default function DashboardGenerationHistory(props: {
       || generationHistoryTypeForWorkspace(creatorWorkspaceForTemplate(output.job.templateId)) === type)
     .sort((left, right) => historyOutputTime(right).localeCompare(historyOutputTime(left))),
   [jobs, l, type]);
-  const processJobs = jobs.filter(job => (
-    (type === 'all' || generationHistoryTypeForWorkspace(creatorWorkspaceForTemplate(job.templateId)) === type)
-    && isMeaningfulCreatorJob(job)
-    && processStageForJob(job) !== undefined
-  ));
+  const processJobs = jobs.filter(job => {
+    const workspace = creatorWorkspaceForTemplate(job.templateId);
+    return workspace !== undefined
+      && (type === 'all' || generationHistoryTypeForWorkspace(workspace) === type)
+      && isMeaningfulCreatorJob(job)
+      && processStageForJob(job) !== undefined;
+  });
   const historyGroups = useMemo(() => {
     const entries: HistoryEntry[] = [
       ...processJobs.map(job => ({
@@ -788,8 +790,7 @@ function workflowLabel(templateId: string, l: LocalizeCopy): string {
     'short-video-script': l('短视频脚本', 'Short Video Script'),
     'xiaohongshu-post': l('小红书文案', 'Xiaohongshu Post'),
     'smart-dubbing': l('文本转语音', 'Text to Speech'),
-    'auto-clip': l('视频切片', 'Video Clips'),
-    'stickman-video': l('火柴人动画', 'Stick Figure Animation')
+    'auto-clip': l('视频切片', 'Video Clips')
   };
   return labels[templateId] ?? l('创作', 'Creation');
 }

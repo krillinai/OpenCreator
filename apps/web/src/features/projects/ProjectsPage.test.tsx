@@ -35,16 +35,16 @@ const jobs = [
     ]
   }),
   creatorJob({
-    id: 'job_stickman',
-    templateId: 'stickman-video',
-    state: { topic: '如何建立内容创作流程' },
+    id: 'job_video_gen',
+    templateId: 'auto-clip',
+    state: { title: '如何建立内容创作流程' },
     updatedAt: '2026-08-19T10:00:00.000Z',
     artifacts: [
-      artifact('job_stickman', 'clean_video', 'landscape-clean.mp4'),
-      artifact('job_stickman', 'cover_image', 'youtube-cover.png'),
-      artifact('job_stickman', 'publish_copy', 'publish-copy-youtube.md'),
-      artifact('job_stickman', 'bilingual_video', 'horizontal-bilingual.mp4'),
-      artifact('job_stickman', 'bilingual_subtitle', 'bilingual.srt')
+      artifact('job_video_gen', 'clean_video', 'landscape-clean.mp4'),
+      artifact('job_video_gen', 'cover_image', 'youtube-cover.png'),
+      artifact('job_video_gen', 'publish_copy', 'publish-copy-youtube.md'),
+      artifact('job_video_gen', 'bilingual_video', 'horizontal-bilingual.mp4'),
+      artifact('job_video_gen', 'bilingual_subtitle', 'bilingual.srt')
     ]
   })
 ];
@@ -287,7 +287,7 @@ describe('ProjectsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开项目 youtube.com · launch-talk' }));
     expect(onOpenJob).toHaveBeenCalledWith(expect.objectContaining({ id: 'job_translation' }));
     fireEvent.click(screen.getByRole('button', { name: '打开项目 如何建立内容创作流程' }));
-    expect(onOpenJob).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'job_stickman' }));
+    expect(onOpenJob).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'job_video_gen' }));
   });
 
   it('confirms before deleting the exact creator project', async () => {
@@ -308,7 +308,7 @@ describe('ProjectsPage', () => {
     expect(deleteFiles).not.toBeChecked();
 
     fireEvent.click(within(dialog).getByRole('button', { name: '删除' }));
-    await waitFor(() => expect(onDeleteJob).toHaveBeenCalledWith('job_stickman', { deleteFiles: false }));
+    await waitFor(() => expect(onDeleteJob).toHaveBeenCalledWith('job_video_gen', { deleteFiles: false }));
     await waitFor(() => expect(screen.queryByRole('alertdialog', { name: '删除项目' }))
       .not.toBeInTheDocument());
 
@@ -320,7 +320,7 @@ describe('ProjectsPage', () => {
     fireEvent.click(deleteFilesAfterReopen);
     fireEvent.click(within(dialogWithFiles).getByRole('button', { name: '删除' }));
     await waitFor(() => expect(onDeleteJob)
-      .toHaveBeenLastCalledWith('job_stickman', { deleteFiles: true }));
+      .toHaveBeenLastCalledWith('job_video_gen', { deleteFiles: true }));
   });
 
   it('selects projects without opening them and selects only the current search results', () => {
@@ -381,7 +381,7 @@ describe('ProjectsPage', () => {
     await waitFor(() => expect(onDeleteJob).toHaveBeenCalledTimes(2));
     expect(onDeleteJob.mock.calls).toEqual([
       ['job_translation', { deleteFiles: true }],
-      ['job_stickman', { deleteFiles: true }]
+      ['job_video_gen', { deleteFiles: true }]
     ]);
     await waitFor(() => expect(screen.queryByRole('alertdialog', { name: '批量删除项目' }))
       .not.toBeInTheDocument());
@@ -390,7 +390,7 @@ describe('ProjectsPage', () => {
 
   it('continues a batch after a failure and keeps only failed projects selected', async () => {
     const onDeleteJob = vi.fn(async (jobId: string) => {
-      if (jobId === 'job_stickman') {
+      if (jobId === 'job_video_gen') {
         throw new ApiClientError({
           status: 409,
           code: 'creator_job_has_active_run',
@@ -662,6 +662,29 @@ describe('ProjectsPage', () => {
     }
   });
 
+  it('skips legacy stickman-video and stickman jobs without crashing', () => {
+    const legacyJobs = [
+      creatorJob({
+        id: 'job_legacy_stickman_v2',
+        templateId: 'stickman-video',
+        state: { topic: 'Legacy Stickman Topic' },
+        updatedAt: '2026-08-19T10:00:00.000Z',
+        artifacts: [artifact('job_legacy_stickman_v2', 'clean_video', 'legacy.mp4')]
+      }),
+      creatorJob({
+        id: 'job_legacy_stickman_v1',
+        templateId: 'stickman',
+        state: { topic: 'Legacy Stickman V1' },
+        updatedAt: '2026-08-18T10:00:00.000Z'
+      }),
+      ...jobs
+    ];
+    render(<ProjectsPage jobs={legacyJobs} workspaces={workspaces} onOpenJob={vi.fn()} />);
+
+    expect(screen.getByRole('button', { name: '打开项目 youtube.com · launch-talk' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Legacy Stickman/ })).not.toBeInTheDocument();
+  });
+
   it('filters real Creator jobs by category and search text', () => {
     render(<ProjectsPage jobs={jobs} workspaces={workspaces} onOpenJob={vi.fn()} />);
 
@@ -881,7 +904,7 @@ function creatorJob(input: {
     id: input.id,
     projectId: 'workspace_1',
     templateId: input.templateId,
-    templateVersion: input.templateId === 'stickman-video' ? 2 : 1,
+    templateVersion: 1,
     status: input.artifacts === undefined ? 'draft' : 'completed',
     revision: 0,
     presetOrigin: input.presetOrigin ?? null,

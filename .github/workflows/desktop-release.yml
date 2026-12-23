@@ -230,10 +230,6 @@ jobs:
           key: creator-runtime-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('apps/desktop/scripts/install-creator-runtime-dependencies.mjs', 'apps/desktop/scripts/creator-runtime-releases.mjs', 'apps/desktop/scripts/prepare-creator-runtime.mjs') }}
       - uses: actions/cache@v4
         with:
-          path: .runtime/vendor/stickman-runtime/${{ matrix.platform }}-${{ matrix.arch }}
-          key: stickman-browser-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('apps/desktop/scripts/prepare-stickman-runtime.mjs') }}
-      - uses: actions/cache@v4
-        with:
           path: |
             .runtime/build/krillinai/${{ matrix.platform }}-${{ matrix.arch }}
           key: krillinai-build-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('scripts/build-krillinai.mjs', 'scripts/download-go-modules.mjs', 'scripts/krillinai-build-contract.mjs', 'runtime/krillinai/**') }}

@@ -17,7 +17,8 @@ import { CreatorProviderRequestLedger } from '../../src/creator/provider-request
 import { createCreatorRepository } from '../../src/creator/repository.js';
 import { createCreatorService } from '../../src/creator/service.js';
 import { createCreatorStageRunner } from '../../src/creator/stage-runner.js';
-import { createDefaultCreatorTemplateRegistry } from '../../src/creator/templates/registry.js';
+import { z } from 'zod/v3';
+import { createCreatorTemplateRegistry, createDefaultCreatorTemplateRegistry } from '../../src/creator/templates/registry.js';
 import { openRuntimeDatabase } from '../../src/storage/database.js';
 
 let tempDir = '';
@@ -250,14 +251,60 @@ describe('creator runtime advanced contracts', () => {
   });
 
   it('replaces only the previous artifact in the completed output scope', async () => {
-    const { db, repository, service, templates } = setup();
+    const { db, repository } = setup();
+    const scopedTemplates = createCreatorTemplateRegistry([{
+      id: 'scoped-fixture',
+      version: 1,
+      renderer: 'scoped-fixture',
+      inputSchema: z.object({}).passthrough() as never,
+      outputs: [{ kind: 'timeline_manifest', required: true }],
+      agentGuidance: 'Scoped artifact fixture.',
+      stages: [
+        {
+          id: 'images',
+          executor: 'scoped-image',
+          allowedJobStatuses: ['draft', 'running', 'completed', 'failed', 'canceled'],
+          inputArtifacts: [
+            { kind: 'shot_spec', selector: 'latest-completed' },
+            { kind: 'image_prompt_pack', selector: 'latest-completed' },
+            { kind: 'character_reference', selector: 'latest-completed' },
+            { kind: 'style_contract', selector: 'latest-completed' }
+          ],
+          outputArtifacts: [{ kind: 'shot_image', status: 'completed' }],
+          invalidateDependentArtifacts: false,
+          replaceOutputArtifactsInScope: true,
+          jobCompletionPolicy: 'continue'
+        },
+        {
+          id: 'visual-validation',
+          executor: 'scoped-validation',
+          allowedJobStatuses: ['draft', 'running', 'completed', 'failed', 'canceled'],
+          inputArtifacts: [
+            { kind: 'shot_spec', selector: 'latest-completed' },
+            { kind: 'shot_image', selector: 'latest-completed' }
+          ],
+          outputArtifacts: [{ kind: 'visual_validation', status: 'completed' }],
+          jobCompletionPolicy: 'continue'
+        },
+        {
+          id: 'timeline',
+          executor: 'scoped-timeline',
+          allowedJobStatuses: ['draft', 'running', 'completed', 'failed', 'canceled'],
+          inputArtifacts: [{ kind: 'visual_validation', selector: 'latest-completed' }],
+          outputArtifacts: [{ kind: 'timeline_manifest', status: 'completed' }],
+          jobCompletionPolicy: 'complete'
+        }
+      ],
+      actions: []
+    }]);
+    const service = createCreatorService({ repository, templates: scopedTemplates });
     const outputPath = join(tempDir, 'replacement.png');
     writeFileSync(outputPath, 'replacement');
     const runner = createCreatorStageRunner({
       repository,
-      templates,
+      templates: scopedTemplates,
       executors: [{
-        id: 'stickman-image',
+        id: 'scoped-image',
         async run() {
           return {
             outputs: [{
@@ -270,7 +317,7 @@ describe('creator runtime advanced contracts', () => {
       }],
       workRoot: join(tempDir, 'work')
     });
-    const job = service.createJob({ projectId: 'p1', templateId: 'stickman-video' });
+    const job = service.createJob({ projectId: 'p1', templateId: 'scoped-fixture' });
     for (const kind of ['shot_spec', 'image_prompt_pack', 'character_reference', 'style_contract']) {
       repository.insertArtifact({
         jobId: job.id,
@@ -340,7 +387,7 @@ describe('creator runtime advanced contracts', () => {
     const imageStage = repository.createStageRun({
       jobId: job.id,
       stageId: 'images',
-      executor: 'stickman-image',
+      executor: 'scoped-image',
       status: 'queued',
       scopeKey: 'shot-03',
       inputFingerprint: 'b'.repeat(64)
@@ -360,109 +407,6 @@ describe('creator runtime advanced contracts', () => {
       inputFingerprint: 'b'.repeat(64),
       status: 'completed'
     }));
-    await runner.close();
-    db.close();
-  });
-
-  it('resolves one current stickman image per scope from the latest succeeded fingerprint', async () => {
-    const { db, repository, service, templates } = setup();
-    let observedInputs: string[] = [];
-    const validationPath = join(tempDir, 'visual-validation.json');
-    writeFileSync(validationPath, '{}');
-    const runner = createCreatorStageRunner({
-      repository,
-      templates,
-      executors: [{
-        id: 'stickman-validation',
-        async run({ inputArtifacts }) {
-          observedInputs = inputArtifacts.map(artifact => artifact.id);
-          return {
-            outputs: [{
-              kind: 'visual_validation',
-              status: 'completed' as const,
-              path: validationPath
-            }]
-          };
-        }
-      }],
-      workRoot: join(tempDir, 'work')
-    });
-    const job = service.createJob({ projectId: 'p1', templateId: 'stickman-video' });
-    const shotSpec = repository.insertArtifact({
-      jobId: job.id,
-      kind: 'shot_spec',
-      status: 'completed',
-      path: null,
-      scopeKey: null,
-      inputFingerprint: null,
-      sha256: null,
-      sourceArtifactIds: [],
-      metadata: {}
-    });
-    repository.createStageRun({
-      jobId: job.id,
-      stageId: 'images',
-      executor: 'stickman-image',
-      status: 'succeeded',
-      scopeKey: 'shot-03',
-      inputFingerprint: 'a'.repeat(64)
-    });
-    const oldImage = repository.insertArtifact({
-      jobId: job.id,
-      kind: 'shot_image',
-      status: 'completed',
-      path: null,
-      scopeKey: 'shot-03',
-      inputFingerprint: 'a'.repeat(64),
-      sourceArtifactIds: [],
-      metadata: {}
-    });
-    repository.createStageRun({
-      jobId: job.id,
-      stageId: 'images',
-      executor: 'stickman-image',
-      status: 'succeeded',
-      scopeKey: 'shot-03',
-      inputFingerprint: 'b'.repeat(64)
-    });
-    const currentImage = repository.insertArtifact({
-      jobId: job.id,
-      kind: 'shot_image',
-      status: 'completed',
-      path: null,
-      scopeKey: 'shot-03',
-      inputFingerprint: 'b'.repeat(64),
-      sourceArtifactIds: [],
-      metadata: {}
-    });
-    repository.createStageRun({
-      jobId: job.id,
-      stageId: 'images',
-      executor: 'stickman-image',
-      status: 'succeeded',
-      scopeKey: 'shot-04',
-      inputFingerprint: 'c'.repeat(64)
-    });
-    const otherImage = repository.insertArtifact({
-      jobId: job.id,
-      kind: 'shot_image',
-      status: 'completed',
-      path: null,
-      scopeKey: 'shot-04',
-      inputFingerprint: 'c'.repeat(64),
-      sourceArtifactIds: [],
-      metadata: {}
-    });
-
-    await runner.run(job.id, 'visual-validation');
-
-    expect(observedInputs).toEqual(expect.arrayContaining([
-      shotSpec.id,
-      currentImage.id,
-      otherImage.id
-    ]));
-    expect(observedInputs).not.toContain(oldImage.id);
-    expect(observedInputs.filter(id => id === currentImage.id || id === otherImage.id)).toHaveLength(2);
     await runner.close();
     db.close();
   });

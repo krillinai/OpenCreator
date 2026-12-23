@@ -210,12 +210,6 @@ describe('Desktop release workflow', () => {
     expect(releaseWorkflow).toContain(
       'restore-keys: |\n            codex-runtime-${{ runner.os }}-${{ matrix.arch }}-'
     );
-    expect(releaseWorkflow).toContain(
-      'path: .runtime/vendor/stickman-runtime/${{ matrix.platform }}-${{ matrix.arch }}'
-    );
-    expect(releaseWorkflow).toContain(
-      "key: stickman-browser-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('apps/desktop/scripts/prepare-stickman-runtime.mjs') }}"
-    );
   });
 
   it('uploads compressed release archives without recompressing them', () => {

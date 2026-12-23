@@ -87,15 +87,6 @@ export function createDownloadExecutor(
           ? downloadSelectedOption(input, url, proxy, stage)
           : downloadLegacy(input, url, proxy, stage);
       }
-      if (stage.stageRun.stageId === 'acquire-source') {
-        if (!isYoutube(url)) {
-          throw new CreatorExecutorError(
-            'unsupported_source',
-            'Stickman video accepts public YouTube URLs only'
-          );
-        }
-        return downloadPlaybackSource(input, url, proxy, stage);
-      }
       throw new CreatorExecutorError(
         'creator_stage_not_supported',
         'Unsupported download stage'
@@ -548,7 +539,7 @@ async function downloadPlaybackSource(
         bytes: info.size,
         sha256,
         mimeType: mimeTypeFor(output.path),
-        source: preview ? 'video-translation-preview' : 'stickman-video',
+        source: preview ? 'video-translation-preview' : 'video-download',
         sourceUrl: url,
         ...(preview ? { settingsSnapshot: stage.job.state } : {}),
         ...(stage.stageRun.stageId === 'preview-source-video' ? { previewOnly: true } : {}),

@@ -176,30 +176,6 @@ describe('creator api', () => {
     const old = await request('GET', `/creator/jobs/${job.id}/artifacts/${artifact.id}/content`);
     expect(old.statusCode).toBe(200);
   });
-  it('serves built-in stickman visual asset previews in development', async () => {
-    tempDir = mkdtempSync(join(tmpdir(), 'creator-api-'));
-    server = await buildServer({
-      token: 'secret',
-      dataDir: tempDir,
-      codexHome: join(tempDir, 'codex-home')
-    });
-
-    const catalog = await request(
-      'GET',
-      '/creator/visual-assets?templateId=stickman-video'
-    );
-    expect(catalog.statusCode).toBe(200);
-    expect(catalog.json().assets).toHaveLength(14);
-
-    const preview = await server.inject({
-      method: 'GET',
-      url: '/creator/visual-assets/stickman.character.student/revisions/1/preview',
-      headers: { authorization: 'Bearer secret' }
-    });
-    expect(preview.statusCode).toBe(200);
-    expect(preview.headers['content-type']).toContain('image/png');
-    expect(preview.rawPayload.byteLength).toBeGreaterThan(1_000);
-  });
 
   it('uploads a persistent inline image for a WeChat article', async () => {
     await setupServer({});

@@ -363,8 +363,7 @@ export function buildKrillinStageOptions(input: CreatorExecutorInput): Record<st
     clipCount: input.job.templateId === 'auto-clip' && input.job.templateVersion >= 3 ? state.clipCount : undefined,
     reasonLocale: input.job.templateId === 'auto-clip' && input.job.templateVersion >= 3 ? state.reasonLocale : undefined,
     duration: input.job.templateId === 'auto-clip' && input.job.templateVersion >= 3 ? state.duration : undefined,
-    sourceOnly: input.job.templateId === 'transcription'
-      || input.job.templateId === 'stickman-video' && input.stageRun.stageId === 'source-transcript',
+    sourceOnly: input.job.templateId === 'transcription',
     prepareVideo: input.job.templateId !== 'video-translation',
     audioOnly: reviewedDubbing || input.job.templateId === 'video-translation' && state.sourceType === 'subtitle',
     reviewedDubbing,
@@ -682,32 +681,6 @@ export function resolveKrillinStageContract(
     outputAliases: { source_video: 'source_video', source_subtitle: 'source_subtitle' },
     requiredOutputKinds: ['source_subtitle']
   };
-  if (input.job.templateId === 'stickman-video') {
-    if (stageId === 'source-transcript') return {
-      stageType: 'subtitle',
-      allowedOutputKinds: new Set(['source_video', 'source_subtitle', 'target_subtitle', 'bilingual_subtitle', 'vertical_subtitle']),
-      outputAliases: { source_subtitle: 'source_subtitle' },
-      requiredOutputKinds: ['source_subtitle']
-    };
-    if (stageId === 'narration') return {
-      stageType: 'tts',
-      allowedOutputKinds: new Set(['dubbed_audio', 'dubbed_video', 'narration_audio']),
-      outputAliases: { dubbed_audio: 'narration_audio', narration_audio: 'narration_audio' },
-      requiredOutputKinds: ['narration_audio']
-    };
-    if (stageId === 'subtitles') return {
-      stageType: 'subtitle',
-      allowedOutputKinds: new Set(['source_video', 'source_subtitle', 'target_subtitle', 'bilingual_subtitle', 'vertical_subtitle']),
-      outputAliases: { bilingual_subtitle: 'bilingual_subtitle' },
-      requiredOutputKinds: ['bilingual_subtitle']
-    };
-    if (stageId === 'bilingual-render') return {
-      stageType: 'render-horizontal',
-      allowedOutputKinds: new Set(['horizontal_video', 'bilingual_video']),
-      outputAliases: { horizontal_video: 'bilingual_video', bilingual_video: 'bilingual_video' },
-      requiredOutputKinds: ['bilingual_video']
-    };
-  }
   if (input.job.templateId === 'auto-clip' && stageId === 'subtitle') {
     return {
       stageType: 'subtitle',
@@ -729,17 +702,7 @@ export function resolveKrillinStageContract(
   throw new CreatorExecutorError('creator_stage_not_supported', `Unsupported KrillinAI stage ${stageId}`);
 }
 
-function krillinInputKind(input: CreatorExecutorInput, kind: string): string {
-  if (input.job.templateId !== 'stickman-video') return kind;
-  if (input.stageRun.stageId === 'narration' && kind === 'narration_subtitle') {
-    return 'target_subtitle';
-  }
-  if (
-    (input.stageRun.stageId === 'subtitles' || input.stageRun.stageId === 'bilingual-render')
-    && kind === 'clean_video'
-  ) {
-    return 'source_video';
-  }
+function krillinInputKind(_input: CreatorExecutorInput, kind: string): string {
   return kind;
 }
 

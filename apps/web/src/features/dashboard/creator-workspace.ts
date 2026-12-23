@@ -9,7 +9,6 @@ export type { CreatorPresetWorkspace };
 export type CreatorWorkspace =
   | 'video-translation'
   | 'video-download'
-  | 'stickman-video'
   | 'auto-clips'
   | 'smart-dubbing'
   | 'transcription'
@@ -24,7 +23,6 @@ export type CreatorWorkspace =
 export const creatorWorkspaces = [
   'video-translation',
   'video-download',
-  'stickman-video',
   'auto-clips',
   'smart-dubbing',
   'transcription',
@@ -52,7 +50,6 @@ export const visibleCreatorWorkspaces = [
 const templateByWorkspace: Record<CreatorRuntimeWorkspace, string> = {
   'video-translation': 'video-translation',
   'video-download': 'video-download',
-  'stickman-video': 'stickman-video',
   'auto-clips': 'auto-clip',
   'smart-dubbing': 'smart-dubbing',
   'transcription': 'transcription',
@@ -67,7 +64,6 @@ const templateByWorkspace: Record<CreatorRuntimeWorkspace, string> = {
 const templateVersionByWorkspace: Record<CreatorRuntimeWorkspace, number> = {
   'video-translation': 2,
   'video-download': 2,
-  'stickman-video': 2,
   'auto-clips': 3,
   'smart-dubbing': 1,
   'transcription': 1,
@@ -81,7 +77,6 @@ const templateVersionByWorkspace: Record<CreatorRuntimeWorkspace, number> = {
 
 export const creatorRuntimeWorkspaces = [
   ...creatorPresetWorkspaces,
-  'stickman-video',
   'auto-clips',
   'xiaohongshu-post',
   'short-video-script',

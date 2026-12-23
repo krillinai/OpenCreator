@@ -1280,52 +1280,6 @@ describe('creator download executor', () => {
     })]);
   });
 
-  it('downloads a YouTube source for stickman video without a probe artifact', async () => {
-    const binaries = await fakeBinaries();
-    const workdir = join(tempDir, 'stickman-source-work');
-    await mkdir(workdir, { recursive: true });
-    const reportProgress = vi.fn();
-    const executor = createDownloadExecutor(binaries);
-
-    const result = await executor.run(stageInput({
-      workdir,
-      stageId: 'acquire-source',
-      state: {
-        sourceUrl: 'https://www.youtube.com/watch?v=stickman-demo'
-      },
-      reportProgress
-    }));
-
-    const args = JSON.parse(
-      await readFile(join(workdir, 'args.json'), 'utf8')
-    ) as string[];
-    expect(args).toEqual(expect.arrayContaining([
-      '--proxy',
-      'http://127.0.0.1:7897',
-      '--ffmpeg-location',
-      binaries.ffmpegPath,
-      '-f',
-      'bestvideo+bestaudio/best',
-      '--merge-output-format',
-      'mp4'
-    ]));
-    expect(result.outputs).toEqual([expect.objectContaining({
-      kind: 'source_video',
-      status: 'completed',
-      metadata: expect.objectContaining({
-        source: 'stickman-video',
-        sourceUrl: 'https://www.youtube.com/watch?v=stickman-demo',
-        mimeType: 'video/mp4',
-        playbackCompatible: true
-      })
-    })]);
-    expect(reportProgress).toHaveBeenLastCalledWith(expect.objectContaining({
-      status: 'succeeded',
-      phase: 'completed',
-      percent: 100
-    }));
-  });
-
   it('rejects a stale probe after the source URL changes', async () => {
     const binaries = await fakeBinaries();
     const workdir = join(tempDir, 'stale-work');
@@ -2003,7 +1957,7 @@ async function writeProbeArtifact(
 
 function stageInput(input: {
   workdir: string;
-  stageId: 'probe' | 'download' | 'acquire-source';
+  stageId: 'probe' | 'download';
   state: CreatorJob['state'];
   progress?: CreatorStageRun['progress'];
   inputArtifacts?: CreatorArtifact[];
@@ -2013,9 +1967,7 @@ function stageInput(input: {
   const job: CreatorJob = {
     id: 'download_job',
     projectId: 'project_1',
-    templateId: input.stageId === 'acquire-source'
-      ? 'stickman-video'
-      : 'video-download',
+    templateId: 'video-download',
     templateVersion: 2,
     status: 'running',
     revision: 1,
@@ -2065,7 +2017,7 @@ function previewInput(input: {
   reportProgress?: CreatorExecutorInput['reportProgress'];
 }): CreatorExecutorInput {
   const stage = stageInput({
-    ...input, stageId: 'acquire-source',
+    ...input, stageId: 'download',
     state: { sourceType: 'url', sourceUrl: 'https://www.bilibili.com/video/BV18E421w7bf?p=2' },
     progress: { inputResultVersion: 1 }
   });

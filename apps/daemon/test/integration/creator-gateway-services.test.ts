@@ -338,7 +338,7 @@ it.each([
   ['video-generation', 'GET', `requests/ocreq_${'a'.repeat(48)}/result`, 'result_read', 502],
   ['transcription', 'POST', 'audio/transcriptions', 'audio/transcriptions', 502],
   ['smart-dubbing', 'POST', 'audio/speech', 'audio/speech', 502],
-  ['stickman-video', 'POST', 'audio/speech', 'audio/speech', 502]
+  ['unsupported-template', 'POST', 'audio/speech', 'audio/speech', 502]
 ] as const)('tags %s %s %s only when scoped to a supported task', async (feature, method, resource, operation, status) => {
   const model = { id: 'fixture-text', modality: 'text' as const, capabilities: ['responses'] };
   const account = { id: 'a', email: 'fixture@example.test', verified: true };
@@ -363,7 +363,7 @@ it.each([
   });
   expect(fetcher).toHaveBeenCalledOnce();
   const callId = new Headers(fetcher.mock.lastCall?.[1]?.headers).get('X-OC-Call-ID');
-  if (feature === 'stickman-video') {
+  if (feature === 'unsupported-template') {
     expect(callId).toBeNull();
     expect(trace).not.toHaveBeenCalled();
   } else {

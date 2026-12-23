@@ -435,7 +435,7 @@ export type CreatorYtDlpStatusResponse = {
 };
 
 export type CreatorRuntimeComponent = {
-  id: 'whisperkit' | 'whisper.cpp' | 'faster-whisper' | 'remotion';
+  id: 'whisperkit' | 'whisper.cpp' | 'faster-whisper';
   name: string;
   available: boolean;
   version: string | null;
@@ -456,9 +456,7 @@ export type CreatorRuntimeComponent = {
   message?: string;
 };
 
-export type CreatorLocalComponent = Omit<CreatorRuntimeComponent, 'id'> & {
-  id: Exclude<CreatorRuntimeComponent['id'], 'remotion'>;
-};
+export type CreatorLocalComponent = CreatorRuntimeComponent;
 
 export type CreatorRuntimeComponentsResponse = {
   platform: string;

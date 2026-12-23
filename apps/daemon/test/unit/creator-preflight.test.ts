@@ -6,7 +6,6 @@ import { createDefaultCreatorServicesConfig, type CreatorJob, type CreatorJson }
 import { createCreatorPreflight, CreatorPreflightError } from '../../src/creator/preflight.js';
 import { createImageGenerationTemplate } from '../../src/creator/templates/image-generation.js';
 import { createVideoDownloadTemplate } from '../../src/creator/templates/video-download.js';
-import { createStickmanVideoTemplate } from '../../src/creator/templates/stickman-video.js';
 import { createCoverTemplate } from '../../src/creator/templates/cover.js';
 import { createSmartDubbingTemplate } from '../../src/creator/templates/smart-dubbing.js';
 import { createVideoTranslationTemplate } from '../../src/creator/templates/video-translation.js';
@@ -248,18 +247,6 @@ describe('creator preflight', () => {
     expect(result.blocked.map(item => item.id)).not.toContain('tts-style-capability');
     expect(result.canStart).toBe(true);
   });
-  it.each([1, 14])('checks the official Stickman reference limit (%s) before generation', async maxReferences => {
-    root = await mkdtemp(join(tmpdir(), 'creator-official-references-'));
-    const config = createDefaultCreatorServicesConfig();
-    const source = createGatewayCreatorSource({
-      account: { peekState: () => ({ source: 'gateway', authState: 'signed_in', activationState: 'ready', account: { id: 'a', email: 'a@example.test', verified: true }, bindingVersion: 'a:1', models: [], activationError: null }), modelCredentials: async () => ({ accountId: 'a', modelKey: 'secret', keyVersion: '1', bindingVersion: 'a:1', baseUrl: 'https://gateway.example/v1', defaults: { image: 'image' }, models: [{ id: 'image', modality: 'image', capabilities: ['edit'], imageOptions: { maxImages: 1, maxReferences } }] }) },
-      manual: { read: async () => config, write: async c => c, reset: async () => config }, getLocalOrigin: () => 'http://127.0.0.1:39999'
-    });
-    const job = fakeJob('stickman-video', { provider: 'gemini' });
-    job.artifacts = ['character_reference', 'style_reference'].map((kind, i) => ({ id: `ref-${i}`, jobId: job.id, kind, version: 1, scopeKey: null, inputFingerprint: null, sourceArtifactIds: [], path: join(root, `${i}.png`), status: 'completed', metadata: {}, sha256: 'hash', producerStageRunId: null, createdAt: job.createdAt, updatedAt: job.updatedAt }));
-    const result = await createCreatorPreflight({ configStore: source.store, readCapabilities: () => createKrillinCreatorServicesCapabilities('darwin', 'arm64'), resourceRoot: root, jobsRoot: join(root, 'jobs'), validateRuntimeAssets: false }).check(job, createStickmanVideoTemplate().stages.find(stage => stage.executor === 'stickman-image')!);
-    expect(result.blocked.some(item => item.id === 'reference-image-count')).toBe(maxReferences < 2);
-  });
   it.each(['reference', 'speech-style'])('blocks unverified official %s before executing', async feature => {
     root = await mkdtemp(join(tmpdir(), 'creator-official-capability-'));
     const config = createDefaultCreatorServicesConfig();
@@ -286,20 +273,6 @@ describe('creator preflight', () => {
     expect(result.canStart).toBe(false);
     expect(result.blocked).toContainEqual(expect.objectContaining({ id: 'reference-image-required', message: expect.stringContaining('Upload a reference image') }));
     expect(new CreatorPreflightError(result)).toMatchObject({ code: 'creator_stage_input_missing', publicFacts: { kind: 'validation', upstreamCode: 'IMAGE_REFERENCE_MISSING' } });
-  });
-  it('allows rendering to prepare an installable Remotion component without downloading during preflight', async () => {
-    root = await mkdtemp(join(tmpdir(), 'creator-preflight-remotion-'));
-    const status = vi.fn(async () => ({ id: 'remotion' as const, name: 'Remotion', available: true, version: null, supportedVersion: '4.0.473', installedAt: null, path: root, source: 'release', models: [], model: null, state: 'not_installed' as const, item: null, downloadedBytes: 0, totalBytes: null, percent: null, bytesPerSecond: null, remainingSeconds: null, error: null }));
-    const stage = createStickmanVideoTemplate().stages.find(candidate => candidate.id === 'render-clean')!;
-    const result = await createCreatorPreflight({
-      configStore: { read: async () => createDefaultCreatorServicesConfig() },
-      readCapabilities: () => createKrillinCreatorServicesCapabilities('darwin', 'arm64'),
-      resourceRoot: root, jobsRoot: join(root, 'jobs'), ffprobePath: '/fixture/ffprobe',
-      executorIds: ['stickman-remotion'], remotionComponent: { status }
-    }).check(fakeJob('stickman-video', {}), stage);
-    expect(status).toHaveBeenCalledOnce();
-    expect(result.blocked.map(item => item.id)).not.toContain('stickman-runtime');
-    expect(result.warning).toContainEqual(expect.objectContaining({ id: 'stickman-runtime', message: expect.stringContaining('prepared on demand') }));
   });
 
   it('prepares preview from the saved Bilibili source without translation or Whisper credentials', async () => {
@@ -459,16 +432,16 @@ describe('creator preflight', () => {
     root = await mkdtemp(join(tmpdir(), 'creator-preflight-'));
     const config = createDefaultCreatorServicesConfig();
     config.image.provider = 'codex-native';
-    const stage = createStickmanVideoTemplate().stages.find(candidate => candidate.id === 'images')!;
+    const stage = createImageGenerationTemplate().stages[0]!;
     const result = await createCreatorPreflight({
       configStore: { read: async () => config },
       readCapabilities: () => createKrillinCreatorServicesCapabilities('win32', 'x64'),
       resourceRoot: join(root, 'runtime'),
       jobsRoot: join(root, 'jobs'),
-      executorIds: ['stickman-image'],
+      executorIds: ['image'],
       validateRuntimeAssets: false,
       readCodexImageStatus: async () => ({ authentication: 'chatgpt', ready: true, executionMode: 'native', message: '原生工具已就绪' })
-    }).check(fakeJob('stickman-video', { provider: 'codex-native' }), stage);
+    }).check(fakeJob('image-generation', { provider: 'codex-native', prompt: 'test' }), stage);
 
     expect(result.blocked.map(item => item.id)).not.toContain('image-provider');
     expect(result.ready).toEqual(expect.arrayContaining([
@@ -500,27 +473,6 @@ describe('creator preflight', () => {
       readCodexImageStatus: async () => ({ authentication: 'api_key', ready: true, executionMode: 'api', message: '接口需支持图片生成' })
     }).check(fakeJob('image-generation', { provider: 'codex-native', prompt: 'test' }), createImageGenerationTemplate().stages[0]!);
     expect(result.ready).toContainEqual(expect.objectContaining({ id: 'image-provider', executionMode: 'remote', message: '接口需支持图片生成' }));
-  });
-
-  it.each([
-    ['source-brief', 'stickman-content', 'llm'],
-    ['narration', 'stickman-audio', 'tts'],
-    ['images', 'stickman-image', 'image-provider'],
-    ['render-clean', 'stickman-remotion', 'ffprobe']
-  ] as const)('checks the real Stickman %s executor requirements', async (stageId, executor, blockedId) => {
-    root = await mkdtemp(join(tmpdir(), 'creator-preflight-'));
-    const stage = createStickmanVideoTemplate().stages.find(candidate => candidate.id === stageId)!;
-    const config = createDefaultCreatorServicesConfig();
-    if (blockedId === 'image-provider') config.image.provider = 'openai';
-    const result = await createCreatorPreflight({
-      configStore: { read: async () => config },
-      readCapabilities: () => createKrillinCreatorServicesCapabilities('win32', 'x64'),
-      resourceRoot: join(root, 'runtime'),
-      jobsRoot: join(root, 'jobs'),
-      executorIds: [executor]
-    }).check(fakeJob('stickman-video', {}), stage);
-
-    expect(result.blocked.map(item => item.id)).toContain(blockedId);
   });
 
   it('checks the Cover source analysis executor instead of the image executor', async () => {

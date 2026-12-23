@@ -32,13 +32,9 @@ import {
 } from './image-settings.js';
 import { creatorResultSnapshotForVersion } from './result-snapshots.js';
 import { resolveCreatorStageInputs } from './stage-runner.js';
-import { readStickmanRemotionRuntime } from './stickman/remotion-runtime.js';
-import type { RemotionComponentManager } from './stickman/remotion-component.js';
 import { validateBilibiliSource } from './templates/video-translation-actions.js';
 import type { VideoMetadataService } from '../video-metadata/service.js';
 import { CreatorGatewayNotReadyError, gatewayCreatorBinding } from '../gateway/creator-service-source.js';
-import { stickmanShotSpecSchema } from './stickman/contracts.js';
-import { shouldUsePreviousShotReference } from './stickman/image-prompt.js';
 
 export type CreatorPreflight = ReturnType<typeof createCreatorPreflight>;
 
@@ -66,8 +62,6 @@ export function createCreatorPreflight(input: {
   jobsRoot: string;
   ffmpegPath?: string;
   ffprobePath?: string;
-  stickmanRuntimeRoot?: string;
-  remotionComponent?: Pick<RemotionComponentManager, 'status'>;
   getYtDlpRuntime?(): YtDlpRuntime | undefined;
   runtimeVerificationCachePath?: string;
   ensureRuntimeReady?(): Promise<void>;
@@ -266,8 +260,8 @@ export function createCreatorPreflight(input: {
     }
     if (input.validateRuntimeAssets !== false) {
       const requiredTools = new Map<string, string | undefined>();
-      if (['download', 'clip', 'krillinai', 'stickman-media-validation'].includes(stage.executor)) requiredTools.set('ffmpeg', input.ffmpegPath);
-      if (['download', 'clip', 'krillinai', 'stickman-audio', 'stickman-remotion', 'stickman-media-validation', 'stickman-delivery'].includes(stage.executor)) requiredTools.set('ffprobe', input.ffprobePath);
+      if (['download', 'clip', 'krillinai'].includes(stage.executor)) requiredTools.set('ffmpeg', input.ffmpegPath);
+      if (['download', 'clip', 'krillinai'].includes(stage.executor)) requiredTools.set('ffprobe', input.ffprobePath);
       for (const [id, path] of requiredTools) {
         const label = id === 'ffmpeg' ? 'FFmpeg' : 'ffprobe';
         if (path === undefined) add('blocked', {
@@ -277,32 +271,6 @@ export function createCreatorPreflight(input: {
           executionMode: 'local'
         }, { label: 'Open local component settings', deepLink: '#/settings?tab=local-components' });
         else add('ready', { id, title: label, message: `${label} is ready.`, executionMode: 'local' });
-      }
-      if (stage.executor === 'stickman-delivery' && input.ffmpegPath === undefined) {
-        add('warning', { id: 'ffmpeg', title: 'FFmpeg unavailable', message: 'Delivery checks will skip video frame sampling.', executionMode: 'local' });
-      }
-      if (stage.executor === 'stickman-remotion') {
-        try {
-          if (input.remotionComponent) {
-            const component = await input.remotionComponent.status();
-            if (!component.available) throw new Error(component.error ?? 'remotion_component_unavailable');
-            add(component.state === 'ready' ? 'ready' : 'warning', {
-              id: 'stickman-runtime', title: 'Remotion rendering component',
-              message: component.state === 'ready' ? 'The Remotion rendering component is ready.' : 'Remotion will be prepared on demand. Rendering will continue automatically when ready.', executionMode: 'local'
-            });
-          } else {
-            if (input.stickmanRuntimeRoot === undefined) throw new Error('stickman_runtime_unavailable');
-            readStickmanRemotionRuntime(input.stickmanRuntimeRoot);
-            add('ready', { id: 'stickman-runtime', title: 'Stickman rendering Runtime', message: 'Remotion Runtime assets passed verification.', executionMode: 'local' });
-          }
-        } catch (error) {
-          add('blocked', {
-            id: 'stickman-runtime',
-            title: 'Stickman rendering Runtime unavailable',
-            message: error instanceof Error ? error.message : 'Remotion Runtime asset verification failed.',
-            executionMode: 'local'
-          }, { label: 'Open local component settings', deepLink: '#/settings?tab=local-components&component=remotion' });
-        }
       }
     }
     if (input.validateRuntimeAssets !== false && (stage.executor === 'download' || stage.executor === 'cover-analysis' || (stage.executor === 'krillinai' && job.state.sourceType !== 'file' && job.state.sourceType !== 'subtitle'))) {
@@ -348,11 +316,7 @@ function runtimeBackedExecutor(executorId: string): boolean {
     'krillinai',
     'download',
     'cover-analysis',
-    'clip',
-    'stickman-audio',
-    'stickman-remotion',
-    'stickman-media-validation',
-    'stickman-delivery'
+    'clip'
   ].includes(executorId);
 }
 
@@ -371,7 +335,6 @@ async function checkProviderConfig(
     if (stage.id === 'tts' && job.state.dubbing === true) needs.add('tts');
   }
   if (stage.executor === 'clip') needs.add('llm');
-  if (stage.executor === 'stickman-content' && ['source-brief', 'content-plan', 'script', 'storyboard'].includes(stage.id)) needs.add('llm');
   if (stage.executor === 'cover-analysis') needs.add('llm');
   if (stage.executor === 'image') {
     needs.add('image');
@@ -379,8 +342,6 @@ async function checkProviderConfig(
   }
   if (stage.executor === 'video') needs.add('video');
   if (stage.executor === 'smart-dubbing') needs.add('tts');
-  if (stage.executor === 'stickman-audio' && stage.id === 'narration') needs.add('tts');
-  if (stage.executor === 'stickman-image') needs.add('image');
   if (stage.executor === 'wechat-article' && stage.id === 'images') needs.add('image');
 
   if (needs.has('llm')) {
@@ -439,24 +400,10 @@ async function checkProviderConfig(
         id: 'image-provider', title: 'Image service configuration incomplete', message: `Configure the Base URL, model, and credentials for ${provider}.`, executionMode: settings.executionMode
       }, { label: 'Open AI service settings', deepLink: '#/settings?tab=ai-services&section=image' });
     }
-    const hasReference = stage.executor === 'stickman-image'
-      || (stage.inputArtifacts.some(item => item.kind === 'reference_image')
-        && typeof job.state.referenceImageArtifactId === 'string');
+    const hasReference = stage.inputArtifacts.some(item => item.kind === 'reference_image')
+      && typeof job.state.referenceImageArtifactId === 'string';
     const gateway = gatewayCreatorBinding(config);
     const supportsReference = gateway ? gateway.capabilities?.image?.includes('edit') === true : settings.supportsReferenceImage;
-    if (gateway && stage.executor === 'stickman-image') {
-      let multiple = inputArtifacts.some(artifact => artifact.kind === 'style_reference');
-      const shotSpec = inputArtifacts.find(artifact => artifact.kind === 'shot_spec');
-      if (shotSpec?.path) {
-        try {
-          const spec = stickmanShotSpecSchema.parse(JSON.parse(await readFile(shotSpec.path, 'utf8')));
-          multiple ||= spec.shots.some(shouldUsePreviousShotReference);
-        } catch {
-          add('blocked', { id: 'shot-spec-invalid', title: 'Storyboard data unavailable', message: 'Could not check storyboard reference requirements. Generate the storyboard again.', executionMode: 'local' });
-        }
-      }
-      if (multiple && settings.maxReferenceImages < 2) add('blocked', { id: 'reference-image-count', title: 'Unsupported number of reference images', message: 'This image model does not support the multiple references required by this task.', executionMode: 'remote' });
-    }
     if (gateway?.capabilities?.image?.includes('reference_required') && !hasReference) add('blocked', {
       id: 'reference-image-required', title: 'Reference image missing', message: 'The selected image model requires a reference image.', executionMode: 'remote'
     }, { label: 'Upload a reference image', deepLink: `#/workbench?tool=${encodeURIComponent(job.templateId)}&jobId=${encodeURIComponent(job.id)}` });
@@ -584,12 +531,10 @@ function readVideoProvider(job: CreatorJob, config: CreatorServicesConfig): Crea
   return value === 'seedance' || value === 'kling' || value === 'veo' ? value : config.video.provider;
 }
 function executionMode(stage: CreatorTemplateStage, job: CreatorJob): CreatorPreflightExecutionMode {
-  if (stage.executor === 'image' || stage.executor === 'video' || stage.executor === 'smart-dubbing' || stage.executor === 'stickman-image') return 'remote';
+  if (stage.executor === 'image' || stage.executor === 'video' || stage.executor === 'smart-dubbing') return 'remote';
   if (
     stage.executor === 'cover-analysis'
     || (stage.executor === 'clip')
-    || (stage.executor === 'stickman-content' && ['source-brief', 'content-plan', 'script', 'storyboard'].includes(stage.id))
-    || (stage.executor === 'stickman-audio' && stage.id === 'narration')
   ) return 'mixed';
   if (stage.executor === 'krillinai' && job.state.sourceType !== 'file') return 'mixed';
   return 'local';

@@ -1882,8 +1882,7 @@ test('@package-smoke 创作模块连接内嵌 Runtime 并使用默认项目', as
       ['image-generation', '图像生成'],
       ['video-generation', '视频生成'],
       ['smart-dubbing', '文本转语音'],
-      ['cover-generator', '封面生成'],
-      ['stickman-video', '火柴人动画']
+      ['cover-generator', '封面生成']
     ]) {
       await navigateToAppRoute(fixture.page, `#/workbench?tool=${tool}`);
       await expect(fixture.page.getByRole('heading', { name: title, exact: true })).toBeVisible();

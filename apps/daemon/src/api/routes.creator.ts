@@ -55,11 +55,6 @@ import {
   VideoTranslationWorkflowError,
   type VideoTranslationWorkflow
 } from '../creator/templates/video-translation-actions.js';
-import type { StickmanVideoWorkflow } from '../creator/templates/stickman-video-actions.js';
-import {
-  StickmanVisualAssetError,
-  type StickmanVisualAssetRegistry
-} from '../creator/stickman/visual-assets.js';
 import type { CreatorProjectCoverService } from '../creator/project-cover.js';
 import type { CreatorStageRunner } from '../creator/stage-runner.js';
 import { CreatorPreflightError, type CreatorPreflight } from '../creator/preflight.js';
@@ -109,8 +104,6 @@ export async function registerCreatorRoutes(
       validate<T>(check: () => Promise<T>): Promise<T>;
       commit(job: CreatorJob): void;
     };
-    stickmanVideoWorkflow?: StickmanVideoWorkflow;
-    stickmanVisualAssets?: StickmanVisualAssetRegistry;
     projectCoverService?: CreatorProjectCoverService;
     referenceImageUploadService?: CreatorReferenceImageUploadService;
     sourceUploadService?: CreatorSourceUploadService;
@@ -195,52 +188,6 @@ export async function registerCreatorRoutes(
       return reply.code(503).send(apiError('creator_subtitle_style_unsupported', error instanceof Error ? error.message : 'Subtitle preview failed'));
     }
   });
-  if (options.stickmanVisualAssets !== undefined) {
-    server.get('/creator/visual-assets', async (request, reply) => {
-      try {
-        const query = readObject(request.query);
-        const templateId = readString(query.templateId, 'templateId');
-        if (templateId !== 'stickman-video') {
-          return reply.code(404).send(apiError(
-            'creator_artifact_not_found',
-            'Creator visual asset catalog was not found'
-          ));
-        }
-        const kind = query.kind === undefined ? undefined : readString(query.kind, 'kind');
-        if (kind !== undefined && kind !== 'character' && kind !== 'style') {
-          throw new TypeError('kind must be character or style');
-        }
-        return options.stickmanVisualAssets!.list(kind);
-      } catch (error) {
-        return sendCreatorError(reply, error);
-      }
-    });
-    server.get(
-      '/creator/visual-assets/:id/revisions/:revision/preview',
-      async (request, reply) => {
-        try {
-          const { id, revision } = request.params as { id: string; revision: string };
-          const preview = options.stickmanVisualAssets!.preview({
-            assetId: id,
-            revision: readQueryInteger(revision, 'revision')
-          });
-          if (preview === undefined) {
-            return reply.code(404).send(apiError(
-              'creator_artifact_not_found',
-              'Creator visual asset preview was not found'
-            ));
-          }
-          return reply
-            .type(preview.mimeType)
-            .header('Cache-Control', 'private, max-age=86400, immutable')
-            .header('Content-Disposition', 'inline')
-            .send(preview.stream);
-        } catch (error) {
-          return sendCreatorError(reply, error);
-        }
-      }
-    );
-  }
   if (options.presets !== undefined && options.presetCatalogRoot !== undefined) {
     const presets = options.presets;
     const presetCatalogRoot = options.presetCatalogRoot;
@@ -588,7 +535,7 @@ export async function registerCreatorRoutes(
           return reply.code(503).send(apiError('creator_preflight_unavailable' as RuntimeErrorCode, 'Creator preflight is unavailable'));
         }
         const stageId = readString(request.query.stageId, 'stageId');
-        const stage = service.templates.get(job.templateId, job.templateVersion).stages.find(candidate => candidate.id === stageId);
+        const stage = resolveCreatorTemplate(service, job.templateId, job.templateVersion).stages.find(candidate => candidate.id === stageId);
         if (stage === undefined) throw new CreatorServiceError('creator_stage_not_found', 'Creator stage was not found');
         const result = await options.preflight.check(job, stage, {
           ...(request.query.inputResultVersion === undefined
@@ -792,7 +739,7 @@ export async function registerCreatorRoutes(
         if (!['canceled', 'interrupted'].includes(target.status) || target.progress.downloadControl === 'canceled') {
           throw new CreatorServiceError('creator_job_not_resumable', 'Download is not paused or was canceled');
         }
-        const definition = service.templates.get(job.templateId, job.templateVersion).stages.find(stage => stage.id === 'download')!;
+        const definition = resolveCreatorTemplate(service, job.templateId, job.templateVersion).stages.find(stage => stage.id === 'download')!;
         if (options.preflight) {
           await checkResumePreflight(job, definition);
         }
@@ -890,7 +837,7 @@ export async function registerCreatorRoutes(
         );
       }
       if (options.preflight !== undefined) {
-        const stage = service.templates.get(job.templateId, job.templateVersion).stages.find(candidate => candidate.id === latest.stageId);
+        const stage = resolveCreatorTemplate(service, job.templateId, job.templateVersion).stages.find(candidate => candidate.id === latest.stageId);
         if (stage === undefined) throw new CreatorServiceError('creator_stage_not_found', 'Creator stage was not found');
         await checkResumePreflight(job, stage, {
           ...(typeof latest.progress.inputResultVersion === 'number'
@@ -910,15 +857,6 @@ export async function registerCreatorRoutes(
       if (job.templateId === 'cover' && options.coverWorkflow !== undefined) {
         try {
           await options.coverWorkflow.validateStage(job, latest.stageId);
-        } catch (error) {
-          publishSnapshotIfChanged(events, service, job);
-          throw error;
-        }
-        job = requireCreatorJob(service, id);
-      }
-      if (job.templateId === 'stickman-video' && options.stickmanVideoWorkflow !== undefined) {
-        try {
-          await options.stickmanVideoWorkflow.validateResume(job, latest);
         } catch (error) {
           publishSnapshotIfChanged(events, service, job);
           throw error;
@@ -1094,7 +1032,7 @@ export async function registerCreatorRoutes(
             && (error.code === 'creator_llm_config_missing' || error.code === 'creator_tts_config_missing')
           ) {
             const stageId = readString(actionInput.stageId, 'stageId');
-            const stage = service.templates.get(jobBeforeAction.templateId, jobBeforeAction.templateVersion).stages.find(candidate => candidate.id === stageId);
+            const stage = resolveCreatorTemplate(service, jobBeforeAction.templateId, jobBeforeAction.templateVersion).stages.find(candidate => candidate.id === stageId);
             if (stage !== undefined) {
               const preflight = await validateStart(() => options.preflight!.check(jobBeforeAction, stage, {
                 ...(typeof actionInput.inputResultVersion === 'number'
@@ -1131,7 +1069,7 @@ export async function registerCreatorRoutes(
       }
       if (action === 'run-stage' && options.preflight !== undefined) {
         const stageId = readString(actionInput.stageId, 'stageId');
-        const stage = service.templates.get(jobBeforeAction.templateId, jobBeforeAction.templateVersion).stages.find(candidate => candidate.id === stageId);
+        const stage = resolveCreatorTemplate(service, jobBeforeAction.templateId, jobBeforeAction.templateVersion).stages.find(candidate => candidate.id === stageId);
         if (stage === undefined) throw new CreatorServiceError('creator_stage_not_found', 'Creator stage was not found');
         const preflight = await validateStart(() => options.preflight!.check(jobBeforeAction, stage, {
           ...(typeof actionInput.inputResultVersion === 'number'
@@ -1139,23 +1077,6 @@ export async function registerCreatorRoutes(
             : {})
         }));
         if (!preflight.canStart) throw new CreatorPreflightError(preflight);
-      }
-      if (
-        (action === 'run-stage' || action === 'retry-stage')
-        && jobBeforeAction.templateId === 'stickman-video'
-        && options.stickmanVideoWorkflow !== undefined
-      ) {
-        const stageId = readString(actionInput.stageId, 'stageId');
-        try {
-          await options.stickmanVideoWorkflow.validateStage(
-            jobBeforeAction,
-            stageId,
-            typeof actionInput.scopeKey === 'string' ? actionInput.scopeKey : null
-          );
-        } catch (error) {
-          publishSnapshotIfChanged(events, service, jobBeforeAction);
-          throw error;
-        }
       }
       preflightTrace = undefined;
       const expectedRevision = readInteger(body.expectedRevision, 'expectedRevision');
@@ -1181,14 +1102,6 @@ export async function registerCreatorRoutes(
           associationId: stageRunId,
           stageRunId
         });
-      }
-      if (
-        options.stickmanVideoWorkflow !== undefined
-        && jobBeforeAction.templateId === 'stickman-video'
-        && action === 'retry-stage'
-      ) {
-        await options.stickmanVideoWorkflow.reconcile(result.job);
-        return { ...result, job: service.getJob(id) ?? result.job };
       }
       if (
         options.videoTranslationWorkflow !== undefined
@@ -1568,6 +1481,17 @@ type CreatorErrorContext = {
   existingIssue?: OpenCreatorIssue;
 };
 
+function resolveCreatorTemplate(service: CreatorService, templateId: string, templateVersion: number) {
+  try {
+    return service.templates.get(templateId, templateVersion);
+  } catch (error) {
+    throw new CreatorServiceError(
+      'creator_template_unsupported',
+      error instanceof Error ? error.message : `Unsupported creator template: ${templateId}@${templateVersion}`
+    );
+  }
+}
+
 function sendCreatorError(reply: FastifyReply, error: unknown, context?: CreatorErrorContext) {
   const issue = context?.existingIssue ?? captureIssueForError(error, context);
   const response = (
@@ -1582,10 +1506,6 @@ function sendCreatorError(reply: FastifyReply, error: unknown, context?: Creator
         preflight: error.result
       }
     });
-  }
-  if (error instanceof StickmanVisualAssetError) {
-    const status = error.code.endsWith('_not_found') ? 404 : 422;
-    return reply.code(status).send(response(error.code as RuntimeErrorCode, error.message));
   }
   if (error instanceof CreatorRepositoryDataError) {
     return reply.code(500).send(response('creator_data_corrupt', error.message));

@@ -87,7 +87,6 @@ const projectCoverArtifactKinds = new Set([
   'vertical_video',
   'dubbed_video',
   'auto_clip_video',
-  'stickman_video',
   'clip_video',
   'generated_video'
 ]);
@@ -843,21 +842,6 @@ function creatorDraftDefaults(templateId: string): Record<string, unknown[]> {
       currentStage: [null]
     };
   }
-  if (templateId === 'stickman-video') {
-    return {
-      topic: [
-        '一个火柴人在城市天台追逐被风吹起的创意手稿，最后成功抓住。',
-        'A stick figure chases a creative manuscript blown across a city rooftop and catches it at the last moment.'
-      ],
-      characterPrompt: [
-        '黑色线条、白色圆形头部、红色围巾，动作灵活',
-        'Black lines, a round white head, a red scarf, and agile movement'
-      ],
-      ratio: ['16:9'],
-      style: ['手绘线稿'],
-      targetDurationSeconds: [30]
-    };
-  }
   if (templateId === 'video-translation') {
     return {
       sourceType: ['url'],
@@ -949,7 +933,6 @@ function templateLabel(templateId: string, l: LocalizeCopy): string | undefined 
   if (templateId === 'cover') return l('封面生成', 'Thumbnail generation');
   if (templateId === 'image-generation') return l('图像生成', 'Image generation');
   if (templateId === 'video-generation') return l('视频生成', 'Video generation');
-  if (templateId === 'stickman-video') return l('火柴人视频', 'Stick figure video');
   if (templateId === 'xiaohongshu-post') return l('小红书帖子', 'Xiaohongshu post');
   if (templateId === 'short-video-script') return l('短视频脚本', 'Short video script');
   return undefined;
@@ -1017,10 +1000,7 @@ function artifactName(artifact: CreatorArtifact, l: LocalizeCopy): string {
     auto_clip_video: l('剪辑成片', 'Edited video'),
     cover_image: l('封面图片', 'Thumbnail'),
     generated_image: l('生成图片', 'Generated image'),
-    clean_video: l('火柴人纯净视频', 'Stickman clean video'),
-    bilingual_video: l('火柴人双语视频', 'Stickman bilingual video'),
-    publish_copy: l('发布文案', 'Publish copy'),
-    shot_image: l('火柴人镜头画面', 'Stickman shot visual')
+    publish_copy: l('发布文案', 'Publish copy')
   };
   return labels[artifact.kind] ?? artifact.kind;
 }
@@ -1060,7 +1040,6 @@ export function projectCover(templateId: string): string {
   if (templateId === 'cover') return '/dashboard/templates/image-generation-project-cover.png';
   if (templateId === 'image-generation') return '/dashboard/templates/image-generation-project-cover.png';
   if (templateId === 'video-generation') return '/dashboard/templates/animated-story.jpg';
-  if (templateId === 'stickman-video') return '/dashboard/templates/ai-video-insane.jpg';
   if (templateId === 'auto-clip') return '/dashboard/templates/animated-story.jpg';
   if (templateId === 'short-video-script') return '/skill-market/examples/gpt-image-2-info-poster.png';
   return '/dashboard/templates/digital-presenter.jpg';

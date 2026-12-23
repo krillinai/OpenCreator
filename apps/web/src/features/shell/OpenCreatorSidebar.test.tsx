@@ -200,15 +200,6 @@ describe('OpenCreatorSidebar', () => {
     expect(video).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('does not expose a new stickman action when viewing an existing task in English', async () => {
-    const user = userEvent.setup();
-    renderSidebar({ activeWorkspace: 'stickman-video' }, 'en-US');
-
-    await user.hover(screen.getByRole('button', { name: 'Video' }));
-    expect(screen.getByRole('menuitem', { name: 'Text to Video' })).toBeVisible();
-    expect(screen.queryByRole('menuitem', { name: 'Stickman Animation' })).not.toBeInTheDocument();
-  });
-
   it('highlights only the first child when multiple entries open the same workspace', async () => {
     const user = userEvent.setup();
     renderSidebar({ activeWorkspace: 'video-translation', activeGenerationMode: 'translation' });
