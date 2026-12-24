@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha1"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -17,6 +18,7 @@ import (
 	"krillin-ai/config"
 	"krillin-ai/internal/storage"
 	"krillin-ai/internal/types"
+	"krillin-ai/log"
 	"math"
 	"math/bits"
 	"net"
@@ -27,7 +29,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
+
+	"go.uber.org/zap"
 )
 
 const (
@@ -545,6 +550,186 @@ func (c *EdgeTtsClient) synthesizeNative(ctx context.Context, options types.TTSS
 	return nil
 }
 
+var (
+	edgeDialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, network, addr)
+	}
+	edgeTLSRootCAs *x509.CertPool
+)
+
+func isLoopbackUnauthenticatedProxy(proxyURL *url.URL) bool {
+	if proxyURL == nil || proxyURL.User != nil {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSpace(proxyURL.Hostname()))
+	if host == "" {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func isTLSOrCertError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var (
+		certVerifyErr  *tls.CertificateVerificationError
+		unknownAuthErr x509.UnknownAuthorityError
+		certInvalidErr x509.CertificateInvalidError
+		hostnameErr    x509.HostnameError
+		sysRootsErr    x509.SystemRootsError
+		recordHdrErr   tls.RecordHeaderError
+	)
+	if errors.As(err, &certVerifyErr) ||
+		errors.As(err, &unknownAuthErr) ||
+		errors.As(err, &certInvalidErr) ||
+		errors.As(err, &hostnameErr) ||
+		errors.As(err, &sysRootsErr) ||
+		errors.As(err, &recordHdrErr) {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "x509:") ||
+		strings.Contains(lower, "certificate") ||
+		strings.Contains(lower, "tls:") ||
+		strings.Contains(lower, "ssl:") ||
+		strings.Contains(lower, "ssl error")
+}
+
+func isLoopbackProxyTransportFailure(ctx context.Context, err error, statusCode int) bool {
+	if err == nil || statusCode != 0 {
+		return false
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	if isTLSOrCertError(err) {
+		return false
+	}
+	if errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ECONNABORTED) {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "connection refused") ||
+		strings.Contains(lower, "econnrefused") ||
+		strings.Contains(lower, "connection reset") ||
+		strings.Contains(lower, "econnreset") ||
+		strings.Contains(lower, "broken pipe") ||
+		strings.Contains(lower, "unexpected eof") ||
+		strings.HasSuffix(lower, ": eof") ||
+		lower == "eof" ||
+		strings.Contains(lower, "proxyconnect")
+}
+
+func dialEdgeTransportDirect(ctx context.Context, addr, host string, useTLS bool) (net.Conn, *bufio.Reader, error) {
+	rawConn, err := edgeDialContext(ctx, "tcp", addr)
+	if err != nil {
+		return nil, nil, err
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = rawConn.SetDeadline(deadline)
+	}
+	if !useTLS {
+		return rawConn, bufio.NewReader(rawConn), nil
+	}
+	tlsConn := tls.Client(rawConn, &tls.Config{
+		ServerName: host,
+		MinVersion: tls.VersionTLS12,
+		RootCAs:    edgeTLSRootCAs,
+	})
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
+		_ = rawConn.Close()
+		return nil, nil, err
+	}
+	return tlsConn, bufio.NewReader(tlsConn), nil
+}
+
+func dialEdgeTransportViaProxy(ctx context.Context, proxyURL *url.URL, addr, host string, useTLS bool) (net.Conn, *bufio.Reader, int, string, error) {
+	proxyAddr := proxyURL.Host
+	if proxyURL.Port() == "" {
+		if proxyURL.Scheme == "https" {
+			proxyAddr = net.JoinHostPort(proxyURL.Hostname(), "443")
+		} else {
+			proxyAddr = net.JoinHostPort(proxyURL.Hostname(), "80")
+		}
+	}
+	rawConn, err := edgeDialContext(ctx, "tcp", proxyAddr)
+	if err != nil {
+		return nil, nil, 0, "", fmt.Errorf("proxyconnect tcp: %w", err)
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = rawConn.SetDeadline(deadline)
+	}
+	if proxyURL.Scheme == "https" {
+		tlsProxyConn := tls.Client(rawConn, &tls.Config{
+			ServerName: proxyURL.Hostname(),
+			MinVersion: tls.VersionTLS12,
+			RootCAs:    edgeTLSRootCAs,
+		})
+		if err := tlsProxyConn.HandshakeContext(ctx); err != nil {
+			_ = rawConn.Close()
+			return nil, nil, 0, "", fmt.Errorf("proxyconnect tls: %w", err)
+		}
+		rawConn = tlsProxyConn
+	}
+
+	var connectReq strings.Builder
+	fmt.Fprintf(&connectReq, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n", addr, addr)
+	if proxyURL.User != nil {
+		password, _ := proxyURL.User.Password()
+		token := base64.StdEncoding.EncodeToString([]byte(proxyURL.User.Username() + ":" + password))
+		fmt.Fprintf(&connectReq, "Proxy-Authorization: Basic %s\r\n", token)
+	}
+	connectReq.WriteString("\r\n")
+	if _, err := io.WriteString(rawConn, connectReq.String()); err != nil {
+		_ = rawConn.Close()
+		return nil, nil, 0, "", fmt.Errorf("proxyconnect write: %w", err)
+	}
+	proxyReader := bufio.NewReader(rawConn)
+	resp, err := http.ReadResponse(proxyReader, &http.Request{Method: http.MethodConnect})
+	if err != nil {
+		_ = rawConn.Close()
+		return nil, nil, 0, "", fmt.Errorf("proxyconnect read: %w", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_ = rawConn.Close()
+		return nil, nil, resp.StatusCode, resp.Header.Get("Date"), fmt.Errorf("proxyconnect status %d %s", resp.StatusCode, resp.Status)
+	}
+
+	if !useTLS {
+		return rawConn, proxyReader, 0, "", nil
+	}
+
+	conn := rawConn
+	if proxyReader.Buffered() > 0 {
+		// Retain any bytes buffered by the proxy reader before TLS handshake.
+		conn = &bufferedConn{Conn: rawConn, br: proxyReader}
+	}
+	tlsConn := tls.Client(conn, &tls.Config{
+		ServerName: host,
+		MinVersion: tls.VersionTLS12,
+		RootCAs:    edgeTLSRootCAs,
+	})
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
+		_ = conn.Close()
+		return nil, nil, 0, "", err
+	}
+	return tlsConn, bufio.NewReader(tlsConn), 0, "", nil
+}
+
 func dialEdgeWebSocket(ctx context.Context, targetURL, muid, configuredProxy string) (net.Conn, *bufio.Reader, int, string, error) {
 	parsed, err := url.Parse(targetURL)
 	if err != nil {
@@ -567,79 +752,51 @@ func dialEdgeWebSocket(ctx context.Context, targetURL, muid, configuredProxy str
 		return nil, nil, 0, "", fmt.Errorf("proxyerror: %w", err)
 	}
 
-	dialer := &net.Dialer{Timeout: 15 * time.Second}
-	var rawConn net.Conn
-	var proxyReader *bufio.Reader
+	var (
+		conn net.Conn
+		br   *bufio.Reader
+	)
 	if proxyURL != nil {
-		proxyAddr := proxyURL.Host
-		if proxyURL.Port() == "" {
-			if proxyURL.Scheme == "https" {
-				proxyAddr = net.JoinHostPort(proxyURL.Hostname(), "443")
+		var (
+			proxyStatus int
+			proxyDate   string
+			proxyErr    error
+		)
+		conn, br, proxyStatus, proxyDate, proxyErr = dialEdgeTransportViaProxy(ctx, proxyURL, addr, host, useTLS)
+		if proxyErr != nil {
+			if isLoopbackUnauthenticatedProxy(proxyURL) && isLoopbackProxyTransportFailure(ctx, proxyErr, proxyStatus) {
+				log.GetLogger().Warn("loopback proxy transport failed; falling back to direct edge-tts dial",
+					zap.String("proxy_host", proxyURL.Hostname()),
+					zap.Error(proxyErr))
+				var directErr error
+				conn, br, directErr = dialEdgeTransportDirect(ctx, addr, host, useTLS)
+				if directErr != nil {
+					if ctx.Err() != nil {
+						return nil, nil, 0, "", directErr
+					}
+					reason, retryable := types.ClassifyNetworkReason(directErr)
+					upstreamCode := "edge_tts_direct_fallback_failed"
+					if reason != "" {
+						upstreamCode = "edge_tts_" + reason
+					} else {
+						retryable = true
+					}
+					return nil, nil, 0, "", &types.SpeechError{
+						Provider:     "edge-tts",
+						UpstreamCode: upstreamCode,
+						Message:      boundedEdgeTTSOutput(fmt.Sprintf("loopback proxy failed (%v); direct fallback failed: %v", proxyErr, directErr)),
+						Retryable:    retryable,
+						Cause:        fmt.Errorf("loopback proxy failed (%w); direct fallback failed: %w", proxyErr, directErr),
+					}
+				}
 			} else {
-				proxyAddr = net.JoinHostPort(proxyURL.Hostname(), "80")
+				return nil, nil, proxyStatus, proxyDate, proxyErr
 			}
 		}
-		if proxyURL.Scheme == "https" {
-			tlsDialer := &tls.Dialer{NetDialer: dialer, Config: &tls.Config{ServerName: proxyURL.Hostname()}}
-			rawConn, err = tlsDialer.DialContext(ctx, "tcp", proxyAddr)
-		} else {
-			rawConn, err = dialer.DialContext(ctx, "tcp", proxyAddr)
-		}
-		if err != nil {
-			return nil, nil, 0, "", fmt.Errorf("proxyconnect tcp: %w", err)
-		}
-		if deadline, ok := ctx.Deadline(); ok {
-			_ = rawConn.SetDeadline(deadline)
-		}
-		var connectReq strings.Builder
-		fmt.Fprintf(&connectReq, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n", addr, addr)
-		if proxyURL.User != nil {
-			password, _ := proxyURL.User.Password()
-			token := base64.StdEncoding.EncodeToString([]byte(proxyURL.User.Username() + ":" + password))
-			fmt.Fprintf(&connectReq, "Proxy-Authorization: Basic %s\r\n", token)
-		}
-		connectReq.WriteString("\r\n")
-		if _, err := io.WriteString(rawConn, connectReq.String()); err != nil {
-			_ = rawConn.Close()
-			return nil, nil, 0, "", fmt.Errorf("proxyconnect write: %w", err)
-		}
-		proxyReader = bufio.NewReader(rawConn)
-		resp, err := http.ReadResponse(proxyReader, &http.Request{Method: http.MethodConnect})
-		if err != nil {
-			_ = rawConn.Close()
-			return nil, nil, 0, "", fmt.Errorf("proxyconnect read: %w", err)
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			_ = rawConn.Close()
-			return nil, nil, resp.StatusCode, resp.Header.Get("Date"), fmt.Errorf("proxyconnect status %d %s", resp.StatusCode, resp.Status)
-		}
 	} else {
-		rawConn, err = dialer.DialContext(ctx, "tcp", addr)
+		conn, br, err = dialEdgeTransportDirect(ctx, addr, host, useTLS)
 		if err != nil {
 			return nil, nil, 0, "", err
-		}
-	}
-
-	conn := rawConn
-	var br *bufio.Reader
-	if useTLS {
-		if proxyReader != nil && proxyReader.Buffered() > 0 {
-			// Retain any bytes buffered by the proxy reader before TLS handshake.
-			conn = &bufferedConn{Conn: rawConn, br: proxyReader}
-		}
-		tlsConn := tls.Client(conn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
-		if err := tlsConn.HandshakeContext(ctx); err != nil {
-			_ = conn.Close()
-			return nil, nil, 0, "", err
-		}
-		conn = tlsConn
-		br = bufio.NewReader(conn)
-	} else {
-		if proxyReader != nil {
-			br = proxyReader
-		} else {
-			br = bufio.NewReader(conn)
 		}
 	}
 
@@ -734,9 +891,8 @@ func resolveEdgeProxyURL(target *url.URL, configuredProxy string) (*url.URL, err
 		return nil, &types.SpeechError{
 			Provider:     "edge-tts",
 			UpstreamCode: "edge_tts_proxy_invalid",
-			Message:      fmt.Sprintf("invalid edge-tts proxy URL: %v", err),
+			Message:      "invalid edge-tts proxy URL",
 			Retryable:    false,
-			Cause:        err,
 		}
 	}
 	if parsed == nil {

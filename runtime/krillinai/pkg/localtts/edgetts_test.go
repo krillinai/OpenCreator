@@ -16,7 +16,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -680,6 +682,342 @@ func TestNativeEdgeTTSClockSkewRetryAndErrors(t *testing.T) {
 		)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("subprocess failed: %v\n%s", err, string(out))
+		}
+	})
+
+	t.Run("closed_loopback_proxy_falls_back_to_direct_dial", func(t *testing.T) {
+		target := newMockEdgeWSServer(t, func(_ http.ResponseWriter, _ *http.Request, conn net.Conn, br *bufio.Reader) {
+			_, _, _, _ = readWSFrame(br)
+			_, _, _, _ = readWSFrame(br)
+			_ = writeServerWSFrame(conn, wsOpBinary, buildAudioBinaryPayload([]byte("DIRECT_AFTER_DEAD_LOOPBACK")))
+			_ = writeServerWSFrame(conn, wsOpText, []byte("Path:turn.end\r\n\r\n{}"))
+		})
+		closedLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		closedAddr := closedLn.Addr().String()
+		_ = closedLn.Close()
+
+		config.Conf.App.Proxy = "http://" + closedAddr
+		t.Cleanup(func() { config.Conf.App.Proxy = "" })
+
+		out := filepath.Join(t.TempDir(), "fallback-closed.mp3")
+		client := &EdgeTtsClient{wssURL: wsURLFromHTTP(target.URL)}
+		if err := client.Synthesize(context.Background(), types.TTSSpeechOptions{
+			Text:       "hello",
+			Voice:      "en-US-AriaNeural",
+			OutputFile: out,
+		}); err != nil {
+			t.Fatalf("Synthesize() with dead loopback proxy error = %v, want fallback success", err)
+		}
+		data, err := os.ReadFile(out)
+		if err != nil || string(data) != "DIRECT_AFTER_DEAD_LOOPBACK" {
+			t.Fatalf("fallback audio = %q, err = %v", string(data), err)
+		}
+	})
+
+	t.Run("malformed_proxy_url_with_credentials_does_not_leak_credentials", func(t *testing.T) {
+		target, _ := url.Parse(edgeWssBaseURL)
+		rawBadProxy := "http://alice:super-secret-pass@127.0.0.1:badport"
+		_, err := resolveEdgeProxyURL(target, rawBadProxy)
+		if err == nil {
+			t.Fatal("resolveEdgeProxyURL() error = nil, want edge_tts_proxy_invalid")
+		}
+		var diag types.TTSDiagnosticError
+		if !errors.As(err, &diag) || diag.TTSUpstreamCode() != "edge_tts_proxy_invalid" || diag.TTSRetryable() {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if strings.Contains(err.Error(), "alice") || strings.Contains(err.Error(), "super-secret-pass") {
+			t.Fatalf("error message leaked credentials: %q", err.Error())
+		}
+		if errors.Unwrap(err) != nil {
+			t.Fatalf("expected nil cause to prevent credential leakage, got %v", errors.Unwrap(err))
+		}
+	})
+
+	t.Run("is_loopback_unauthenticated_proxy_classification", func(t *testing.T) {
+		cases := []struct {
+			raw  string
+			want bool
+		}{
+			{"http://127.0.0.1:7897", true},
+			{"http://127.0.0.2:7897", true},
+			{"http://[::1]:7897", true},
+			{"http://localhost:7897", true},
+			{"http://LOCALHOST:7897", true},
+			{"http://user:pass@127.0.0.1:7897", false},
+			{"http://user:pass@localhost:7897", false},
+			{"http://user@127.0.0.1:7897", false},
+			{"http://10.0.0.1:8080", false},
+			{"http://192.168.1.10:8080", false},
+			{"http://proxy.corp.example:8080", false},
+			{"http://localhost.corp.example:8080", false},
+		}
+		if isLoopbackUnauthenticatedProxy(nil) {
+			t.Fatal("isLoopbackUnauthenticatedProxy(nil) = true, want false")
+		}
+		for _, tc := range cases {
+			parsed, err := url.Parse(tc.raw)
+			if err != nil {
+				t.Fatalf("parse %q: %v", tc.raw, err)
+			}
+			if got := isLoopbackUnauthenticatedProxy(parsed); got != tc.want {
+				t.Fatalf("isLoopbackUnauthenticatedProxy(%q) = %v, want %v", tc.raw, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("loopback_proxy_connect_200_then_tls_reset_falls_back_to_direct_dial", func(t *testing.T) {
+		tlsTarget := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				http.Error(w, "hijack unsupported", http.StatusInternalServerError)
+				return
+			}
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			_, _ = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", computeWebSocketAccept(r.Header.Get("Sec-WebSocket-Key")))
+			_ = rw.Flush()
+			_, _, _, _ = readWSFrame(rw.Reader)
+			_, _, _, _ = readWSFrame(rw.Reader)
+			_ = writeServerWSFrame(conn, wsOpBinary, buildAudioBinaryPayload([]byte("DIRECT_TLS_OK")))
+			_ = writeServerWSFrame(conn, wsOpText, []byte("Path:turn.end\r\n\r\n{}"))
+		}))
+		t.Cleanup(tlsTarget.Close)
+
+		prevRootCAs := edgeTLSRootCAs
+		edgeTLSRootCAs = tlsTarget.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+		t.Cleanup(func() { edgeTLSRootCAs = prevRootCAs })
+
+		var proxyHit atomic.Bool
+		resetProxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodConnect {
+				http.Error(w, "connect required", http.StatusMethodNotAllowed)
+				return
+			}
+			proxyHit.Store(true)
+			clientConn, _, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				return
+			}
+			_, _ = io.WriteString(clientConn, "HTTP/1.1 200 Connection Established\r\n\r\n")
+			if tcpConn, ok := clientConn.(*net.TCPConn); ok {
+				_ = tcpConn.SetLinger(0)
+			}
+			_ = clientConn.Close()
+		}))
+		t.Cleanup(resetProxy.Close)
+
+		config.Conf.App.Proxy = resetProxy.URL
+		t.Cleanup(func() { config.Conf.App.Proxy = "" })
+
+		wssURL := "wss" + strings.TrimPrefix(tlsTarget.URL, "https")
+		out := filepath.Join(t.TempDir(), "tls-reset-fallback.mp3")
+		client := &EdgeTtsClient{wssURL: wssURL}
+		if err := client.Synthesize(context.Background(), types.TTSSpeechOptions{
+			Text:       "hello",
+			Voice:      "en-US-AriaNeural",
+			OutputFile: out,
+		}); err != nil {
+			t.Fatalf("Synthesize() after proxy TLS reset error = %v, want direct fallback success", err)
+		}
+		if !proxyHit.Load() {
+			t.Fatal("expected mock proxy to be contacted before fallback")
+		}
+		data, err := os.ReadFile(out)
+		if err != nil || string(data) != "DIRECT_TLS_OK" {
+			t.Fatalf("audio = %q, err = %v", string(data), err)
+		}
+	})
+
+	t.Run("authenticated_loopback_proxy_is_never_bypassed", func(t *testing.T) {
+		var targetCalled atomic.Bool
+		target := newMockEdgeWSServer(t, func(_ http.ResponseWriter, _ *http.Request, conn net.Conn, br *bufio.Reader) {
+			targetCalled.Store(true)
+			_, _, _, _ = readWSFrame(br)
+			_, _, _, _ = readWSFrame(br)
+			_ = writeServerWSFrame(conn, wsOpBinary, buildAudioBinaryPayload([]byte("SHOULD_NOT_REACH")))
+			_ = writeServerWSFrame(conn, wsOpText, []byte("Path:turn.end\r\n\r\n{}"))
+		})
+		closedLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		closedAddr := closedLn.Addr().String()
+		_ = closedLn.Close()
+
+		config.Conf.App.Proxy = "http://user:topsecret@" + closedAddr
+		t.Cleanup(func() { config.Conf.App.Proxy = "" })
+
+		out := filepath.Join(t.TempDir(), "auth-no-bypass.mp3")
+		client := &EdgeTtsClient{wssURL: wsURLFromHTTP(target.URL)}
+		err = client.Synthesize(context.Background(), types.TTSSpeechOptions{
+			Text:       "hello",
+			Voice:      "en-US-AriaNeural",
+			OutputFile: out,
+		})
+		if err == nil {
+			t.Fatal("Synthesize() with dead authenticated loopback proxy succeeded; must NEVER bypass")
+		}
+		if targetCalled.Load() {
+			t.Fatal("direct target was reached; authenticated proxy must NEVER be bypassed")
+		}
+		if strings.Contains(err.Error(), "topsecret") {
+			t.Fatalf("error leaked proxy password: %q", err.Error())
+		}
+	})
+
+	t.Run("non_loopback_proxy_is_never_bypassed", func(t *testing.T) {
+		var targetCalled atomic.Bool
+		target := newMockEdgeWSServer(t, func(_ http.ResponseWriter, _ *http.Request, conn net.Conn, br *bufio.Reader) {
+			targetCalled.Store(true)
+		})
+
+		prevDial := edgeDialContext
+		t.Cleanup(func() { edgeDialContext = prevDial })
+		var (
+			mu     sync.Mutex
+			dialed []string
+		)
+		edgeDialContext = func(_ context.Context, _, addr string) (net.Conn, error) {
+			mu.Lock()
+			dialed = append(dialed, addr)
+			mu.Unlock()
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+		}
+
+		for _, proxyAddr := range []string{"http://10.20.30.40:8080", "http://proxy.corp.example:8080"} {
+			mu.Lock()
+			dialed = nil
+			mu.Unlock()
+			config.Conf.App.Proxy = proxyAddr
+			client := &EdgeTtsClient{wssURL: wsURLFromHTTP(target.URL)}
+			err := client.Synthesize(context.Background(), types.TTSSpeechOptions{
+				Text:       "hello",
+				Voice:      "en-US-AriaNeural",
+				OutputFile: filepath.Join(t.TempDir(), "corp-no-bypass.mp3"),
+			})
+			if err == nil {
+				t.Fatalf("proxy %s: expected error, must NEVER bypass non-loopback proxy", proxyAddr)
+			}
+			if targetCalled.Load() {
+				t.Fatalf("proxy %s: direct target was reached; non-loopback proxy must NEVER be bypassed", proxyAddr)
+			}
+			mu.Lock()
+			gotDialed := append([]string(nil), dialed...)
+			mu.Unlock()
+			if len(gotDialed) != 1 {
+				t.Fatalf("proxy %s: dialed addresses = %v, want exactly 1 (proxy only, no direct fallback)", proxyAddr, gotDialed)
+			}
+		}
+		config.Conf.App.Proxy = ""
+	})
+
+	t.Run("loopback_proxy_http_407_and_tls_cert_failure_are_never_bypassed", func(t *testing.T) {
+		var targetCalled atomic.Bool
+		target := newMockEdgeWSServer(t, func(_ http.ResponseWriter, _ *http.Request, conn net.Conn, br *bufio.Reader) {
+			targetCalled.Store(true)
+		})
+
+		// HTTP 407 from loopback proxy must not fall back.
+		proxy407 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "proxy auth required", http.StatusProxyAuthRequired)
+		}))
+		t.Cleanup(proxy407.Close)
+		config.Conf.App.Proxy = proxy407.URL
+		t.Cleanup(func() { config.Conf.App.Proxy = "" })
+		client := &EdgeTtsClient{wssURL: wsURLFromHTTP(target.URL)}
+		err := client.Synthesize(context.Background(), types.TTSSpeechOptions{
+			Text:       "hello",
+			Voice:      "en-US-AriaNeural",
+			OutputFile: filepath.Join(t.TempDir(), "proxy-407.mp3"),
+		})
+		var diag types.TTSDiagnosticError
+		if !errors.As(err, &diag) || diag.TTSHTTPStatus() != http.StatusProxyAuthRequired || targetCalled.Load() {
+			t.Fatalf("407 proxy err = %v, targetCalled = %v; must not bypass", err, targetCalled.Load())
+		}
+
+		// TLS cert verification failure through loopback proxy must not fall back.
+		untrustedTarget := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		t.Cleanup(untrustedTarget.Close)
+		tunnelProxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			backend, err := net.Dial("tcp", r.Host)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadGateway)
+				return
+			}
+			defer backend.Close()
+			clientConn, _, err := w.(http.Hijacker).Hijack()
+			if err != nil {
+				return
+			}
+			defer clientConn.Close()
+			_, _ = io.WriteString(clientConn, "HTTP/1.1 200 Connection Established\r\n\r\n")
+			go func() { _, _ = io.Copy(backend, clientConn) }()
+			_, _ = io.Copy(clientConn, backend)
+		}))
+		t.Cleanup(tunnelProxy.Close)
+		config.Conf.App.Proxy = tunnelProxy.URL
+
+		var directDialed atomic.Bool
+		prevDial := edgeDialContext
+		edgeDialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if addr == strings.TrimPrefix(untrustedTarget.URL, "https://") {
+				directDialed.Store(true)
+			}
+			return prevDial(ctx, network, addr)
+		}
+		t.Cleanup(func() { edgeDialContext = prevDial })
+
+		wssUntrusted := "wss" + strings.TrimPrefix(untrustedTarget.URL, "https")
+		tlsClient := &EdgeTtsClient{wssURL: wssUntrusted}
+		err = tlsClient.Synthesize(context.Background(), types.TTSSpeechOptions{
+			Text:       "hello",
+			Voice:      "en-US-AriaNeural",
+			OutputFile: filepath.Join(t.TempDir(), "tls-cert-fail.mp3"),
+		})
+		if !errors.As(err, &diag) || diag.TTSUpstreamCode() != "edge_tts_tls_failed" || diag.TTSRetryable() {
+			t.Fatalf("TLS cert failure err = %v, want non-retryable edge_tts_tls_failed", err)
+		}
+		if directDialed.Load() {
+			t.Fatal("direct dial was attempted after TLS cert verification failure; must NEVER bypass")
+		}
+	})
+
+	t.Run("loopback_proxy_and_direct_both_fail_preserves_classified_error_and_causes", func(t *testing.T) {
+		closedProxyLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		closedProxyAddr := closedProxyLn.Addr().String()
+		_ = closedProxyLn.Close()
+
+		closedTargetLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		closedTargetAddr := closedTargetLn.Addr().String()
+		_ = closedTargetLn.Close()
+
+		config.Conf.App.Proxy = "http://" + closedProxyAddr
+		t.Cleanup(func() { config.Conf.App.Proxy = "" })
+
+		client := &EdgeTtsClient{wssURL: "ws://" + closedTargetAddr}
+		err = client.Synthesize(context.Background(), types.TTSSpeechOptions{
+			Text:       "hello",
+			Voice:      "en-US-AriaNeural",
+			OutputFile: filepath.Join(t.TempDir(), "both-fail.mp3"),
+		})
+		var diag types.TTSDiagnosticError
+		if !errors.As(err, &diag) || diag.TTSUpstreamCode() != "edge_tts_connection_refused" || !diag.TTSRetryable() {
+			t.Fatalf("both-fail err = %v (code=%q retry=%v), want edge_tts_connection_refused", err, diag.TTSUpstreamCode(), diag.TTSRetryable())
+		}
+		if !strings.Contains(err.Error(), "loopback proxy failed") || !strings.Contains(err.Error(), "direct fallback failed") {
+			t.Fatalf("both-fail message = %q, want both proxy and direct failure details", err.Error())
 		}
 	})
 }

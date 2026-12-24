@@ -149,7 +149,7 @@ func TestPersistDubbingSubtitlesDoesNotUpdateAnyOutputWhenSourceCannotAlign(t *t
 	target := filepath.Join(dir, "target.srt")
 	originOutput := filepath.Join(dir, "origin-output.srt")
 	bilingualOutput := filepath.Join(dir, "bilingual-output.srt")
-	if err := os.WriteFile(source, []byte("1\n00:00:00,000 --> 00:00:01,000\nsource\n\n"), 0644); err != nil {
+	if err := os.WriteFile(source, []byte(""), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(dubbing, []byte("1\n00:00:02,000 --> 00:00:03,000\ntarget\n\n"), 0644); err != nil {
@@ -160,7 +160,7 @@ func TestPersistDubbingSubtitlesDoesNotUpdateAnyOutputWhenSourceCannotAlign(t *t
 		t.Fatal(err)
 	}
 	if err := persistDubbingSubtitles(source, dubbing, originOutput, target, bilingualOutput); err == nil {
-		t.Fatal("persistDubbingSubtitles() error = nil, want alignment error")
+		t.Fatal("persistDubbingSubtitles() error = nil, want alignment error for empty origin")
 	}
 	data, err := os.ReadFile(target)
 	if err != nil {
@@ -173,5 +173,42 @@ func TestPersistDubbingSubtitlesDoesNotUpdateAnyOutputWhenSourceCannotAlign(t *t
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("synchronized output %s exists after alignment failure", path)
 		}
+	}
+}
+
+func TestBuildDubbingAlignedSubtitlesFallsBackToNearestSourceCueOnZeroOverlap(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "origin.srt")
+	dubbing := filepath.Join(dir, "dub.srt")
+	originContent := "1\n00:00:00,000 --> 00:00:01,000\nfirst source cue\n\n" +
+		"2\n00:00:04,000 --> 00:00:05,000\nsecond source cue\n\n"
+	// Neither dubbing cue overlaps any source cue:
+	// cue 1 is 500ms after origin 1 (2000ms before origin 2) -> picks origin 1.
+	// cue 2 is 200ms before origin 2 (2300ms after origin 1) -> picks origin 2.
+	dubbingContent := "1\n00:00:01,500 --> 00:00:02,000\n第一段配音\n\n" +
+		"2\n00:00:03,300 --> 00:00:03,800\n第二段配音\n\n"
+	if err := os.WriteFile(source, []byte(originContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dubbing, []byte(dubbingContent), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	targetData, originData, bilingualData, err := buildDubbingAlignedSubtitles(source, dubbing)
+	if err != nil {
+		t.Fatalf("buildDubbingAlignedSubtitles() error = %v, want nearest-cue fallback", err)
+	}
+	if string(targetData) != dubbingContent {
+		t.Fatalf("targetData = %q, want %q", string(targetData), dubbingContent)
+	}
+	wantOrigin := "1\n00:00:01,500 --> 00:00:02,000\nfirst source cue\n\n" +
+		"2\n00:00:03,300 --> 00:00:03,800\nsecond source cue\n\n"
+	if string(originData) != wantOrigin {
+		t.Fatalf("originData = %q, want %q", string(originData), wantOrigin)
+	}
+	wantBilingual := "1\n00:00:01,500 --> 00:00:02,000\n第一段配音\nfirst source cue\n\n" +
+		"2\n00:00:03,300 --> 00:00:03,800\n第二段配音\nsecond source cue\n\n"
+	if string(bilingualData) != wantBilingual {
+		t.Fatalf("bilingualData = %q, want %q", string(bilingualData), wantBilingual)
 	}
 }

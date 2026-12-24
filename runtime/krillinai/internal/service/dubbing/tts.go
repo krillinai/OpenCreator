@@ -7,13 +7,44 @@ import (
 	"krillin-ai/internal/types"
 	openaitts "krillin-ai/pkg/openai"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 const defaultTTSConcurrency = 3
+
+var (
+	ttsRetryBackoff = defaultTTSRetryBackoff
+	ttsRetrySleep   = sleepWithContext
+)
+
+func defaultTTSRetryBackoff(retryIndex int) time.Duration {
+	base := 400 * time.Millisecond
+	for i := 0; i < retryIndex; i++ {
+		base *= 3
+	}
+	// Apply ±20% random jitter (multiplier in [0.8, 1.2]).
+	jitter := 0.8 + rand.Float64()*0.4
+	return time.Duration(math.Round(float64(base) * jitter))
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
 
 type concurrentTTS interface {
 	SupportsConcurrentRequests() bool
@@ -374,6 +405,11 @@ func retryTTS(ctx context.Context, tts types.Ttser, text, voice, output string, 
 		}
 		if ctx.Err() != nil || !isRetryableTTSError(last) {
 			return last
+		}
+		if i < attempts-1 {
+			if err := ttsRetrySleep(ctx, ttsRetryBackoff(i)); err != nil {
+				return err
+			}
 		}
 	}
 	return last

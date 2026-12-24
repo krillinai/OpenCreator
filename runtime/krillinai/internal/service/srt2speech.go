@@ -101,10 +101,23 @@ func readDubbingSubtitleCues(path string) ([]dubbingSubtitleCue, error) {
 	return cues, nil
 }
 
+func cueGap(a, b dubbingSubtitleCue) int64 {
+	if a.end <= b.start {
+		return b.start - a.end
+	}
+	if b.end <= a.start {
+		return a.start - b.end
+	}
+	return 0
+}
+
 func buildDubbingAlignedSubtitles(sourcePath, dubbingPath string) ([]byte, []byte, []byte, error) {
 	origin, err := readDubbingSubtitleCues(sourcePath)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	if len(origin) == 0 {
+		return nil, nil, nil, fmt.Errorf("source subtitle %s is empty", sourcePath)
 	}
 	target, err := readDubbingSubtitleCues(dubbingPath)
 	if err != nil {
@@ -121,7 +134,16 @@ func buildDubbingAlignedSubtitles(sourcePath, dubbingPath string) ([]byte, []byt
 			}
 		}
 		if len(sourceTexts) == 0 {
-			return nil, nil, nil, fmt.Errorf("no source subtitle overlaps dubbing cue %d", targetCue.index)
+			nearest := origin[0]
+			minGap := cueGap(nearest, targetCue)
+			for _, sourceCue := range origin[1:] {
+				gap := cueGap(sourceCue, targetCue)
+				if gap < minGap {
+					minGap = gap
+					nearest = sourceCue
+				}
+			}
+			sourceTexts = append(sourceTexts, nearest.text)
 		}
 		sourceText := strings.Join(sourceTexts, " ")
 		fmt.Fprintf(&originSRT, "%d\n%s\n%s\n\n", targetCue.index, formatSRTTimeline(targetCue.start, targetCue.end), sourceText)

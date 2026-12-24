@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fakeTTS struct {
@@ -142,5 +143,93 @@ func TestGenerateRawChunkSegmentsCallsTTSOncePerChunk(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "raw", "chunk_1.wav")); err != nil {
 		t.Fatalf("chunk raw file missing: %v", err)
+	}
+}
+
+func TestRetryTTSBackoffJitterBoundsAndSchedule(t *testing.T) {
+	// Verify jitter bounds over many samples:
+	// retry 1 (index 0): 400ms ±20% -> [320ms, 480ms]
+	// retry 2 (index 1): 1200ms ±20% -> [960ms, 1440ms]
+	checkBounds := func(retryIndex int, minWant, maxWant time.Duration) {
+		t.Helper()
+		var minSeen, maxSeen time.Duration
+		for i := 0; i < 200; i++ {
+			d := defaultTTSRetryBackoff(retryIndex)
+			if d < minWant || d > maxWant {
+				t.Fatalf("defaultTTSRetryBackoff(%d) = %v, want within [%v, %v]", retryIndex, d, minWant, maxWant)
+			}
+			if i == 0 || d < minSeen {
+				minSeen = d
+			}
+			if i == 0 || d > maxSeen {
+				maxSeen = d
+			}
+		}
+		if minSeen == maxSeen {
+			t.Fatalf("defaultTTSRetryBackoff(%d) returned constant %v across 200 samples; expected random jitter", retryIndex, minSeen)
+		}
+	}
+	checkBounds(0, 320*time.Millisecond, 480*time.Millisecond)
+	checkBounds(1, 960*time.Millisecond, 1440*time.Millisecond)
+
+	// Verify retryTTS invokes backoff/sleep only between retryable attempts (fast & deterministic).
+	prevSleep := ttsRetrySleep
+	t.Cleanup(func() { ttsRetrySleep = prevSleep })
+	var recorded []time.Duration
+	ttsRetrySleep = func(_ context.Context, d time.Duration) error {
+		recorded = append(recorded, d)
+		return nil
+	}
+
+	output := filepath.Join(t.TempDir(), "retry.wav")
+	tts := &fakeTTS{failures: 3, writeOnReturn: true}
+	err := retryTTS(context.Background(), tts, "hello", "voice", output, 3)
+	if err == nil {
+		t.Fatal("retryTTS() error = nil, want error after 3 failed attempts")
+	}
+	if tts.calls != 3 {
+		t.Fatalf("calls = %d, want 3", tts.calls)
+	}
+	if len(recorded) != 2 {
+		t.Fatalf("sleep count = %d (%v), want 2 (no sleep after final attempt)", len(recorded), recorded)
+	}
+	if recorded[0] < 320*time.Millisecond || recorded[0] > 480*time.Millisecond {
+		t.Fatalf("retry 1 sleep = %v, want within [320ms, 480ms]", recorded[0])
+	}
+	if recorded[1] < 960*time.Millisecond || recorded[1] > 1440*time.Millisecond {
+		t.Fatalf("retry 2 sleep = %v, want within [960ms, 1440ms]", recorded[1])
+	}
+}
+
+func TestRetryTTSReturnsImmediatelyOnContextCancelDuringBackoff(t *testing.T) {
+	prevBackoff := ttsRetryBackoff
+	prevSleep := ttsRetrySleep
+	t.Cleanup(func() {
+		ttsRetryBackoff = prevBackoff
+		ttsRetrySleep = prevSleep
+	})
+	ttsRetryBackoff = func(int) time.Duration { return 5 * time.Second }
+	ttsRetrySleep = sleepWithContext
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(15 * time.Millisecond)
+		cancel()
+	}()
+
+	output := filepath.Join(t.TempDir(), "cancel.wav")
+	tts := &fakeTTS{failures: 3, writeOnReturn: true}
+	start := time.Now()
+	err := retryTTS(ctx, tts, "hello", "voice", output, 3)
+	elapsed := time.Since(start)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("retryTTS() error = %v, want context.Canceled", err)
+	}
+	if tts.calls != 1 {
+		t.Fatalf("calls = %d, want 1 (should abort during first backoff)", tts.calls)
+	}
+	if elapsed >= 500*time.Millisecond {
+		t.Fatalf("retryTTS() took %v to cancel during 5s backoff, want immediate return", elapsed)
 	}
 }
