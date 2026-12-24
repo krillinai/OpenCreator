@@ -9,7 +9,7 @@
   İçerik üreticileri için açık kaynaklı yapay zekâ çalışma alanı ve Skills
 </h1>
 
-<p>Senaryoları, videoları, görselleri, sesi, çeviriyi ve düzenlemeyi; görsel araçları, yeniden kullanılabilir Skills ve Agents ile tek bir çalışma alanında birleştirir.</p>
+<p>Görsel ayarları, yeniden kullanılabilir Skills'leri ve Agent'ları senaryolar, videolar, görseller, ses, çeviri ve düzenleme için tek bir çalışma alanında birleştirin.</p>
 
 <p><strong>OpenCreator daha önce KrillinAI adıyla biliniyordu.</strong></p>
 
@@ -21,13 +21,23 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Bilibili](https://img.shields.io/badge/dynamic/json?label=Bilibili&query=%24.data.follower&suffix=%E7%B2%89%E4%B8%9D&url=https%3A%2F%2Fapi.bilibili.com%2Fx%2Frelation%2Fstat%3Fvmid%3D242124650&logo=bilibili&color=00A1D6&labelColor=FE7398&logoColor=FFFFFF)](https://space.bilibili.com/242124650)
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
-[![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
+[![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/OpenCreatorHQ)
+[![QQ Group](https://img.shields.io/badge/QQ-Join%20Group-12B7F5?logo=qq&logoColor=white)](https://qm.qq.com/q/kc2cNpQ42A)
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/wnzKcJntQ)
 
-[Öne Çıkanlar](#proje-özellikleri) · [İçerik Üretim Araçları](#içerik-üretim-araçları) · [Skills](#skills) · [Örnekler](#örnekler) · [Hızlı Başlangıç](#hızlı-başlangıç) · [Desktop](#desktop) · [Belgeler](#belgeler) · [Topluluk](#topluluk) · [Sponsorlar](#sponsorlar)
+<p>
+  <a href="https://github.com/krillinai/OpenCreator/releases/latest"><img src="https://img.shields.io/badge/Download-Desktop%20App-111827?style=for-the-badge&logo=github&logoColor=white" height="32" alt="Desktop Uygulamasını İndir" /></a>
+  &nbsp;
+  <a href="https://www.open-creator.ai/"><img src="https://img.shields.io/badge/Without%20A%20Key%3F-Try%20Our%20Models-EA580C?style=for-the-badge" height="32" alt="API Anahtarınız Yok mu? Modellerimizi Deneyin" /></a>
+</p>
+
+[Genel Bakış](#overview) · [Hızlı Başlangıç](#quick-start) · [Yapay Zekâ Araçları](#ai-creator-tools) · [Örnekler](#examples) · [Desteklenen Modeller](#supported-ai-models) · [Skills ve MCP](#skills-and-mcp) · [Geliştirme](#architecture-and-development) · [Belgeler](#documentation) · [Topluluk](#community) · [Sponsorlar](#sponsors)
 
 </div>
 
-![OpenCreator Agent çalışma alanı](../images/opencreator-home-en.png)
+![Video çevirisi, video üretimi, görsel üretimi ve video indirme için OpenCreator yapay zekâ çalışma alanı paneli](../images/opencreator-home-en.png)
+
+<a id="sponsors"></a>
 
 ## Sponsorlar
 
@@ -54,120 +64,154 @@
 
 **[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)**, 220'den fazla konumda döner ve statik konut vekilleri sunar; yaratıcıların küresel içeriğe erişmesine, medya indirmesine ve bölgeye özgü çevrimiçi iş akışlarını yönetmesine yardımcı olur. Esnek coğrafi hedefleme, süresi dolmayan trafik ve ücretsiz test avantajlarını sunar.
 
-## Proje Özeti
+<a id="overview"></a>
 
-OpenCreator, yaratıcı ve yazılım geliştirme çalışmalarını yerel bilgisayarında sürdürmek isteyen bireyler ve ekipler için tasarlanmıştır. Yeni bir Agent döngüsü geliştirmek yerine Codex CLI'ı yürütme motoru olarak kullanır; bunun çevresine kararlı bir yerel Runtime, görsel bir çalışma alanı ve Desktop uygulaması ekler.
+## Genel Bakış
 
-OpenCreator birbirine bağlı iki çalışma biçimi sunar:
+OpenCreator, **Codex CLI** üzerine kurulu, yerel öncelikli ve açık kaynaklı bir yapay zekâ içerik stüdyosudur. **Yapay zekâ video çevirisi**, **çift dilli altyazı**, **yapay zekâ dublaj**, **video indirme**, **yapay zekâ video ve görsel üretimi**, **metinden sese (TTS)**, yeniden kullanılabilir **Skills** ve **Model Context Protocol (MCP)** entegrasyonları için görsel araçları ve otonom Agent iş akışlarını tek bir ortak **React Web** ve **Electron Desktop** uygulamasında birleştirir.
 
-- **İçerik çalışma alanı:** Video çevirme ve indirme, görsel ve video üretimi, seslendirme, sosyal medya gönderisi yazımı, kısa video senaryosu ve çöp adam animasyonu için görsel araçları ve üretim şablonlarını kullanın.
-- **Agent görüşmesi:** Yaratıcı veya teknik görevleri doğal dille başlatın ve yönetin; görüşmeleri projelere göre düzenleyin; Runs işlemlerini arka planda sürdürün; onayları, ekleri, dosyaları, Skills, MCP'yi, zamanlamaları, bildirimleri, belleği ve tanılama bilgilerini tek yerden yönetin.
+- **Codex Yerel Agent ve MCP**: Codex CLI'ın Agent döngüsünü, akıl yürütmesini, araç çağrılarını, yerel `SKILL.md` Skills'lerini ve Codex yerel MCP yapısını doğrudan kullanır.
+- **Kullanıma Hazır Desktop Uygulaması**: macOS ve Windows için gömülü Codex CLI içerir; **Oturum açma modu** (**100** ücretsiz deneme kredisi, API anahtarı gerekmez) veya **Yerel mod** (ChatGPT oturumu, Codex API anahtarı ya da OpenAI uyumlu sağlayıcılar) ile hemen başlayın.
+- **Görsel Araçlar + Agent Görüşmesi**: Tahribatsız sürüm geçmişine sahip tek bir senkronize iş akışı durumu üzerinde özel içerik üretim alanlarını veya doğal dili kullanın.
+- **Çoklu Ortam Üretimi ve Şablonlar**: Video çevirisi, altyazı düzenleme, video indirme, yapay zekâ video/görsel/kapak üretimi, seslendirme, klip kesme, transkripsiyon ve seçilmiş istem şablonları.
+- **Yerel Öncelikli Gizlilik**: Projeler, medya çıktıları, kimlik bilgileri ve hassas verilerden arındırılmış günlükler varsayılan olarak yerelde kalır (yedekleme ve depolama ayrıntıları için [Kullanıcı Kılavuzu](../opencreator-user-guide-and-troubleshooting.md) belgesine bakın).
+- **43 Arayüz Dili ve RTL Desteği**: Otomatik sistem dili algılama ile Arapça, Farsça, Urduca ve İbranice için sağdan sola (RTL) düzen desteği.
 
-Web, tek frontend uygulamasıdır. Desktop aynı Web derlemesini yükler ve yalnızca klasör seçimi, pencere yaşam döngüsü, sistem tepsisi ve yerel bildirimler gibi işletim sistemi gerektiren yetenekleri ekler. Aynı veri ve içerik görünümü kullanıldığı için iki platform da ortak kullanıcı arayüzünü ve Runtime davranışını paylaşır.
+<a id="quick-start"></a>
 
-## Proje Özellikleri
+## Hızlı Başlangıç
 
-- 🤖 **Codex Native:** İkinci bir yürütme motoru geliştirmeden Codex Agent döngüsünü, modellerini, akıl yürütme yeteneklerini, araç çağrılarını, görüşmeleri, Skills ve MCP'yi kullanın.
-- 🚀 **Kullanıma hazır Desktop uygulaması:** Codex CLI içeren Desktop uygulamasını doğrudan başlatın; yerel Runtime gerektiğinde çalışır ve varsayılan projeyi otomatik hazırlar.
-- ⚙️ **Codex ayarlarını yeniden kullanır:** İlk açılışta yerel Codex yapılandırmasını tarar ve çalışan ChatGPT oturumunu veya API anahtarı ayarını yeniden kullanmayı önerir. Diğer model sağlayıcıları için yönlendirmeli bir form sunar.
-- 🔄 **Yönetilen Runtime bileşenleri:** Paketlenmiş, etkin ve en yeni yt-dlp sürümlerini inceleyin; güncellemeleri denetleyin ve güncelleme başarısız olursa çalışan sürümü koruyarak elle güncelleyin.
-- 🎨 **Çoklu ortam üretimi:** Video, görsel, ses, altyazı ve belgeleri tek bir bağlı iş akışında oluşturun ve yönetin.
-- 🧩 **Üretim şablonları:** Komutları ve ayarları her seferinde sıfırdan kurmadan yeniden kullanılabilir şablonlarla görsel ve video üretimine başlayın.
-- 🔗 **İki modlu iş akışı:** Görsel çalışma alanı veya Agent görüşmesi üzerinden çalışın; ortak durum makinesi adımları, ilerlemeyi ve sonuçları senkronize eder.
-- 🕘 **Sürümleme:** Her revizyon önceki ayarları ve çıktıları koruyan yeni bir sürüm oluşturur.
-- 🧩 **Yeniden kullanılabilir Skills:** Video iş akışı Skills'lerini kullanın, kendi Skills'inizi ekleyin ve MCP'yi Codex yerel yapılandırmasıyla yönetin.
-- 🧠 **Bellek:** Genel, proje ve konu belleğini özetler ve tekrar üretilebilir Run giriş anlık görüntüleriyle saklayın.
-- 🔐 **Yerel güvenlik:** Verileri, ekleri ve günlükleri varsayılan olarak yerel tutun; onaylar ve hassas bilgileri ayıklanmış tanılama günlükleri kullanın.
-- 🌐 **Çok dilli arayüz**: Web ve Desktop 43 dil, sistem dilini algılama, elle seçim ve Arapça, Farsça, Urduca ile İbranice için sağdan sola düzen sunar.
+### Desktop Uygulamasını İndirin
 
-## İçerik Üretim Araçları
+[En yeni OpenCreator sürümünden](https://github.com/krillinai/OpenCreator/releases/latest) macOS (Apple Silicon / Intel) veya Windows x64 yükleyicisini indirin. Node.js veya pnpm gerekmez — Codex CLI pakete dahildir ve yerel Runtime otomatik başlar.
 
-Kullanılabilir modeller ve servisler yerel Codex ortamınıza ve AI servisi ayarlarınıza bağlıdır.
+- **Oturum açma modu (API anahtarı gerekmez)**: **100 ücretsiz deneme kredisi** almak ve resmî bulut modellerini hemen kullanmak için `https://www.open-creator.ai/device` üzerinden oturum açın.
+- **Yerel mod (BYOK / Yerel Codex)**: Mevcut yerel ChatGPT oturumunu veya Codex API anahtarını yeniden kullanır ya da **Ayarlar → AI Servisleri** bölümünden herhangi bir OpenAI uyumlu sağlayıcıya bağlanır (anahtarsız yerleşik Edge TTS dahildir).
 
-Dashboard'u açarak Xiaohongshu gönderisi ve kısa video senaryosu yazın; çöp adam animasyonu oluşturun; video çevirin veya indirin; görsel ve video üretin; Text to Speech ile seslendirme yapın.
+![Yerel Codex veya OpenAI uyumlu yapay zekâ model sağlayıcılarını bağlamak için OpenCreator Desktop kurulum ekranı](../images/product/opencreator-codex-setup.png)
 
-![OpenCreator içerik üretim paneli](../images/product/opencreator-dashboard-en.png)
+Yardıma mı ihtiyacınız var? [Kullanıcı kılavuzu ve sorun giderme](../opencreator-user-guide-and-troubleshooting.md) belgesine bakın.
 
-> Yeni içerik üretim araçları sürekli eklenmektedir.
+### Kaynaktan Çalıştırma
 
-**Video çevirisi 123 kaynak dili ve Pinyin çıktısı dahil 124 hedef seçeneği sunar.** Yerel ad, İngilizce ad, Çince ad veya dil koduyla arayın. Konuşma tanıma ve ses sentezi kapsamı seçilen hizmet ve modele bağlıdır.
+**Node.js 22+**, **pnpm 9.15.0** ve `PATH` üzerinde **Codex CLI** gerektirir:
 
-- **Yalnızca altyazı çevirisi**: SRT dosyasını içe aktarın, önizleyin ve kaynak video, dublaj veya video oluşturma olmadan çevirin.
+```bash
+git clone https://github.com/krillinai/OpenCreator.git
+cd OpenCreator
+corepack enable
+pnpm install
+pnpm web:dev
+```
 
-- **Gelişmiş altyazı düzenleme**: Oynatmayla eşleşen dalga biçimi ve zaman çizelgesine sahip tam ekran düzenleyicide zamanlamayı ayarlayın, altyazıları bölün veya birleştirin ve metin bulup değiştirin. Stilleri videoda önizleyin, dil, ses ve çıktı ayarlarını değiştirip önceki sonuçları koruyarak yeni sürüm oluşturun.
+`http://127.0.0.1:19861/` adresini açın. Yerel verileri koruyarak temiz şekilde yeniden başlatmak için `pnpm web:restart`, Electron Desktop uygulamasını geliştirme modunda başlatmak için `pnpm desktop:dev` komutunu kullanın.
 
-- **Tek sayfada oluşturma**: Görsel, video ve Text to Speech ayarlarını tek sayfada tamamlayın; model seçimi, referans önizlemesi, modele özgü görsel seçenekleri ve aranabilir ses kitaplığını kullanın.
+<a id="ai-creator-tools"></a>
 
-- **Çok dilli çıktı ve ilerleme**: Dahili yedek yazı tipleri karmaşık yazıları ve sağdan sola altyazıları iyileştirir. Mevcut olduğunda tamamlanan ve toplam öğe sayılarıyla yazıya dökme, çeviri, dublaj ve işleme ilerlemesini izleyin.
+## Yapay Zekâ İçerik Araçları
 
-| Çalışma alanı | Durum | Yetenekler |
+Kullanılabilir modeller OpenCreator hesap erişiminize, yerel Codex kurulumunuza veya **Ayarlar → AI Servisleri** yapılandırmanıza bağlıdır.
+
+| Kategori | Çalışma alanı | Yetenekler |
 | --- | --- | --- |
-| Video Translation | ✅ Kullanılabilir | Yerel veya herkese açık videoları içe aktarma; bulut ya da yerel Whisper ile transkripsiyon; altyazı bölümlendirme, hizalama, terminoloji ve çeviri için LLM bağlamı; çift dilli altyazı, dublaj, özel ses örneği, altyazı stili ve yatay/dikey kompozisyon; SRT, ses veya video dışa aktarma |
-| Video Downloader | ✅ Kullanılabilir | YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest ve Reddit'teki tekil herkese açık videoları analiz etme; formatları karşılaştırma; video veya ses indirme. Bazı kaynaklar platform çerezleri gerektirebilir. Platform altyazı sağlıyorsa listeyi görüntüleyip SRT indirebilirsiniz; önce İngilizce, ardından mevcutsa arayüz dili gösterilir. |
-| Image Generation | ✅ Kullanılabilir | İstem ve isteğe bağlı referans görselle GPT Image / Seedream / Kling Image / Gemini kullanarak görsel üretme; oran ve çıktı sayısını ayarlama; görselleri tek tek önizleme ve indirme |
-| Xiaohongshu Posts | ✅ Kullanılabilir | Konu veya kaynak materyalden hedef kitle, gönderi türü ve uzunluk kontrolleriyle eksiksiz Xiaohongshu gönderisi üretme; sonucu kopyalama veya indirme |
-| Short Video Script | ✅ Kullanılabilir | Konu veya kaynak materyalden kitle, platform, süre ve tona göre çekime hazır bölümlendirilmiş kısa video senaryosu oluşturma; düzenleme, kopyalama veya indirme |
-| Stick Figure Animation | ✅ Kullanılabilir | Metin veya YouTube içeriğini anlatım, ses, storyboard görselleri, altyazı ve indirilebilir animasyona dönüştürme |
-| Text to Speech | ✅ Kullanılabilir | Seçilebilir ses, tempo ve duygu kontrolleriyle senaryoları seslendirme |
-| Video Generation | ✅ Kullanılabilir | İstem ve referans görsellerden Seedance / Kling / Veo ile video üretme; her sürümü önizleme, yeniden üretme ve indirme |
+| Video | **Video Çevirisi** | Yerel/herkese açık video veya yalnızca SRT çevirisi; Whisper / FunASR transkripsiyonu; **123 kaynak dil ve 124 hedef seçenek (Pinyin dahil)** genelinde LLM altyazı hizalama ve çeviri; çift dilli altyazı, dalga formlu tam ekran altyazı düzenleyici, yapay zekâ dublaj veya özel ses örnekleri ve yatay / 9:16 dikey dışa aktarma. |
+| Video | **Video İndirici** | `yt-dlp` aracılığıyla 10 platformdaki (YouTube, Bilibili, X / Twitter, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, Reddit) tekil herkese açık videoları analiz edip indirme; MP4 video, MP3 ses veya platform SRT altyazılarını dışa aktarma. Bazı kaynaklar çerez gerektirebilir. |
+| Video | **Video Üretimi** | İstemlerden ve referans medyadan Seedance, Kling veya Veo ile metinden videoya ve görselden videoya üretim; her sürümü önizleme, yeniden üretme ve indirme. |
+| Video | **Video Klipleri** | Uzun videoları paylaşılabilir kısa kliplere dönüştürmek için yapay zekâ öne çıkan an algılama ve otomatik kesme. |
+| Video / Ses | **Transkripsiyon** | Temiz metin ve indirilebilir SRT altyazı dışa aktarımıyla video ve ses konuşma tanıma. |
+| Görsel | **Görsel Üretimi** | GPT Image, Seedream, Kling Image veya Gemini ile metinden görsele ve referanslı görsel üretimi; en-boy oranı, çözünürlük ve adet ayarları. |
+| Görsel | **Kapak Oluşturucu** | Stil ön ayarları veya özel istemlerden çok dilli başlık kontrolleriyle video küçük resmi ve kapak üretimi. |
+| Ses | **Metinden Sese (TTS)** | Anahtarsız yerleşik Edge TTS dahil seçilebilir ses, tempo ve duygu kontrolleriyle yapay zekâ seslendirme. |
+| Metin | **Kısa Video Senaryosu** | Platforma, hedef kitleye, süreye ve tona göre çekime hazır bölümlendirilmiş senaryolar; düzenleme, kopyalama veya indirme. |
+
+- **123 kaynak dil ve 124 hedef seçenek (Pinyin çıktısı dahil)**: Yerel ad, İngilizce ad, Çince ad veya dil koduyla arayın. Gerçek ASR ve dublaj kapsamı seçilen modele bağlıdır.
+- **Yalnızca SRT çevirisi ve dalga formlu altyazı düzenleyici**: SRT dosyalarını kaynak video olmadan çevirin veya oynatmaya bağlı zaman çizelgesinde zamanlamayı düzenleyin, satır bölün/birleştirin, bul/değiştir yapın ve stilleri canlı önizleyin.
+- **Dahili yedek yazı tipleri ve RTL**: Karmaşık yazılar ve sağdan sola diller için güvenilir altyazı oluşturma ve mevcut olduğunda canlı tamamlanan/toplam öğe sayıları.
 
 ## Üretim Şablonları
 
-Her istemi ve ayarı sıfırdan oluşturmak yerine bir şablonla üretime başlayın. Video üretimi ve görsel tasarım gibi kategorilerde öne çıkan şablonları inceleyerek fikrinize uygun bir başlangıç noktası bulun.
-
-Koleksiyon, OpenCreator ve bağımsız üreticiler tarafından hazırlanan şablonları bir araya getirir. Üçüncü taraf şablonlar, ayrıntı sayfasında üreticilerini belirtir ve özgün kaynağa bağlantı verir.
-
-Bir şablonu açarak örnek sonucu, istemi, ayarları, etiketleri, yazarı ve özgün kaynağı inceleyin. Kendi çalışmanızı başlatmak için **Use this template** seçeneğini kullanın, ardından girdileri çalışmanıza göre ayarlayın.
+OpenCreator ve bağımsız üreticiler tarafından oluşturulan, görsel üretimi, video üretimi ve kapak tasarımı için yeniden kullanılabilir yapay zekâ istem şablonlarına göz atın (üretici kredisi ve kaynak bağlantılarıyla). Örnek çıktıyı, istemi ve ayarları önizleyin, ardından özelleştirmek için **Use this template** seçeneğine tıklayın.
 
 ![Örnek sonuç, ayarlar ve istem içeren görsel üretim şablonu ayrıntıları](../images/product/creation-templates-detail-apex-summit-en.png)
 
-## Skills
+<a id="examples"></a>
 
-İçerik üretim araçları görsel kontroller sunar; Skills ise Agent'a yeniden kullanılabilir talimatlar ve araç iş akışları sağlar. Depo, video üretim Skills'lerinin yanı sıra yerel Codex Skills'lerini yönetme desteği içerir.
+## Örnekler
 
-Depodaki [skills/](../../skills/) klasörü, gömülü KrillinAI CLI ile çalışan Agent'lar için yeniden kullanılabilir talimatlar içerir.
+### Video Çevirisi
 
-| Skill | Yetenekler |
-| --- | --- |
-| [KrillinAI CLI](../../skills/krillinai-cli/SKILL.md) | Komut seçme, yapılandırmayı denetleme, ilerleme, manifest, çıktı ve hataları yorumlama |
-| [Subtitle](../../skills/krillinai-subtitle/SKILL.md) | Platform altyazılarını indirme veya medyayı yazıya dökme, altyazı çevirme, çift dilli ve kısa dikey altyazı üretme |
-| [TTS](../../skills/krillinai-tts/SKILL.md) | Altyazılardan hedef dil dublajı üretme ve isteğe bağlı dublajlı video oluşturma |
-| [Landscape Render](../../skills/krillinai-render-horizontal/SKILL.md) | Çift dilli altyazı veya dublajlı ses ve hedef dil altyazılarıyla yatay video oluşturma |
-| [Portrait Render](../../skills/krillinai-render-vertical/SKILL.md) | Başlık, çift dilli altyazı veya dublajla dikey video oluşturma |
-| [Cover](../../skills/krillinai-cover/SKILL.md) | Eksiksiz bir metin isteminden kapak görseli üretme ve son istemi kaydetme |
-| [Pipeline Plan](../../skills/krillinai-pipeline/SKILL.md) | Çok aşamalı çıktı planını deneme modunda doğrulama; gerçek işi aşama Skills'leriyle yürütme |
+OpenCreator hâlâ KrillinAI adını taşırken üretilen aşağıdaki hizalama sonucu, 46 dakikalık yerel bir videodan elle düzenleme yapılmadan tek çalıştırmada oluşturulmuştur: tam kapsam, üst üste binmeyen satırlar ve doğal bölümlendirme.
 
-### Kendi Skills'lerinizi Genişletin
+![OpenCreator altyazı hizalama örneği](../images/examples/krillinai-subtitle-alignment.png)
 
-OpenCreator, sabit araçlarla sınırlı kalmadan `SKILL.md` ile tanımlanan yerel Codex Skills'lerini destekler. Kullanılabilirlik etkin Codex home ve yüklü Skills'e bağlıdır; video iş akışı Skills'leri CLI ve ilgili servislerin yapılandırılmasını gerektirir. Bir Skill'in depoda bulunması, otomatik olarak yüklendiği veya tüm harici servislerin pakete dahil olduğu anlamına gelmez.
+<table width="100%">
+<tr>
+<td width="33%">
 
-## Görüşme ve Çalışma Alanı Birlikte İlerler
+#### Altyazı Çevirisi
 
-Görevleri doğal dille anlatın, gerektiğinde ayrıntılı kontrol için görsel araçlara geçin.
+https://github.com/user-attachments/assets/bba1ac0a-fe6b-4947-b58d-ba99306d0339
 
-### Ayrıntılı çalışma alanı kontrolleri
+</td>
+<td width="33%">
 
-Altyazıları, sahneleri, sesi ve üretim ayarlarını hassas biçimde düzenleyin.
+#### Dublaj
 
-### Görüşmeyle esnek düzenleme
+https://github.com/user-attachments/assets/0b32fad3-c3ad-4b6a-abf0-0865f0dd2385
 
-Agent'a neyi değiştirmesi gerektiğini söyleyin ve sonucu doğal dille iyileştirin.
+</td>
+<td width="33%">
 
-### Senkronize durum
+#### Dikey Mod
 
-Görüşme ve çalışma alanı güncel görev durumunu paylaşır; hiçbir şeyi tekrar anlatmanız gerekmez.
+https://github.com/user-attachments/assets/c2c7b528-0ef8-4ba9-b8ac-f9f92f6d4e71
 
-### Bağımsız sürümler
+</td>
+</tr>
+</table>
 
-Her revizyon önceki sonuçları veya ayarları ezmeden ayrı bir sürüm oluşturur.
+> Bu video örnekleri ve altyazı hizalama görseli, OpenCreator hâlâ KrillinAI adını kullanırken üretildi.
 
-## Desteklenen Modeller
+#### Altyazı Düzenleyici
 
-Dil modeli kullanılabilirliği Codex model kataloğuna veya OpenAI uyumlu sağlayıcınıza bağlıdır. Görsel, video, ses ve transkripsiyon modelleri **Settings → AI Services** bölümünde yapılandırdığınız servisleri kullanır.
+Eşzamanlı video önizleme, dalga formu zaman çizelgesi ve özelleştirilebilir altyazı stilleriyle yan yana kaynak ve çevrilmiş altyazılar.
 
-Gösterilen sağlayıcılar örnektir; gerçek kullanılabilirlik kimlik bilgilerinize, sağlayıcı hesabınıza ve platforma bağlıdır.
+![OpenCreator altyazı düzenleyici](../images/examples/video-translation-subtitle-editor-en.png)
 
-### Dil modelleri
+### Video İndirici
+
+10 platformdaki herkese açık video bağlantılarını analiz edin, formatları karşılaştırın ve MP4, MP3 veya SRT altyazılarını doğrudan projenize indirin. Kullanılabilirlik videoya ve bölgeye göre değişir; bazı kaynaklar platform çerezleri gerektirebilir.
+
+<table align="center">
+  <tr>
+    <td align="center" width="48"><img src="../images/platforms/youtube.png" alt="YouTube" width="24" height="24" /><br /><small><small>YouTube</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/bilibili.png" alt="Bilibili" width="24" height="24" /><br /><small><small>Bilibili</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/x.png" alt="X" width="24" height="24" /><br /><small><small>X</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/tiktok.png" alt="TikTok" width="24" height="24" /><br /><small><small>TikTok</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/instagram.png" alt="Instagram" width="24" height="24" /><br /><small><small>Instagram</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/douyin.png" alt="Douyin" width="24" height="24" /><br /><small><small>Douyin</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/facebook.png" alt="Facebook" width="24" height="24" /><br /><small><small>Facebook</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/xiaohongshu.png" alt="Xiaohongshu" width="24" height="24" /><br /><small><small>Xiaohongshu</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/pinterest.png" alt="Pinterest" width="24" height="24" /><br /><small><small>Pinterest</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/reddit.png" alt="Reddit" width="24" height="24" /><br /><small><small>Reddit</small></small></td>
+  </tr>
+</table>
+
+![OpenCreator Video İndirici format seçimi](../images/examples/video-downloader-formats-and-subtitles-en.png)
+
+### Video Üretimi
+
+Seedance ile metin istemlerinden veya referans görsellerden yapay zekâ videoları üretin; sürüm bazlı önizleme ve indirmelerle en-boy oranını, çözünürlüğü ve süreyi ayarlayın.
+
+![Seedance ile OpenCreator Video Üretimi](../images/examples/video-generation-seedance-en.png)
+
+<a id="supported-ai-models"></a>
+
+## Desteklenen Yapay Zekâ Modelleri
+
+**OpenCreator Resmî Servisleri** (API anahtarı gerekmez), **Codex CLI kataloğu / OpenAI uyumlu sağlayıcılar** veya **Ayarlar → AI Servisleri** (BYOK) üzerinden bağlanın. Aşağıdaki örnekler kimlik bilgilerine, hesap erişimine ve platforma bağlıdır.
+
+### Dil Modelleri
 
 <table>
 <tr>
@@ -207,7 +251,7 @@ Gösterilen sağlayıcılar örnektir; gerçek kullanılabilirlik kimlik bilgile
 </tr>
 </table>
 
-### Ses ve transkripsiyon
+### Ses ve Transkripsiyon
 
 <table>
 <tr>
@@ -220,354 +264,77 @@ Gösterilen sağlayıcılar örnektir; gerçek kullanılabilirlik kimlik bilgile
 </tr>
 </table>
 
-Yerel transkripsiyon için kullanılabilir olduğunda faster-whisper, WhisperKit ve whisper.cpp de desteklenir.
+Yerel transkripsiyon ayrıca kullanılabilir olduğunda faster-whisper, WhisperKit, whisper.cpp ve FunASR'yi destekler.
 
-## Örnekler
+<a id="skills-and-mcp"></a>
 
-### Video Çevirisi
+## Skills ve MCP
 
-Aşağıdaki herkese açık örnekler, OpenCreator hâlâ KrillinAI adıyla bilinirken üretildi. OpenCreator'ın Video Translation çalışma alanının daha geniş Agent iş akışına taşıdığı altyazı hizalama, çeviri, dublaj ve dikey video iş akışını gösterirler.
+[`skills/`](../../skills/) dizini, gömülü KrillinAI CLI'ı çalıştıran Agent'lar için yeniden kullanılabilir talimatlar içerir:
 
-Proje, aşağıdaki altyazı dosyasını 46 dakikalık yerel bir videodan tek çalıştırmada, elle altyazı düzeltmesi yapmadan oluşturdu. Yayımlanan sonuç; tam kapsam, üst üste binmeyen satırlar, doğal bölümlendirme ve yüksek kaliteli çeviri sunar.
-
-![OpenCreator altyazı hizalama örneği](../images/examples/krillinai-subtitle-alignment.png)
-
-<table width="100%">
-<tr>
-<td width="33%">
-
-#### Altyazı Çevirisi
-
-https://github.com/user-attachments/assets/bba1ac0a-fe6b-4947-b58d-ba99306d0339
-
-</td>
-<td width="33%">
-
-#### Dublaj
-
-https://github.com/user-attachments/assets/0b32fad3-c3ad-4b6a-abf0-0865f0dd2385
-
-</td>
-<td width="33%">
-
-#### Dikey Mod
-
-https://github.com/user-attachments/assets/c2c7b528-0ef8-4ba9-b8ac-f9f92f6d4e71
-
-</td>
-</tr>
-</table>
-
-> Bu video örnekleri ve altyazı hizalama görseli, OpenCreator hâlâ KrillinAI adını kullanırken üretildi.
-
-#### Altyazı Düzenleyici
-
-Yerleşik altyazı düzenleyici; özgün ve çevrilmiş metinleri yan yana düzenleme, eşzamanlı video önizleme, oynatmayla bağlantılı dalga formu ve zaman çizelgesi ve özelleştirilebilir altyazı stilleri sunar.
-
-![OpenCreator subtitle editor](../images/examples/video-translation-subtitle-editor-en.png)
-
-### Video İndirme
-
-Desteklenen 10 platformdaki herkese açık video bağlantılarını analiz edin, kullanılabilir formatları karşılaştırın ve video ya da sesi doğrudan projenize indirin.
-
-Desteklenen video kaynakları:
-
-<table align="center">
-  <tr>
-    <td align="center" width="48"><img src="../images/platforms/youtube.png" alt="YouTube" width="24" height="24" /><br /><small><small>YouTube</small></small></td>
-    <td align="center" width="48"><img src="../images/platforms/bilibili.png" alt="Bilibili" width="24" height="24" /><br /><small><small>Bilibili</small></small></td>
-    <td align="center" width="48"><img src="../images/platforms/x.png" alt="X" width="24" height="24" /><br /><small><small>X</small></small></td>
-    <td align="center" width="48"><img src="../images/platforms/tiktok.png" alt="TikTok" width="24" height="24" /><br /><small><small>TikTok</small></small></td>
-    <td align="center" width="48"><img src="../images/platforms/instagram.png" alt="Instagram" width="24" height="24" /><br /><small><small>Instagram</small></small></td>
-    <td align="center" width="48"><img src="../images/platforms/douyin.png" alt="Douyin" width="24" height="24" /><br /><small><small>Douyin</small></small></td>
-    <td align="center" width="48"><img src="../images/platforms/facebook.png" alt="Facebook" width="24" height="24" /><br /><small><small>Facebook</small></small></td>
-    <td align="center" width="48"><img src="../images/platforms/xiaohongshu.png" alt="Xiaohongshu" width="24" height="24" /><br /><small><small>Xiaohongshu</small></small></td>
-    <td align="center" width="48"><img src="../images/platforms/pinterest.png" alt="Pinterest" width="24" height="24" /><br /><small><small>Pinterest</small></small></td>
-    <td align="center" width="48"><img src="../images/platforms/reddit.png" alt="Reddit" width="24" height="24" /><br /><small><small>Reddit</small></small></td>
-  </tr>
-</table>
-
-Kullanılabilirlik videoya ve bölgeye göre değişir; bazı kaynaklar platform çerezleri gerektirebilir.
-
-![OpenCreator Video Downloader format seçimi](../images/examples/video-downloader-formats-and-subtitles-en.png)
-
-### Video Üretimi
-
-Seedance ile metin istemi veya referans görselden video üretin; model, en-boy oranı, çözünürlük ve süreyi ayarlayın, ardından her sürümü önizleyin, yeniden üretin veya indirin.
-
-![Seedance ile OpenCreator video üretimi](../images/examples/video-generation-seedance-en.png)
-
-## Hızlı Başlangıç
-
-### Desktop Uygulamasını Kurma
-
-[En yeni OpenCreator sürümünden](https://github.com/krillinai/OpenCreator/releases/latest) platformunuza uygun yükleyiciyi indirin (macOS Apple Silicon, macOS Intel veya Windows x64). Kurup uygulamayı açın; Desktop uygulamasını kullanmak için Node.js veya pnpm gerekmez. Desktop paketi Codex CLI içerir; gerçek model görevleri için kullanılabilir bir ChatGPT oturumu veya API anahtarı yapılandırması gerekir.
-
-İlk açılışta Desktop yerel Runtime'ı başlatır, varsayılan projeyi hazırlar ve yerel Codex yapılandırmanızı denetler. Kullanılabilir bir oturum veya API anahtarı ve model ayarları bulursa bunları yeniden kullanmak için **Use local Codex and continue** seçeneğini onaylayın. Aynı başlangıç akışında başka bir sağlayıcı da yapılandırabilirsiniz:
-
-![OpenCreator Desktop ilk açılış model sağlayıcısı kurulumu](../images/product/opencreator-codex-setup.png)
-
-Kurulumdan sonra görevi başlatmak için giriş alanına isteğinizi yazın. Sorun yaşarsanız [kullanıcı kılavuzu ve sorun giderme](../opencreator-user-guide-and-troubleshooting.md) belgesine bakın.
-
-### Web'i Kaynaktan Çalıştırma
-
-Geliştirme veya tarayıcı üzerinden kullanım için kurun:
-
-- Node.js 22 veya daha yeni bir sürüm
-- Deponun `packageManager` alanında sabitlenen pnpm 9.15.0
-- Terminalinizden erişilebilen bir Codex CLI çalıştırılabilir dosyası
-- Gerçek model görevleri için geçerli bir Codex CLI oturumu
-
-Önce yerel ortamınızı denetleyin:
-
-~~~bash
-node --version
-pnpm --version
-codex --version
-~~~
-
-~~~bash
-git clone https://github.com/krillinai/OpenCreator.git
-cd OpenCreator
-corepack enable
-pnpm install
-pnpm web:dev
-~~~
-
-`http://127.0.0.1:19861/` adresini açın. Geliştirme sunucusu yerel daemon'ı gerektiğinde başlatır ve aynı kaynaktan çalışan proxy üzerinden geçici bir Runtime token'ı sağlar; bağlantı token'ını elle kopyalamanız gerekmez.
-
-İlk açılışta Runtime varsayılan projeyi hazırlar ve yerel Codex ayarlarını denetler. Yerel Codex'i kullanmak için mevcut ChatGPT oturumunu veya API anahtarını onaylayın ya da bir sağlayıcı seçerek model, endpoint ve API anahtarını girin. Kurulumdan sonra giriş alanı hazırdır. Yalnızca daemon üzerinde çalışmak için:
-
-~~~bash
-pnpm daemon:dev
-~~~
-
-Daemon yalnızca loopback adresinde dinler ve bağlantı adresiyle geçici token'ı standart çıktıya bir kez yazar.
-
-## Desktop
-
-Desktop ve tarayıcı, `apps/web` içindeki aynı React frontend'i kullanır. Ortak proje, görüşme, görev ve ayarlar aynı Daemon/API'yi çağırır. Electron yalnızca gerçek sistem yolları, pencere kontrolleri, sistem tepsisi ve yerel bildirimler ekler.
-
-### Geliştirme Modu
-
-~~~bash
-pnpm desktop:dev
-~~~
-
-### Yerel Paketleme
-
-| Komut | Çıktı |
+| Skill | Yetenekler |
 | --- | --- |
-| `pnpm desktop:package` | Yerel doğrulama için mevcut platformda çalıştırılabilir bir klasör |
-| `pnpm desktop:dist` | Mevcut platform için bir yükleyici |
-| `pnpm desktop:release` | Resmî sürüm paketleme giriş noktası |
-| `pnpm --filter @opencreator/desktop verify:package` | Mevcut Desktop paketinin doğrulanması |
-| `pnpm krillinai:package` | Seçili platform için ayrı KrillinAI Server ve CLI arşivleri |
+| [KrillinAI CLI](../../skills/krillinai-cli/SKILL.md) | Komut seçme, yapılandırmayı denetleme ve ilerleme, manifest, çıktı ile hataları yorumlama |
+| [Altyazı](../../skills/krillinai-subtitle/SKILL.md) | Platform altyazılarını indirme veya medyayı yazıya dökme, altyazı çevirme ve çift dilli veya kısa dikey altyazı üretme |
+| [TTS](../../skills/krillinai-tts/SKILL.md) | Altyazılardan hedef dil dublajı üretme ve isteğe bağlı dublajlı video oluşturma |
+| [Yatay Oluşturma](../../skills/krillinai-render-horizontal/SKILL.md) | Çift dilli altyazılarla veya dublajlı ses ve hedef dil altyazılarıyla yatay video oluşturma |
+| [Dikey Oluşturma](../../skills/krillinai-render-vertical/SKILL.md) | Başlık, çift dilli altyazı veya dublajla dikey video oluşturma |
+| [Kapak](../../skills/krillinai-cover/SKILL.md) | Eksiksiz bir metin isteminden kapak görseli üretme ve görselle son istemi kaydetme |
+| [İş Akışı Planı](../../skills/krillinai-pipeline/SKILL.md) | Çok aşamalı çıktı planını deneme (dry-run) modunda doğrulama; gerçek işi aşama Skills'leriyle yürütme |
 
-Desktop paketleme, mevcut çalışma alanından Web'i yeniden derler; commit, dirty durumu, platform, mimari ve Web hash'ini kaydeder; `apps/web/dist` ile uygulamaya gömülen kaynakları karşılaştırır. Fark varsa paketleme başarısız olur. İmzalama, noter onayı, Windows derlemeleri ve yayın gereksinimleri için [Desktop yayın kılavuzuna](../operations/opencreator-desktop-release-runbook.md) bakın.
+- **Özel `SKILL.md` Skills**: Skill pazarını gezin ve yüklü herhangi bir yerel Skill'i giriş alanından `/` veya ekleme menüsüyle çağırın.
+- **Codex Yerel MCP**: Harici araçları ayrı bir motor yerine standart Codex MCP komutları ve yapılandırmasıyla bağlayın.
+- **Projeler ve Zamanlanmış Görevler**: Agent görüşmelerini projelere göre düzenleyin, arka plan Runs işlemlerini sıraya alın veya durdurun, onayları Timeline'da inceleyin ve yinelenen görevleri özel konularda çalıştırın.
 
-## Temel İş Akışları
+<a id="architecture-and-development"></a>
 
-### Görüşmeler ve Runs
+## Mimari ve Geliştirme
 
-1. Bir proje seçin veya yeni bir görüşme başlatın.
-2. Görevi girin; izin düzeyini, Profile'ı, modeli ve akıl yürütme düzeyini seçin.
-3. Run çalışırken takip görevlerini sıraya alın veya görevi kesip hemen devam edin.
-4. Timeline üzerinden akıl yürütme özetlerini, araç çağrılarını, dosya değişikliklerini, onayları ve sonuçları inceleyin.
-5. Görev merkezinden çalışan, tamamlanan, başarısız olan ve onay bekleyen görevleri genel olarak izleyin.
+```text
+Tarayıcı Erişimi  /  Desktop Host (Ortak Web derlemesi + Electron)
+                              │
+                              ▼
+      İçerik Üretim Deneyimi (apps/web · React · Vite)
+                              │
+      İş Birliği Çekirdeği (Ortak durum · Sürümler)
+                              │  Runtime API + SSE
+    Yerel Runtime (apps/daemon · Fastify · Zamanlamalar)
+            ┌─────────────────┼─────────────────┐
+            ▼                 ▼                 ▼
+      Yerel Veriler      Codex Motoru    Medya Araç Zinciri
+     SQLite · Dosyalar CLI · Skills · MCP FFmpeg · yt-dlp · Whisper
+```
 
-### Skills ve MCP
-
-- Eklenti merkezinden Skill pazarını, kurulum geçmişini ve yerelde kullanılabilir Skills'i inceleyin.
-- Bir sonraki görevin iş akışını izlemesi için giriş alanından `/` veya ekleme menüsüyle bir Skill seçin.
-- MCP yönetimi, ikinci bir yürütme motoru yerine Codex'in kendi komutları ve yapılandırmasını kullanır.
-- OpenCreator varsayılan olarak etkin `$CODEX_HOME` dizinini kullanır; genel Skills veya MCP yapılandırmasını değiştirmeden önce etkisini doğrulayın.
-
-### Zamanlamalar ve Özel Görev Konuları
-
-- Her zamanlama, kalıcı ve kendisine ayrılmış bir OpenCreator görüşmesine sahiptir.
-- Otomatik tetiklemeler, elle çalıştırmalar ve kullanıcı takip görevleri aynı görüşmeyi yeniden kullanır; `queue` veya `skip` politikasıyla sırayla çalışır.
-- Zamanlamanın silinmesi, ayrılmış görüşmeyi arşivler; mevcut Runs, sonuçlar ve temel Codex geçmişini korur.
-- Temel Codex thread'inin yenilenmesi veya kurtarılması, OpenCreator görev girişini veya sayfa yolunu değiştirmez.
-
-## OpenCreator Sistem Mimarisi
-
-OpenCreator, görsel çalışma alanını ve Agent görüşmesini aynı yaratıcı görevin iki arayüzü olarak ele alır. Her içerik üretim iş akışı bir state machine olarak modellenir: kaynak girdisi, yapılandırma, üretim, inceleme, revizyon ve dışa aktarma açık durumlara ve olaylara dönüşür. Çalışma alanı eylemleri ve görüşme komutları aynı state machine'e girer; güncel adım, yapılandırma, ilerleme, sürümler ve sonuçlar iki arayüze de yansıtılır. Böylece ikinci bir doğruluk kaynağı oluşturmadan çalışma alanı ve görüşme senkronize kalır.
-
-Yaratıcı çalışmalar yinelemelidir; revizyonlar mevcut sonucu ezmez. Her düzeltme veya yeniden üretim, mevcut iş akışı durumundan yeni bir sürüm oluşturur ve önceki sürümlerin ayarlarını ve çıktılarını inceleme, karşılaştırma ve geliştirmeye devam etmek için korur.
-
-~~~text
-+-----------------------------+     +------------------------------------+
-| Browser Access              |     | Desktop Host                       |
-|                             |     | Shared Web build + Electron        |
-+--------------+--------------+     +------------------+-----------------+
-               |                                       |
-               +-------------------+-------------------+
-                                   v
-+----------------------------------------------------------------------------+
-| Creator Experience / apps/web                                              |
-| Dashboard / Creator Tools / Agent Conversation / Settings / Files          |
-+-------------------------------------+--------------------------------------+
-                                      |
-+-------------------------------------v--------------------------------------+
-| Collaboration Core                                                         |
-| Shared workflow state / Steps / Progress / Results / Versions              |
-+-------------------------------------+--------------------------------------+
-                                      | Runtime API + SSE
-+-------------------------------------v--------------------------------------+
-| Local Runtime / apps/daemon                                                 |
-| Projects / Runs / Approvals / Schedules / Memory / Notifications           |
-| Component status / Update checks / Verified updates / Safe fallback        |
-+-------------+------------------------+------------------------+-------------+
-              |                        |                        |
-              v                        v                        v
-+---------------------+  +---------------------+  +-------------------------+
-| Local Data          |  | Codex Engine        |  | Media Toolchain         |
-| SQLite / Files      |  | CLI / app-server    |  | FFmpeg / yt-dlp         |
-| System credentials  |  | Skills / MCP        |  | Whisper / AI services   |
-+---------------------+  +---------------------+  +-------------------------+
-~~~
-
-| OpenCreator Bileşeni | Sorumluluk | Uygulama |
-| --- | --- | --- |
-| Creator Experience | Dashboard, içerik üretim araçları, Agent görüşmesi, ayarlar ve dosyalar | `apps/web` · React 18 · Vite · TypeScript |
-| Collaboration Core | Çalışma alanı adımlarını, görüşme bağlamını, ilerlemeyi, sonuçları ve revizyonları senkronize tutar | Ortak iş akışı durumu · `CreatorCollaborationPanel` · sürüm geçmişi |
-| Local Runtime | Projeleri, Runs, onayları, zamanlamaları, belleği ve bildirimleri yönetir | `apps/daemon` · Fastify · Runtime API · SSE |
-| Runtime bileşenleri | Paketlenmiş, etkin ve en yeni sürümleri takip eder; düzenli denetler ve yalnızca kullanıcının istediği güncellemeleri kurar | yt-dlp nightly · güncelleme doğrulama · çalışan sürüme geri dönüş |
-| Codex Engine | Agent döngüsü, oturumlar, akıl yürütme, araçlar, Skills ve MCP | Codex CLI · app-server |
-| Medya araç zinciri | Yaratıcı medyayı indirir, yazıya döker, dönüştürür, üretir ve dışa aktarır | yt-dlp · Whisper · FFmpeg · yapılandırılmış AI servisleri |
-| Yerel veri | Proje verilerini, Runs, ekleri, çıktıları ve kimlik bilgilerini yerelde saklar | SQLite · dosya sistemi · sistem kimlik bilgisi deposu |
-| Desktop Host | Ortak Web derlemesini yükler ve işletim sistemi yeteneklerini ekler | `apps/desktop` · Electron · Preload Bridge |
-
-Temel ilkeler:
-
-- Çalışma alanı ve Agent görüşmesi aynı iş akışı durumunun senkronize görünümleridir; paralel görev durumları tutmak yerine aynı state machine'e olay gönderirler.
-- Revizyonlar eski sonuçların üzerine yazmak yerine yeni sürümler oluşturur; her yaratıcı yinelemenin bağlamını ve çıktısını korur.
-- Frontend doğrudan Codex başlatmaz ve ham Codex JSONL olaylarına bağlı değildir.
-- Daemon süreç yaşam döngüsünü, olayların normalleştirilmesini, kalıcılığı, onayları ve bildirim kuyruğunu yönetir.
-- Codex, Agent döngüsü, Skills ve MCP için yürütmenin kaynağı olmaya devam eder.
-- Browser Bridge ve Desktop Bridge genel ürün mantığını ayrı ayrı uygulamaz.
-
-## Depo Yapısı
-
-~~~text
+```text
 OpenCreator/
-├── apps/
-│   ├── web/          # Tek React frontend uygulaması
-│   ├── daemon/       # Yerel Fastify Runtime ve Codex adaptörü
-│   ├── desktop/      # Electron Main, Preload, yerel yetenekler ve paketleme
-│   └── harness/      # Runtime komut satırı doğrulama aracı
-├── packages/
-│   ├── protocol/     # Web, Daemon ve Desktop arasında paylaşılan sözleşmeler
-│   └── skill-market/ # Skill pazaryeri modelleri ve ortak mantık
-├── docs/             # Tasarım belgeleri, API referansları ve çalışma kılavuzları
-├── scripts/          # Depo seviyesindeki denetimler
-└── .runtime/         # İlk çalıştırmada oluşturulan yerel Runtime verileri
-~~~
-
-## Yapılandırma
-
-### AI Servisi API Anahtarları
-
-Kullanılan model, transkripsiyon, ses ve görsel sağlayıcılarını **Settings → AI Services** bölümünden yapılandırın. Seçilen sağlayıcıya göre Base URL, API Key, model, proxy veya sağlayıcıya özel kimlik bilgileri istenir.
-
-![OpenCreator AI Services ayarları](../images/product/opencreator-ai-services-en.png)
-
-Kimlik bilgileri yerel Runtime'ın sistem kimlik bilgisi deposunda saklanır ve depoya kesinlikle commit edilmemelidir. Edge TTS gibi bazı yerel veya sistem tabanlı sağlayıcılar API anahtarı gerektirmez.
-
-### Hesaplar ve Abonelikler
-
-Kişisel merkez; hesabınızı, doğrulanmış aboneliğinizi ve kullanılabilir kredilerinizi gösterir. Oturum açma işlemi tarayıcınızda `https://www.open-creator.ai/device` adresini açar. Web sitesinde oturum açıp cihazı onaylayın; yerel Daemon kendi oturumunu alır. Tarayıcı ve istemci aynı hesabı paylaşır ancak bağımsız oturumlar kullanır.
-
-Abonelik planları OpenCreator içinde seçilir. Satın alma Stripe Checkout'u, abonelik yönetimi ise Stripe Billing Portal'ı açar. İstemci ödeme dönüşleri, web sitesi oturumu gerektirmeden sitenin `/billing/return` sayfasını kullanır. OpenCreator, doğrulanmış Stripe bildirimlerinden sonra hakları Gateway üzerinden yeniler. Web sitesinin `/pricing` ve `/account` sayfaları aynı abonelik altyapısına başka bir satın alma girişi sağlar.
-
-### Üçüncü Taraf Runtime Bileşenleri
-
-**Settings → Third-party Components** bölümünden kullanılan yt-dlp nightly sürümünü, OpenCreator ile paketlenmiş sürümü, kaynağını ve en yeni sürümü inceleyin. OpenCreator yedi günde bir güncelleme kontrolü yapar ancak otomatik kurulum yapmaz. Güncellemeler açık kullanıcı eylemi gerektirir; indirme, doğrulama veya kurulum başarısız olursa çalışan sürüm korunur.
-
-![OpenCreator üçüncü taraf bileşen ayarları](../images/product/opencreator-third-party-components-en.png)
-
-### Runtime Ortam Değişkenleri
-
-Çoğu kullanıcı ortam değişkenlerine ihtiyaç duymaz. Yalıtılmış veri, belirli bir Codex çalıştırılabilir dosyası veya özel proje dizini gerektiğinde kullanabilirsiniz:
-
-| Değişken | Varsayılan | Amaç |
-| --- | --- | --- |
-| `OPENCREATOR_DATA_DIR` | `.runtime` | OpenCreator veritabanı, Runs, ekler ve yönetilen çalışma alanları |
-| `OPENCREATOR_GATEWAY_ORIGIN` | `https://open-creator.ai` | Hesap oturumu, abonelikler, krediler ve resmî model servisleri için Gateway; yerel Gateway kullanmak için değiştirilebilir |
-| `OPENCREATOR_CODEX_BIN` | `codex` | Codex CLI çalıştırılabilir dosyasının yolu |
-| `CODEX_HOME` | `~/.codex` | Codex oturumları, yapılandırma, Skills, MCP ve Profiles için doğruluk kaynağı |
-| `OPENCREATOR_DEFAULT_CWD` | Geçerli çalışma dizini | Varsayılan daemon çalışma dizini |
-| `OPENCREATOR_DEFAULT_PROJECT_ROOT` | Runtime'ın varsayılan politikası | Yönetilen proje kökü; ayarlandığında OpenCreator bunun `OpenCreator/` alt dizinini kullanır |
-| `OPENCREATOR_CODEX_THREAD_ROTATION_RUN_THRESHOLD` | `50` | Uzun süreli zamanlamanın Codex thread'ini yenilemek için sonlanmış Run eşiği; `0` ile proaktif yenileme kapatılır |
-
-Örnek:
-
-~~~bash
-OPENCREATOR_DATA_DIR=/path/to/opencreator-data \
-CODEX_HOME=/path/to/codex-home \
-pnpm web:dev
-~~~
-
-## Veri ve Güvenlik
-
-Runtime verileri varsayılan olarak depo kökündeki `.runtime/` altında saklanır:
-
-| Yol | İçerik |
-| --- | --- |
-| `.runtime/app.sqlite` | Projeler, görüşmeler, Runs, olaylar, zamanlamalar, bildirimler, ek meta verileri, onaylar, bellek ve özetler |
-| `.runtime/runs/` | Hassas bilgileri ayıklanmış günlükler, tanılama verileri ve Run meta verileri |
-| `.runtime/attachments/` | Kontrollü ek dosyaları |
-| `.runtime/workspaces/` | Runtime tarafından yönetilen proje çalışma alanları |
-
-Codex oturumları ve yapılandırması `$CODEX_HOME` içinde kalır; `.runtime/` klasöründen ayrı yedeklenmelidir.
-
-Güvenlik sınırları:
-
-- Daemon yalnızca 127.0.0.1 üzerinde dinler; sağlık denetimi dışındaki API'ler Bearer token gerektirir.
-- HTML önizleme komut dosyalarını, gezinmeyi ve açılır pencereleri varsayılan olarak devre dışı bırakır; yalnızca aynı çalışma alanındaki kontrollü göreli kaynaklara izin verir.
-- Hassas bellek ikinci bir onay gerektirir; OpenCreator doğrulanmamış önerileri kalıcı olarak otomatik saklamaz.
-- Tanılama ve Run günlükleri döndürülmeden veya dışa aktarılmadan önce hassas bilgileri ayıklar.
-- Desktop paketlerinde ASAR bütünlüğü ve çerez şifrelemesi etkinleştirilir; RunAsNode, NODE_OPTIONS ve Node CLI Inspector devre dışıdır.
-
-Yedekleme, geri yükleme, temizleme ve sıfırlama için [kullanıcı kılavuzuna ve sorun giderme referansına](../opencreator-user-guide-and-troubleshooting.md) bakın.
-
-## Geliştirme
-
-### Sık Kullanılan Komutlar
+├── apps/       # web (React UI), daemon (Fastify Runtime), desktop (Electron), harness
+├── packages/   # config, protocol, skill-market, writing-templates
+├── runtime/    # krillinai (gömülü Go medya ve altyazı CLI/motoru)
+├── skills/     # Yeniden kullanılabilir KrillinAI video iş akışı Skills'leri
+├── template/   # Üretim şablonları (image-generation, video-generation, cover-generator)
+├── docs/       # Tasarım belgeleri, API referansları, kılavuzlar, yerelleştirme ve test raporları
+└── scripts/    # Derleme, paketleme ve doğrulama betikleri
+```
 
 | Komut | Amaç |
 | --- | --- |
-| `pnpm web:dev` | Web'i başlatır ve yerel daemon'ı gerektiğinde açar |
-| `pnpm daemon:dev` | Yalnızca daemon'ı başlatır |
-| `pnpm desktop:dev` | Bağımlılıkları derler ve Electron'u geliştirme modunda açar |
-| `pnpm test` | Workspace birim ve entegrasyon testlerini çalıştırır |
-| `pnpm typecheck` | Depodaki TypeScript kontrollerini çalıştırır |
-| `pnpm build` | Tüm workspace'leri derler |
+| `pnpm web:dev` | İsteğe bağlı yerel daemon ile Web geliştirme sunucusunu (`http://127.0.0.1:19861/`) başlatır |
+| `pnpm desktop:dev` | Bağımlılıkları derler ve Electron Desktop'ı geliştirme modunda başlatır |
+| `pnpm desktop:dist` | Geçerli platform için bir Desktop yükleyicisi oluşturur |
+| `pnpm test` / `pnpm typecheck` / `pnpm build` | Testleri, TypeScript kontrollerini ve workspace derlemelerini çalıştırır |
 | `pnpm e2e` | Web Playwright E2E testlerini çalıştırır |
-| `pnpm smoke:ci` | Sahte Codex Runtime smoke testini çalıştırır |
-| `pnpm perf:check` | Kayıtlı performans temelini kontrol eder |
 
-Değişiklik göndermeden önce [katkı rehberinde](../../CONTRIBUTING.md#what-reviewers-check) açıklandığı gibi etkisine uygun doğrulamayı seçin. Belgeleme, metin ve stil değişiklikleri için ilgili kontroller yeterlidir; ortak davranış ve Runtime değişiklikleri hedefli modül testleri ve typecheck gerektirir. Etkilenen kapsam gerektirdiğinde tüm workspace testlerini veya derlemelerini çalıştırın ve PR açıklamasında çalıştırdığınız kontrolleri belirtin.
+İnceleme ve doğrulama ölçütleri için [CONTRIBUTING.md](../../CONTRIBUTING.md#what-reviewers-check) dosyasına, imzalama, noter onayı ve sürüm paketleme için [Desktop yayın kılavuzuna](../operations/opencreator-desktop-release-runbook.md) bakın.
 
-Desktop, Host Bridge, Runtime proxy veya ortak frontend iş akışlarındaki değişiklikler ayrıca Web/Desktop tutarlılık testleri, paketlenmiş uygulama E2E testleri ve Web derleme hash doğrulaması gerektirir. Yalnızca Web birim testlerinin geçmesi, Desktop sürümünün hazır olduğunu göstermez.
-
-Gerçek Codex smoke testi varsayılan olarak kapalıdır. Açıkça etkinleştirmek için:
-
-~~~bash
-OPENCREATOR_RUN_REAL_CODEX_SMOKE=1 \
-pnpm --filter @opencreator/daemon test -- test/smoke/real-codex-smoke.test.ts
-~~~
+<a id="documentation"></a>
 
 ## Belgeler
 
-- **OpenCreator'ı kullanın:** [Hızlı Başlangıç](#hızlı-başlangıç) · [Kullanıcı kılavuzu ve sorun giderme](../opencreator-user-guide-and-troubleshooting.md)
+- **OpenCreator'ı kullanın:** [Hızlı Başlangıç](#quick-start) · [Kullanıcı kılavuzu ve sorun giderme](../opencreator-user-guide-and-troubleshooting.md)
 - **Geliştirin ve genişletin:** [Katkı rehberi](../../CONTRIBUTING.md) · [Davranış kuralları](../../CODE_OF_CONDUCT.md) · [Skill katkısı](../contributing/skills-contributing.md) · [Üretim şablonu katkısı](../contributing/templates-contributing.md) · [Runtime API v1](../runtime-api-for-ui-v1.md) · [Görsel bileşen yönergeleri](../visual-component-guidelines.md)
 - **Bakım ve yayın:** [Codex-native Runtime tasarımı](../2026-07-03-codex-native-agent-runtime-design.md) · [Desktop yayın kılavuzu](../operations/opencreator-desktop-release-runbook.md) · [Windows Desktop yayın rehberi](../operations/opencreator-desktop-windows-release.md)
 
-## Çeviri İlkesi
-
-Kök `README.md` dosyası kanonik İngilizce belgedir. Bakımı yapılan çeviriler `docs/<locale>/README.md` altında tutulur. Bir dili seçiciye yalnızca belge tamamen çevrildikten ve İngilizce yapıyla senkronize edildikten sonra ekleyin.
+<a id="community"></a>
 
 ## Topluluk
 
@@ -575,22 +342,9 @@ Kök `README.md` dosyası kanonik İngilizce belgedir. Bakımı yapılan çeviri
 
 <img src="../images/star-coverage-map.svg" alt="OpenCreator GitHub yıldızlarının geldiği ülke ve bölgeleri gösteren dünya haritası" width="760" />
 
-### Ekip
-
-Her ekip üyesi kendi alanından, standartlarından, katkı incelemelerinden ve topluluk desteğinden sorumludur.
-
-<table border="1" cellpadding="12">
-  <tr>
-    <td align="center" valign="middle" width="160" height="160"><img src="../images/contributors/wulien.svg" width="64" height="64" alt="wulien avatar" /><br /><a href="https://github.com/wulien">wulien</a><br />Kod ve hata düzeltmeleri</td>
-    <td align="center" valign="middle" width="160" height="160"><img src="../images/contributors/xiaheyuan.svg" width="64" height="64" alt="xiaheyuan avatar" /><br /><a href="https://github.com/xiaheyuan">xiaheyuan</a><br />Tasarım ve varlıklar</td>
-    <td align="center" valign="middle" width="160" height="160"><img src="../images/contributors/krillinai.svg" width="64" height="64" alt="krillinai avatar" /><br /><a href="https://github.com/krillinai">krillinai</a><br />Skills ve belgeler</td>
-    <td align="center" valign="middle" width="160" height="160"><img src="../images/contributors/hbxugang.svg" width="64" height="64" alt="hbxugang avatar" /><br /><a href="https://github.com/hbxugang">hbxugang</a><br />Kurumsal dağıtım</td>
-  </tr>
-</table>
-
 ### Katkıda Bulunanlar
 
-Kod, belge, geri bildirim, issue, Skills, çizimler ve fikirleriyle katkı sağlayan herkese teşekkürler. Bu README listesi, GitHub'ın otomatik oluşturduğu Contributors grafiğinden bağımsız olarak yönetilir.
+Kod, belge, geri bildirim, hata bildirimi, Skills, illüstrasyonlar ve fikirleriyle katkı sağlayan herkese teşekkürler. Bu README listesi, GitHub'ın otomatik oluşturduğu Contributors grafiğinden bağımsız olarak yönetilir.
 
 <div>
   <a href="https://github.com/maranello-o"><img src="../images/contributors/maranello-o.svg" width="48" height="48" alt="maranello-o" /></a>
@@ -620,22 +374,20 @@ Kod, belge, geri bildirim, issue, Skills, çizimler ve fikirleriyle katkı sağl
 
 ### Katkı Sağlama
 
-Katkılar şu alanlarda memnuniyetle karşılanır:
-
-| Tür | Katkı | Konum | Gönderim biçimi |
+| Tür | Ne katkı sağlanır | Konum | Gönderim boyutu |
 | --- | --- | --- | --- |
-| Kod | Hata düzeltmeleri, üretim iş akışları ve ortak özellikler | `apps/web/`, `apps/daemon/` | Test içeren tek odaklı PR |
-| Skills | Yeniden kullanılabilir Agent iş akışları | [skills/](../../skills/) | `SKILL.md` ve isteğe bağlı referanslar içeren tek klasör → [rehber](../contributing/skills-contributing.md) |
-| Üretim şablonları | Görsel, video veya kapak şablonları | [template/](../../template/) | `template.json` ve varlıkları içeren klasör → [rehber](../contributing/templates-contributing.md) |
-| Görsel ve tasarım | Özgün çizimler, ikonlar veya UI tasarımları | Kararlaştırılan varlık konumu | Önizleme, kaynak dosya ve lisans içeren PR |
-| Üçüncü taraf servisleri | AI veya medya sağlayıcısı desteği | İlgili Web veya Daemon modülü | Hata yönetimi, kimlik bilgisi güvenliği ve testler |
-| Belgeler ve çeviriler | Belge geliştirmeleri veya yeni yerel ayarlar | `README.md`, `docs/`, `docs/<locale>/` | Tek PR |
+| Kod | Hata düzeltmeleri, içerik iş akışları, ortak özellikler | `apps/web/`, `apps/daemon/` | Test içeren tek odaklı PR |
+| Skills | Yeniden kullanılabilir Agent iş akışları | [`skills/`](../../skills/) | `SKILL.md` ve isteğe bağlı referanslar içeren tek klasör → [rehber](../contributing/skills-contributing.md) |
+| Üretim şablonları | Yeniden kullanılabilir görsel, video veya kapak ön ayarları | [`template/`](../../template/) | `template.json` ve varlıkları içeren tek klasör → [rehber](../contributing/templates-contributing.md) |
+| İllüstrasyon ve tasarım | Özgün illüstrasyonlar, simgeler veya UI tasarımları | Kararlaştırılan varlık konumu | Önizleme, kaynak dosya ve lisans içeren tek PR |
+| Üçüncü taraf servis entegrasyonları | Yapay zekâ veya medya sağlayıcısı desteği | İlgili Web veya Daemon modülleri | Hata yönetimi, kimlik bilgisi güvenliği ve test içeren tek PR |
+| Belgeler ve çeviriler | Belge iyileştirmeleri veya yeni yerel diller | `README.md`, `docs/`, `docs/<locale>/` | Tek PR |
 
-Yerel kurulum, inceleme ölçütleri ve sık reddedilme nedenleri için [CONTRIBUTING.md](../../CONTRIBUTING.md) dosyasına bakın ([10 dilde](../zh/CONTRIBUTING.md) mevcuttur).
+Yerel kurulum, inceleme ölçütleri ve sık reddedilme nedenleri için [CONTRIBUTING.md](../../CONTRIBUTING.md) dosyasına bakın (İngilizce ve 10 çeviride mevcuttur). **Çeviri ilkesi:** Kök `README.md` kanonik İngilizce belgedir; bakımı yapılan çeviriler `docs/<locale>/README.md` altında tutulur ve dil seçiciye yalnızca tamamen çevrilip senkronize edildikten sonra eklenir.
 
 ## Star Geçmişi
 
-OpenCreator daha önce KrillinAI olarak adlandırılıyordu. Bu grafik, yeniden adlandırma öncesi ve sonrasındaki depo geçmişini kapsar.
+OpenCreator daha önce KrillinAI olarak adlandırılıyordu. Bu grafik, yeniden adlandırma öncesi ve sonrasındaki depo geçmişinin tamamını kapsar.
 
 [![OpenCreator Star Geçmişi](https://api.star-history.com/svg?repos=krillinai/OpenCreator&type=date)](https://www.star-history.com/?type=date&repos=krillinai%2FOpenCreator)
 
@@ -643,15 +395,15 @@ OpenCreator daha önce KrillinAI olarak adlandırılıyordu. Bu grafik, yeniden 
 
 | Proje | Rol |
 | --- | --- |
-| [OpenAI Codex](https://github.com/openai/codex) | Model erişimi, akıl yürütme, araç çağrıları, oturumlar, Skills ve MCP entegrasyonunun arkasındaki Agent yürütme motoru |
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Herkese açık medya bağlantılarını analiz eder ve içerik iş akışları için video veya ses indirir |
-| [FFmpeg](https://ffmpeg.org/) | Medya dönüştürme, kompozisyon, kare çıkarma ve çıktı doğrulama |
-| [Whisper](https://github.com/openai/whisper), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) ve [WhisperKit](https://github.com/argmaxinc/WhisperKit) | Yerel ve bulut tabanlı konuşma transkripsiyonu seçenekleri |
-| [React](https://react.dev/) | Web ve Desktop deneyimlerinin ortak kullanıcı arayüzü temeli |
-| [Fastify](https://fastify.dev/) | Yerel Runtime'ın HTTP ve API temeli |
-| [Electron](https://www.electronjs.org/) | Yerel yetenekler, uygulama yaşam döngüsü ve paketleme için Desktop host |
-| [SQLite](https://www.sqlite.org/) | Projeler, görüşmeler, Runs, zamanlamalar, bellek ve çalışma alanı verileri için yerel kalıcılık |
-| [Model Context Protocol](https://modelcontextprotocol.io/) | Harici araçları ve servisleri Agent çalışma alanına bağlayan açık protokol |
+| [OpenAI Codex](https://github.com/openai/codex) | Model erişimi, akıl yürütme, araç çağrıları, oturumlar, Skills ve MCP entegrasyonunun arkasındaki Agent yürütme motoru. |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | Desteklenen herkese açık medya bağlantılarını inceler, kullanılabilir formatları listeler ve içerik iş akışları için video veya ses indirir. |
+| [FFmpeg](https://ffmpeg.org/) | FFmpeg ve ffprobe; medya dönüştürme, kompozisyon, kare çıkarma ve çıktı doğrulama işlemlerini yürütür. |
+| [Whisper](https://github.com/openai/whisper), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) ve [WhisperKit](https://github.com/argmaxinc/WhisperKit) | Kullanılabilir Runtime yeteneklerine göre seçilen bulut ve platforma özgü yerel konuşma transkripsiyonu seçenekleri. |
+| [React](https://react.dev/) | Web ve Desktop deneyimlerinin ortak kullanıcı arayüzü temeli. |
+| [Fastify](https://fastify.dev/) | Yerel Runtime'ın HTTP ve API temeli. |
+| [Electron](https://www.electronjs.org/) | Yerel sistem yetenekleri, uygulama yaşam döngüsü ve paketleme için Desktop host. |
+| [SQLite](https://www.sqlite.org/) | Projeler, görüşmeler, Runs, zamanlamalar, bellek ve diğer çalışma alanı verileri için yerel kalıcılık. |
+| [Model Context Protocol](https://modelcontextprotocol.io/) | Harici araçları ve servisleri Agent çalışma alanına bağlamak için kullanılan açık protokol. |
 
 ---
 

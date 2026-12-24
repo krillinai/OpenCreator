@@ -9,7 +9,7 @@
   พื้นที่ทำงาน AI แบบโอเพนซอร์สและ Skills สำหรับครีเอเตอร์
 </h1>
 
-<p>รวมเครื่องมือสร้างสรรค์แบบภาพ Skills ที่ใช้ซ้ำได้ และ Agents สำหรับงานเขียนสคริปต์ วิดีโอ รูปภาพ เสียง การแปล และการตัดต่อไว้ในพื้นที่ทำงานเดียว</p>
+<p>รวมการตั้งค่าแบบภาพ Skills ที่ใช้ซ้ำได้ และ Agents สำหรับงานเขียนสคริปต์ วิดีโอ รูปภาพ เสียง การแปล และการตัดต่อไว้ในพื้นที่ทำงานเดียว</p>
 
 <p><strong>OpenCreator เดิมใช้ชื่อ KrillinAI</strong></p>
 
@@ -21,13 +21,23 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Bilibili](https://img.shields.io/badge/dynamic/json?label=Bilibili&query=%24.data.follower&suffix=%E7%B2%89%E4%B8%9D&url=https%3A%2F%2Fapi.bilibili.com%2Fx%2Frelation%2Fstat%3Fvmid%3D242124650&logo=bilibili&color=00A1D6&labelColor=FE7398&logoColor=FFFFFF)](https://space.bilibili.com/242124650)
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
-[![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
+[![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/OpenCreatorHQ)
+[![QQ Group](https://img.shields.io/badge/QQ-Join%20Group-12B7F5?logo=qq&logoColor=white)](https://qm.qq.com/q/kc2cNpQ42A)
+[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/wnzKcJntQ)
 
-[จุดเด่น](#จุดเด่นของโครงการ) · [เครื่องมือสร้างสรรค์](#เครื่องมือสร้างสรรค์) · [Skills](#skills) · [ตัวอย่าง](#ตัวอย่าง) · [เริ่มต้นใช้งาน](#เริ่มต้นใช้งาน) · [Desktop](#desktop) · [เอกสาร](#เอกสาร) · [ชุมชน](#ชุมชน) · [ผู้สนับสนุน](#ผู้สนับสนุน)
+<p>
+  <a href="https://github.com/krillinai/OpenCreator/releases/latest"><img src="https://img.shields.io/badge/Download-Desktop%20App-111827?style=for-the-badge&logo=github&logoColor=white" height="32" alt="ดาวน์โหลดแอป Desktop" /></a>
+  &nbsp;
+  <a href="https://www.open-creator.ai/"><img src="https://img.shields.io/badge/Without%20A%20Key%3F-Try%20Our%20Models-EA580C?style=for-the-badge" height="32" alt="ไม่มี API Key? ลองใช้โมเดลของเรา" /></a>
+</p>
+
+[ภาพรวม](#overview) · [เริ่มต้นใช้งาน](#quick-start) · [เครื่องมือ AI](#ai-creator-tools) · [ตัวอย่าง](#examples) · [โมเดลที่รองรับ](#supported-ai-models) · [Skills และ MCP](#skills-and-mcp) · [การพัฒนา](#architecture-and-development) · [เอกสาร](#documentation) · [ชุมชน](#community) · [ผู้สนับสนุน](#sponsors)
 
 </div>
 
-![พื้นที่ทำงาน OpenCreator Agent](../images/opencreator-home-en.png)
+![แดชบอร์ดพื้นที่ทำงาน AI ของ OpenCreator สำหรับแปลวิดีโอ สร้างวิดีโอ สร้างรูปภาพ และดาวน์โหลดวิดีโอ](../images/opencreator-home-en.png)
+
+<a id="sponsors"></a>
 
 ## ผู้สนับสนุน
 
@@ -54,123 +64,152 @@
 
 **[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** ให้บริการพร็อกซีแบบเรซิเดนเชียลแบบหมุนเวียนและคงที่ในพื้นที่มากกว่า 220 แห่ง ช่วยให้ครีเอเตอร์เข้าถึงเนื้อหาระดับโลก ดาวน์โหลดสื่อ และจัดการเวิร์กโฟลว์ออนไลน์ตามภูมิภาค รองรับการกำหนดเป้าหมายทางภูมิศาสตร์ที่ยืดหยุ่น ปริมาณข้อมูลที่ไม่หมดอายุ และการทดสอบฟรี
 
-## ภาพรวมโครงการ
+<a id="overview"></a>
 
-OpenCreator สร้างขึ้นสำหรับบุคคลและทีมที่ต้องการทำงานสร้างสรรค์และพัฒนาซอฟต์แวร์บนเครื่องของตนอย่างต่อเนื่อง โดยใช้ Codex CLI เป็นกลไกประมวลผล Agent แทนการสร้าง Agent loop ขึ้นใหม่ พร้อมเพิ่ม Runtime ภายในเครื่องที่เสถียร พื้นที่ทำงานแบบภาพ และแอป Desktop
+## ภาพรวม
 
-OpenCreator มีรูปแบบการทำงานที่เชื่อมต่อกันสองแบบ:
+OpenCreator เป็นสตูดิโอ AI แบบโอเพนซอร์สสำหรับครีเอเตอร์ที่เน้นการทำงานภายในเครื่อง โดยสร้างบน **Codex CLI** ผสานเครื่องมือแบบภาพเข้ากับเวิร์กโฟลว์ Agent อัตโนมัติสำหรับ **การแปลวิดีโอด้วย AI** **คำบรรยายสองภาษา** **การพากย์เสียง AI** **การดาวน์โหลดวิดีโอ** **การสร้างวิดีโอและรูปภาพด้วย AI** **การแปลงข้อความเป็นเสียง (TTS)** **Skills** ที่ใช้ซ้ำได้ และการผสานรวม **Model Context Protocol (MCP)** ผ่านแอป **React Web** และ **Electron Desktop** ชุดเดียวกัน
 
-- **พื้นที่ทำงานเนื้อหา**: ใช้เครื่องมือแบบภาพและเทมเพลตเพื่อแปลและดาวน์โหลดวิดีโอ สร้างภาพและวิดีโอ พากย์เสียง เขียนโพสต์โซเชียล เขียนสคริปต์วิดีโอสั้น และสร้างแอนิเมชันตัวละครเส้น
-- **การสนทนากับ Agent**: เริ่มและกำกับงานสร้างสรรค์หรืองานพัฒนาด้วยภาษาธรรมชาติ จัดการบทสนทนาตามโครงการ ให้ Runs ทำงานเบื้องหลัง และจัดการการอนุมัติ ไฟล์แนบ ไฟล์ Skills, MCP, งานตามกำหนดการ การแจ้งเตือน ความจำ และข้อมูลวินิจฉัยในที่เดียว
+- **Agent และ MCP บนฐาน Codex โดยตรง**: ใช้ Agent loop การให้เหตุผล การเรียกใช้เครื่องมือ Skills `SKILL.md` ในเครื่อง และ MCP แบบเนทีฟของ Codex CLI
+- **แอป Desktop พร้อมใช้**: รวม Codex CLI สำหรับ macOS และ Windows เริ่มต้นด้วย **โหมดเข้าสู่ระบบ** (เครดิตทดลองใช้ฟรี **100** เครดิต ไม่ต้องใช้ API key) หรือ **โหมดภายในเครื่อง** (เข้าสู่ระบบ ChatGPT, Codex API key หรือผู้ให้บริการที่รองรับ OpenAI)
+- **เครื่องมือแบบภาพ + การสนทนากับ Agent**: ทำงานผ่านพื้นที่ทำงานเฉพาะทางหรือภาษาธรรมชาติบนสถานะเวิร์กโฟลว์ที่ซิงก์กัน พร้อมประวัติเวอร์ชันที่ไม่ทับของเดิม
+- **การสร้างสรรค์หลายสื่อและเทมเพลต**: แปลวิดีโอ แก้ไขคำบรรยาย ดาวน์โหลดวิดีโอ สร้างวิดีโอ/รูปภาพ/ภาพปก พากย์เสียง ตัดคลิป ถอดเสียง และเทมเพลตพรอมป์คัดสรร
+- **ความเป็นส่วนตัวภายในเครื่อง**: โครงการ ไฟล์สื่อ ข้อมูลรับรอง และบันทึกที่ปกปิดข้อมูลสำคัญจะเก็บไว้ในเครื่องเป็นค่าเริ่มต้น (ดูรายละเอียดการสำรองและจัดเก็บใน [คู่มือผู้ใช้](../opencreator-user-guide-and-troubleshooting.md))
+- **อินเทอร์เฟซ 43 ภาษาและรองรับ RTL**: ตรวจจับภาษาระบบอัตโนมัติพร้อมรูปแบบขวาไปซ้ายสำหรับภาษาอาหรับ เปอร์เซีย อูรดู และฮีบรู
 
-Web เป็นการพัฒนาส่วนหน้าเพียงชุดเดียว Desktop โหลด Web build เดียวกันและเพิ่มเฉพาะความสามารถที่ต้องอาศัยระบบปฏิบัติการ เช่น การเลือกไดเรกทอรี วงจรชีวิตหน้าต่าง ถาดระบบ และการแจ้งเตือนแบบเนทีฟ เมื่อใช้ข้อมูลและขนาดพื้นที่แสดงเนื้อหาเท่ากัน ทั้งสองแพลตฟอร์มจะใช้ UI ทั่วไปและพฤติกรรม Runtime เดียวกัน
+<a id="quick-start"></a>
 
-## จุดเด่นของโครงการ
+## เริ่มต้นใช้งาน
 
-- 🤖 **ใช้ Codex โดยตรง**: ใช้ Agent loop โมเดล การให้เหตุผล การเรียกใช้เครื่องมือ บทสนทนา Skills และ MCP ของ Codex โดยไม่ต้องดูแลกลไกประมวลผลอีกชุด
-- 🚀 **แอป Desktop พร้อมใช้**: เปิด OpenCreator จากแอป Desktop ที่มี Codex CLI รวมอยู่แล้ว Runtime ภายในเครื่องเริ่มตามต้องการและเตรียมโครงการเริ่มต้นให้อัตโนมัติ
-- ⚙️ **ตรวจพบการตั้งค่า Codex ในเครื่อง**: เมื่อเปิด Desktop ครั้งแรก แอปจะตรวจการตั้งค่า Codex ที่มีอยู่และเสนอให้ใช้การเข้าสู่ระบบ ChatGPT หรือ API key ที่พร้อมใช้งานต่อได้ รวมทั้งตั้งค่าผู้ให้บริการโมเดลรายอื่นผ่านขั้นตอนเริ่มต้นได้
-- 🔄 **จัดการคอมโพเนนต์ Runtime**: ตรวจสอบเวอร์ชัน yt-dlp ที่รวมมา ที่ใช้งานอยู่ และล่าสุด ตรวจอัปเดตเป็นระยะ และอัปเดตด้วยตนเอง โดยเก็บเวอร์ชันที่ใช้งานได้ไว้หากอัปเดตล้มเหลว
-- 🎨 **สร้างสรรค์หลายสื่อ**: สร้างและจัดการวิดีโอ รูปภาพ เสียง คำบรรยาย และเอกสารผ่านเวิร์กโฟลว์ที่เชื่อมต่อกัน
-- 🧩 **เทมเพลตสร้างสรรค์**: เริ่มสร้างภาพและวิดีโอจากเทมเพลตที่ใช้ซ้ำได้ โดยไม่ต้องตั้งค่าพรอมป์และตัวเลือกทั้งหมดใหม่
-- 🔗 **เวิร์กโฟลว์สองรูปแบบ**: ทำงานผ่านพื้นที่ทำงานแบบภาพหรือสนทนากับ Agent โดย state machine ร่วมกันทำให้ขั้นตอน ความคืบหน้า และผลลัพธ์ตรงกัน
-- 🕘 **จัดการเวอร์ชัน**: ทุกการแก้ไขสร้างเวอร์ชันใหม่ พร้อมเก็บการตั้งค่าและผลลัพธ์ก่อนหน้าไว้ตรวจสอบและเปรียบเทียบ
-- 🧩 **Skills ที่ใช้ซ้ำได้**: ใช้ Skills สำหรับเวิร์กโฟลว์วิดีโอ เพิ่ม Skills ของตนเองให้ Agent และจัดการ MCP ผ่านการกำหนดค่าแบบ Codex
-- 🧠 **ความจำ**: เก็บความจำระดับรวม ระดับโครงการ และระดับเธรด พร้อมสรุปและสแนปช็อตอินพุตของ Run ที่ทำซ้ำได้
-- 🔐 **ความปลอดภัยภายในเครื่อง**: เก็บข้อมูล ไฟล์แนบ และบันทึกไว้ในเครื่องเป็นค่าเริ่มต้น พร้อมการอนุมัติและข้อมูลวินิจฉัยที่ปกปิดข้อมูลสำคัญ
-- 🌐 **อินเทอร์เฟซหลายภาษา**: Web และ Desktop รองรับ 43 ภาษา ตรวจจับภาษาระบบหรือเลือกเองได้ พร้อมรูปแบบขวาไปซ้ายสำหรับภาษาอาหรับ เปอร์เซีย อูรดู และฮีบรู
+### ดาวน์โหลดแอป Desktop
 
-## เครื่องมือสร้างสรรค์
+ดาวน์โหลดตัวติดตั้งสำหรับ macOS (Apple Silicon / Intel) หรือ Windows x64 จาก [OpenCreator รุ่นล่าสุด](https://github.com/krillinai/OpenCreator/releases/latest) ไม่ต้องใช้ Node.js หรือ pnpm เพราะรวม Codex CLI ไว้แล้วและ Runtime ภายในเครื่องจะเริ่มทำงานอัตโนมัติ
 
-โมเดลและบริการที่ใช้ได้ขึ้นอยู่กับสภาพแวดล้อม Codex ภายในเครื่องและการตั้งค่าบริการ AI
+- **โหมดเข้าสู่ระบบ (ไม่ต้องใช้ API Key)**: เข้าสู่ระบบผ่าน `https://www.open-creator.ai/device` เพื่อรับ **เครดิตทดลองใช้ฟรี 100 เครดิต** และใช้โมเดลคลาวด์อย่างเป็นทางการได้ทันที
+- **โหมดภายในเครื่อง (BYOK / Codex ในเครื่อง)**: ใช้การเข้าสู่ระบบ ChatGPT หรือ Codex API key ที่มีอยู่ หรือเชื่อมต่อผู้ให้บริการที่รองรับ OpenAI ใน **Settings → AI Services** (รวมถึง Edge TTS ในตัวที่ไม่ต้องใช้คีย์)
 
-เปิด Dashboard เพื่อเขียนโพสต์ Xiaohongshu หรือสคริปต์วิดีโอสั้น สร้างแอนิเมชันตัวละครเส้น แปลหรือดาวน์โหลดวิดีโอ สร้างรูปภาพหรือวิดีโอ และพากย์เสียงด้วย Text to Speech
+![หน้าจอตั้งค่า OpenCreator Desktop สำหรับเชื่อมต่อ Codex ในเครื่องหรือผู้ให้บริการโมเดล AI ที่รองรับ OpenAI](../images/product/opencreator-codex-setup.png)
 
-![OpenCreator Creator Dashboard](../images/product/opencreator-dashboard-en.png)
+ต้องการความช่วยเหลือ? ดู [คู่มือผู้ใช้และการแก้ปัญหา](../opencreator-user-guide-and-troubleshooting.md)
 
-> มีการเพิ่มเครื่องมือสร้างสรรค์อย่างต่อเนื่อง
+### รันจากซอร์สโค้ด
 
-**การแปลวิดีโอมีภาษาต้นทาง 123 ภาษาและตัวเลือกปลายทาง 124 รายการ รวมเอาต์พุตพินอิน** ค้นหาด้วยชื่อภาษาท้องถิ่น อังกฤษ จีน หรือรหัสภาษาได้ การรองรับการรู้จำเสียงและการสังเคราะห์เสียงขึ้นอยู่กับบริการและโมเดลที่เลือก
+ต้องมี **Node.js 22+**, **pnpm 9.15.0** และ **Codex CLI** ใน `PATH`:
 
-- **แปลเฉพาะคำบรรยาย**: นำเข้าและดูตัวอย่าง SRT แล้วแปลได้โดยไม่ต้องใช้วิดีโอต้นฉบับ การพากย์ หรือการเรนเดอร์วิดีโอ
+```bash
+git clone https://github.com/krillinai/OpenCreator.git
+cd OpenCreator
+corepack enable
+pnpm install
+pnpm web:dev
+```
 
-- **แก้ไขคำบรรยายขั้นสูง**: ใช้ตัวแก้ไขเต็มพื้นที่พร้อมคลื่นเสียงและไทม์ไลน์ที่เชื่อมกับการเล่น เพื่อปรับเวลา แยกหรือรวมคำบรรยาย และค้นหาแทนที่ข้อความ ดูตัวอย่างรูปแบบบนวิดีโอ ปรับภาษา เสียง และเอาต์พุต แล้วสร้างเวอร์ชันใหม่โดยเก็บผลลัพธ์เดิมไว้
+เปิด `http://127.0.0.1:19861/` ใช้ `pnpm web:restart` เพื่อรีสตาร์ทอย่างสะอาดโดยเก็บข้อมูลในเครื่องไว้ หรือใช้ `pnpm desktop:dev` เพื่อเปิดแอป Electron Desktop ในโหมดพัฒนา
 
-- **สร้างในหน้าเดียว**: ตั้งค่าการสร้างภาพ วิดีโอ และ Text to Speech ในหน้าเดียว พร้อมเลือกโมเดล ดูภาพอ้างอิง ตัวเลือกภาพตามโมเดล และคลังเสียงที่ค้นหาได้
+<a id="ai-creator-tools"></a>
 
-- **เอาต์พุตหลายภาษาและความคืบหน้า**: ฟอนต์สำรองในตัวช่วยแสดงอักษรซับซ้อนและคำบรรยายขวาไปซ้าย ติดตามการถอดเสียง แปล พากย์ และเรนเดอร์ พร้อมจำนวนที่เสร็จและทั้งหมดเมื่อมีข้อมูล
+## เครื่องมือ AI สำหรับครีเอเตอร์
 
-<table width="100%">
-<thead>
-<tr><th width="18%">พื้นที่ทำงาน</th><th width="14%">สถานะ</th><th width="68%">ความสามารถ</th></tr>
-</thead>
-<tbody>
-<tr><td valign="top">แปลวิดีโอ</td><td valign="top">✅ ใช้งานได้</td><td>นำเข้าวิดีโอจากเครื่องหรือแหล่งสาธารณะ ถอดเสียงด้วยบริการ Whisper บนคลาวด์หรือในเครื่อง ใช้บริบทจาก LLM เพื่อแบ่งและจัดแนวคำบรรยาย จัดการศัพท์เฉพาะ และแปล ตั้งค่าคำบรรยายสองภาษา การพากย์หรือเสียงตัวอย่าง รูปแบบคำบรรยาย แนวนอนหรือแนวตั้ง และส่งออก SRT เสียง หรือวิดีโอ</td></tr>
-<tr><td valign="top">ดาวน์โหลดวิดีโอ</td><td valign="top">✅ ใช้งานได้</td><td>วิเคราะห์วิดีโอสาธารณะจาก YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest และ Reddit เปรียบเทียบรูปแบบที่มีและดาวน์โหลดวิดีโอหรือเสียง บางแหล่งอาจต้องใช้คุกกี้ของแพลตฟอร์ม เมื่อแพลตฟอร์มมีคำบรรยาย สามารถดูรายการและดาวน์โหลด SRT ได้ โดยแสดงภาษาอังกฤษก่อน ตามด้วยภาษาอินเทอร์เฟซหากมี</td></tr>
-<tr><td valign="top">สร้างรูปภาพ</td><td valign="top">✅ ใช้งานได้</td><td>สร้างภาพด้วย GPT Image / Seedream / Kling Image / Gemini จากพรอมป์และภาพอ้างอิงที่เลือกใส่ได้ ตั้งค่าอัตราส่วนภาพและจำนวนผลลัพธ์ แล้วดูตัวอย่างและดาวน์โหลดทีละภาพ</td></tr>
-<tr><td valign="top">โพสต์ Xiaohongshu</td><td valign="top">✅ ใช้งานได้</td><td>สร้างโพสต์ Xiaohongshu จากหัวข้อหรือเนื้อหาต้นทาง พร้อมกำหนดกลุ่มเป้าหมาย ประเภทโพสต์ และความยาว จากนั้นคัดลอกหรือดาวน์โหลดผลลัพธ์</td></tr>
-<tr><td valign="top">สคริปต์วิดีโอสั้น</td><td valign="top">✅ ใช้งานได้</td><td>สร้างสคริปต์แยกเป็นช่วงที่พร้อมถ่ายทำจากหัวข้อหรือเนื้อหาต้นทาง โดยปรับตามผู้ชม แพลตฟอร์ม ความยาว และโทน แล้วแก้ไข คัดลอก หรือดาวน์โหลด</td></tr>
-<tr><td valign="top">แอนิเมชันตัวละครเส้น</td><td valign="top">✅ ใช้งานได้</td><td>แปลงข้อความหรือเนื้อหา YouTube เป็นบทบรรยาย เสียง ภาพสตอรีบอร์ดที่ตัวละครสอดคล้องกัน คำบรรยาย และวิดีโอแอนิเมชันที่ดาวน์โหลดได้</td></tr>
-<tr><td valign="top">Text to Speech</td><td valign="top">✅ ใช้งานได้</td><td>แปลงสคริปต์เป็นเสียงพากย์ โดยเลือกเสียง ความเร็ว และอารมณ์ได้</td></tr>
-<tr><td valign="top">สร้างวิดีโอ</td><td valign="top">✅ ใช้งานได้</td><td>สร้างวิดีโอด้วย Seedance / Kling / Veo จากพรอมป์และภาพอ้างอิง แล้วดูตัวอย่าง สร้างใหม่ หรือดาวน์โหลดแต่ละเวอร์ชัน</td></tr>
-</tbody>
-</table>
+โมเดลที่ใช้ได้ขึ้นอยู่กับสิทธิ์บัญชี OpenCreator การตั้งค่า Codex ในเครื่อง หรือการกำหนดค่า **Settings → AI Services**
+
+| หมวดหมู่ | พื้นที่ทำงาน | ความสามารถ |
+| --- | --- | --- |
+| วิดีโอ | **แปลวิดีโอ** | แปลวิดีโอจากเครื่อง/แหล่งสาธารณะหรือเฉพาะ SRT; ถอดเสียงด้วย Whisper / FunASR; จัดแนวและแปลคำบรรยายด้วย LLM รองรับ **123 ภาษาต้นทางและ 124 ตัวเลือกปลายทาง (รวมพินอิน)**; คำบรรยายสองภาษา ตัวแก้ไขคำบรรยายพร้อมคลื่นเสียง พากย์เสียง AI หรือเสียงตัวอย่าง และการส่งออกแนวนอน / แนวตั้ง 9:16 |
+| วิดีโอ | **ดาวน์โหลดวิดีโอ** | วิเคราะห์และดาวน์โหลดวิดีโอสาธารณะจาก 10 แพลตฟอร์ม (YouTube, Bilibili, X / Twitter, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, Reddit) ผ่าน `yt-dlp`; ส่งออกวิดีโอ MP4 เสียง MP3 หรือคำบรรยาย SRT บางแหล่งอาจต้องใช้คุกกี้ |
+| วิดีโอ | **สร้างวิดีโอ** | สร้างวิดีโอจากข้อความและรูปภาพด้วย Seedance, Kling หรือ Veo จากพรอมป์และสื่ออ้างอิง; ดูตัวอย่าง สร้างใหม่ และดาวน์โหลดแต่ละเวอร์ชัน |
+| วิดีโอ | **คลิปวิดีโอ** | ตรวจจับไฮไลต์ด้วย AI และตัดต่ออัตโนมัติเพื่อเปลี่ยนวิดีโอยาวเป็นคลิปสั้นที่พร้อมแชร์ |
+| วิดีโอ / เสียง | **ถอดเสียง** | แปลงเสียงพูดจากวิดีโอและไฟล์เสียงเป็นข้อความที่สะอาดพร้อมส่งออกคำบรรยาย SRT ที่ดาวน์โหลดได้ |
+| รูปภาพ | **สร้างรูปภาพ** | สร้างรูปภาพจากข้อความและภาพอ้างอิงด้วย GPT Image, Seedream, Kling Image หรือ Gemini; ตั้งค่าอัตราส่วนภาพ ความละเอียด และจำนวน |
+| รูปภาพ | **สร้างภาพปก** | สร้างภาพขนาดย่อและภาพปกวิดีโอจากพรีเซ็ตสไตล์หรือพรอมป์กำหนดเอง พร้อมตัวควบคุมชื่อเรื่องหลายภาษา |
+| เสียง | **Text to Speech** | พากย์เสียง AI พร้อมเลือกเสียง ความเร็ว และอารมณ์ รวมถึง Edge TTS ในตัวที่ไม่ต้องใช้คีย์ |
+| ข้อความ | **สคริปต์วิดีโอสั้น** | สคริปต์แบ่งฉากพร้อมถ่ายทำ ปรับตามแพลตฟอร์ม ผู้ชม ความยาว และโทน; แก้ไข คัดลอก หรือดาวน์โหลดได้ |
+
+- **123 ภาษาต้นทางและ 124 ตัวเลือกปลายทาง (รวมเอาต์พุตพินอิน)**: ค้นหาด้วยชื่อภาษาท้องถิ่น อังกฤษ จีน หรือรหัสภาษา การรองรับ ASR และพากย์เสียงจริงขึ้นอยู่กับโมเดลที่เลือก
+- **แปลเฉพาะ SRT และตัวแก้ไขคำบรรยายพร้อมคลื่นเสียง**: แปลไฟล์ SRT โดยไม่ต้องใช้วิดีโอต้นฉบับ หรือปรับเวลา แยก/รวมบรรทัด ค้นหาแทนที่ และดูตัวอย่างสไตล์สดบนไทม์ไลน์ที่เชื่อมกับการเล่น
+- **ฟอนต์สำรองในตัวและ RTL**: แสดงคำบรรยายได้เสถียรสำหรับอักษรซับซ้อนและภาษาขวาไปซ้าย พร้อมแสดงจำนวนที่เสร็จและทั้งหมดเมื่อมีข้อมูล
 
 ## เทมเพลตสร้างสรรค์
 
-เริ่มจากเทมเพลตแทนการสร้างพรอมป์และตั้งค่าทุกอย่างเอง เลือกเทมเพลตเด่นตามหมวดหมู่ เช่น การสร้างวิดีโอและการออกแบบภาพ เพื่อหาแนวทางเริ่มต้น
+เรียกดูเทมเพลตพรอมป์ AI ที่ใช้ซ้ำได้สำหรับสร้างรูปภาพ สร้างวิดีโอ และออกแบบภาพปกจาก OpenCreator และครีเอเตอร์อิสระ (พร้อมเครดิตผู้สร้างและลิงก์ต้นฉบับ) ดูตัวอย่างผลลัพธ์ พรอมป์ และการตั้งค่า จากนั้นคลิก **ใช้เทมเพลตนี้** เพื่อปรับแต่งต่อ
 
-คอลเลกชันนี้มีเทมเพลตจาก OpenCreator และครีเอเตอร์อิสระ เทมเพลตจากบุคคลภายนอกจะแสดงเครดิตผู้สร้างและลิงก์ต้นฉบับในหน้ารายละเอียด
+![รายละเอียดเทมเพลตสร้างภาพพร้อมผลลัพธ์ตัวอย่าง การตั้งค่า และพรอมป์](../images/product/creation-templates-detail-apex-summit-en.png)
 
-เปิดเทมเพลตเพื่อดูผลลัพธ์ตัวอย่าง พรอมป์ การตั้งค่า แท็ก ผู้สร้าง และแหล่งที่มา เลือก **ใช้เทมเพลตนี้** เพื่อเริ่มสร้าง แล้วปรับอินพุตให้เหมาะกับงาน
+<a id="examples"></a>
 
-![รายละเอียดเทมเพลตสร้างภาพ](../images/product/creation-templates-detail-apex-summit-en.png)
+## ตัวอย่าง
 
-## Skills
+### แปลวิดีโอ
 
-เครื่องมือสร้างสรรค์มีตัวควบคุมแบบภาพ ส่วน Skills ให้คำสั่งและเวิร์กโฟลว์ที่ Agent ใช้ซ้ำได้ OpenCreator มี Skills สำหรับผลิตวิดีโอใน repository และรองรับการจัดการ Codex Skills ในเครื่อง
+ผลลัพธ์การจัดแนวด้านล่างสร้างขึ้นเมื่อ OpenCreator ยังใช้ชื่อ KrillinAI จากวิดีโอในเครื่องความยาว 46 นาทีด้วยการรันครั้งเดียวโดยไม่ต้องแก้ไขเอง ครอบคลุมครบถ้วน ไม่มีบรรทัดซ้อนกัน และแบ่งช่วงอย่างเป็นธรรมชาติ
 
-ไดเรกทอรี [`skills/`](../../skills/) มีคำสั่งที่ใช้ซ้ำได้สำหรับ Agents ที่ทำงานกับ KrillinAI CLI ที่รวมมา
+![ตัวอย่างการจัดแนวคำบรรยาย OpenCreator](../images/examples/krillinai-subtitle-alignment.png)
 
-| Skill | ความสามารถ |
-| --- | --- |
-| [KrillinAI CLI](../../skills/krillinai-cli/SKILL.md) | เลือกคำสั่ง ตรวจการตั้งค่า และอ่านความคืบหน้า manifests ผลลัพธ์ และข้อผิดพลาด |
-| [Subtitle](../../skills/krillinai-subtitle/SKILL.md) | ดาวน์โหลดคำบรรยายจากแพลตฟอร์มหรือถอดเสียง แปลคำบรรยาย และสร้างคำบรรยายสองภาษาหรือแบบสั้นแนวตั้ง |
-| [TTS](../../skills/krillinai-tts/SKILL.md) | สร้างเสียงพากย์ภาษาเป้าหมายจากคำบรรยาย และสร้างวิดีโอพากย์ได้ตามต้องการ |
-| [Landscape Render](../../skills/krillinai-render-horizontal/SKILL.md) | เรนเดอร์วิดีโอแนวนอนพร้อมคำบรรยายสองภาษา หรือเสียงพากย์และคำบรรยายภาษาเป้าหมาย |
-| [Portrait Render](../../skills/krillinai-render-vertical/SKILL.md) | จัดองค์ประกอบวิดีโอแนวตั้งพร้อมชื่อเรื่อง คำบรรยายสองภาษา หรือเสียงพากย์ |
-| [Cover](../../skills/krillinai-cover/SKILL.md) | สร้างภาพปกจากพรอมป์ข้อความที่สมบูรณ์ และบันทึกภาพกับพรอมป์สุดท้าย |
-| [Pipeline Plan](../../skills/krillinai-pipeline/SKILL.md) | ตรวจแผนผลลัพธ์หลายขั้นด้วย dry run แล้วทำงานจริงผ่าน Skills ของแต่ละขั้น |
+<table width="100%">
+<tr>
+<td width="33%">
 
-### เพิ่ม Skills ของคุณเอง
+#### แปลคำบรรยาย
 
-OpenCreator รองรับ Codex Skills ภายในเครื่องที่กำหนดด้วย `SKILL.md` คุณจึงเพิ่มวิธีทำงานของตนเองได้ นอกเหนือจากเครื่องมือสร้างสรรค์ที่มีให้ Skills ที่ใช้ได้ขึ้นอยู่กับ Codex home ที่กำลังใช้งานและ Skills ที่ติดตั้ง ส่วน Skills สำหรับวิดีโอต้องตั้งค่า CLI และบริการที่เกี่ยวข้อง การมี Skill อยู่ใน repository ไม่ได้หมายความว่าติดตั้งอัตโนมัติหรือรวมบริการภายนอกไว้ด้วย
+https://github.com/user-attachments/assets/bba1ac0a-fe6b-4947-b58d-ba99306d0339
 
-## การสนทนาและพื้นที่ทำงานที่ทำงานร่วมกัน
+</td>
+<td width="33%">
 
-อธิบายงานด้วยภาษาธรรมชาติ แล้วใช้เครื่องมือแบบภาพเมื่อจำเป็นต้องควบคุมรายละเอียด
+#### พากย์เสียง
 
-### ควบคุมรายละเอียดในพื้นที่ทำงาน
+https://github.com/user-attachments/assets/0b32fad3-c3ad-4b6a-abf0-0865f0dd2385
 
-ปรับคำบรรยาย ช็อต เสียง และการตั้งค่าการสร้างอย่างแม่นยำ
+</td>
+<td width="33%">
 
-### แก้ไขผ่านการสนทนา
+#### วิดีโอแนวตั้ง
 
-บอก Agent ว่าต้องการเปลี่ยนอะไร และปรับผลลัพธ์ด้วยภาษาธรรมชาติ
+https://github.com/user-attachments/assets/c2c7b528-0ef8-4ba9-b8ac-f9f92f6d4e71
 
-### สถานะที่ซิงก์กัน
+</td>
+</tr>
+</table>
 
-บทสนทนาและพื้นที่ทำงานใช้สถานะงานปัจจุบันร่วมกัน จึงไม่ต้องอธิบายซ้ำ
+> ตัวอย่างวิดีโอและภาพการจัดแนวคำบรรยายเหล่านี้สร้างขึ้นเมื่อ OpenCreator ยังใช้ชื่อ KrillinAI
 
-### เวอร์ชันแยกจากกัน
+#### ตัวแก้ไขคำบรรยาย
 
-การแก้ไขแต่ละครั้งสร้างเวอร์ชันใหม่โดยไม่เขียนทับผลลัพธ์หรือการตั้งค่าเดิม
+คำบรรยายต้นฉบับและคำแปลแบบเคียงข้างกัน พร้อมตัวอย่างวิดีโอที่ซิงก์กัน ไทม์ไลน์คลื่นเสียง และสไตล์คำบรรยายที่ปรับแต่งได้
 
-## โมเดลที่รองรับ
+![ตัวแก้ไขคำบรรยาย OpenCreator](../images/examples/video-translation-subtitle-editor-en.png)
 
-โมเดลภาษาที่ใช้ได้ขึ้นอยู่กับรายการโมเดลของ Codex หรือผู้ให้บริการที่เข้ากันได้กับ OpenAI ส่วนโมเดลรูปภาพ วิดีโอ เสียง และการถอดเสียงใช้บริการที่ตั้งค่าใน **Settings → AI Services**
+### ดาวน์โหลดวิดีโอ
 
-ผู้ให้บริการและโมเดลด้านล่างเป็นตัวอย่าง การใช้งานจริงขึ้นอยู่กับข้อมูลรับรอง สิทธิ์บัญชี และแพลตฟอร์มของคุณ
+วิเคราะห์ลิงก์วิดีโอสาธารณะจาก 10 แพลตฟอร์ม เปรียบเทียบรูปแบบ และดาวน์โหลด MP4, MP3 หรือคำบรรยาย SRT เข้าสู่โครงการโดยตรง การใช้งานขึ้นอยู่กับวิดีโอและภูมิภาค บางแหล่งอาจต้องใช้คุกกี้ของแพลตฟอร์ม
+
+<table align="center">
+  <tr>
+    <td align="center" width="48"><img src="../images/platforms/youtube.png" alt="YouTube" width="24" height="24" /><br /><small><small>YouTube</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/bilibili.png" alt="Bilibili" width="24" height="24" /><br /><small><small>Bilibili</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/x.png" alt="X" width="24" height="24" /><br /><small><small>X</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/tiktok.png" alt="TikTok" width="24" height="24" /><br /><small><small>TikTok</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/instagram.png" alt="Instagram" width="24" height="24" /><br /><small><small>Instagram</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/douyin.png" alt="Douyin" width="24" height="24" /><br /><small><small>Douyin</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/facebook.png" alt="Facebook" width="24" height="24" /><br /><small><small>Facebook</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/xiaohongshu.png" alt="Xiaohongshu" width="24" height="24" /><br /><small><small>Xiaohongshu</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/pinterest.png" alt="Pinterest" width="24" height="24" /><br /><small><small>Pinterest</small></small></td>
+    <td align="center" width="48"><img src="../images/platforms/reddit.png" alt="Reddit" width="24" height="24" /><br /><small><small>Reddit</small></small></td>
+  </tr>
+</table>
+
+![การเลือกรูปแบบดาวน์โหลดวิดีโอ OpenCreator](../images/examples/video-downloader-formats-and-subtitles-en.png)
+
+### สร้างวิดีโอ
+
+สร้างวิดีโอ AI จากพรอมป์ข้อความหรือภาพอ้างอิงด้วย Seedance พร้อมปรับอัตราส่วนภาพ ความละเอียด และระยะเวลา รวมถึงดูตัวอย่างและดาวน์โหลดแยกตามเวอร์ชัน
+
+![การสร้างวิดีโอ OpenCreator ด้วย Seedance](../images/examples/video-generation-seedance-en.png)
+
+<a id="supported-ai-models"></a>
+
+## โมเดล AI ที่รองรับ
+
+เชื่อมต่อผ่าน **บริการอย่างเป็นทางการของ OpenCreator** (ไม่ต้องใช้ API key), **แคตตาล็อก Codex CLI / ผู้ให้บริการที่รองรับ OpenAI** หรือ **Settings → AI Services** (BYOK) ตัวอย่างด้านล่างขึ้นอยู่กับข้อมูลรับรอง สิทธิ์บัญชี และแพลตฟอร์ม
 
 ### โมเดลภาษา
 
@@ -193,366 +232,109 @@ OpenCreator รองรับ Codex Skills ภายในเครื่อง
 
 ### รูปภาพ
 
-<table><tr>
+<table>
+<tr>
 <td align="center" width="25%"><img src="../images/models/openai.png" alt="OpenAI" width="40" height="40" /><br /><strong>GPT Image</strong></td>
 <td align="center" width="25%"><img src="../images/models/jimeng.png" alt="Jimeng" width="40" height="40" /><br /><strong>Seedream 4.0</strong><br />Jimeng</td>
 <td align="center" width="25%"><img src="../images/models/kling.png" alt="Kling" width="40" height="40" /><br /><strong>Kling v2.1</strong><br />Kling Image</td>
 <td align="center" width="25%"><img src="../images/models/gemini.png" alt="Gemini" width="40" height="40" /><br /><strong>Nano Banana</strong><br />Gemini 2.5 Flash Image</td>
-</tr></table>
+</tr>
+</table>
 
 ### วิดีโอ
 
-<table><tr>
+<table>
+<tr>
 <td align="center" width="33%"><img src="../images/models/seedance.png" alt="Seedance" width="40" height="40" /><br /><strong>Seedance 2.5</strong></td>
 <td align="center" width="33%"><img src="../images/models/kling.png" alt="Kling" width="40" height="40" /><br /><strong>Kling v2.1 Master</strong></td>
 <td align="center" width="33%"><img src="../images/models/gemini.png" alt="Gemini" width="40" height="40" /><br /><strong>Veo 3.1</strong></td>
-</tr></table>
+</tr>
+</table>
 
 ### เสียงและการถอดเสียง
 
-<table><tr>
+<table>
+<tr>
 <td align="center" width="16%"><img src="../images/models/openai.png" alt="OpenAI" width="40" height="40" /><br /><strong>Whisper</strong></td>
 <td align="center" width="16%"><img src="../images/models/openai.png" alt="OpenAI" width="40" height="40" /><br /><strong>OpenAI TTS</strong></td>
 <td align="center" width="16%"><img src="https://github.com/MiniMax-AI.png?size=80" alt="MiniMax" width="40" height="40" /><br /><strong>MiniMax</strong></td>
 <td align="center" width="16%"><img src="https://github.com/microsoft.png?size=80" alt="Microsoft" width="40" height="40" /><br /><strong>Edge TTS</strong></td>
 <td align="center" width="16%"><img src="https://github.com/aliyun.png?size=80" alt="Alibaba Cloud" width="40" height="40" /><br /><strong>Aliyun Speech</strong></td>
 <td align="center" width="16%"><img src="https://github.com/volcengine.png?size=80" alt="Volcengine" width="40" height="40" /><br /><strong>Volcengine Speech</strong></td>
-</tr></table>
+</tr>
+</table>
 
-การถอดเสียงภายในเครื่องรองรับ faster-whisper, WhisperKit และ whisper.cpp ด้วยเมื่อพร้อมใช้งาน
+การถอดเสียงภายในเครื่องยังรองรับ faster-whisper, WhisperKit, whisper.cpp และ FunASR เมื่อพร้อมใช้งาน
 
-## ตัวอย่าง
+<a id="skills-and-mcp"></a>
 
-### แปลวิดีโอ
+## Skills และ MCP
 
-ตัวอย่างสาธารณะต่อไปนี้สร้างขึ้นเมื่อ OpenCreator ยังใช้ชื่อ KrillinAI แสดงเวิร์กโฟลว์การจัดแนวคำบรรยาย การแปล การพากย์ และวิดีโอแนวตั้ง ซึ่งพื้นที่ทำงาน Video Translation ของ OpenCreator นำไปเชื่อมกับ Agent workflow ที่กว้างขึ้น
+ไดเรกทอรี [`skills/`](../../skills/) มีคำสั่งที่ใช้ซ้ำได้สำหรับ Agents ที่ทำงานกับ KrillinAI CLI ในตัว:
 
-โครงการสร้างไฟล์คำบรรยายด้านล่างจากวิดีโอในเครื่องความยาว 46 นาทีด้วยการรันครั้งเดียว โดยไม่ต้องปรับคำบรรยายเอง ผลลัพธ์ที่เผยแพร่ครอบคลุมทั้งวิดีโอ ไม่มีบรรทัดซ้อนกัน แบ่งข้อความอย่างเป็นธรรมชาติ และแปลได้คุณภาพสูง
-
-![ตัวอย่างการจัดแนวคำบรรยาย OpenCreator](../images/examples/krillinai-subtitle-alignment.png)
-
-<table width="100%"><tr>
-<td width="33%">
-
-#### แปลคำบรรยาย
-
-https://github.com/user-attachments/assets/bba1ac0a-fe6b-4947-b58d-ba99306d0339
-
-</td><td width="33%">
-
-#### พากย์เสียง
-
-https://github.com/user-attachments/assets/0b32fad3-c3ad-4b6a-abf0-0865f0dd2385
-
-</td><td width="33%">
-
-#### วิดีโอแนวตั้ง
-
-https://github.com/user-attachments/assets/c2c7b528-0ef8-4ba9-b8ac-f9f92f6d4e71
-
-</td></tr></table>
-
-> ตัวอย่างวิดีโอและภาพการจัดแนวคำบรรยายเหล่านี้สร้างขึ้นเมื่อ OpenCreator ยังใช้ชื่อ KrillinAI
-
-#### ตัวแก้ไขคำบรรยาย
-
-ตัวแก้ไขคำบรรยายในตัวช่วยให้แก้ไขข้อความต้นฉบับและคำแปลแบบเคียงข้างกัน ดูตัวอย่างวิดีโอแบบซิงโครไนซ์ ใช้รูปคลื่นและไทม์ไลน์ที่เชื่อมโยงกับการเล่น และปรับแต่งสไตล์คำบรรยายได้
-
-![OpenCreator subtitle editor](../images/examples/video-translation-subtitle-editor-en.png)
-
-### ดาวน์โหลดวิดีโอ
-
-วิเคราะห์ลิงก์วิดีโอสาธารณะจาก 10 แพลตฟอร์มที่รองรับ เปรียบเทียบรูปแบบที่มี และดาวน์โหลดวิดีโอหรือเสียงเข้าสู่โครงการโดยตรง
-
-แหล่งวิดีโอที่รองรับ:
-
-<table align="center"><tr>
-<td align="center" width="48"><img src="../images/platforms/youtube.png" alt="YouTube" width="24" height="24" /><br /><small><small>YouTube</small></small></td>
-<td align="center" width="48"><img src="../images/platforms/bilibili.png" alt="Bilibili" width="24" height="24" /><br /><small><small>Bilibili</small></small></td>
-<td align="center" width="48"><img src="../images/platforms/x.png" alt="X" width="24" height="24" /><br /><small><small>X</small></small></td>
-<td align="center" width="48"><img src="../images/platforms/tiktok.png" alt="TikTok" width="24" height="24" /><br /><small><small>TikTok</small></small></td>
-<td align="center" width="48"><img src="../images/platforms/instagram.png" alt="Instagram" width="24" height="24" /><br /><small><small>Instagram</small></small></td>
-<td align="center" width="48"><img src="../images/platforms/douyin.png" alt="Douyin" width="24" height="24" /><br /><small><small>Douyin</small></small></td>
-<td align="center" width="48"><img src="../images/platforms/facebook.png" alt="Facebook" width="24" height="24" /><br /><small><small>Facebook</small></small></td>
-<td align="center" width="48"><img src="../images/platforms/xiaohongshu.png" alt="Xiaohongshu" width="24" height="24" /><br /><small><small>Xiaohongshu</small></small></td>
-<td align="center" width="48"><img src="../images/platforms/pinterest.png" alt="Pinterest" width="24" height="24" /><br /><small><small>Pinterest</small></small></td>
-<td align="center" width="48"><img src="../images/platforms/reddit.png" alt="Reddit" width="24" height="24" /><br /><small><small>Reddit</small></small></td>
-</tr></table>
-
-การใช้งานขึ้นอยู่กับวิดีโอและภูมิภาค บางแหล่งอาจต้องใช้คุกกี้ของแพลตฟอร์ม
-
-![การเลือกรูปแบบดาวน์โหลดวิดีโอ OpenCreator](../images/examples/video-downloader-formats-and-subtitles-en.png)
-
-### สร้างวิดีโอ
-
-สร้างวิดีโอ AI จากพรอมป์ข้อความหรือภาพอ้างอิงด้วย Seedance ตั้งค่าโมเดล อัตราส่วนภาพ ความละเอียด และระยะเวลา แล้วดูตัวอย่าง สร้างใหม่ หรือดาวน์โหลดแต่ละเวอร์ชันจากพื้นที่ทำงานของโครงการ
-
-![การสร้างวิดีโอ OpenCreator ด้วย Seedance](../images/examples/video-generation-seedance-en.png)
-
-## เริ่มต้นใช้งาน
-
-### ติดตั้งแอป Desktop
-
-ดาวน์โหลดตัวติดตั้งสำหรับแพลตฟอร์มของคุณจาก [OpenCreator รุ่นล่าสุด](https://github.com/krillinai/OpenCreator/releases/latest) (macOS Apple Silicon, macOS Intel หรือ Windows x64) ติดตั้งและเปิดแอป โดยไม่ต้องใช้ Node.js หรือ pnpm แอป Desktop มี Codex CLI รวมอยู่ การทำงานกับโมเดลจริงต้องมีการเข้าสู่ระบบ ChatGPT หรือการตั้งค่า API key ที่ใช้ได้
-
-เมื่อเปิดครั้งแรก Desktop จะเริ่ม Runtime ภายในเครื่อง เตรียมโครงการเริ่มต้น และตรวจการตั้งค่า Codex ในเครื่อง หากพบการเข้าสู่ระบบหรือ API key พร้อมการตั้งค่าโมเดลที่ใช้ได้ ให้เลือก **ใช้ Codex ในเครื่องและดำเนินการต่อ** เพื่อนำกลับมาใช้ หรือกำหนดผู้ให้บริการโมเดลรายอื่นในขั้นตอนเริ่มต้นเดียวกัน
-
-![การตั้งค่าผู้ให้บริการโมเดลเมื่อเปิด OpenCreator Desktop ครั้งแรก](../images/product/opencreator-codex-setup.png)
-
-หลังตั้งค่าแล้ว ให้พิมพ์คำขอในช่องสนทนาเพื่อเริ่มงาน หากพบปัญหา โปรดดู [คู่มือผู้ใช้และการแก้ปัญหา](../opencreator-user-guide-and-troubleshooting.md)
-
-### รัน Web จากซอร์สโค้ด
-
-สำหรับการพัฒนาหรือใช้งานผ่านเบราว์เซอร์ ให้ติดตั้ง:
-
-- Node.js 22 ขึ้นไป
-- pnpm 9.15.0 ตามที่กำหนดในฟิลด์ `packageManager` ของ repository
-- Codex CLI ที่เรียกใช้ได้จากเทอร์มินัล
-- การเข้าสู่ระบบ Codex CLI ที่ใช้ได้สำหรับงานกับโมเดลจริง
-
-ตรวจสภาพแวดล้อมในเครื่องก่อน:
-
-```bash
-node --version
-pnpm --version
-codex --version
-```
-
-```bash
-git clone https://github.com/krillinai/OpenCreator.git
-cd OpenCreator
-corepack enable
-pnpm install
-pnpm web:dev
-```
-
-เปิด `http://127.0.0.1:19861/` เซิร์ฟเวอร์พัฒนาจะเริ่ม daemon ภายในเครื่องเมื่อจำเป็น และส่ง Runtime token ชั่วคราวผ่านพร็อกซีต้นทางเดียวกัน จึงไม่ต้องคัดลอกโทเค็นเอง
-
-เมื่อเปิดครั้งแรก Runtime จะเตรียมโครงการเริ่มต้นและตรวจการตั้งค่า Codex ในเครื่อง ยืนยันการเข้าสู่ระบบ ChatGPT หรือ API key ที่มีอยู่เพื่อใช้ Codex ในเครื่อง หรือเลือกผู้ให้บริการและกรอกโมเดล endpoint และ API key ช่องสนทนาจะพร้อมหลังตั้งค่า หากต้องการทำงานกับ daemon เพียงอย่างเดียว:
-
-```bash
-pnpm daemon:dev
-```
-
-daemon รับการเชื่อมต่อเฉพาะ loopback และแสดงที่อยู่กับโทเค็นชั่วคราวทาง stdout หนึ่งครั้ง
-
-## Desktop
-
-Desktop และเบราว์เซอร์ใช้ส่วนหน้า React เดียวกันจาก `apps/web` พฤติกรรมทั่วไปของโครงการ บทสนทนา งาน และการตั้งค่าเรียก Daemon/API เดียวกัน Electron เพิ่มเฉพาะพาธระบบจริง การควบคุมหน้าต่าง ถาดระบบ และการแจ้งเตือนแบบเนทีฟ
-
-### โหมดพัฒนา
-
-```bash
-pnpm desktop:dev
-```
-
-### แพ็กเกจภายในเครื่อง
-
-| คำสั่ง | ผลลัพธ์ |
+| Skill | ความสามารถ |
 | --- | --- |
-| `pnpm desktop:package` | ไดเรกทอรีที่รันได้บนแพลตฟอร์มปัจจุบัน สำหรับตรวจสอบในเครื่อง |
-| `pnpm desktop:dist` | ตัวติดตั้งสำหรับแพลตฟอร์มปัจจุบัน |
-| `pnpm desktop:release` | คำสั่งแพ็กเกจสำหรับการเผยแพร่อย่างเป็นทางการ |
-| `pnpm --filter @opencreator/desktop verify:package` | ตรวจสอบแพ็กเกจ Desktop ที่มีอยู่ |
-| `pnpm krillinai:package` | อาร์ไคฟ์ KrillinAI Server และ CLI แยกสำหรับแพลตฟอร์มที่เลือก |
+| [KrillinAI CLI](../../skills/krillinai-cli/SKILL.md) | เลือกคำสั่ง ตรวจการตั้งค่า และอ่านความคืบหน้า manifests ผลลัพธ์ และข้อผิดพลาด |
+| [คำบรรยาย](../../skills/krillinai-subtitle/SKILL.md) | ดาวน์โหลดคำบรรยายจากแพลตฟอร์มหรือถอดเสียง แปลคำบรรยาย และสร้างคำบรรยายสองภาษาหรือแบบสั้นแนวตั้ง |
+| [TTS](../../skills/krillinai-tts/SKILL.md) | สร้างเสียงพากย์ภาษาเป้าหมายจากคำบรรยาย และสร้างวิดีโอพากย์ได้ตามต้องการ |
+| [เรนเดอร์แนวนอน](../../skills/krillinai-render-horizontal/SKILL.md) | เรนเดอร์วิดีโอแนวนอนพร้อมคำบรรยายสองภาษา หรือเสียงพากย์และคำบรรยายภาษาเป้าหมาย |
+| [เรนเดอร์แนวตั้ง](../../skills/krillinai-render-vertical/SKILL.md) | จัดองค์ประกอบวิดีโอแนวตั้งพร้อมชื่อเรื่อง คำบรรยายสองภาษา หรือเสียงพากย์ |
+| [ภาพปก](../../skills/krillinai-cover/SKILL.md) | สร้างภาพปกจากพรอมป์ข้อความที่สมบูรณ์ และบันทึกภาพกับพรอมป์สุดท้าย |
+| [แผนไปป์ไลน์](../../skills/krillinai-pipeline/SKILL.md) | ตรวจแผนผลลัพธ์หลายขั้นด้วยโหมด dry-run แล้วทำงานจริงผ่าน Skills ของแต่ละขั้น |
 
-การแพ็กเกจ Desktop จะสร้าง Web ใหม่จากพื้นที่ทำงานปัจจุบัน บันทึก commit, dirty state, แพลตฟอร์ม สถาปัตยกรรม และ Web hash แล้วเปรียบเทียบ `apps/web/dist` กับทรัพยากรในแอป หากไม่ตรงกัน การแพ็กเกจจะล้มเหลว ดูข้อกำหนดการเซ็น การ notarize การสร้างบน Windows และการเผยแพร่ใน [คู่มือการเผยแพร่ Desktop](../operations/opencreator-desktop-release-runbook.md)
+- **Skills `SKILL.md` ที่กำหนดเอง**: เรียกดูตลาด Skill และเรียกใช้ Skill ที่ติดตั้งในเครื่องจากช่องสนทนาด้วย `/` หรือเมนูเพิ่ม
+- **MCP บนฐาน Codex โดยตรง**: เชื่อมต่อเครื่องมือภายนอกผ่านคำสั่งและการตั้งค่ามาตรฐานของ Codex MCP แทนการแยกกลไกประมวลผล
+- **โครงการและงานตามกำหนดการ**: จัดระเบียบบทสนทนา Agent ตามโครงการ เข้าคิวหรือขัดจังหวะ Runs เบื้องหลัง ตรวจการอนุมัติใน Timeline และรันงานที่ทำซ้ำในเธรดเฉพาะ
 
-## เวิร์กโฟลว์หลัก
+<a id="architecture-and-development"></a>
 
-### บทสนทนาและ Runs
-
-1. เลือกโครงการหรือเริ่มบทสนทนาใหม่
-2. ป้อนงานและเลือกระดับสิทธิ์ Profile โมเดล และระดับการให้เหตุผล
-3. ระหว่างที่ Run ทำงานอยู่ ให้เพิ่มงานต่อในคิวหรือขัดจังหวะแล้วดำเนินต่อทันที
-4. ใช้ Timeline ตรวจสรุปการให้เหตุผล การเรียกเครื่องมือ การเปลี่ยนไฟล์ การอนุมัติ และผลลัพธ์สุดท้าย
-5. ใช้ศูนย์งานติดตามงานที่กำลังรัน เสร็จสิ้น ล้มเหลว หรือรอการอนุมัติทั้งหมด
-
-### Skills และ MCP
-
-- ดูตลาด Skill ประวัติการติดตั้ง และ Skills ที่มีในเครื่องจากศูนย์ปลั๊กอิน
-- เลือก Skill จากช่องสนทนาด้วย `/` หรือเมนูเพิ่ม เพื่อให้งานถัดไปทำตามเวิร์กโฟลว์นั้น
-- การจัดการ MCP ใช้คำสั่งและการตั้งค่าของ Codex โดยตรง ไม่สร้างกลไกประมวลผลอีกชุด
-- OpenCreator ใช้ `$CODEX_HOME` ที่กำลังใช้งานเป็นค่าเริ่มต้น โปรดตรวจผลกระทบก่อนเปลี่ยน Skills หรือการตั้งค่า MCP ส่วนกลาง
-
-### งานตามกำหนดการและเธรดงานเฉพาะ
-
-- งานตามกำหนดการแต่ละรายการมีบทสนทนา OpenCreator เฉพาะที่คงอยู่
-- การเรียกอัตโนมัติ การรันด้วยตนเอง และงานติดตามจากผู้ใช้ใช้บทสนทนาเดียวกัน และทำงานตามลำดับด้วยนโยบาย `queue` หรือ `skip`
-- การลบกำหนดการจะเก็บบทสนทนาเฉพาะไว้ในคลัง โดยคง Runs ผลลัพธ์ และประวัติ Codex เดิม
-- การหมุนเวียนหรือกู้คืนเธรด Codex ภายในไม่เปลี่ยนทางเข้างานหรือเส้นทางหน้าของ OpenCreator
-
-## สถาปัตยกรรมระบบ OpenCreator
-
-OpenCreator มองพื้นที่ทำงานแบบภาพและการสนทนากับ Agent เป็นสองอินเทอร์เฟซของงานสร้างสรรค์เดียวกัน เวิร์กโฟลว์แต่ละประเภทจำลองเป็น state machine โดยอินพุตต้นทาง การตั้งค่า การสร้าง การตรวจทาน การแก้ไข และการส่งออกเป็นสถานะและเหตุการณ์ที่ชัดเจน การกระทำในพื้นที่ทำงานและคำสั่งสนทนาเข้าสู่ state machine เดียวกัน แล้วส่งขั้นตอนปัจจุบัน การตั้งค่า ความคืบหน้า เวอร์ชัน และผลลัพธ์กลับไปยังทั้งสองอินเทอร์เฟซ จึงซิงก์กันโดยไม่สร้างแหล่งข้อมูลสถานะอีกชุด
-
-งานสร้างสรรค์ต้องแก้ไขซ้ำ การแก้ไขจึงไม่เขียนทับผลลัพธ์ปัจจุบัน ทุกการแก้ไขหรือสร้างใหม่จะสร้างเวอร์ชันจากสถานะเวิร์กโฟลว์เดิม พร้อมเก็บการตั้งค่าและผลลัพธ์ก่อนหน้าไว้ตรวจสอบ เปรียบเทียบ และทำงานต่อ
+## สถาปัตยกรรมและการพัฒนา
 
 ```text
-+-----------------------------+     +------------------------------------+
-| Browser Access              |     | Desktop Host                       |
-|                             |     | Shared Web build + Electron        |
-+--------------+--------------+     +------------------+-----------------+
-               |                                       |
-               +-------------------+-------------------+
-                                   v
-+----------------------------------------------------------------------------+
-| Creator Experience / apps/web                                              |
-| Dashboard / Creator Tools / Agent Conversation / Settings / Files          |
-+-------------------------------------+--------------------------------------+
-                                      |
-+-------------------------------------v--------------------------------------+
-| Collaboration Core                                                         |
-| Shared workflow state / Steps / Progress / Results / Versions              |
-+-------------------------------------+--------------------------------------+
-                                      | Runtime API + SSE
-+-------------------------------------v--------------------------------------+
-| Local Runtime / apps/daemon                                                 |
-| Projects / Runs / Approvals / Schedules / Memory / Notifications           |
-| Component status / Update checks / Verified updates / Safe fallback        |
-+-------------+------------------------+------------------------+-------------+
-              |                        |                        |
-              v                        v                        v
-+---------------------+  +---------------------+  +-------------------------+
-| Local Data          |  | Codex Engine        |  | Media Toolchain         |
-| SQLite / Files      |  | CLI / app-server    |  | FFmpeg / yt-dlp         |
-| System credentials  |  | Skills / MCP        |  | Whisper / AI services   |
-+---------------------+  +---------------------+  +-------------------------+
+การเข้าถึงผ่านเบราว์เซอร์  /  โฮสต์ Desktop (Web build ร่วม + Electron)
+                              │
+                              ▼
+       ประสบการณ์ครีเอเตอร์ (apps/web · React · Vite)
+                              │
+         แกนการทำงานร่วม (สถานะร่วม · เวอร์ชัน)
+                              │  Runtime API + SSE
+    Runtime ภายในเครื่อง (apps/daemon · Fastify · กำหนดการ)
+            ┌─────────────────┼─────────────────┐
+            ▼                 ▼                 ▼
+     ข้อมูลในเครื่อง      กลไก Codex      ชุดเครื่องมือสื่อ
+     SQLite · ไฟล์   CLI · Skills · MCP  FFmpeg · yt-dlp · Whisper
 ```
-
-| คอมโพเนนต์ OpenCreator | หน้าที่ | การนำไปใช้ |
-| --- | --- | --- |
-| Creator Experience | Dashboard เครื่องมือสร้างสรรค์ การสนทนากับ Agent การตั้งค่า และไฟล์ | `apps/web` · React 18 · Vite · TypeScript |
-| Collaboration Core | ซิงก์ขั้นตอนพื้นที่ทำงาน บริบทสนทนา ความคืบหน้า ผลลัพธ์ และการแก้ไข | สถานะเวิร์กโฟลว์ร่วม · `CreatorCollaborationPanel` · ประวัติเวอร์ชัน |
-| Local Runtime | จัดการโครงการ Runs การอนุมัติ งานตามกำหนดการ ความจำ และการแจ้งเตือน | `apps/daemon` · Fastify · Runtime API · SSE |
-| Runtime Components | ติดตามเวอร์ชันที่รวมมา ที่ใช้งาน และล่าสุด ตรวจเป็นระยะ และติดตั้งเมื่อผู้ใช้ร้องขอเท่านั้น | yt-dlp nightly · การตรวจอัปเดต · ย้อนกลับไปเวอร์ชันที่ใช้งานได้ |
-| Codex Engine | ให้ Agent loop บทสนทนา การให้เหตุผล เครื่องมือ Skills และ MCP | Codex CLI · app-server |
-| Media Toolchain | ดาวน์โหลด ถอดเสียง แปลง สร้าง และส่งออกสื่อ | yt-dlp · Whisper · FFmpeg · บริการ AI ที่ตั้งค่าไว้ |
-| Local Data | เก็บข้อมูลโครงการ Runs ไฟล์แนบ ผลลัพธ์ และข้อมูลรับรองในเครื่อง | SQLite · ระบบไฟล์ · ที่เก็บข้อมูลรับรองของระบบ |
-| Desktop Host | โหลด Web build ที่ใช้ร่วมกันและเพิ่มความสามารถของระบบปฏิบัติการ | `apps/desktop` · Electron · Preload Bridge |
-
-หลักการสำคัญ:
-
-- พื้นที่ทำงานและการสนทนากับ Agent เป็นมุมมองที่ซิงก์จากสถานะเวิร์กโฟลว์เดียวกัน ทั้งคู่ส่งเหตุการณ์เข้า state machine เดียวกันแทนการเก็บสถานะงานแยกกัน
-- การแก้ไขสร้างเวอร์ชันใหม่แทนการแทนที่ผลลัพธ์เดิม โดยเก็บบริบทและผลลัพธ์ของแต่ละครั้งไว้
-- ส่วนหน้าไม่เรียก Codex โดยตรงและไม่พึ่งพารูปแบบเหตุการณ์ Codex JSONL ดิบ
-- daemon จัดการวงจรชีวิตโพรเซส การปรับรูปแบบเหตุการณ์ การบันทึกข้อมูล การอนุมัติ งานตามกำหนดการ และคิวการแจ้งเตือน
-- Codex เป็นแหล่งข้อมูลหลักสำหรับ Agent loop, Skills และ MCP
-- Browser Bridge และ Desktop Bridge ไม่ทำซ้ำตรรกะผลิตภัณฑ์ทั่วไป
-
-## โครงสร้าง Repository
 
 ```text
 OpenCreator/
-├── apps/
-│   ├── web/          # ส่วนหน้า React เพียงชุดเดียว
-│   ├── daemon/       # Runtime ภายในเครื่องบน Fastify และ Codex adapter
-│   ├── desktop/      # Electron Main, Preload, ความสามารถเนทีฟ และการแพ็กเกจ
-│   └── harness/      # เครื่องมือตรวจสอบ Runtime ผ่านคำสั่ง
-├── packages/
-│   ├── protocol/     # สัญญา Runtime ที่ Web, Daemon และ Desktop ใช้ร่วมกัน
-│   └── skill-market/ # โมเดลตลาด Skill และตรรกะร่วม
-├── docs/             # เอกสารออกแบบ อ้างอิง API คู่มือปฏิบัติ และรายงานทดสอบ
-├── scripts/          # เครื่องมือตรวจสอบระดับ repository
-└── .runtime/         # ข้อมูล Runtime ภายในเครื่อง สร้างเมื่อเปิดครั้งแรก
+├── apps/       # web (React UI), daemon (Fastify Runtime), desktop (Electron), harness
+├── packages/   # config, protocol, skill-market, writing-templates
+├── runtime/    # krillinai (CLI/เอนจินสื่อและคำบรรยายภาษา Go ในตัว)
+├── skills/     # Skills เวิร์กโฟลว์วิดีโอ KrillinAI ที่ใช้ซ้ำได้
+├── template/   # เทมเพลตสร้างสรรค์ (image-generation, video-generation, cover-generator)
+├── docs/       # เอกสารออกแบบ อ้างอิง API คู่มือ การแปล และรายงานการทดสอบ
+└── scripts/    # สคริปต์สร้าง แพ็กเกจ และตรวจสอบ
 ```
-
-## การกำหนดค่า
-
-### API Keys ของบริการ AI
-
-เปิด **Settings → AI Services** เพื่อตั้งค่าผู้ให้บริการโมเดล การถอดเสียง เสียง และรูปภาพสำหรับพื้นที่ทำงานปัจจุบัน อาจมีหมวดบริการเพิ่มเติมเพื่อเตรียมเครื่องมือที่จะตามมา แต่ละหมวดแสดงเฉพาะฟิลด์ที่ผู้ให้บริการที่เลือกต้องใช้ เช่น Base URL, API Key, โมเดล พร็อกซี หรือข้อมูลรับรองเฉพาะ
-
-![การตั้งค่า API Key บริการ AI ของ OpenCreator](../images/product/opencreator-ai-services-en.png)
-
-ข้อมูลรับรองบันทึกผ่านที่เก็บข้อมูลรับรองของระบบใน Runtime ภายในเครื่อง และไม่ควร commit ลง repository ผู้ให้บริการบางรายที่ทำงานในเครื่องหรือใช้ระบบ เช่น Edge TTS ไม่ต้องใช้ API Key
-
-### คอมโพเนนต์ Runtime จากภายนอก
-
-เปิด **Settings → Third-party Components** เพื่อตรวจเวอร์ชัน yt-dlp nightly ที่ใช้งานอยู่ เวอร์ชันที่รวมมากับ OpenCreator แหล่งที่มา และรุ่นล่าสุด OpenCreator ตรวจอัปเดตทุกเจ็ดวันแต่ไม่ติดตั้งอัตโนมัติ การอัปเดตต้องให้ผู้ใช้สั่ง และเวอร์ชันที่ใช้งานได้จะยังอยู่หากการดาวน์โหลด ตรวจสอบ หรือติดตั้งล้มเหลว
-
-![การตั้งค่าคอมโพเนนต์ภายนอกของ OpenCreator](../images/product/opencreator-third-party-components-en.png)
-
-### ตัวแปรสภาพแวดล้อมของ Runtime
-
-ผู้ใช้ส่วนใหญ่ไม่ต้องใช้ตัวแปรสภาพแวดล้อม ใช้เมื่อจำเป็นต้องแยกข้อมูล ระบุโปรแกรม Codex หรือกำหนดไดเรกทอรีโครงการที่จัดการเอง:
-
-| ตัวแปรสภาพแวดล้อม | ค่าเริ่มต้น | วัตถุประสงค์ |
-| --- | --- | --- |
-| `OPENCREATOR_DATA_DIR` | `.runtime` | ฐานข้อมูล OpenCreator, Runs, ไฟล์แนบ และพื้นที่ทำงานที่จัดการ |
-| `OPENCREATOR_CODEX_BIN` | `codex` | พาธของโปรแกรม Codex CLI |
-| `CODEX_HOME` | `~/.codex` | แหล่งข้อมูลหลักสำหรับบทสนทนา การตั้งค่า Skills, MCP และ Profiles ของ Codex |
-| `OPENCREATOR_DEFAULT_CWD` | ไดเรกทอรีทำงานปัจจุบัน | ไดเรกทอรีทำงานเริ่มต้นของ daemon |
-| `OPENCREATOR_DEFAULT_PROJECT_ROOT` | นโยบายเริ่มต้นของ Runtime | รากของโครงการที่จัดการ เมื่อกำหนดค่า OpenCreator จะใช้ไดเรกทอรีย่อย `OpenCreator/` |
-| `OPENCREATOR_CODEX_THREAD_ROTATION_RUN_THRESHOLD` | `50` | เกณฑ์จำนวน Run ที่สิ้นสุดสำหรับหมุนเวียนเธรด Codex ของงานตามกำหนดการที่ทำงานนาน ใช้ `0` เพื่อปิด |
-
-ตัวอย่างการแยกข้อมูล Runtime และสภาพแวดล้อม Codex:
-
-```bash
-OPENCREATOR_DATA_DIR=/path/to/opencreator-data \
-CODEX_HOME=/path/to/codex-home \
-pnpm web:dev
-```
-
-## ข้อมูลและความปลอดภัย
-
-ค่าเริ่มต้นคือเก็บข้อมูล Runtime ใต้ `.runtime/` ที่รากของ repository:
-
-| พาธ | เนื้อหา |
-| --- | --- |
-| `.runtime/app.sqlite` | โครงการ เธรด Runs เหตุการณ์ งานตามกำหนดการ การแจ้งเตือน ข้อมูลไฟล์แนบ การอนุมัติ ความจำ และสรุป |
-| `.runtime/runs/` | บันทึก ข้อมูลวินิจฉัย และข้อมูลกำกับของแต่ละ Run ที่ปกปิดข้อมูลสำคัญ |
-| `.runtime/attachments/` | ไฟล์แนบที่มีการควบคุม |
-| `.runtime/workspaces/` | พื้นที่ทำงานโครงการที่ Runtime จัดการ |
-
-บทสนทนาและการตั้งค่า Codex ยังคงอยู่ใน `$CODEX_HOME` และต้องสำรองแยกจาก `.runtime/`
-
-ขอบเขตความปลอดภัยประกอบด้วย:
-
-- daemon รับการเชื่อมต่อเฉพาะ `127.0.0.1` และทุก API ยกเว้น health check ต้องใช้ Bearer token
-- ตัวอย่าง HTML ปิดสคริปต์ การนำทาง และป๊อปอัปเป็นค่าเริ่มต้น โดยอนุญาตเฉพาะทรัพยากรสัมพัทธ์ที่ควบคุมไว้ในพื้นที่ทำงานเดียวกัน
-- ความจำที่มีข้อมูลอ่อนไหวต้องยืนยันอีกครั้ง OpenCreator ไม่บันทึกข้อเสนอแนะที่ยังไม่ยืนยันอย่างถาวรโดยอัตโนมัติ
-- ข้อมูลวินิจฉัยและบันทึก Run จะปกปิดข้อมูลสำคัญก่อนส่งกลับหรือส่งออก
-- แพ็กเกจ Desktop เปิดใช้ ASAR integrity และการเข้ารหัสคุกกี้ พร้อมปิด RunAsNode, `NODE_OPTIONS` และ Node CLI Inspector
-
-ดูขั้นตอนสำรอง กู้คืน ล้างข้อมูล และรีเซ็ตใน [คู่มือผู้ใช้และการแก้ปัญหา](../opencreator-user-guide-and-troubleshooting.md)
-
-## การพัฒนา
-
-### คำสั่งที่ใช้บ่อย
 
 | คำสั่ง | วัตถุประสงค์ |
 | --- | --- |
-| `pnpm web:dev` | เริ่ม Web และเปิด daemon ภายในเครื่องเมื่อจำเป็น |
-| `pnpm daemon:dev` | เริ่มเฉพาะ daemon |
-| `pnpm desktop:dev` | สร้าง dependencies และเริ่ม Electron ในโหมดพัฒนา |
-| `pnpm test` | รัน unit และ integration tests ของ workspace |
-| `pnpm typecheck` | ตรวจ TypeScript ทั้ง repository |
-| `pnpm build` | สร้างทุก workspace |
-| `pnpm e2e` | รัน Web Playwright E2E tests |
-| `pnpm smoke:ci` | รัน Runtime smoke test ด้วย Codex จำลอง |
-| `pnpm perf:check` | ตรวจค่า performance baseline ที่บันทึกไว้ |
+| `pnpm web:dev` | เริ่มเซิร์ฟเวอร์พัฒนา Web (`http://127.0.0.1:19861/`) พร้อม daemon ภายในเครื่องเมื่อจำเป็น |
+| `pnpm desktop:dev` | สร้าง dependencies และเปิด Electron Desktop ในโหมดพัฒนา |
+| `pnpm desktop:dist` | สร้างตัวติดตั้ง Desktop สำหรับแพลตฟอร์มปัจจุบัน |
+| `pnpm test` / `pnpm typecheck` / `pnpm build` | รันการทดสอบ ตรวจ TypeScript และสร้างทุก workspace |
+| `pnpm e2e` | รันการทดสอบ Web Playwright E2E |
 
-ก่อนส่งการเปลี่ยนแปลง ให้เลือกการตรวจสอบตามผลกระทบตาม [คู่มือการมีส่วนร่วม](../../CONTRIBUTING.md#what-reviewers-check) การแก้เอกสาร ข้อความ และสไตล์ต้องตรวจเฉพาะส่วนที่เกี่ยวข้อง ส่วนพฤติกรรมร่วมและ Runtime ต้องใช้การทดสอบเฉพาะโมดูลและ typecheck รันการทดสอบหรือ build ทั้ง workspace เมื่อขอบเขตงานจำเป็น และระบุสิ่งที่รันใน PR
+ดูเกณฑ์การตรวจทานและการยืนยันใน [CONTRIBUTING.md](../../CONTRIBUTING.md#what-reviewers-check) และดูการเซ็นชื่อ การ notarize และการแพ็กเกจเวอร์ชันเผยแพร่ใน [คู่มือการเผยแพร่ Desktop](../operations/opencreator-desktop-release-runbook.md)
 
-การเปลี่ยนแปลง Desktop, Host Bridge, Runtime proxy หรือเวิร์กโฟลว์ส่วนหน้าที่ใช้ร่วมกัน ยังต้องตรวจความสอดคล้อง Web/Desktop, E2E ของแอปที่แพ็กแล้ว และ Web build hash การผ่าน Web unit tests เพียงอย่างเดียวไม่ยืนยันว่า Desktop พร้อมเผยแพร่
-
-real Codex smoke test ปิดเป็นค่าเริ่มต้น เปิดด้วยคำสั่ง:
-
-```bash
-OPENCREATOR_RUN_REAL_CODEX_SMOKE=1 \
-pnpm --filter @opencreator/daemon test -- test/smoke/real-codex-smoke.test.ts
-```
+<a id="documentation"></a>
 
 ## เอกสาร
 
-- **ใช้ OpenCreator:** [เริ่มต้นใช้งาน](#เริ่มต้นใช้งาน) · [คู่มือผู้ใช้และการแก้ปัญหา](../opencreator-user-guide-and-troubleshooting.md)
+- **ใช้ OpenCreator:** [เริ่มต้นใช้งาน](#quick-start) · [คู่มือผู้ใช้และการแก้ปัญหา](../opencreator-user-guide-and-troubleshooting.md)
 - **พัฒนาและขยายความสามารถ:** [คู่มือการมีส่วนร่วม](../../CONTRIBUTING.md) · [จรรยาบรรณ](../../CODE_OF_CONDUCT.md) · [ร่วมพัฒนา Skill](../contributing/skills-contributing.md) · [ร่วมพัฒนาเทมเพลต](../contributing/templates-contributing.md) · [Runtime API v1](../runtime-api-for-ui-v1.md) · [แนวทางคอมโพเนนต์ภาพ](../visual-component-guidelines.md)
 - **ดูแลและเผยแพร่:** [การออกแบบ Runtime ที่ใช้ Codex](../2026-07-03-codex-native-agent-runtime-design.md) · [คู่มือการเผยแพร่ Desktop](../operations/opencreator-desktop-release-runbook.md) · [คู่มือเผยแพร่ Windows Desktop](../operations/opencreator-desktop-windows-release.md)
 
-## แนวทางการแปล
-
-`README.md` ที่รากเป็นเอกสารภาษาอังกฤษต้นฉบับ ฉบับแปลที่ดูแลอยู่ใน `docs/<locale>/README.md` ให้เพิ่มภาษาในตัวสลับภาษาเมื่อแปลเอกสารครบและปรับโครงสร้างให้ตรงกับภาษาอังกฤษแล้วเท่านั้น
+<a id="community"></a>
 
 ## ชุมชน
 
@@ -560,20 +342,9 @@ pnpm --filter @opencreator/daemon test -- test/smoke/real-codex-smoke.test.ts
 
 <img src="../images/star-coverage-map.svg" alt="แผนที่โลกแสดงประเทศและภูมิภาคที่มีผู้ให้ GitHub Star แก่ OpenCreator" width="760" />
 
-### ทีมงาน
-
-สมาชิกทีมแต่ละคนรับผิดชอบด้านของตน รวมถึงมาตรฐาน การตรวจและรวมงานที่มีส่วนร่วม และการสนับสนุนชุมชน
-
-<table border="1" cellpadding="12"><tr>
-<td align="center" valign="middle" width="160" height="160"><img src="../images/contributors/wulien.svg" width="64" height="64" alt="wulien" /><br /><a href="https://github.com/wulien">wulien</a><br />โค้ดและแก้บั๊ก</td>
-<td align="center" valign="middle" width="160" height="160"><img src="../images/contributors/xiaheyuan.svg" width="64" height="64" alt="xiaheyuan" /><br /><a href="https://github.com/xiaheyuan">xiaheyuan</a><br />ออกแบบและทรัพยากรภาพ</td>
-<td align="center" valign="middle" width="160" height="160"><img src="../images/contributors/krillinai.svg" width="64" height="64" alt="krillinai" /><br /><a href="https://github.com/krillinai">krillinai</a><br />Skills และเอกสาร</td>
-<td align="center" valign="middle" width="160" height="160"><img src="../images/contributors/hbxugang.svg" width="64" height="64" alt="hbxugang" /><br /><a href="https://github.com/hbxugang">hbxugang</a><br />การปรับใช้ระดับองค์กร</td>
-</tr></table>
-
 ### ผู้มีส่วนร่วม
 
-ขอบคุณทุกคนที่ร่วมพัฒนาโค้ด เอกสาร ให้ข้อเสนอแนะ รายงานปัญหา สร้าง Skills งานออกแบบ และเสนอไอเดีย
+ขอบคุณทุกคนที่มีส่วนร่วมผ่านโค้ด เอกสาร ข้อเสนอแนะ รายงานปัญหา Skills ภาพประกอบ และไอเดีย รายชื่อใน README นี้ดูแลแยกจากกราฟ Contributors อัตโนมัติของ GitHub
 
 <div>
   <a href="https://github.com/maranello-o"><img src="../images/contributors/maranello-o.svg" width="48" height="48" alt="maranello-o" /></a>
@@ -603,18 +374,16 @@ pnpm --filter @opencreator/daemon test -- test/smoke/real-codex-smoke.test.ts
 
 ### การมีส่วนร่วม
 
-ยินดีรับการมีส่วนร่วมในด้านต่อไปนี้:
-
 | ประเภท | สิ่งที่ร่วมพัฒนา | ตำแหน่ง | ขนาดงาน |
 | --- | --- | --- | --- |
 | โค้ด | แก้บั๊ก เวิร์กโฟลว์สร้างสรรค์ ฟีเจอร์ที่ใช้ร่วมกัน | `apps/web/`, `apps/daemon/` | PR ที่มีขอบเขตชัดเจนหนึ่งรายการพร้อมการทดสอบ |
-| Skills | เวิร์กโฟลว์ Agent ที่ใช้ซ้ำได้ | [`skills/`](../../skills/) | หนึ่งโฟลเดอร์ที่มี `SKILL.md` และเอกสารอ้างอิงตามต้องการ → [คู่มือ](../contributing/skills-contributing.md) |
+| Skills | เวิร์กโฟลว์ Agent ที่ใช้ซ้ำได้ | [`skills/`](../../skills/) | หนึ่งโฟลเดอร์ที่มี `SKILL.md` และเอกสารอ้างอิงเสริม → [คู่มือ](../contributing/skills-contributing.md) |
 | เทมเพลตสร้างสรรค์ | พรีเซ็ตภาพ วิดีโอ หรือภาพปกที่ใช้ซ้ำได้ | [`template/`](../../template/) | หนึ่งโฟลเดอร์ที่มี `template.json` และทรัพยากร → [คู่มือ](../contributing/templates-contributing.md) |
 | ภาพประกอบและออกแบบ | ภาพประกอบ ไอคอน หรือ UI ต้นฉบับ | ตำแหน่งทรัพยากรที่ตกลงกัน | หนึ่ง PR พร้อมตัวอย่าง ไฟล์ต้นฉบับ และใบอนุญาต |
 | เชื่อมบริการภายนอก | รองรับผู้ให้บริการ AI หรือสื่อ | โมดูล Web หรือ Daemon ที่เกี่ยวข้อง | หนึ่ง PR พร้อมการจัดการข้อผิดพลาด ความปลอดภัยของข้อมูลรับรอง และการทดสอบ |
 | เอกสารและการแปล | ปรับปรุงเอกสารหรือเพิ่มภาษา | `README.md`, `docs/`, `docs/<locale>/` | หนึ่ง PR |
 
-คู่มือฉบับเต็ม รวมการตั้งค่าในเครื่อง เกณฑ์ตรวจงาน และสาเหตุที่มักถูกปฏิเสธ อยู่ใน [CONTRIBUTING.md](../../CONTRIBUTING.md) (มี [10 ภาษา](../zh/CONTRIBUTING.md))
+ดูการตั้งค่าในเครื่อง เกณฑ์ตรวจทาน และสาเหตุที่มักถูกปฏิเสธใน [CONTRIBUTING.md](../../CONTRIBUTING.md) (มีภาษาอังกฤษและอีก 10 ภาษา) **แนวทางการแปล:** `README.md` ที่รากเป็นเอกสารภาษาอังกฤษต้นฉบับ ฉบับแปลที่ดูแลอยู่ใน `docs/<locale>/README.md` และจะเพิ่มลงในตัวสลับภาษาเมื่อแปลครบและปรับโครงสร้างให้ตรงกันแล้วเท่านั้น
 
 ## ประวัติ Star
 
@@ -626,15 +395,15 @@ OpenCreator เดิมชื่อ KrillinAI กราฟนี้แสดง
 
 | โครงการ | บทบาท |
 | --- | --- |
-| [OpenAI Codex](https://github.com/openai/codex) | กลไก Agent สำหรับการเข้าถึงโมเดล การให้เหตุผล การเรียกเครื่องมือ บทสนทนา Skills และ MCP |
-| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | ตรวจลิงก์สื่อสาธารณะที่รองรับ แสดงรูปแบบที่มี และดาวน์โหลดวิดีโอหรือเสียง |
-| [FFmpeg](https://ffmpeg.org/) | FFmpeg และ ffprobe ใช้แปลงสื่อ จัดองค์ประกอบ ดึงเฟรม และตรวจผลลัพธ์ |
-| [Whisper](https://github.com/openai/whisper), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) และ [WhisperKit](https://github.com/argmaxinc/WhisperKit) | ตัวเลือกถอดเสียงบนคลาวด์และในเครื่องตามความสามารถของ Runtime |
-| [React](https://react.dev/) | พื้นฐาน UI ที่ใช้ร่วมกันระหว่าง Web และ Desktop |
+| [OpenAI Codex](https://github.com/openai/codex) | กลไกการทำงานของ Agent เบื้องหลังการเข้าถึงโมเดล การให้เหตุผล การเรียกเครื่องมือ เซสชัน Skills และการผสานรวม MCP |
+| [yt-dlp](https://github.com/yt-dlp/yt-dlp) | ตรวจลิงก์สื่อสาธารณะที่รองรับ แสดงรูปแบบที่มี และดาวน์โหลดวิดีโอหรือเสียงสำหรับเวิร์กโฟลว์ครีเอเตอร์ |
+| [FFmpeg](https://ffmpeg.org/) | FFmpeg และ ffprobe จัดการการแปลงสื่อ การจัดองค์ประกอบ การดึงเฟรม และการตรวจผลลัพธ์ |
+| [Whisper](https://github.com/openai/whisper), [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) และ [WhisperKit](https://github.com/argmaxinc/WhisperKit) | ตัวเลือกถอดเสียงพูดบนคลาวด์และในเครื่องตามความสามารถของ Runtime ที่มี |
+| [React](https://react.dev/) | พื้นฐานส่วนติดต่อผู้ใช้ที่ใช้ร่วมกันระหว่าง Web และ Desktop |
 | [Fastify](https://fastify.dev/) | พื้นฐาน HTTP และ API ของ Runtime ภายในเครื่อง |
-| [Electron](https://www.electronjs.org/) | โฮสต์ Desktop สำหรับความสามารถเนทีฟ วงจรชีวิตแอป และการแพ็กเกจ |
-| [SQLite](https://www.sqlite.org/) | จัดเก็บโครงการ บทสนทนา Runs งานตามกำหนดการ ความจำ และข้อมูลพื้นที่ทำงานในเครื่อง |
-| [Model Context Protocol](https://modelcontextprotocol.io/) | โปรโตคอลเปิดสำหรับเชื่อมเครื่องมือและบริการภายนอกกับพื้นที่ทำงาน Agent |
+| [Electron](https://www.electronjs.org/) | โฮสต์ Desktop สำหรับความสามารถระดับระบบ วงจรชีวิตแอป และการแพ็กเกจ |
+| [SQLite](https://www.sqlite.org/) | การจัดเก็บโครงการ บทสนทนา Runs งานตามกำหนดการ ความจำ และข้อมูลพื้นที่ทำงานในเครื่อง |
+| [Model Context Protocol](https://modelcontextprotocol.io/) | โปรโตคอลเปิดสำหรับเชื่อมเครื่องมือและบริการภายนอกเข้ากับพื้นที่ทำงาน Agent |
 
 ---
 

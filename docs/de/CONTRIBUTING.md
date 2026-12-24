@@ -19,7 +19,7 @@ Danke, dass du zu OpenCreator beitragen möchtest. OpenCreator ist ein Local-Fir
 
 ## Fragen und Reviews
 
-Eröffne ein [Issue](https://github.com/krillinai/OpenCreator/issues/new), um eine Idee zu besprechen oder den richtigen Bereich zu finden. Erwähne bei einem PR das zuständige Mitglied des [Teams](../../README.md#the-crew) für Code und Fehlerbehebungen, Vorlagen, Design und Assets oder Skills und Dokumentation. Das Team hilft bei Standards, Reviews und Community-Fragen; für die Zusammenführung gelten die Berechtigungen und erforderlichen Prüfungen des Repositorys.
+Eröffne ein [Issue](https://github.com/krillinai/OpenCreator/issues/new), um eine Idee zu besprechen oder den richtigen Bereich zu finden. Reiche deinen PR im passenden Bereich ein — Code und Fehlerbehebungen, Vorlagen, Design und Assets oder Skills und Dokumentation. Die Maintainer helfen bei Standards, Reviews und Community-Fragen; für die Zusammenführung gelten die Berechtigungen und erforderlichen Prüfungen des Repositorys.
 
 ---
 

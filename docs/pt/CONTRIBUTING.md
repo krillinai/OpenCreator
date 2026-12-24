@@ -19,7 +19,7 @@ Obrigado por pensar em contribuir. O OpenCreator é um workspace local-first par
 
 ## Onde perguntar e quem revisa
 
-Abra uma [issue](https://github.com/krillinai/OpenCreator/issues/new) para discutir uma ideia ou saber a que área pertence. Ao enviar um PR, mencione o integrante relevante da [equipe](../../README.md#the-crew) para código e bugs, modelos, design e recursos ou Skills e documentação. A equipe ajuda nos padrões, revisões e dúvidas da comunidade; a integração segue as permissões e verificações obrigatórias do repositório.
+Abra uma [issue](https://github.com/krillinai/OpenCreator/issues/new) para discutir uma ideia ou saber a que área pertence. Ao enviar um PR, direcione-o à área correspondente — código e bugs, modelos, design e recursos ou Skills e documentação — e os mantenedores do repositório ajudarão nos padrões, revisões e dúvidas da comunidade; a integração segue as permissões e verificações obrigatórias do repositório.
 
 ---
 

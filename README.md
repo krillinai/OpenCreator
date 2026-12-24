@@ -25,11 +25,17 @@
 [![QQ Group](https://img.shields.io/badge/QQ-Join%20Group-12B7F5?logo=qq&logoColor=white)](https://qm.qq.com/q/kc2cNpQ42A)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/wnzKcJntQ)
 
-[Highlights](#project-highlights) · [Creator Tools](#creator-tools) · [Skills](#skills) · [Examples](#examples) · [Quick Start](#quick-start) · [Desktop](#desktop) · [Docs](#documentation) · [Community](#community) · [Sponsors](#sponsors)
+<p>
+  <a href="https://github.com/krillinai/OpenCreator/releases/latest"><img src="https://img.shields.io/badge/Download-Desktop%20App-111827?style=for-the-badge&logo=github&logoColor=white" height="32" alt="Download Desktop App" /></a>
+  &nbsp;
+  <a href="https://www.open-creator.ai/"><img src="https://img.shields.io/badge/Without%20A%20Key%3F-Try%20Our%20Models-EA580C?style=for-the-badge" height="32" alt="Without A Key? Try Our Models" /></a>
+</p>
+
+[Overview](#overview) · [Quick Start](#quick-start) · [AI Creator Tools](#ai-creator-tools) · [Examples](#examples) · [Supported Models](#supported-ai-models) · [Skills & MCP](#skills-and-mcp) · [Development](#architecture-and-development) · [Docs](#documentation) · [Community](#community) · [Sponsors](#sponsors)
 
 </div>
 
-![OpenCreator Agent workspace](./docs/images/opencreator-home-en.png)
+![OpenCreator AI creator workspace dashboard for video translation, video generation, image generation, and video downloading](./docs/images/opencreator-home-en.png)
 
 ## Sponsors
 
@@ -56,140 +62,144 @@
 
 **[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** offers rotating and static residential proxies across 220+ locations, helping creators access global content, download media, and manage region-specific online workflows. Enjoy flexible geo-targeting, non-expiring traffic, and free testing.
 
-## Project Overview <a href="https://www.open-creator.ai/"><img src="https://img.shields.io/badge/Without%20A%20Key%3F-Try%20Our%20Models-EA580C?style=for-the-badge" height="28" alt="Without A Key? Try Our Models" /></a>
+## Overview
 
-OpenCreator is built for individuals and teams who want to keep creative and development work running locally. Instead of reimplementing an Agent loop, it uses Codex CLI as the execution engine and adds a stable local Runtime, a visual workspace, and a Desktop host around it.
+OpenCreator is a local-first open-source AI creator studio built on **Codex CLI**. It combines visual tools and autonomous Agent workflows for **AI video translation**, **bilingual subtitles**, **AI dubbing**, **video downloading**, **AI video and image generation**, **text-to-speech**, reusable **Skills**, and **Model Context Protocol (MCP)** integrations—delivered through one shared **React Web** and **Electron Desktop** app.
 
-OpenCreator offers two connected ways to work:
+- **Codex-Native Agent & MCP**: Reuses the Codex CLI agent loop, reasoning, tool calls, local `SKILL.md` Skills, and Codex-native MCP.
+- **Ready-to-Use Desktop App**: Bundled Codex CLI for macOS and Windows; start with **Sign-in mode** (100 free trial credits, no API key required) or **Local mode** (ChatGPT sign-in, Codex API key, or OpenAI-compatible providers).
+- **Visual Tools + Agent Conversation**: Work in dedicated creator workspaces or natural language over one synchronized workflow state with non-destructive version history.
+- **Multimodal Creation & Templates**: Video translation, subtitle editing, video downloading, AI video/image/cover generation, voiceovers, clipping, transcription, and curated prompt templates.
+- **Local-First Privacy**: Projects, media outputs, credentials, and redacted logs stay local by default (see the [User Guide](./docs/opencreator-user-guide-and-troubleshooting.md) for backup and storage details).
+- **43 Interface Languages & RTL Support**: Automatic system-language detection plus RTL layouts for Arabic, Persian, Urdu, and Hebrew.
 
-- **Content workspace**: use visual tools and creation templates for video translation and downloading, image and video generation, voiceovers, social post writing, short-video scripting, and stick figure animation.
-- **Agent conversation**: start and guide creative or development tasks in natural language, organize conversations by project, keep Runs working in the background, and manage approvals, attachments, files, Skills, MCP, schedules, notifications, memory, and diagnostics from one place.
+## Quick Start
 
-Web is the single frontend implementation. Desktop loads the same Web build and adds only capabilities that require the operating system, such as directory selection, window lifecycle, tray behavior, and native notifications. With the same data and content viewport, both platforms share the same general UI and Runtime behavior.
+### Download the Desktop App
 
-## Project Highlights
+Download the installer for macOS (Apple Silicon / Intel) or Windows x64 from the [latest OpenCreator release](https://github.com/krillinai/OpenCreator/releases/latest). No Node.js or pnpm required—Codex CLI is bundled and the local Runtime starts automatically.
 
-- 🤖 **Codex Native**: Reuse the Codex Agent loop, models, reasoning, tool calls, conversations, Skills, and MCP without maintaining a second execution engine.
+- **Sign-in mode (No API Key needed)**: Sign in via `https://www.open-creator.ai/device` to claim **100 free trial credits** and use official cloud models immediately.
+- **Local mode (BYOK / Local Codex)**: Reuses existing local ChatGPT sign-in or Codex API key, or connects any OpenAI-compatible provider in **Settings → AI Services** (zero-key native Edge TTS included).
 
-- 🚀 **Ready-to-Use Desktop App**: Launch OpenCreator directly from the desktop app with Codex CLI included; the local Runtime starts on demand and prepares a default project automatically.
+![OpenCreator Desktop setup screen for connecting local Codex or OpenAI-compatible AI model providers](./docs/images/product/opencreator-codex-setup.png)
 
-- ⚙️ **Desktop Setup That Reuses Codex**: On first launch, scan your local Codex configuration and offer to reuse a working ChatGPT sign-in or API key setup. A guided form is available for other model providers.
+Need help? See the [user guide and troubleshooting](./docs/opencreator-user-guide-and-troubleshooting.md).
 
-- 🔄 **Managed Runtime Components**: Inspect bundled, active, and latest yt-dlp versions, check for updates periodically, and update manually while keeping the current working version available if an update fails.
+### Run from Source
 
-- 🎨 **Multimodal Creation**: Create and manage video, images, audio, subtitles, and documents through one connected workflow.
+Requires **Node.js 22+**, **pnpm 9.15.0**, and **Codex CLI** in `PATH`:
 
-- 🧩 **Creation Templates**: Start creating images and videos from reusable templates without setting up prompts and settings from scratch.
+```bash
+git clone https://github.com/krillinai/OpenCreator.git
+cd OpenCreator
+corepack enable
+pnpm install
+pnpm web:dev
+```
 
-- 🔗 **Dual-Mode Workflow**: Work through either the visual workspace or Agent conversation while one shared state machine keeps steps, progress, and results synchronized.
+Open `http://127.0.0.1:19861/`. Use `pnpm web:restart` to restart cleanly while keeping local data, or `pnpm desktop:dev` to launch the Electron Desktop app in development mode.
 
-- 🕘 **Versioning**: Every revision creates a new version while preserving earlier settings and outputs for review and comparison.
+## AI Creator Tools
 
-- 🧩 **Reusable Skills**: Use video workflow Skills, extend the Agent with your own Skills, and manage MCP through Codex-native configuration.
+Available models depend on your OpenCreator account access, local Codex setup, or **Settings → AI Services** configuration.
 
-- 🧠 **Memory**: Keep global, project, and thread memory with summaries and reproducible Run input snapshots.
+| Category | Workspace | Capabilities |
+| --- | --- | --- |
+| Video | **Video Translation** | Local/public video or SRT-only translation; Whisper / FunASR transcription; LLM subtitle alignment and translation across **123 source languages and 124 target options (including Pinyin)**; bilingual subtitles, immersive waveform subtitle editor, AI dubbing or custom voice samples, and landscape / 9:16 portrait export. |
+| Video | **Video Downloader** | Analyze and download individual public videos from 10 platforms (YouTube, Bilibili, X / Twitter, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, Reddit) via `yt-dlp`; export MP4 video, MP3 audio, or platform SRT subtitles. Some sources may require cookies. |
+| Video | **Video Generation** | Text-to-video and image-to-video generation with Seedance, Kling, or Veo from prompts and reference media; preview, regenerate, and download each version. |
+| Video | **Video Clips** | AI highlight detection and auto-clipping to turn long-form videos into shareable short clips. |
+| Video / Audio | **Transcription** | Video and audio speech-to-text transcription with clean text and downloadable SRT subtitle export. |
+| Image | **Image Generation** | Text-to-image and image-to-image/reference generation with GPT Image, Seedream, Kling Image, or Gemini; configure aspect ratio, resolution, and count. |
+| Image | **Cover Generator** | Video thumbnail and cover generation from style presets or custom prompts with multilingual title controls. |
+| Audio | **Text to Speech** | AI voiceovers with selectable voices, pacing, and emotion controls, including zero-key native Edge TTS. |
+| Text | **Short Video Script** | Shoot-ready segmented scripts tailored to platform, audience, duration, and tone; edit, copy, or download. |
 
-- 🔐 **Local Security**: Keep data, attachments, and logs local by default, with approvals and redacted diagnostics.
-
-- 🌐 **Localized Interface**: Use Web and Desktop in 43 interface languages, with automatic system-language detection, manual selection, and right-to-left layouts for Arabic, Persian, Urdu, and Hebrew.
-
-## Creator Tools
-
-Available models and services depend on your local Codex environment and AI service settings.
-
-Open the Dashboard to write Xiaohongshu posts or short-video scripts; create stick figure animations; translate or download videos; generate images or videos; and create voiceovers with Text to Speech.
-
-![OpenCreator Creator Dashboard](./docs/images/product/opencreator-dashboard-en.png)
-
-> More creator tools are continuously being added.
-
-**Video Translation offers 123 source languages and 124 target options, including Pinyin output.** Search by native name, English name, Chinese name, or language code. Speech recognition and dubbing coverage depend on the selected service and model; the language catalog does not mean every model supports every language.
-
-- **Subtitle-only translation**: Import and preview an SRT file, then translate it without a source video, dubbing, or video rendering.
-
-- **Advanced subtitle editing**: Open an immersive editor with a playback-linked waveform and timeline, adjust subtitle timing, split or merge cues, and find and replace text. Preview subtitle styles on the video, adjust language, dubbing, and output settings, then generate a new version while retaining earlier results.
-
-- **One-step creation**: Configure image generation, video generation, and Text to Speech on one page. Browse models, preview reference images, use model-specific image options, and find voices in a searchable voice library.
-
-- **Multilingual output and progress**: Bundled fallback fonts improve complex-script and right-to-left subtitle rendering. Follow transcription, translation, dubbing, and rendering progress with completed and total item counts where available.
-
-<table width="100%">
-<thead>
-<tr>
-<th width="18%">Workspace</th>
-<th width="14%">Status</th>
-<th width="68%">Capabilities</th>
-</tr>
-</thead>
-<tbody>
-<tr><td valign="top">Video Translation</td><td valign="top">✅ Available</td><td>Import local or public videos; transcribe with cloud or local Whisper services; use LLM context for subtitle segmentation, alignment, terminology, and translation; configure bilingual subtitles, dubbing or a custom voice sample, subtitle styles, landscape or portrait composition, and export SRT, audio, or video</td></tr>
-<tr><td valign="top">Video Downloader</td><td valign="top">✅ Available</td><td>Analyze individual public videos from YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, and Reddit; compare available formats and download video or audio. Some sources may require platform cookies. When platform captions are available, preview the subtitle list and download SRT; English appears first, followed by the interface language when available.</td></tr>
-<tr><td valign="top">Image Generation</td><td valign="top">✅ Available</td><td>Generate with GPT Image / Seedream / Kling Image / Gemini from a prompt and optional reference image, configure the aspect ratio and output count, then preview and download individual images</td></tr>
-<tr><td valign="top">Xiaohongshu Posts</td><td valign="top">✅ Available</td><td>Generate a complete Xiaohongshu post from a topic or source material, with controls for the target audience, post type, and length, then copy or download the result</td></tr>
-<tr><td valign="top">Short Video Script</td><td valign="top">✅ Available</td><td>Create a shoot-ready segmented script from a topic or source material, tailored to the audience, platform, duration, and tone, then edit, copy, or download it</td></tr>
-<tr><td valign="top">Stick Figure Animation</td><td valign="top">✅ Available</td><td>Turn text or YouTube content into narration, voice, consistent-character storyboard visuals, subtitles, and a downloadable stick figure animation</td></tr>
-<tr><td valign="top">Text to Speech</td><td valign="top">✅ Available</td><td>Turn scripts into voiceovers with selectable voices, pacing, and emotion controls</td></tr>
-<tr><td valign="top">Video Generation</td><td valign="top">✅ Available</td><td>Generate videos with Seedance / Kling / Veo from prompts and reference images, then preview, regenerate, and download each version</td></tr>
-</tbody>
-</table>
+- **123 source languages & 124 target options (including Pinyin output)**: Search by native, English, Chinese name, or code. Actual ASR and dubbing coverage depends on the selected model.
+- **SRT-only translation & waveform subtitle editor**: Translate SRT files without a source video, or edit timing, split/merge cues, find/replace, and live-preview styles on a playback-linked timeline.
+- **Bundled fallback fonts & RTL**: Reliable subtitle rendering for complex scripts and right-to-left languages, with live completed/total item counts where available.
 
 ## Creation Templates
 
-Start creating from a template instead of building every prompt and setting from scratch. Browse featured templates by category, including video creation and image design, to find a starting point for your idea.
-
-The collection brings together templates created by OpenCreator and by independent creators. Third-party templates credit their creators and link to the original source on the template detail page.
-
-Open a template to preview its example result and inspect its prompt, settings, tags, author, and original source. Select **Use this template** to start creating with it, then adjust the inputs for your own work.
+Browse reusable AI prompt templates for image generation, video generation, and cover design created by OpenCreator and independent creators (with creator credit and source links). Preview the example output, prompt, and settings, then click **Use this template** to customize it.
 
 ![Image creation template detail with example result, settings, and prompt](./docs/images/product/creation-templates-detail-apex-summit-en.png)
 
-## Skills
+## Examples
 
-Creator tools provide visual controls; Skills give the Agent reusable instructions and tool workflows. OpenCreator includes video-production Skills in the repository, alongside support for managing local Codex Skills.
+### Video Translation
 
-The repository's [`skills/`](./skills/) directory contains reusable instructions for Agents operating the embedded KrillinAI CLI.
+Produced when OpenCreator was still named KrillinAI, the alignment result below was generated from a 46-minute local video in one run without manual edits—complete coverage, no overlapping lines, and natural segmentation.
 
-| Skill | Capabilities |
-| --- | --- |
-| [KrillinAI CLI](./skills/krillinai-cli/SKILL.md) | Choose commands, check configuration, and interpret progress, manifests, outputs, and errors |
-| [Subtitle](./skills/krillinai-subtitle/SKILL.md) | Download platform captions or transcribe media, translate subtitles, and produce bilingual or short portrait subtitles |
-| [TTS](./skills/krillinai-tts/SKILL.md) | Generate target-language dubbing from subtitles and optionally produce a dubbed video |
-| [Landscape Render](./skills/krillinai-render-horizontal/SKILL.md) | Render landscape videos with bilingual subtitles or dubbed audio and target-language subtitles |
-| [Portrait Render](./skills/krillinai-render-vertical/SKILL.md) | Compose portrait videos with titles, bilingual subtitles, or dubbing |
-| [Cover](./skills/krillinai-cover/SKILL.md) | Generate a cover image from a complete text prompt and save the image and final prompt |
-| [Pipeline Plan](./skills/krillinai-pipeline/SKILL.md) | Validate a multi-stage output plan in dry-run mode; execute actual work through the individual stage Skills |
+![OpenCreator subtitle alignment example](./docs/images/examples/krillinai-subtitle-alignment.png)
 
-### Extend with Your Own Skills
+<table width="100%">
+<tr>
+<td width="33%">
 
-OpenCreator supports local Codex Skills defined by `SKILL.md`, so you can add your own methods and workflows rather than relying only on fixed creator tools. Skill availability depends on the active Codex home and installed Skills; video workflow Skills require the CLI and relevant services to be configured. Inclusion in the repository does not mean every Skill is automatically installed or every external service is bundled.
+#### Subtitle Translation
 
-## Conversation and workspace, moving together
+https://github.com/user-attachments/assets/bba1ac0a-fe6b-4947-b58d-ba99306d0339
 
-Describe tasks naturally, then step into visual tools whenever you need precise control.
+</td>
+<td width="33%">
 
-### Fine-grained workspace controls
+#### Dubbing
 
-Adjust subtitles, shots, audio, and generation settings precisely.
+https://github.com/user-attachments/assets/0b32fad3-c3ad-4b6a-abf0-0865f0dd2385
 
-### Flexible conversational edits
+</td>
+<td width="33%">
 
-Tell the Agent what to change and refine the result in natural language.
+#### Portrait Mode
 
-### Synchronized state
+https://github.com/user-attachments/assets/c2c7b528-0ef8-4ba9-b8ac-f9f92f6d4e71
 
-Conversation and workspace share the current task state, so nothing needs repeating.
+</td>
+</tr>
+</table>
 
-### Independent versions
+> These video examples and the subtitle alignment image were produced while OpenCreator still used the KrillinAI name.
 
-Each revision creates a separate version without overwriting earlier results or settings.
+#### Subtitle Editor
 
-## Models Supported
+Side-by-side source and translated subtitles with synchronized video preview, waveform timeline, and customizable subtitle styles.
 
-Language model availability follows the Codex model catalog or your OpenAI-compatible provider. Image, video, voice, and transcription models use the services configured in **Settings → AI Services**.
+![OpenCreator subtitle editor](./docs/images/examples/video-translation-subtitle-editor-en.png)
 
-The providers and models shown are examples; actual availability depends on your credentials, provider account access, and platform.
+### Video Downloader
 
-### Language models
+Analyze public video links from 10 platforms, compare formats, and download MP4, MP3, or SRT subtitles directly into your project. Availability varies by video and region; some sources may require platform cookies.
+
+<table align="center">
+  <tr>
+    <td align="center" width="48"><img src="./docs/images/platforms/youtube.png" alt="YouTube" width="24" height="24" /><br /><small><small>YouTube</small></small></td>
+    <td align="center" width="48"><img src="./docs/images/platforms/bilibili.png" alt="Bilibili" width="24" height="24" /><br /><small><small>Bilibili</small></small></td>
+    <td align="center" width="48"><img src="./docs/images/platforms/x.png" alt="X" width="24" height="24" /><br /><small><small>X</small></small></td>
+    <td align="center" width="48"><img src="./docs/images/platforms/tiktok.png" alt="TikTok" width="24" height="24" /><br /><small><small>TikTok</small></small></td>
+    <td align="center" width="48"><img src="./docs/images/platforms/instagram.png" alt="Instagram" width="24" height="24" /><br /><small><small>Instagram</small></small></td>
+    <td align="center" width="48"><img src="./docs/images/platforms/douyin.png" alt="Douyin" width="24" height="24" /><br /><small><small>Douyin</small></small></td>
+    <td align="center" width="48"><img src="./docs/images/platforms/facebook.png" alt="Facebook" width="24" height="24" /><br /><small><small>Facebook</small></small></td>
+    <td align="center" width="48"><img src="./docs/images/platforms/xiaohongshu.png" alt="Xiaohongshu" width="24" height="24" /><br /><small><small>Xiaohongshu</small></small></td>
+    <td align="center" width="48"><img src="./docs/images/platforms/pinterest.png" alt="Pinterest" width="24" height="24" /><br /><small><small>Pinterest</small></small></td>
+    <td align="center" width="48"><img src="./docs/images/platforms/reddit.png" alt="Reddit" width="24" height="24" /><br /><small><small>Reddit</small></small></td>
+  </tr>
+</table>
+
+![OpenCreator Video Downloader format selection](./docs/images/examples/video-downloader-formats-and-subtitles-en.png)
+
+### Video Generation
+
+Generate AI videos from text prompts or reference images with Seedance, configuring aspect ratio, resolution, and duration with versioned previews and downloads.
+
+![OpenCreator Video Generation with Seedance](./docs/images/examples/video-generation-seedance-en.png)
+
+## Supported AI Models
+
+Connect via **OpenCreator Official Services** (no API key needed), the **Codex CLI catalog / OpenAI-compatible providers**, or **Settings → AI Services** (BYOK). Examples below depend on credentials, account access, and platform.
+
+### Language Models
 
 <table>
 <tr>
@@ -229,7 +239,7 @@ The providers and models shown are examples; actual availability depends on your
 </tr>
 </table>
 
-### Voice and transcription
+### Voice and Transcription
 
 <table>
 <tr>
@@ -242,383 +252,69 @@ The providers and models shown are examples; actual availability depends on your
 </tr>
 </table>
 
-Local transcription also supports faster-whisper, WhisperKit, and whisper.cpp where available.
+Local transcription also supports faster-whisper, WhisperKit, whisper.cpp, and FunASR where available.
 
-## Examples
+## Skills and MCP
 
-### Video Translation
+The [`skills/`](./skills/) directory includes reusable instructions for Agents operating the embedded KrillinAI CLI:
 
-The public examples below were produced when OpenCreator was still named KrillinAI. They demonstrate the established subtitle alignment, translation, dubbing, and portrait-video workflow that OpenCreator's Video Translation workspace brings into a wider Agent workflow.
-
-The project generated the subtitle file below from a 46-minute local video in one run, without manual subtitle adjustments. The published result shows complete coverage, no overlapping lines, natural segmentation, and high-quality translation.
-
-![OpenCreator subtitle alignment example](./docs/images/examples/krillinai-subtitle-alignment.png)
-
-<table width="100%">
-<tr>
-<td width="33%">
-
-#### Subtitle Translation
-
-https://github.com/user-attachments/assets/bba1ac0a-fe6b-4947-b58d-ba99306d0339
-
-</td>
-<td width="33%">
-
-#### Dubbing
-
-https://github.com/user-attachments/assets/0b32fad3-c3ad-4b6a-abf0-0865f0dd2385
-
-</td>
-<td width="33%">
-
-#### Portrait Mode
-
-https://github.com/user-attachments/assets/c2c7b528-0ef8-4ba9-b8ac-f9f92f6d4e71
-
-</td>
-</tr>
-</table>
-
-> These video examples and the subtitle alignment image were produced while OpenCreator still used the KrillinAI name.
-
-#### Subtitle Editor
-
-The built-in subtitle editor provides side-by-side original and translated text, synchronized video preview, a playback-linked waveform and timeline, and customizable subtitle styles.
-
-![OpenCreator subtitle editor](./docs/images/examples/video-translation-subtitle-editor-en.png)
-
-### Video Downloader
-
-Analyze public video links from 10 supported platforms, compare available formats, and download video or audio directly to your project.
-
-Supported video sources:
-
-<table align="center">
-  <tr>
-    <td align="center" width="48"><img src="./docs/images/platforms/youtube.png" alt="YouTube" width="24" height="24" /><br /><small><small>YouTube</small></small></td>
-    <td align="center" width="48"><img src="./docs/images/platforms/bilibili.png" alt="Bilibili" width="24" height="24" /><br /><small><small>Bilibili</small></small></td>
-    <td align="center" width="48"><img src="./docs/images/platforms/x.png" alt="X" width="24" height="24" /><br /><small><small>X</small></small></td>
-    <td align="center" width="48"><img src="./docs/images/platforms/tiktok.png" alt="TikTok" width="24" height="24" /><br /><small><small>TikTok</small></small></td>
-    <td align="center" width="48"><img src="./docs/images/platforms/instagram.png" alt="Instagram" width="24" height="24" /><br /><small><small>Instagram</small></small></td>
-    <td align="center" width="48"><img src="./docs/images/platforms/douyin.png" alt="Douyin" width="24" height="24" /><br /><small><small>Douyin</small></small></td>
-    <td align="center" width="48"><img src="./docs/images/platforms/facebook.png" alt="Facebook" width="24" height="24" /><br /><small><small>Facebook</small></small></td>
-    <td align="center" width="48"><img src="./docs/images/platforms/xiaohongshu.png" alt="Xiaohongshu" width="24" height="24" /><br /><small><small>Xiaohongshu</small></small></td>
-    <td align="center" width="48"><img src="./docs/images/platforms/pinterest.png" alt="Pinterest" width="24" height="24" /><br /><small><small>Pinterest</small></small></td>
-    <td align="center" width="48"><img src="./docs/images/platforms/reddit.png" alt="Reddit" width="24" height="24" /><br /><small><small>Reddit</small></small></td>
-  </tr>
-</table>
-
-Availability varies by video and region; some sources may require platform cookies.
-
-![OpenCreator Video Downloader format selection](./docs/images/examples/video-downloader-formats-and-subtitles-en.png)
-
-### Video Generation
-
-Generate an AI video from a text prompt or reference image with Seedance. Configure the model, aspect ratio, resolution, and duration, then preview, regenerate, or download each version from the project workspace.
-
-![OpenCreator Video Generation with Seedance](./docs/images/examples/video-generation-seedance-en.png)
-
-## Quick Start
-
-### Install the Desktop App
-
-Download the installer for your platform from the [latest OpenCreator release](https://github.com/krillinai/OpenCreator/releases/latest) (macOS Apple Silicon, macOS Intel, or Windows x64). Install and open the app; you do not need Node.js or pnpm to use the Desktop app. The Desktop package includes Codex CLI; real model tasks require a usable ChatGPT sign-in or API key setup.
-
-On first launch, Desktop starts the local Runtime, prepares a default project, and checks your local Codex configuration. If it finds a usable sign-in or API key and model settings, confirm **Use local Codex and continue** to reuse them. You can also configure another provider in the same startup flow:
-
-![OpenCreator Desktop first-launch model provider setup](./docs/images/product/opencreator-codex-setup.png)
-
-After setup, enter your request in the composer to start a task. If you run into trouble, see the [user guide and troubleshooting](./docs/opencreator-user-guide-and-troubleshooting.md).
-
-### Run Web from Source
-
-For development or browser-based use, install:
-
-- Node.js 22 or later
-- pnpm 9.15.0, pinned through the repository's `packageManager` field
-- A Codex CLI executable available in your terminal
-- A valid Codex CLI login for real model tasks
-
-Check your local environment first:
-
-```bash
-node --version
-pnpm --version
-codex --version
-```
-
-```bash
-git clone https://github.com/krillinai/OpenCreator.git
-cd OpenCreator
-corepack enable
-pnpm install
-pnpm web:dev
-```
-
-Open `http://127.0.0.1:19861/`. The development server starts the local daemon on demand and injects a temporary Runtime token through a same-origin proxy, so no connection token needs to be copied manually.
-
-For a deterministic restart that keeps the same local history, use:
-
-```bash
-pnpm web:restart
-```
-
-The local Web workflow always uses `~/.opencreator`, including the existing `data/app.sqlite`. It only stops the OpenCreator Web process listening on `127.0.0.1:19861` before starting it again; it does not delete or recreate the local data directory.
-
-To connect the Web development server to a specific OpenCreator Gateway, run either command from the repository root or `apps/web`:
-
-```bash
-pnpm dev:test        # https://test.open-creator.ai
-pnpm dev:production  # https://open-creator.ai
-```
-
-Stop the current development server before switching modes, then start the other command. The modes use separate local OpenCreator homes, so their account sessions stay separate.
-
-On first launch, the Runtime prepares a default project and checks local Codex settings. Confirm an existing ChatGPT sign-in or API key to use local Codex, or select a provider and enter its model, endpoint, and API key. The composer is ready after setup. To work on the daemon only:
-
-```bash
-pnpm daemon:dev
-```
-
-The daemon listens only on a loopback address and prints its connection address and temporary token to stdout once.
-
-## Desktop
-
-Desktop and the browser use the same React frontend from `apps/web`. General project, conversation, task, and settings behavior calls the same Daemon/API. Electron adds only real system paths, window controls, tray behavior, and native notifications.
-
-### Development Mode
-
-```bash
-pnpm desktop:dev
-```
-
-### Local Packaging
-
-| Command | Output |
+| Skill | Capabilities |
 | --- | --- |
-| `pnpm desktop:package` | A runnable directory for the current platform, intended for local verification |
-| `pnpm desktop:dist` | An installer for the current platform |
-| `pnpm desktop:release` | The formal release packaging entry point |
-| `pnpm --filter @opencreator/desktop verify:package` | Verification for an existing Desktop package |
-| `pnpm krillinai:package` | Separate KrillinAI Server and CLI archives for the selected platform |
+| [KrillinAI CLI](./skills/krillinai-cli/SKILL.md) | Choose commands, check configuration, and interpret progress, manifests, outputs, and errors |
+| [Subtitle](./skills/krillinai-subtitle/SKILL.md) | Download platform captions or transcribe media, translate subtitles, and produce bilingual or short portrait subtitles |
+| [TTS](./skills/krillinai-tts/SKILL.md) | Generate target-language dubbing from subtitles and optionally produce a dubbed video |
+| [Landscape Render](./skills/krillinai-render-horizontal/SKILL.md) | Render landscape videos with bilingual subtitles or dubbed audio and target-language subtitles |
+| [Portrait Render](./skills/krillinai-render-vertical/SKILL.md) | Compose portrait videos with titles, bilingual subtitles, or dubbing |
+| [Cover](./skills/krillinai-cover/SKILL.md) | Generate a cover image from a complete text prompt and save the image and final prompt |
+| [Pipeline Plan](./skills/krillinai-pipeline/SKILL.md) | Validate a multi-stage output plan in dry-run mode; execute actual work through the individual stage Skills |
 
-Desktop packaging rebuilds Web from the current workspace, records the commit, dirty state, platform, architecture, and Web hash, and compares `apps/web/dist` with the resources embedded in the application. Packaging fails if they differ. See the [Desktop release runbook](./docs/operations/opencreator-desktop-release-runbook.md) for signing, notarization, Windows builds, and release requirements.
+- **Custom `SKILL.md` Skills**: Browse the Skill marketplace and invoke any installed local Skill from the composer with `/` or the add menu.
+- **Codex-Native MCP**: Connect external tools through standard Codex MCP commands and configuration rather than a separate engine.
+- **Projects & Scheduled Tasks**: Organize Agent conversations by project, queue or interrupt background Runs, inspect approvals in the Timeline, and run recurring tasks in dedicated threads.
 
-## Core Workflows
-
-### Conversations and Runs
-
-1. Select a project or start a new conversation.
-2. Enter a task and choose the permission level, Profile, model, and reasoning effort.
-3. While a Run is active, queue follow-up tasks or interrupt it and continue immediately.
-4. Use the Timeline to inspect reasoning summaries, tool calls, file changes, approvals, and final results.
-5. Use the task center to track running, completed, failed, and approval-blocked tasks globally.
-
-### Skills and MCP
-
-- Browse the Skill marketplace, installation history, and locally available Skills in the plugin center.
-- Select a Skill from the composer with `/` or the add menu so the next task follows its workflow.
-- MCP management passes through Codex-native commands and configuration instead of maintaining a second execution engine.
-- OpenCreator uses the active `$CODEX_HOME` by default, so confirm the impact before changing global Skills or MCP configuration.
-
-### Schedules and Dedicated Task Threads
-
-- Every schedule owns a persistent, dedicated OpenCreator conversation.
-- Automatic triggers, manual runs, and user follow-ups reuse that conversation and run serially with the `queue` or `skip` policy.
-- Deleting a schedule archives its dedicated conversation while preserving existing Runs, results, and underlying Codex history.
-- Rotating or recovering an underlying Codex thread does not change the OpenCreator task entry or page route.
-
-## OpenCreator System Architecture
-
-OpenCreator treats the visual workspace and the Agent conversation as two interfaces to the same creative task, rather than two separate workflows. Each creator workflow is modeled as a state machine: source input, configuration, generation, review, revision, and export become explicit states and events. Workspace actions and conversational commands enter the same state machine, while the current step, configuration, progress, versions, and results are projected back into both interfaces. This keeps the workspace and conversation synchronized without introducing a second source of truth.
-
-Creative work is iterative, so revisions do not overwrite the current result. Each correction or regeneration creates a new version from the existing workflow state, retaining the settings and outputs of earlier versions for review, comparison, and continued refinement.
+## Architecture and Development
 
 ```text
-+-----------------------------+     +------------------------------------+
-| Browser Access              |     | Desktop Host                       |
-|                             |     | Shared Web build + Electron        |
-+--------------+--------------+     +------------------+-----------------+
-               |                                       |
-               +-------------------+-------------------+
-                                   v
-+----------------------------------------------------------------------------+
-| Creator Experience / apps/web                                              |
-| Dashboard / Creator Tools / Agent Conversation / Settings / Files          |
-+-------------------------------------+--------------------------------------+
-                                      |
-+-------------------------------------v--------------------------------------+
-| Collaboration Core                                                         |
-| Shared workflow state / Steps / Progress / Results / Versions              |
-+-------------------------------------+--------------------------------------+
-                                      | Runtime API + SSE
-+-------------------------------------v--------------------------------------+
-| Local Runtime / apps/daemon                                                 |
-| Projects / Runs / Approvals / Schedules / Memory / Notifications           |
-| Component status / Update checks / Verified updates / Safe fallback        |
-+-------------+------------------------+------------------------+-------------+
-              |                        |                        |
-              v                        v                        v
-+---------------------+  +---------------------+  +-------------------------+
-| Local Data          |  | Codex Engine        |  | Media Toolchain         |
-| SQLite / Files      |  | CLI / app-server    |  | FFmpeg / yt-dlp         |
-| System credentials  |  | Skills / MCP        |  | Whisper / AI services   |
-+---------------------+  +---------------------+  +-------------------------+
+Browser Access  /  Desktop Host (Shared Web build + Electron)
+                              │
+                              ▼
+         Creator Experience (apps/web · React · Vite)
+                              │
+         Collaboration Core (Shared state · Versions)
+                              │  Runtime API + SSE
+       Local Runtime (apps/daemon · Fastify · Schedules)
+            ┌─────────────────┼─────────────────┐
+            ▼                 ▼                 ▼
+       Local Data       Codex Engine      Media Toolchain
+     SQLite · Files    CLI · Skills · MCP  FFmpeg · yt-dlp · Whisper
 ```
-
-| OpenCreator Component | Responsibility | Implementation |
-| --- | --- | --- |
-| Creator Experience | Dashboard, creator tools, Agent conversation, settings, and files | `apps/web` · React 18 · Vite · TypeScript |
-| Collaboration Core | Keeps workspace steps, conversation context, progress, results, and revisions synchronized | Shared workflow state · `CreatorCollaborationPanel` · version history |
-| Local Runtime | Manages projects, Runs, approvals, schedules, memory, and notifications | `apps/daemon` · Fastify · Runtime API · SSE |
-| Runtime Components | Tracks bundled, active, and latest versions; checks periodically and installs only user-requested updates | yt-dlp nightly · update verification · working-version fallback |
-| Codex Engine | Provides the Agent loop, sessions, reasoning, tools, Skills, and MCP | Codex CLI · app-server |
-| Media Toolchain | Downloads, transcribes, transforms, generates, and exports creative media | yt-dlp · Whisper · FFmpeg · configured AI services |
-| Local Data | Stores project data, Runs, attachments, outputs, and credentials locally | SQLite · filesystem · system credential storage |
-| Desktop Host | Loads the shared Web build and adds operating-system capabilities | `apps/desktop` · Electron · Preload Bridge |
-
-Core principles:
-
-- The workspace and Agent conversation are synchronized projections of one workflow state; both dispatch events to the same state machine instead of maintaining parallel task state.
-- Revisions create new versions instead of replacing existing results, preserving the context and output of every creative iteration.
-- The frontend does not launch Codex directly and does not depend on raw Codex JSONL event formats.
-- The daemon owns process lifecycle, event normalization, persistence, approvals, schedules, and the notification outbox.
-- Codex remains the execution source of truth for the Agent loop, Skills, and MCP.
-- Browser Bridge and Desktop Bridge do not implement separate copies of general product logic.
-
-## Repository Layout
 
 ```text
 OpenCreator/
-├── apps/
-│   ├── web/          # The single React frontend implementation
-│   ├── daemon/       # Local Fastify Runtime and Codex adapter
-│   ├── desktop/      # Electron Main, Preload, native capabilities, and packaging
-│   └── harness/      # Runtime command-line verification tool
-├── packages/
-│   ├── protocol/     # Runtime contracts shared by Web, Daemon, and Desktop
-│   └── skill-market/ # Skill marketplace models and shared logic
-├── docs/             # Design docs, API references, runbooks, and test reports
-├── scripts/          # Repository-level checks
-└── .runtime/         # Local Runtime data, created on first launch
+├── apps/       # web (React UI), daemon (Fastify Runtime), desktop (Electron), harness
+├── packages/   # config, protocol, skill-market, writing-templates
+├── runtime/    # krillinai (embedded Go media & subtitle CLI/engine)
+├── skills/     # Reusable KrillinAI video workflow Skills
+├── template/   # Creation templates (image-generation, video-generation, cover-generator)
+├── docs/       # Design docs, API references, runbooks, localization, and test reports
+└── scripts/    # Build, packaging, and verification scripts
 ```
-
-## Configuration
-
-### AI Service API Keys
-
-Open **Settings → AI Services** to configure the model, transcription, voice, and image providers used by the current workspaces. Additional service categories may appear in preparation for upcoming creator tools. Each category exposes only the fields required by its selected provider, including the Base URL, API Key, model, proxy, or provider-specific credentials.
-
-![OpenCreator AI Services API Key settings](./docs/images/product/opencreator-ai-services-en.png)
-
-Credentials are saved through the local Runtime's system credential storage and should never be committed to the repository. Some local or system-backed providers, such as Edge TTS, do not require an API Key.
-
-### Account and Subscriptions
-
-The personal center displays your account, confirmed subscription and available
-credits. Sign-in opens `https://www.open-creator.ai/device` in your browser. Sign
-in on the website and approve the device; the local Daemon obtains its own
-session. The browser and client share an account but keep independent sessions.
-
-Subscription plans are selected inside OpenCreator. Purchasing opens Stripe
-Checkout, and managing a subscription opens Stripe Billing Portal. Client billing
-returns use the website's `/billing/return` page without requiring a website
-session. OpenCreator refreshes benefits from Gateway after verified Stripe
-notifications. The website's `/pricing` and `/account` pages provide another
-purchase entry to the same subscription backend.
-
-### Third-party Runtime Components
-
-Open **Settings → Third-party Components** to inspect the yt-dlp nightly version currently in use, the version bundled with OpenCreator, its source, and the latest available release. OpenCreator checks for updates every seven days but never installs them automatically. Updates require an explicit user action, and the current working version remains available if downloading, verification, or installation fails.
-
-![OpenCreator Third-party Components settings](./docs/images/product/opencreator-third-party-components-en.png)
-
-### Runtime Environment Variables
-
-Most users do not need environment variables. Use these when you need isolated data, a specific Codex executable, or a custom managed-project directory:
-
-| Environment variable | Default | Purpose |
-| --- | --- | --- |
-| `OPENCREATOR_DATA_DIR` | `.runtime` | OpenCreator database, Runs, attachments, and managed workspaces |
-| `OPENCREATOR_GATEWAY_ORIGIN` | `https://open-creator.ai` | Gateway for account sign-in, subscriptions, credits, and official model services; override for a local Gateway |
-| `OPENCREATOR_CODEX_BIN` | `codex` | Path to the Codex CLI executable |
-| `CODEX_HOME` | `~/.codex` | Source of truth for Codex sessions, configuration, Skills, MCP, and Profiles |
-| `OPENCREATOR_DEFAULT_CWD` | Current working directory | Default daemon working directory |
-| `OPENCREATOR_DEFAULT_PROJECT_ROOT` | Runtime default policy | Managed-project root; when set, OpenCreator uses its `OpenCreator/` child directory |
-| `OPENCREATOR_CODEX_THREAD_ROTATION_RUN_THRESHOLD` | `50` | Terminal Run threshold for rotating the Codex thread behind a long-running schedule; use `0` to disable proactive rotation |
-
-For example, isolate both Runtime data and the Codex environment:
-
-```bash
-OPENCREATOR_DATA_DIR=/path/to/opencreator-data \
-CODEX_HOME=/path/to/codex-home \
-pnpm web:dev
-```
-
-## Data and Security
-
-Runtime data is stored under `.runtime/` in the repository root by default:
-
-| Path | Contents |
-| --- | --- |
-| `.runtime/app.sqlite` | Projects, threads, Runs, events, schedules, notifications, attachment metadata, approvals, memory, and summaries |
-| `.runtime/runs/` | Redacted logs, diagnostics, and metadata for individual Runs |
-| `.runtime/attachments/` | Controlled attachment files |
-| `.runtime/workspaces/` | Runtime-managed project workspaces |
-
-Codex sessions and configuration remain in `$CODEX_HOME` and must be backed up separately from `.runtime/`.
-
-Security boundaries include:
-
-- The daemon listens only on `127.0.0.1`; every API except the health check requires a Bearer token.
-- HTML preview disables scripts, navigation, and popups by default and allows only controlled same-workspace relative resources.
-- Sensitive memory requires a second confirmation. OpenCreator never permanently stores unconfirmed suggestions automatically.
-- Diagnostics and Run logs are redacted before they are returned or exported.
-- Desktop packages enable ASAR integrity and cookie encryption while disabling RunAsNode, `NODE_OPTIONS`, and the Node CLI Inspector.
-
-See the [user guide and troubleshooting reference](./docs/opencreator-user-guide-and-troubleshooting.md) for complete backup, restore, cleanup, and reset procedures.
-
-## Development
-
-### Common Commands
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm web:dev` | Start Web with the persistent local home and launch the local daemon on demand |
-| `pnpm web:restart` | Restart the persistent local Web workflow without changing its data home |
-| `pnpm dev:local` | Start the persistent local Web workflow |
-| `pnpm dev:test` | Start Web with the test Gateway and an isolated local home |
-| `pnpm dev:production` | Start Web with the production Gateway and the development local home |
-| `pnpm daemon:dev` | Start the daemon only |
-| `pnpm desktop:dev` | Build dependencies and start Electron in development mode |
-| `pnpm test` | Run workspace unit and integration tests |
-| `pnpm typecheck` | Run TypeScript checks across the repository |
-| `pnpm build` | Build every workspace |
+| `pnpm web:dev` | Start Web dev server (`http://127.0.0.1:19861/`) with on-demand local daemon |
+| `pnpm desktop:dev` | Build dependencies and launch Electron Desktop in dev mode |
+| `pnpm desktop:dist` | Build a Desktop installer for the current platform |
+| `pnpm test` / `pnpm typecheck` / `pnpm build` | Run tests, TypeScript checks, and workspace builds |
 | `pnpm e2e` | Run Web Playwright E2E tests |
-| `pnpm smoke:ci` | Run the fake-Codex Runtime smoke test |
-| `pnpm perf:check` | Check the recorded performance baseline |
 
-Before submitting a change, choose verification that matches its impact, as described in the [contributing guide](./CONTRIBUTING.md#what-reviewers-check). Docs, copy, and style changes need only relevant checks; shared behavior and Runtime changes need targeted module tests and typechecks. Run full workspace tests or builds when the affected scope requires them, and report what you ran in the PR.
-
-Changes to Desktop, Host Bridge, the Runtime proxy, or shared frontend workflows also require Web/Desktop consistency tests, packaged application E2E, and Web build hash verification. Passing Web unit tests alone does not establish Desktop release readiness.
-
-The real Codex smoke test is disabled by default. Enable it explicitly with:
-
-```bash
-OPENCREATOR_RUN_REAL_CODEX_SMOKE=1 \
-pnpm --filter @opencreator/daemon test -- test/smoke/real-codex-smoke.test.ts
-```
+See [CONTRIBUTING.md](./CONTRIBUTING.md#what-reviewers-check) for review and verification criteria, and the [Desktop release runbook](./docs/operations/opencreator-desktop-release-runbook.md) for signing, notarization, and release packaging.
 
 ## Documentation
 
 - **Use OpenCreator:** [Quick Start](#quick-start) · [User guide and troubleshooting](./docs/opencreator-user-guide-and-troubleshooting.md)
 - **Develop and extend:** [Contributing guide](./CONTRIBUTING.md) · [Code of Conduct](./CODE_OF_CONDUCT.md) · [Contributing a Skill](./docs/contributing/skills-contributing.md) · [Contributing a creation template](./docs/contributing/templates-contributing.md) · [Runtime API v1](./docs/runtime-api-for-ui-v1.md) · [Visual component guidelines](./docs/visual-component-guidelines.md)
 - **Maintain and release:** [Codex-native Runtime design](./docs/2026-07-03-codex-native-agent-runtime-design.md) · [Desktop release runbook](./docs/operations/opencreator-desktop-release-runbook.md) · [Windows Desktop release guide](./docs/operations/opencreator-desktop-windows-release.md)
-
-## Translation Convention
-
-The root `README.md` is the canonical English document. Maintained translations live at `docs/<locale>/README.md`. Add a language to the switcher only after its full document has been translated and synchronized with the English structure.
 
 ## Community
 
@@ -628,8 +324,7 @@ The root `README.md` is the canonical English document. Maintained translations 
 
 ### Contributors
 
-Thanks to everyone who has taken part through code, documentation, feedback, issue reports, Skills, illustraions, and ideas.
-This README list is maintained separately from GitHub's automatically generated Contributors graph.
+Thanks to everyone who has taken part through code, documentation, feedback, issue reports, Skills, illustrations, and ideas. This README list is maintained separately from GitHub's automatically generated Contributors graph.
 
 <div>
   <a href="https://github.com/maranello-o"><img src="./docs/images/contributors/maranello-o.svg" width="48" height="48" alt="maranello-o" /></a>
@@ -659,8 +354,6 @@ This README list is maintained separately from GitHub's automatically generated 
 
 ### Contributing
 
-Contributions are welcome in these areas:
-
 | Type | What to contribute | Where it lives | Ship size |
 | --- | --- | --- | --- |
 | Code | Bug fixes, creator workflows, shared features | `apps/web/`, `apps/daemon/` | One focused PR with tests |
@@ -670,7 +363,7 @@ Contributions are welcome in these areas:
 | Third-party service integrations | AI or media provider support | Relevant Web or Daemon modules | One PR with error handling, credential safety, and tests |
 | Documentation and translations | Docs improvements or new locales | `README.md`, `docs/`, `docs/<locale>/` | One PR |
 
-The full guide — including local setup, review criteria, and common rejection patterns — lives in [CONTRIBUTING.md](./CONTRIBUTING.md) (available in [10 languages](./docs/zh/CONTRIBUTING.md)).
+See [CONTRIBUTING.md](./CONTRIBUTING.md) (available in English and 10 translations) for local setup, review criteria, and common rejection patterns. **Translation convention:** the root `README.md` is the canonical English document; maintained translations live at `docs/<locale>/README.md` and are added to the language switcher only once fully translated and synchronized.
 
 ## Star History
 
