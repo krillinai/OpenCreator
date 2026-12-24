@@ -9,7 +9,7 @@
   Ruang kerja AI sumber terbuka & Skills untuk kreator
 </h1>
 
-<p>Gabungkan alat kreasi visual, Skills yang dapat digunakan kembali, dan Agent untuk naskah, video, gambar, suara, avatar, penerjemahan, dan penyuntingan—semuanya dalam satu ruang kerja.</p>
+<p>Gabungkan alat kreasi visual, Skills yang dapat digunakan kembali, dan Agent untuk naskah, video, gambar, suara, penerjemahan, dan penyuntingan—semuanya dalam satu ruang kerja.</p>
 
 <p><strong>OpenCreator sebelumnya bernama KrillinAI.</strong></p>
 
@@ -23,11 +23,36 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[Sorotan](#sorotan-proyek) · [Alat](#alat-kreasi) · [Skills](#skills) · [Contoh](#contoh) · [Mulai](#mulai-cepat) · [Desktop](#desktop) · [Dokumen](#dokumentasi) · [Komunitas](#komunitas)
+[Sorotan](#sorotan-proyek) · [Alat](#alat-kreasi) · [Skills](#skills) · [Contoh](#contoh) · [Mulai](#mulai-cepat) · [Desktop](#desktop) · [Dokumen](#dokumentasi) · [Komunitas](#komunitas) · [Sponsor](#sponsor)
 
 </div>
 
 ![Ruang kerja Agent OpenCreator](../images/opencreator-home-en.png)
+
+## Sponsor
+
+> Penempatan berbayar. Metaso dan Swiftproxy adalah sponsor berbayar OpenCreator.
+
+### API Generasi Video | Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
+</a>
+
+- **MiniMax H3**: Generasi video mulai dari **¥0,01/detik**, didukung oleh 8.000 GPU — **768P mulai dari ¥0,01/detik**, **1080P mulai dari ¥0,016/detik**. Menghasilkan video hingga 30 detik secara langsung, kompatibel dengan protokol API OpenAI dan ComfyUI, serta lebih murah daripada deployment lokal.
+- **HappyWan**: Diskon waktu terbatas — **diskon 42%**!
+
+[Daftar melalui tautan khusus](https://metaso.cn/minimax-h3/?s=opcre) untuk menikmati bonus kredit dan diskon eksklusif.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** menyediakan proxy residensial rotatif dan statis di lebih dari 220 lokasi, membantu kreator mengakses konten global, mengunduh media, dan mengelola alur kerja online khusus wilayah. Nikmati penargetan geografis yang fleksibel, trafik tanpa kedaluwarsa, dan pengujian gratis.
 
 ## Ikhtisar Proyek
 
@@ -35,7 +60,7 @@ OpenCreator dibuat untuk individu dan tim yang ingin menjalankan pekerjaan kreat
 
 OpenCreator menyediakan dua cara kerja yang saling terhubung:
 
-- **Ruang kerja konten**: gunakan alat visual dan templat kreasi untuk menerjemahkan dan mengunduh video, membuat thumbnail dan gambar, serta mengerjakan kreasi lainnya.
+- **Ruang kerja konten**: gunakan alat visual dan templat kreasi untuk menerjemahkan dan mengunduh video, membuat gambar, serta mengerjakan kreasi lainnya.
 - **Percakapan Agent**: mulai dan arahkan tugas kreatif atau pengembangan dengan bahasa alami, atur percakapan berdasarkan proyek, biarkan Runs tetap berjalan di latar belakang, dan kelola persetujuan, lampiran, file, Skills, MCP, jadwal, notifikasi, memori, serta diagnostik dari satu tempat.
 
 Web adalah satu-satunya implementasi frontend. Desktop memuat build Web yang sama dan hanya menambahkan kemampuan yang memerlukan sistem operasi, seperti pemilihan direktori, siklus hidup jendela, perilaku baki sistem, dan notifikasi native. Dengan data dan viewport konten yang sama, kedua platform menggunakan UI umum dan perilaku Runtime yang sama.
@@ -68,9 +93,9 @@ Web adalah satu-satunya implementasi frontend. Desktop memuat build Web yang sam
 
 ## Alat Kreasi
 
-Rilis saat ini mencakup enam alat kreasi. Model dan layanan yang tersedia bergantung pada lingkungan Codex lokal dan pengaturan layanan AI Anda.
+Model dan layanan yang tersedia bergantung pada lingkungan Codex lokal dan pengaturan layanan AI Anda.
 
-Buka Dashboard untuk menerjemahkan atau mengunduh video, membuat thumbnail atau gambar, menghasilkan sulih suara dengan Text to Speech, atau membuat video dengan Seedance.
+Buka Dashboard untuk menerjemahkan atau mengunduh video, membuat gambar, menghasilkan sulih suara dengan Text to Speech, atau membuat video dengan Seedance.
 
 ![Dashboard Kreasi OpenCreator](../images/product/opencreator-dashboard-en.png)
 
@@ -97,16 +122,12 @@ Buka Dashboard untuk menerjemahkan atau mengunduh video, membuat thumbnail atau 
 <tbody>
 <tr><td valign="top">Penerjemahan Video</td><td valign="top">✅ Tersedia</td><td>Impor video lokal atau publik; transkripsikan dengan layanan Whisper cloud atau lokal; gunakan konteks LLM untuk segmentasi dan penyelarasan subtitel, pengelolaan istilah, dan penerjemahan; atur subtitel dwibahasa, sulih suara atau sampel suara khusus, gaya subtitel, komposisi lanskap atau potret, lalu ekspor SRT, audio, atau video</td></tr>
 <tr><td valign="top">Pengunduh Video</td><td valign="top">✅ Tersedia</td><td>Analisis video publik individual dari YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, dan Reddit; bandingkan format yang tersedia dan unduh video atau audio. Beberapa platform mungkin memerlukan cookie. Jika platform menyediakan subtitle, lihat daftarnya dan unduh SRT; bahasa Inggris ditampilkan lebih dahulu, lalu bahasa antarmuka jika tersedia.</td></tr>
-<tr><td valign="top">Pembuatan Thumbnail</td><td valign="top">✅ Tersedia</td><td>Gabungkan topik, tautan video, dan gambar referensi opsional untuk membuat dan membandingkan beberapa variasi thumbnail konten</td></tr>
 <tr><td valign="top">Pembuatan Gambar</td><td valign="top">✅ Tersedia</td><td>Buat gambar dengan GPT Image / Seedream / Kling Image / Gemini dari prompt dan gambar referensi opsional, atur rasio aspek dan jumlah hasil, lalu pratinjau dan unduh setiap gambar</td></tr>
-<tr><td valign="top">Penulis Artikel</td><td valign="top">✅ Tersedia</td><td>Ubah topik, tautan, video, atau dokumen menjadi pilihan tema, kerangka, dan artikel yang dapat diedit; tambahkan gambar dan ekspor Markdown, HTML, atau PDF.</td></tr>
 <tr><td valign="top">Posting Xiaohongshu</td><td valign="top">✅ Tersedia</td><td>Buat posting dari topik atau bahan sumber dengan pilihan audiens, jenis posting, dan panjang, lalu salin atau unduh hasilnya.</td></tr>
 <tr><td valign="top">Naskah Video Pendek</td><td valign="top">✅ Tersedia</td><td>Buat naskah per segmen siap produksi dari topik atau bahan sumber sesuai audiens, platform, durasi, dan gaya; edit atau ekspor hasilnya.</td></tr>
 <tr><td valign="top">Animasi Figur Stik</td><td valign="top">✅ Tersedia</td><td>Ubah teks atau konten YouTube menjadi narasi, suara, visual storyboard dengan karakter konsisten, subtitle, dan animasi figur stik yang dapat diunduh.</td></tr>
-<tr><td valign="top">Klip Otomatis</td><td valign="top">Dalam pengembangan</td><td>Analisis video panjang, temukan sorotan, dan ubah bagian terpilih menjadi klip pendek yang dapat digunakan kembali</td></tr>
 <tr><td valign="top">Text to Speech</td><td valign="top">✅ Tersedia</td><td>Ubah naskah menjadi sulih suara dengan pilihan suara, tempo, dan kontrol emosi</td></tr>
 <tr><td valign="top">Pembuatan Video</td><td valign="top">✅ Tersedia</td><td>Buat video dengan Seedance / Kling / Veo dari prompt dan gambar referensi, lalu pratinjau, buat ulang, atau unduh setiap versi</td></tr>
-<tr><td valign="top">Avatar Digital</td><td valign="top">Dalam pengembangan</td><td>Gabungkan naskah, suara, dan presentasi avatar untuk membuat video berbicara</td></tr>
 </tbody>
 </table>
 
@@ -297,16 +318,6 @@ Ketersediaan bergantung pada video dan wilayah; beberapa sumber mungkin memerluk
 Buat video AI dari prompt teks atau gambar referensi dengan Seedance. Atur model, rasio aspek, resolusi, dan durasi, lalu pratinjau, buat ulang, atau unduh setiap versi dari ruang kerja proyek.
 
 ![Pembuatan Video OpenCreator dengan Seedance](../images/examples/video-generation-seedance-en.png)
-
-### Animasi Figur Stik
-
-OpenCreator mengembangkan koleksi karakter orisinal ini bersama seniman [Harbor Hsia](https://www.behance.net/xiaheyuan1), kreator [Stickman di Behance](https://www.behance.net/gallery/254715463/Stickman). Karakter bawaan menjaga identitas karakter tetap konsisten selama pembuatan animasi.
-
-![Karakter figur stik OpenCreator yang dikembangkan bersama seniman](../images/examples/stick-figure-characters.webp)
-
-Ubah teks atau konten YouTube menjadi animasi melalui peninjauan naskah, narasi, pengaturan waktu, storyboard, subtitle, rendering, dan unduhan video.
-
-![Contoh frame animasi figur stik OpenCreator](../images/examples/stick-figure-animation-frame.jpg)
 
 ## Mulai Cepat
 
@@ -573,7 +584,7 @@ File `README.md` di root adalah dokumen bahasa Inggris kanonis. Terjemahan yang 
 
 ## Komunitas
 
-<p>Pengguna GitHub dari <strong>setidaknya 108 negara dan wilayah</strong> telah memberi Star kepada OpenCreator.</p>
+<p>Pengguna GitHub dari <strong>setidaknya 110 negara dan wilayah</strong> telah memberi Star kepada OpenCreator.</p>
 
 <img src="../images/star-coverage-map.svg" alt="Peta dunia yang menandai negara dan wilayah pengguna GitHub yang memberi Star pada OpenCreator" width="760" />
 

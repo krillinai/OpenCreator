@@ -9,7 +9,7 @@
   İçerik üreticileri için açık kaynaklı yapay zekâ çalışma alanı ve Skills
 </h1>
 
-<p>Senaryoları, videoları, görselleri, sesi, avatarları, çeviriyi ve düzenlemeyi; görsel araçları, yeniden kullanılabilir Skills ve Agents ile tek bir çalışma alanında birleştirir.</p>
+<p>Senaryoları, videoları, görselleri, sesi, çeviriyi ve düzenlemeyi; görsel araçları, yeniden kullanılabilir Skills ve Agents ile tek bir çalışma alanında birleştirir.</p>
 
 <p><strong>OpenCreator daha önce KrillinAI adıyla biliniyordu.</strong></p>
 
@@ -23,11 +23,36 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[Öne Çıkanlar](#proje-özellikleri) · [İçerik Üretim Araçları](#içerik-üretim-araçları) · [Skills](#skills) · [Örnekler](#örnekler) · [Hızlı Başlangıç](#hızlı-başlangıç) · [Desktop](#desktop) · [Belgeler](#belgeler) · [Topluluk](#topluluk)
+[Öne Çıkanlar](#proje-özellikleri) · [İçerik Üretim Araçları](#içerik-üretim-araçları) · [Skills](#skills) · [Örnekler](#örnekler) · [Hızlı Başlangıç](#hızlı-başlangıç) · [Desktop](#desktop) · [Belgeler](#belgeler) · [Topluluk](#topluluk) · [Sponsorlar](#sponsorlar)
 
 </div>
 
 ![OpenCreator Agent çalışma alanı](../images/opencreator-home-en.png)
+
+## Sponsorlar
+
+> Sponsorlu yerleşimler. Metaso ve Swiftproxy, OpenCreator'ın ücretli sponsorlarıdır.
+
+### Video Üretim API'si | Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
+</a>
+
+- **MiniMax H3**: 8.000 GPU ile desteklenen, saniyede **¥0,01**'den başlayan video üretimi — **768P için ¥0,01/saniye**, **1080P için ¥0,016/saniye** fiyatlarla. OpenAI uyumlu API ve ComfyUI desteğiyle doğrudan 30 saniyeye kadar video üretebilir; yerel kurulumdan daha ekonomiktir.
+- **HappyWan**: Sınırlı süreli indirim — **%42 indirim**!
+
+[Özel bağlantı üzerinden kayıt olun](https://metaso.cn/minimax-h3/?s=opcre); hediye bakiye ve özel indirimlerden yararlanın.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)**, 220'den fazla konumda döner ve statik konut vekilleri sunar; yaratıcıların küresel içeriğe erişmesine, medya indirmesine ve bölgeye özgü çevrimiçi iş akışlarını yönetmesine yardımcı olur. Esnek coğrafi hedefleme, süresi dolmayan trafik ve ücretsiz test avantajlarını sunar.
 
 ## Proje Özeti
 
@@ -35,7 +60,7 @@ OpenCreator, yaratıcı ve yazılım geliştirme çalışmalarını yerel bilgis
 
 OpenCreator birbirine bağlı iki çalışma biçimi sunar:
 
-- **İçerik çalışma alanı:** Video çevirme ve indirme, görsel ve video üretimi, seslendirme, makale ve sosyal medya gönderisi yazımı, kısa video senaryosu ve çöp adam animasyonu için görsel araçları ve üretim şablonlarını kullanın.
+- **İçerik çalışma alanı:** Video çevirme ve indirme, görsel ve video üretimi, seslendirme, sosyal medya gönderisi yazımı, kısa video senaryosu ve çöp adam animasyonu için görsel araçları ve üretim şablonlarını kullanın.
 - **Agent görüşmesi:** Yaratıcı veya teknik görevleri doğal dille başlatın ve yönetin; görüşmeleri projelere göre düzenleyin; Runs işlemlerini arka planda sürdürün; onayları, ekleri, dosyaları, Skills, MCP'yi, zamanlamaları, bildirimleri, belleği ve tanılama bilgilerini tek yerden yönetin.
 
 Web, tek frontend uygulamasıdır. Desktop aynı Web derlemesini yükler ve yalnızca klasör seçimi, pencere yaşam döngüsü, sistem tepsisi ve yerel bildirimler gibi işletim sistemi gerektiren yetenekleri ekler. Aynı veri ve içerik görünümü kullanıldığı için iki platform da ortak kullanıcı arayüzünü ve Runtime davranışını paylaşır.
@@ -57,9 +82,9 @@ Web, tek frontend uygulamasıdır. Desktop aynı Web derlemesini yükler ve yaln
 
 ## İçerik Üretim Araçları
 
-Mevcut sürüm on içerik üretim aracı içerir. Kullanılabilir modeller ve servisler yerel Codex ortamınıza ve AI servisi ayarlarınıza bağlıdır.
+Kullanılabilir modeller ve servisler yerel Codex ortamınıza ve AI servisi ayarlarınıza bağlıdır.
 
-Dashboard'u açarak makale, Xiaohongshu gönderisi ve kısa video senaryosu yazın; çöp adam animasyonu oluşturun; video çevirin veya indirin; küçük resim, görsel ve video üretin; Text to Speech ile seslendirme yapın.
+Dashboard'u açarak Xiaohongshu gönderisi ve kısa video senaryosu yazın; çöp adam animasyonu oluşturun; video çevirin veya indirin; görsel ve video üretin; Text to Speech ile seslendirme yapın.
 
 ![OpenCreator içerik üretim paneli](../images/product/opencreator-dashboard-en.png)
 
@@ -79,16 +104,12 @@ Dashboard'u açarak makale, Xiaohongshu gönderisi ve kısa video senaryosu yaz�
 | --- | --- | --- |
 | Video Translation | ✅ Kullanılabilir | Yerel veya herkese açık videoları içe aktarma; bulut ya da yerel Whisper ile transkripsiyon; altyazı bölümlendirme, hizalama, terminoloji ve çeviri için LLM bağlamı; çift dilli altyazı, dublaj, özel ses örneği, altyazı stili ve yatay/dikey kompozisyon; SRT, ses veya video dışa aktarma |
 | Video Downloader | ✅ Kullanılabilir | YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest ve Reddit'teki tekil herkese açık videoları analiz etme; formatları karşılaştırma; video veya ses indirme. Bazı kaynaklar platform çerezleri gerektirebilir. Platform altyazı sağlıyorsa listeyi görüntüleyip SRT indirebilirsiniz; önce İngilizce, ardından mevcutsa arayüz dili gösterilir. |
-| Thumbnail Generator | ✅ Kullanılabilir | Konu, video bağlantısı ve isteğe bağlı referans görselden küçük resim varyasyonları üretme |
 | Image Generation | ✅ Kullanılabilir | İstem ve isteğe bağlı referans görselle GPT Image / Seedream / Kling Image / Gemini kullanarak görsel üretme; oran ve çıktı sayısını ayarlama; görselleri tek tek önizleme ve indirme |
-| Article Writer | ✅ Kullanılabilir | Konu, bağlantı, video veya belgelerden konu seçenekleri, taslak ve makale üretme; görseller ekleyip Markdown, HTML veya PDF dışa aktarma |
 | Xiaohongshu Posts | ✅ Kullanılabilir | Konu veya kaynak materyalden hedef kitle, gönderi türü ve uzunluk kontrolleriyle eksiksiz Xiaohongshu gönderisi üretme; sonucu kopyalama veya indirme |
 | Short Video Script | ✅ Kullanılabilir | Konu veya kaynak materyalden kitle, platform, süre ve tona göre çekime hazır bölümlendirilmiş kısa video senaryosu oluşturma; düzenleme, kopyalama veya indirme |
 | Stick Figure Animation | ✅ Kullanılabilir | Metin veya YouTube içeriğini anlatım, ses, storyboard görselleri, altyazı ve indirilebilir animasyona dönüştürme |
-| Auto Clips | Geliştiriliyor | Uzun videoları analiz ederek öne çıkan bölümleri yeniden kullanılabilir kısa kliplere dönüştürme |
 | Text to Speech | ✅ Kullanılabilir | Seçilebilir ses, tempo ve duygu kontrolleriyle senaryoları seslendirme |
 | Video Generation | ✅ Kullanılabilir | İstem ve referans görsellerden Seedance / Kling / Veo ile video üretme; her sürümü önizleme, yeniden üretme ve indirme |
-| Digital Avatar | Geliştiriliyor | Senaryo, ses ve avatar sunumunu birleştirerek konuşan kişi videoları üretme |
 
 ## Üretim Şablonları
 
@@ -123,8 +144,6 @@ OpenCreator, sabit araçlarla sınırlı kalmadan `SKILL.md` ile tanımlanan yer
 ## Görüşme ve Çalışma Alanı Birlikte İlerler
 
 Görevleri doğal dille anlatın, gerektiğinde ayrıntılı kontrol için görsel araçlara geçin.
-
-![OpenCreator görüşmesi ve görsel çalışma alanı birlikte çalışır](../images/examples/opencreator-auto-clips-en.png)
 
 ### Ayrıntılı çalışma alanı kontrolleri
 
@@ -277,16 +296,6 @@ Kullanılabilirlik videoya ve bölgeye göre değişir; bazı kaynaklar platform
 Seedance ile metin istemi veya referans görselden video üretin; model, en-boy oranı, çözünürlük ve süreyi ayarlayın, ardından her sürümü önizleyin, yeniden üretin veya indirin.
 
 ![Seedance ile OpenCreator video üretimi](../images/examples/video-generation-seedance-en.png)
-
-### Çöp Adam Animasyonu
-
-OpenCreator, bu özgün karakter koleksiyonunu [Stickman on Behance](https://www.behance.net/gallery/254715463/Stickman) eserinin yaratıcısı [Harbor Hsia](https://www.behance.net/xiaheyuan1) ile birlikte geliştirdi. Yerleşik karakter kadrosu, animasyon iş akışı boyunca karakter kimliklerini tutarlı tutar.
-
-![Sanatçılarla birlikte geliştirilen OpenCreator çöp adam karakterleri](../images/examples/stick-figure-characters.webp)
-
-Metin veya YouTube içeriğini; senaryo incelemesi, anlatım, zamanlama, storyboard görselleri, altyazılar, render ve indirilebilir video çıktısı içeren yönlendirmeli bir iş akışıyla eksiksiz animasyona dönüştürün.
-
-![OpenCreator çöp adam animasyonu örnek karesi](../images/examples/stick-figure-animation-frame.jpg)
 
 ## Hızlı Başlangıç
 
@@ -562,7 +571,7 @@ Kök `README.md` dosyası kanonik İngilizce belgedir. Bakımı yapılan çeviri
 
 ## Topluluk
 
-<p>GitHub'da OpenCreator'a <strong>en az 108 ülke ve bölgeden</strong> kullanıcı yıldız vermiştir.</p>
+<p>GitHub'da OpenCreator'a <strong>en az 110 ülke ve bölgeden</strong> kullanıcı yıldız vermiştir.</p>
 
 <img src="../images/star-coverage-map.svg" alt="OpenCreator GitHub yıldızlarının geldiği ülke ve bölgeleri gösteren dünya haritası" width="760" />
 

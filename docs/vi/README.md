@@ -23,7 +23,7 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[Điểm nổi bật](#project-highlights) · [Công cụ sáng tạo](#creator-tools) · [Skills](#skills) · [Ví dụ](#examples) · [Bắt đầu](#quick-start) · [Desktop](#desktop) · [Tài liệu](#documentation) · [Cộng đồng](#community)
+[Điểm nổi bật](#project-highlights) · [Công cụ sáng tạo](#creator-tools) · [Skills](#skills) · [Ví dụ](#examples) · [Bắt đầu](#quick-start) · [Desktop](#desktop) · [Tài liệu](#documentation) · [Cộng đồng](#community) · [Nhà tài trợ](#nhà-tài-trợ)
 
 </div>
 
@@ -31,13 +31,38 @@
 
 <a id="project-overview"></a>
 
+## Nhà tài trợ
+
+> Vị trí tài trợ. Metaso và Swiftproxy là nhà tài trợ có trả phí của OpenCreator.
+
+### API tạo video | Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
+</a>
+
+- **MiniMax H3**: Tạo video chỉ từ **¥0,01/giây**, được hỗ trợ bởi 8.000 GPU — **768P từ ¥0,01/giây**, **1080P từ ¥0,016/giây**. Tạo trực tiếp video dài tối đa 30 giây, tương thích với API OpenAI và hỗ trợ ComfyUI—tiết kiệm hơn cả triển khai cục bộ.
+- **HappyWan**: Ưu đãi có thời hạn — **giảm 42%**!
+
+[Đăng ký qua liên kết độc quyền](https://metaso.cn/minimax-h3/?s=opcre) để nhận ưu đãi tín dụng và giảm giá độc quyền.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** cung cấp proxy dân cư xoay vòng và tĩnh tại hơn 220 khu vực, giúp nhà sáng tạo truy cập nội dung toàn cầu, tải xuống phương tiện và quản lý quy trình trực tuyến theo khu vực. Tận hưởng định vị địa lý linh hoạt, lưu lượng không hết hạn và thử nghiệm miễn phí.
+
 ## Tổng quan dự án
 
 OpenCreator dành cho cá nhân và nhóm muốn thực hiện công việc sáng tạo và phát triển ngay trên máy. Dự án sử dụng Codex CLI làm bộ máy thực thi, bổ sung Runtime cục bộ ổn định, không gian làm việc trực quan và ứng dụng Desktop, thay vì xây dựng lại vòng lặp Agent.
 
 OpenCreator cung cấp hai cách làm việc kết nối với nhau:
 
-- **Không gian nội dung**: dùng công cụ trực quan và mẫu sáng tạo để dịch, tải video; tạo ảnh, video, lời thuyết minh; viết bài và bài đăng mạng xã hội; viết kịch bản video ngắn và làm hoạt hình người que.
+- **Không gian nội dung**: dùng công cụ trực quan và mẫu sáng tạo để dịch, tải video; tạo ảnh, video, lời thuyết minh; viết bài đăng mạng xã hội; viết kịch bản video ngắn và làm hoạt hình người que.
 - **Hội thoại Agent**: giao và hướng dẫn tác vụ sáng tạo hoặc phát triển bằng ngôn ngữ tự nhiên; tổ chức hội thoại theo dự án, để các Run tiếp tục chạy nền và quản lý phê duyệt, tệp đính kèm, tệp, Skills, MCP, lịch chạy, thông báo, bộ nhớ và chẩn đoán tại một nơi.
 
 Web là bản triển khai giao diện duy nhất. Desktop tải cùng bản dựng Web và bổ sung những khả năng cần hệ điều hành như chọn thư mục, vòng đời cửa sổ, khay hệ thống và thông báo gốc. Với cùng dữ liệu và kích thước vùng nội dung, hai nền tảng có cùng giao diện chung và hành vi Runtime.
@@ -74,9 +99,9 @@ Web là bản triển khai giao diện duy nhất. Desktop tải cùng bản d�
 
 ## Công cụ sáng tạo
 
-Bản hiện tại có mười công cụ sáng tạo. Mô hình và dịch vụ khả dụng tùy thuộc môi trường Codex cục bộ và thiết lập dịch vụ AI.
+Mô hình và dịch vụ khả dụng tùy thuộc môi trường Codex cục bộ và thiết lập dịch vụ AI.
 
-Mở Dashboard để viết bài, bài đăng Xiaohongshu, kịch bản video ngắn; làm hoạt hình người que; dịch hoặc tải video; tạo ảnh thu nhỏ, ảnh, video; và tạo lời thuyết minh với Text to Speech.
+Mở Dashboard để viết bài đăng Xiaohongshu hoặc kịch bản video ngắn; làm hoạt hình người que; dịch hoặc tải video; tạo ảnh hoặc video; và tạo lời thuyết minh với Text to Speech.
 
 ![Dashboard sáng tạo của OpenCreator](../images/product/opencreator-dashboard-en.png)
 
@@ -103,16 +128,12 @@ Mở Dashboard để viết bài, bài đăng Xiaohongshu, kịch bản video ng
 <tbody>
 <tr><td valign="top">Dịch video</td><td valign="top">✅ Có sẵn</td><td>Nhập video cục bộ hoặc công khai; chép lời bằng Whisper đám mây hoặc cục bộ; dùng ngữ cảnh LLM để phân đoạn, căn chỉnh, xử lý thuật ngữ và dịch phụ đề; cấu hình phụ đề song ngữ, lồng tiếng hoặc mẫu giọng riêng, kiểu phụ đề, bố cục ngang/dọc; xuất SRT, âm thanh hoặc video</td></tr>
 <tr><td valign="top">Tải video</td><td valign="top">✅ Có sẵn</td><td>Phân tích từng video công khai từ YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest và Reddit; so sánh định dạng và tải video hoặc âm thanh. Một số nguồn cần cookie nền tảng. Khi nền tảng có phụ đề, xem danh sách và tải SRT; ưu tiên tiếng Anh, sau đó là ngôn ngữ giao diện nếu có.</td></tr>
-<tr><td valign="top">Tạo ảnh thu nhỏ</td><td valign="top">✅ Có sẵn</td><td>Kết hợp chủ đề, liên kết video và ảnh tham chiếu tùy chọn để tạo và so sánh nhiều biến thể ảnh thu nhỏ</td></tr>
 <tr><td valign="top">Tạo ảnh</td><td valign="top">✅ Có sẵn</td><td>Dùng GPT Image / Seedream / Kling Image / Gemini với prompt và ảnh tham chiếu tùy chọn; đặt tỷ lệ khung hình, số lượng; xem trước và tải từng ảnh</td></tr>
-<tr><td valign="top">Viết bài</td><td valign="top">✅ Có sẵn</td><td>Biến chủ đề, liên kết, video hoặc tài liệu nguồn thành các đề tài có thể sửa, dàn ý và bài viết hoàn chỉnh; thêm ảnh được tạo và xuất Markdown, HTML hoặc PDF</td></tr>
 <tr><td valign="top">Bài đăng Xiaohongshu</td><td valign="top">✅ Có sẵn</td><td>Tạo bài đăng hoàn chỉnh từ chủ đề hoặc tư liệu, điều chỉnh đối tượng, loại bài và độ dài; sao chép hoặc tải kết quả</td></tr>
 <tr><td valign="top">Kịch bản video ngắn</td><td valign="top">✅ Có sẵn</td><td>Tạo kịch bản chia cảnh sẵn để quay từ chủ đề hoặc tư liệu, theo đối tượng, nền tảng, thời lượng và giọng điệu; sửa, sao chép hoặc tải xuống</td></tr>
 <tr><td valign="top">Hoạt hình người que</td><td valign="top">✅ Có sẵn</td><td>Biến văn bản hoặc nội dung YouTube thành lời kể, giọng đọc, hình phân cảnh có nhân vật nhất quán, phụ đề và hoạt hình có thể tải xuống</td></tr>
-<tr><td valign="top">Cắt clip tự động</td><td valign="top">Đang phát triển</td><td>Phân tích video dài, tìm điểm nổi bật và biến khoảnh khắc được chọn thành clip ngắn tái sử dụng</td></tr>
 <tr><td valign="top">Text to Speech</td><td valign="top">✅ Có sẵn</td><td>Biến kịch bản thành lời thuyết minh với lựa chọn giọng, nhịp độ và cảm xúc</td></tr>
 <tr><td valign="top">Tạo video</td><td valign="top">✅ Có sẵn</td><td>Tạo video bằng Seedance / Kling / Veo từ prompt và ảnh tham chiếu; xem trước, tạo lại và tải từng phiên bản</td></tr>
-<tr><td valign="top">Nhân vật số</td><td valign="top">Đang phát triển</td><td>Kết hợp kịch bản, giọng nói và nhân vật đại diện để tạo video người nói</td></tr>
 </tbody>
 </table>
 
@@ -157,8 +178,6 @@ OpenCreator hỗ trợ Skills Codex cục bộ được định nghĩa bằng `S
 ## Hội thoại và không gian làm việc đồng hành
 
 Mô tả tác vụ tự nhiên, rồi dùng công cụ trực quan khi cần điều khiển chính xác.
-
-![Hội thoại và không gian trực quan OpenCreator phối hợp](../images/examples/opencreator-auto-clips-en.png)
 
 <a id="fine-grained-workspace-controls"></a>
 
@@ -343,18 +362,6 @@ Khả dụng tùy video và khu vực; một số nguồn cần cookie nền t�
 Tạo video AI từ prompt văn bản hoặc ảnh tham chiếu bằng Seedance. Đặt mô hình, tỷ lệ, độ phân giải và thời lượng, rồi xem trước, tạo lại hoặc tải từng phiên bản trong không gian dự án.
 
 ![Tạo video OpenCreator bằng Seedance](../images/examples/video-generation-seedance-en.png)
-
-<a id="stick-figure-animation"></a>
-
-### Hoạt hình người que
-
-OpenCreator phát triển bộ nhân vật gốc này cùng họa sĩ [Harbor Hsia](https://www.behance.net/xiaheyuan1), tác giả [Stickman trên Behance](https://www.behance.net/gallery/254715463/Stickman). Bộ nhân vật tích hợp giữ danh tính nhân vật nhất quán suốt quy trình hoạt hình.
-
-![Nhân vật người que OpenCreator hợp tác cùng họa sĩ](../images/examples/stick-figure-characters.webp)
-
-Biến văn bản hoặc nội dung YouTube thành hoạt hình hoàn chỉnh qua quy trình hướng dẫn: duyệt kịch bản, lời kể, thời gian, hình phân cảnh, phụ đề, kết xuất và video tải xuống.
-
-![Khung hình ví dụ hoạt hình người que OpenCreator](../images/examples/stick-figure-animation-frame.jpg)
 
 <a id="quick-start"></a>
 
@@ -684,7 +691,7 @@ pnpm --filter @opencreator/daemon test -- test/smoke/real-codex-smoke.test.ts
 
 ## Cộng đồng
 
-<p>Người dùng GitHub từ <strong>ít nhất 108 quốc gia và vùng lãnh thổ</strong> đã gắn sao OpenCreator.</p>
+<p>Người dùng GitHub từ <strong>ít nhất 110 quốc gia và vùng lãnh thổ</strong> đã gắn sao OpenCreator.</p>
 
 <img src="../images/star-coverage-map.svg" alt="Bản đồ quốc gia và vùng lãnh thổ có người gắn sao OpenCreator trên GitHub" width="760" />
 

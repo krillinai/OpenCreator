@@ -6,7 +6,6 @@ import { LanguageProvider } from '../../i18n/LanguageProvider.js';
 import AutoClipWorkspace from './AutoClipWorkspace.js';
 import CoverGeneratorWorkspace from './CoverGeneratorWorkspace.js';
 import ShortVideoScriptWorkspace from './ShortVideoScriptWorkspace.js';
-import StickmanVideoWorkspace from './StickmanVideoWorkspace.js';
 import WechatArticleWorkspace from './WechatArticleWorkspace.js';
 import XiaohongshuPostWorkspace from './XiaohongshuPostWorkspace.js';
 import { CreatorSessionProvider, useCreatorSession } from './creator-session-store.js';
@@ -52,8 +51,7 @@ describe('task model selection audit', () => {
     { template: 'short-video-script', Component: ShortVideoScriptWorkspace, fields: ['text'] },
     { template: 'xiaohongshu-post', Component: XiaohongshuPostWorkspace, fields: ['text'] },
     { template: 'wechat-article', Component: WechatArticleWorkspace, fields: ['text', 'image'] },
-    { template: 'auto-clip', Component: AutoClipWorkspace, fields: ['text', 'transcription'] },
-    { template: 'stickman-video', Component: StickmanVideoWorkspace, fields: ['text', 'image', 'speech', 'transcription'] }
+    { template: 'auto-clip', Component: AutoClipWorkspace, fields: ['text', 'transcription'] }
   ] as const)('$template exposes and saves each model used by the task without starting inference', async ({ template, Component, fields }) => {
     const f = fixture(job(template));
     render(<Component onBack={vi.fn()} />, { wrapper: f.Wrapper });

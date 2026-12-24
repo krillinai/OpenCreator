@@ -9,7 +9,7 @@
   O espaço de trabalho de IA open source e Skills para criadores
 </h1>
 
-<p>Reúna ferramentas visuais de criação, Skills reutilizáveis e Agents para roteiros, vídeos, imagens, voz, avatares, tradução e edição — tudo em um único espaço de trabalho.</p>
+<p>Reúna ferramentas visuais de criação, Skills reutilizáveis e Agents para roteiros, vídeos, imagens, voz, tradução e edição — tudo em um único espaço de trabalho.</p>
 
 <p><strong>O OpenCreator se chamava anteriormente KrillinAI.</strong></p>
 
@@ -23,11 +23,36 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[Destaques](#destaques-do-projeto) · [Ferramentas](#ferramentas-de-criação) · [Skills](#skills) · [Exemplos](#exemplos) · [Começar](#início-rápido) · [Desktop](#desktop) · [Docs](#documentação) · [Comunidade](#comunidade)
+[Destaques](#destaques-do-projeto) · [Ferramentas](#ferramentas-de-criação) · [Skills](#skills) · [Exemplos](#exemplos) · [Começar](#início-rápido) · [Desktop](#desktop) · [Docs](#documentação) · [Comunidade](#comunidade) · [Patrocinadores](#patrocinadores)
 
 </div>
 
 ![Espaço de trabalho Agent do OpenCreator](../images/opencreator-home-en.png)
+
+## Patrocinadores
+
+> Espaços patrocinados. Metaso e Swiftproxy são patrocinadores pagos do OpenCreator.
+
+### API de geração de vídeo | Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
+</a>
+
+- **MiniMax H3**: Geração de vídeo a partir de **¥0,01/s**, com suporte de 8.000 GPUs — **768P a partir de ¥0,01/s**, **1080P a partir de ¥0,016/s**. Gere vídeos de até 30 segundos diretamente, com API compatível com OpenAI e suporte ao ComfyUI, a um custo inferior ao de implantação local.
+- **HappyWan**: Desconto por tempo limitado — **42% de desconto**!
+
+[Registre-se pelo link exclusivo](https://metaso.cn/minimax-h3/?s=opcre) para receber créditos de bônus e descontos exclusivos.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** oferece proxies residenciais rotativos e estáticos em mais de 220 localidades, ajudando criadores a acessar conteúdo global, baixar mídia e gerenciar fluxos de trabalho online específicos por região. Aproveite segmentação geográfica flexível, tráfego que não expira e testes gratuitos.
 
 ## Visão geral do projeto
 
@@ -35,7 +60,7 @@ O OpenCreator foi criado para pessoas e equipes que desejam manter o trabalho cr
 
 O OpenCreator oferece duas formas de trabalho conectadas:
 
-- **Espaço de trabalho de conteúdo**: use ferramentas visuais e modelos de criação para traduzir e baixar vídeos, gerar miniaturas e imagens e realizar outras tarefas criativas.
+- **Espaço de trabalho de conteúdo**: use ferramentas visuais e modelos de criação para traduzir e baixar vídeos, gerar imagens e realizar outras tarefas criativas.
 - **Conversa com o Agent**: inicie e conduza tarefas criativas ou de desenvolvimento em linguagem natural, organize conversas por projeto, mantenha Runs em segundo plano e gerencie aprovações, anexos, arquivos, Skills, MCP, agendamentos, notificações, memória e diagnósticos em um só lugar.
 
 Web é a única implementação do frontend. Desktop carrega a mesma compilação Web e adiciona somente os recursos que exigem o sistema operacional, como seleção de diretórios, ciclo de vida das janelas, comportamento da bandeja e notificações nativas. Com os mesmos dados e o mesmo viewport de conteúdo, as duas plataformas compartilham a mesma interface geral e o mesmo comportamento do Runtime.
@@ -68,9 +93,9 @@ Web é a única implementação do frontend. Desktop carrega a mesma compilaçã
 
 ## Ferramentas de criação
 
-A versão atual inclui seis ferramentas de criação. Os modelos e serviços disponíveis dependem do seu ambiente local do Codex e das configurações dos serviços de IA.
+Os modelos e serviços disponíveis dependem do seu ambiente local do Codex e das configurações dos serviços de IA.
 
-Abra o Dashboard para traduzir ou baixar vídeos, gerar miniaturas ou imagens, criar locuções com Text to Speech ou gerar vídeos com Seedance.
+Abra o Dashboard para traduzir ou baixar vídeos, gerar imagens, criar locuções com Text to Speech ou gerar vídeos com Seedance.
 
 ![Dashboard de criação do OpenCreator](../images/product/opencreator-dashboard-en.png)
 
@@ -97,16 +122,12 @@ Abra o Dashboard para traduzir ou baixar vídeos, gerar miniaturas ou imagens, c
 <tbody>
 <tr><td valign="top">Tradução de vídeos</td><td valign="top">✅ Disponível</td><td>Importe vídeos locais ou públicos; transcreva com serviços Whisper locais ou na nuvem; use o contexto de um LLM para segmentar e alinhar legendas, gerenciar terminologia e traduzir; configure legendas bilíngues, dublagem ou uma amostra de voz personalizada, estilos de legenda e composição horizontal ou vertical, e exporte SRT, áudio ou vídeo</td></tr>
 <tr><td valign="top">Download de vídeos</td><td valign="top">✅ Disponível</td><td>Analise vídeos públicos individuais do YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest e Reddit; compare os formatos disponíveis e baixe vídeo ou áudio. Algumas plataformas podem exigir cookies. Quando a plataforma oferece legendas, consulte a lista e baixe SRT; o inglês aparece primeiro, seguido pelo idioma da interface quando disponível.</td></tr>
-<tr><td valign="top">Geração de miniaturas</td><td valign="top">✅ Disponível</td><td>Combine um tema, um link de vídeo e uma imagem de referência opcional para gerar e comparar várias opções de miniaturas de conteúdo</td></tr>
 <tr><td valign="top">Geração de imagens</td><td valign="top">✅ Disponível</td><td>Gere imagens com GPT Image / Seedream / Kling Image / Gemini a partir de um prompt e de uma imagem de referência opcional, configure a proporção e a quantidade de resultados e depois visualize e baixe cada imagem</td></tr>
-<tr><td valign="top">Redação de artigos</td><td valign="top">✅ Disponível</td><td>Transforme temas, links, vídeos ou documentos em opções de tema, esboço e artigo editáveis; adicione imagens e exporte Markdown, HTML ou PDF.</td></tr>
 <tr><td valign="top">Posts do Xiaohongshu</td><td valign="top">✅ Disponível</td><td>Crie posts a partir de temas ou materiais com controles de público, tipo e tamanho; copie ou baixe o resultado.</td></tr>
 <tr><td valign="top">Roteiro para vídeo curto</td><td valign="top">✅ Disponível</td><td>Crie um roteiro segmentado pronto para gravar a partir de um tema ou material, ajustado ao público, plataforma, duração e tom; edite ou exporte.</td></tr>
 <tr><td valign="top">Animação de bonecos palito</td><td valign="top">✅ Disponível</td><td>Transforme texto ou conteúdo do YouTube em narração, voz, imagens de storyboard com personagens consistentes, legendas e uma animação para download.</td></tr>
-<tr><td valign="top">Clipes automáticos</td><td valign="top">Em desenvolvimento</td><td>Analise vídeos longos, identifique destaques e transforme os momentos escolhidos em clipes curtos reutilizáveis</td></tr>
 <tr><td valign="top">Text to Speech</td><td valign="top">✅ Disponível</td><td>Transforme roteiros em locuções com opções de voz e controles de ritmo e emoção</td></tr>
 <tr><td valign="top">Geração de vídeo</td><td valign="top">✅ Disponível</td><td>Gere vídeos com Seedance / Kling / Veo a partir de prompts e imagens de referência e depois visualize, gere novamente ou baixe cada versão</td></tr>
-<tr><td valign="top">Avatar digital</td><td valign="top">Em desenvolvimento</td><td>Combine roteiros, voz e apresentação de avatar para produzir vídeos de pessoas falando</td></tr>
 </tbody>
 </table>
 
@@ -297,16 +318,6 @@ A disponibilidade depende do vídeo e da região; algumas fontes podem exigir co
 Gere um vídeo com IA a partir de um prompt de texto ou de uma imagem de referência com o Seedance. Configure o modelo, a proporção, a resolução e a duração; depois, visualize, gere novamente ou baixe cada versão no espaço de trabalho do projeto.
 
 ![Geração de vídeos no OpenCreator com Seedance](../images/examples/video-generation-seedance-en.png)
-
-### Animação de bonecos palito
-
-O OpenCreator desenvolveu esta coleção de personagens originais em colaboração com o artista [Harbor Hsia](https://www.behance.net/xiaheyuan1), criador de [Stickman no Behance](https://www.behance.net/gallery/254715463/Stickman). Os personagens integrados mantêm identidades consistentes durante a animação.
-
-![Personagens de bonecos palito do OpenCreator desenvolvidos com artistas](../images/examples/stick-figure-characters.webp)
-
-Transforme texto ou conteúdo do YouTube em animação com revisão do roteiro, narração, ajuste de tempo, storyboard, legendas, renderização e vídeo para download.
-
-![Quadro de exemplo de animação de bonecos palito do OpenCreator](../images/examples/stick-figure-animation-frame.jpg)
 
 ## Início rápido
 
@@ -573,7 +584,7 @@ O arquivo `README.md` na raiz é o documento canônico em inglês. As traduçõe
 
 ## Comunidade
 
-<p>Usuários do GitHub de <strong>pelo menos 108 países e regiões</strong> deram uma estrela ao OpenCreator.</p>
+<p>Usuários do GitHub de <strong>pelo menos 110 países e regiões</strong> deram uma estrela ao OpenCreator.</p>
 
 <img src="../images/star-coverage-map.svg" alt="Mapa-múndi com países e regiões de usuários do GitHub que deram uma estrela ao OpenCreator" width="760" />
 

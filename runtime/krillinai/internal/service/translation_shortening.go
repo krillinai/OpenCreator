@@ -153,17 +153,26 @@ func (t *Translator) shortenTimedSubtitleBlocks(ctx context.Context, blocks []*u
 	defer cancel()
 	responses := make([]string, len(batches))
 	errorsByBatch := make([]error, len(batches))
-	var group errgroup.Group
+	group, batchCtx := errgroup.WithContext(shortenCtx)
 	group.SetLimit(translationParallelism())
 	for i := range batches {
 		i, input := i, batches[i]
 		group.Go(func() error {
+			if err := batchCtx.Err(); err != nil {
+				errorsByBatch[i] = err
+				return nil
+			}
 			payload, _ := json.Marshal(input)
-			responses[i], errorsByBatch[i] = t.requestShortening(shortenCtx, translationShorteningPrompt+"\nInput JSON:\n"+string(payload))
+			responses[i], errorsByBatch[i] = t.requestShortening(batchCtx, translationShorteningPrompt+"\nInput JSON:\n"+string(payload))
+			if isFatalTranslationError(errorsByBatch[i]) {
+				return errorsByBatch[i]
+			}
 			return nil
 		})
 	}
-	_ = group.Wait()
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

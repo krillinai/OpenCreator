@@ -45,7 +45,7 @@ describe('KrillinAI CLI protocol', () => {
     expect(() => buildKrillinCliCommandArguments(stage as never, [], buildKrillinStageOptions(stage as never), undefined))
       .toThrow('imported source SRT');
   });
-  it.each(['audio_no_speech', 'audio_transcription_empty', 'audio_transcription_invalid_response', 'audio_transcription_timestamps_missing', 'audio_transcription_api_failed', 'credits_insufficient'])('preserves %s through usage-error normalization', code => {
+  it.each(['audio_no_speech', 'audio_transcription_empty', 'audio_transcription_invalid_response', 'audio_transcription_timestamps_missing', 'audio_transcription_api_failed', 'audio_transcription_rate_limited', 'credits_insufficient'])('preserves %s through usage-error normalization', code => {
     const message = 'OpenAI transcription response was classified by the runtime';
     expect(normalizeKrillinFailure({ code, kind: 'usage', message })).toEqual({ code, message });
   });
@@ -299,5 +299,53 @@ describe('KrillinAI CLI protocol', () => {
         base_url: 'http://127.0.0.1:8000/v1', api_key: 'funasr-secret', model: 'sensevoice', timeout_ms: 60000
       }
     });
+  });
+
+  it('builds --no-subtitle render arguments without subtitle inputs when embedSubtitles is false', () => {
+    const horizontalStage = {
+      job: { templateId: 'video-translation', state: { dubbing: true, embedSubtitles: false } },
+      stageRun: { stageId: 'render-horizontal', id: 'render-h' },
+      workdir: '/job/render-h'
+    };
+    const horizontalOptions = buildKrillinStageOptions(horizontalStage as never);
+    expect(horizontalOptions.embedSubtitles).toBe(false);
+    const horizontalArgs = buildKrillinCliCommandArguments(horizontalStage as never, [
+      { id: 'source', kind: 'source_video', path: '/job/video.mp4' },
+      { id: 'audio', kind: 'dubbed_audio', path: '/job/dubbed.wav' }
+    ], horizontalOptions, '/job/style.json');
+    expect(horizontalArgs[0]).toBe('render-horizontal');
+    expect(horizontalArgs).toContain('--no-subtitle');
+    expect(horizontalArgs).toContain('--dubbed');
+    expect(horizontalArgs.slice(horizontalArgs.indexOf('--audio'), horizontalArgs.indexOf('--audio') + 2)).toEqual(['--audio', '/job/dubbed.wav']);
+    for (const omitted of ['--subtitle', '--line-mode', '--target-only', '--mixed-target-subtitle', '--subtitle-style-file']) {
+      expect(horizontalArgs).not.toContain(omitted);
+    }
+
+    const verticalStage = {
+      job: {
+        templateId: 'video-translation',
+        state: { dubbing: true, embedSubtitles: false, verticalTitle: 'Main', verticalSubtitle: 'Sub' }
+      },
+      stageRun: { stageId: 'render-vertical', id: 'render-v' },
+      workdir: '/job/render-v'
+    };
+    const verticalArgs = buildKrillinCliCommandArguments(verticalStage as never, [
+      { id: 'source', kind: 'source_video', path: '/job/video.mp4' },
+      { id: 'audio', kind: 'dubbed_audio', path: '/job/dubbed.wav' }
+    ], buildKrillinStageOptions(verticalStage as never), '/job/style.json');
+    expect(verticalArgs[0]).toBe('render-vertical');
+    expect(verticalArgs).toContain('--no-subtitle');
+    expect(verticalArgs).toContain('--major-title');
+    expect(verticalArgs).toContain('--minor-title');
+    expect(verticalArgs).not.toContain('--subtitle');
+
+    const undubbedStage = {
+      job: { templateId: 'video-translation', state: { dubbing: false, embedSubtitles: false } },
+      stageRun: { stageId: 'render-horizontal', id: 'render-fail' },
+      workdir: '/job/render-fail'
+    };
+    expect(() => buildKrillinCliCommandArguments(undubbedStage as never, [
+      { id: 'source', kind: 'source_video', path: '/job/video.mp4' }
+    ], buildKrillinStageOptions(undubbedStage as never), undefined)).toThrow('Dubbing is required');
   });
 });

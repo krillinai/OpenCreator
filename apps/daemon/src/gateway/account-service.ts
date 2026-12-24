@@ -1,4 +1,4 @@
-import { gatewayModelIdMatches } from '@opencreator/protocol';
+import { creatorLanguage, gatewayModelIdMatches } from '@opencreator/protocol';
 import { isDirectTransport, type SupplierRegion } from './supplier.js';
 import { createHash } from 'node:crypto';
 import type { GatewayAccountState, GatewayActivationStage, GatewayBalanceSnapshot, GatewayBalanceState, GatewayModelCatalog, GatewayModel, GatewayModelOperation, GatewayModelProbeOptions, PublicErrorFacts, ServiceSource } from '@opencreator/protocol';
@@ -41,11 +41,16 @@ export function createGatewayAccountService(input: {
   let rechargeSnapshot: {
     state: 'recharged' | 'not_recharged' | 'pending' | 'unknown';
     observedAt: string;
+    accountId?: string;
+    confirmedNoOrders?: true;
   } = { state: 'unknown', observedAt: new Date().toISOString() };
   let mutation = Promise.resolve();
   let selectedModels: Record<string, string> = {};
   let manualModels: Record<string, string> = {};
   let taskModelsByAccount: Record<string, Record<string, Record<string, string>>> = {};
+  let translationTargets: Record<string, string> = {};
+  const translationAccount = () => state.authState === 'signed_in' ? state.account?.id ?? null : null;
+  const translationProfile = (id: string | null) => id === null ? 'local' : `account:${id}`;
   let preferencesInitialized = false;
   let pendingGatewayCatalog: GatewayBootstrap | undefined;
   let region: SupplierRegion = 'auto';
@@ -67,6 +72,7 @@ export function createGatewayAccountService(input: {
   let runtimeCloseWork: Promise<void> | undefined;
   let activationRetryAt = 0;
   const saveConfiguration = () => store.writeConfiguration({ source: state.source, bindingVersion: state.bindingVersion, selectedModels, taskModelsByAccount, region,
+    ...(Object.keys(translationTargets).length ? { translationTargets } : {}),
     ...(preferencesInitialized ? { modelPreferencesVersion: 1 as const, manualModels } : {}) });
   function resolveGatewayBootstrap(bootstrap: GatewayBootstrap): GatewayBootstrap {
     if (bootstrap.transport !== 'gateway') return bootstrap;
@@ -181,6 +187,8 @@ export function createGatewayAccountService(input: {
   const reportModelSuccess = (scope: ModelResultScope, id: string, modality: GatewayModel['modality'], operation: GatewayModelOperation) => recordModelResult(scope, id, modality, undefined, operation);
   function snapshotState(): GatewayAccountState {
     const snapshot = structuredClone(state);
+    const target = translationTargets[translationProfile(translationAccount())];
+    if (target && creatorLanguage(target)?.code === target) snapshot.translationTargetLanguage = target;
     if (state.authState === 'signed_in' && state.account?.id) {
       snapshot.taskModels = structuredClone(taskModelsByAccount[state.account.id] ?? {});
     }
@@ -233,6 +241,7 @@ export function createGatewayAccountService(input: {
       const config = await store.readConfiguration();
       selectedModels = config.selectedModels ?? {};
       taskModelsByAccount = config.taskModelsByAccount ?? {};
+      translationTargets = config.translationTargets ?? {};
       preferencesInitialized = config.modelPreferencesVersion === 1;
       manualModels = config.manualModels ?? {};
       region = config.region ?? 'auto'; state.supplierRegion = region;
@@ -753,9 +762,11 @@ export function createGatewayAccountService(input: {
     const current = assertSignedIn();
     const response = await withAccountAccess(() => input.client.request(path, current.accessToken, body));
     const rechargeState = rechargeStateFromOrderResponse(response);
-    if (rechargeState !== undefined
-      && (rechargeSnapshot.state !== 'recharged' || rechargeState === 'recharged')) {
-      rechargeSnapshot = { state: rechargeState, observedAt: new Date().toISOString() };
+    if (rechargeState !== undefined && current.account?.id
+      && (rechargeSnapshot.accountId !== current.account.id || rechargeSnapshot.state !== 'recharged' || rechargeState === 'recharged')) {
+      const orders = (response as { items?: unknown })?.items;
+      rechargeSnapshot = { state: rechargeState, observedAt: new Date().toISOString(), accountId: current.account.id,
+        ...(path === '/api/v1/billing/orders' && Array.isArray(orders) && orders.length === 0 ? { confirmedNoOrders: true } : {}) };
     }
     return response;
   }
@@ -858,6 +869,21 @@ export function createGatewayAccountService(input: {
         await store.writeCredentials(credentials); await saveConfiguration();
       });
       return snapshotState();
+    },
+    async rememberTranslationTarget(language: string, accountId: string | null) {
+      await initialize();
+      return serialize(async () => {
+        if (translationAccount() !== accountId) throw new GatewayError('account_changed', 409);
+        if (creatorLanguage(language)?.code !== language) throw new GatewayError('invalid_parameters', 400);
+        const profile = translationProfile(accountId);
+        if (translationTargets[profile] !== language) {
+          const previous = translationTargets;
+          translationTargets = { ...previous, [profile]: language };
+          try { await saveConfiguration(); }
+          catch (error) { translationTargets = previous; throw error; }
+        }
+        return snapshotState();
+      });
     },
     async rememberTaskModel(templateId: string, modality: GatewayModelPurpose, model: string) {
       await initialize();

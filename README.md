@@ -21,15 +21,40 @@
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://www.apache.org/licenses/LICENSE-2.0)
 [![Bilibili](https://img.shields.io/badge/dynamic/json?label=Bilibili&query=%24.data.follower&suffix=%E7%B2%89%E4%B8%9D&url=https%3A%2F%2Fapi.bilibili.com%2Fx%2Frelation%2Fstat%3Fvmid%3D242124650&logo=bilibili&color=00A1D6&labelColor=FE7398&logoColor=FFFFFF)](https://space.bilibili.com/242124650)
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
-[![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
+[![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/OpenCreatorHQ)
 [![QQ Group](https://img.shields.io/badge/QQ-Join%20Group-12B7F5?logo=qq&logoColor=white)](https://qm.qq.com/q/kc2cNpQ42A)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/wnzKcJntQ)
 
-[Highlights](#project-highlights) · [Creator Tools](#creator-tools) · [Skills](#skills) · [Examples](#examples) · [Quick Start](#quick-start) · [Desktop](#desktop) · [Docs](#documentation) · [Community](#community)
+[Highlights](#project-highlights) · [Creator Tools](#creator-tools) · [Skills](#skills) · [Examples](#examples) · [Quick Start](#quick-start) · [Desktop](#desktop) · [Docs](#documentation) · [Community](#community) · [Sponsors](#sponsors)
 
 </div>
 
 ![OpenCreator Agent workspace](./docs/images/opencreator-home-en.png)
+
+## Sponsors
+
+> Sponsored placements. Metaso and Swiftproxy are paid sponsors of OpenCreator.
+
+### Video Generation API | Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="./docs/images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
+</a>
+
+- **MiniMax H3**: Video generation from **¥0.01/s**, backed by 8,000 GPUs — **768P from ¥0.01/s**, **1080P from ¥0.016/s**. Generate up to 30-second videos directly with an OpenAI-compatible API and ComfyUI support—cheaper than self-hosting.
+- **HappyWan**: Limited-time discount — **42% off**!
+
+[Sign up via our partner link](https://metaso.cn/minimax-h3/?s=opcre) for bonus credits and exclusive discounts.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="./docs/images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** offers rotating and static residential proxies across 220+ locations, helping creators access global content, download media, and manage region-specific online workflows. Enjoy flexible geo-targeting, non-expiring traffic, and free testing.
 
 ## Project Overview <a href="https://www.open-creator.ai/"><img src="https://img.shields.io/badge/Without%20A%20Key%3F-Try%20Our%20Models-EA580C?style=for-the-badge" height="28" alt="Without A Key? Try Our Models" /></a>
 
@@ -37,7 +62,7 @@ OpenCreator is built for individuals and teams who want to keep creative and dev
 
 OpenCreator offers two connected ways to work:
 
-- **Content workspace**: use visual tools and creation templates for video translation and downloading, image and video generation, voiceovers, article and social post writing, short-video scripting, and stick figure animation.
+- **Content workspace**: use visual tools and creation templates for video translation and downloading, image and video generation, voiceovers, social post writing, short-video scripting, and stick figure animation.
 - **Agent conversation**: start and guide creative or development tasks in natural language, organize conversations by project, keep Runs working in the background, and manage approvals, attachments, files, Skills, MCP, schedules, notifications, memory, and diagnostics from one place.
 
 Web is the single frontend implementation. Desktop loads the same Web build and adds only capabilities that require the operating system, such as directory selection, window lifecycle, tray behavior, and native notifications. With the same data and content viewport, both platforms share the same general UI and Runtime behavior.
@@ -70,9 +95,9 @@ Web is the single frontend implementation. Desktop loads the same Web build and 
 
 ## Creator Tools
 
-The current release includes ten creator tools. Available models and services depend on your local Codex environment and AI service settings.
+Available models and services depend on your local Codex environment and AI service settings.
 
-Open the Dashboard to write articles, Xiaohongshu posts, or short-video scripts; create stick figure animations; translate or download videos; generate thumbnails, images, or videos; and create voiceovers with Text to Speech.
+Open the Dashboard to write Xiaohongshu posts or short-video scripts; create stick figure animations; translate or download videos; generate images or videos; and create voiceovers with Text to Speech.
 
 ![OpenCreator Creator Dashboard](./docs/images/product/opencreator-dashboard-en.png)
 
@@ -99,16 +124,12 @@ Open the Dashboard to write articles, Xiaohongshu posts, or short-video scripts;
 <tbody>
 <tr><td valign="top">Video Translation</td><td valign="top">✅ Available</td><td>Import local or public videos; transcribe with cloud or local Whisper services; use LLM context for subtitle segmentation, alignment, terminology, and translation; configure bilingual subtitles, dubbing or a custom voice sample, subtitle styles, landscape or portrait composition, and export SRT, audio, or video</td></tr>
 <tr><td valign="top">Video Downloader</td><td valign="top">✅ Available</td><td>Analyze individual public videos from YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, and Reddit; compare available formats and download video or audio. Some sources may require platform cookies. When platform captions are available, preview the subtitle list and download SRT; English appears first, followed by the interface language when available.</td></tr>
-<tr><td valign="top">Thumbnail Generator</td><td valign="top">✅ Available</td><td>Combine a topic, video link, and optional reference image to generate and compare multiple content-thumbnail variations</td></tr>
 <tr><td valign="top">Image Generation</td><td valign="top">✅ Available</td><td>Generate with GPT Image / Seedream / Kling Image / Gemini from a prompt and optional reference image, configure the aspect ratio and output count, then preview and download individual images</td></tr>
-<tr><td valign="top">Article Writer</td><td valign="top">✅ Available</td><td>Turn a topic, links, videos, or source documents into editable topic options, an outline, and a complete article; add generated images and export Markdown, HTML, or PDF</td></tr>
 <tr><td valign="top">Xiaohongshu Posts</td><td valign="top">✅ Available</td><td>Generate a complete Xiaohongshu post from a topic or source material, with controls for the target audience, post type, and length, then copy or download the result</td></tr>
 <tr><td valign="top">Short Video Script</td><td valign="top">✅ Available</td><td>Create a shoot-ready segmented script from a topic or source material, tailored to the audience, platform, duration, and tone, then edit, copy, or download it</td></tr>
 <tr><td valign="top">Stick Figure Animation</td><td valign="top">✅ Available</td><td>Turn text or YouTube content into narration, voice, consistent-character storyboard visuals, subtitles, and a downloadable stick figure animation</td></tr>
-<tr><td valign="top">Auto Clips</td><td valign="top">In development</td><td>Analyze long videos, identify highlights, and turn selected moments into reusable short clips</td></tr>
 <tr><td valign="top">Text to Speech</td><td valign="top">✅ Available</td><td>Turn scripts into voiceovers with selectable voices, pacing, and emotion controls</td></tr>
 <tr><td valign="top">Video Generation</td><td valign="top">✅ Available</td><td>Generate videos with Seedance / Kling / Veo from prompts and reference images, then preview, regenerate, and download each version</td></tr>
-<tr><td valign="top">Digital Avatar</td><td valign="top">In development</td><td>Combine scripts, voice, and avatar presentation to produce talking-head videos</td></tr>
 </tbody>
 </table>
 
@@ -145,8 +166,6 @@ OpenCreator supports local Codex Skills defined by `SKILL.md`, so you can add yo
 ## Conversation and workspace, moving together
 
 Describe tasks naturally, then step into visual tools whenever you need precise control.
-
-![OpenCreator conversation and visual workspace working together](./docs/images/examples/opencreator-auto-clips-en.png)
 
 ### Fine-grained workspace controls
 
@@ -300,16 +319,6 @@ Generate an AI video from a text prompt or reference image with Seedance. Config
 
 ![OpenCreator Video Generation with Seedance](./docs/images/examples/video-generation-seedance-en.png)
 
-### Stick Figure Animation
-
-OpenCreator developed this original character collection in collaboration with artist [Harbor Hsia](https://www.behance.net/xiaheyuan1), creator of [Stickman on Behance](https://www.behance.net/gallery/254715463/Stickman). The built-in cast keeps character identities consistent throughout the animation workflow.
-
-![OpenCreator stick figure characters developed with artists](./docs/images/examples/stick-figure-characters.webp)
-
-Turn text or YouTube content into a complete animation through a guided workflow for script review, narration, timing, storyboard visuals, subtitles, rendering, and downloadable video output.
-
-![OpenCreator stick figure animation example frame](./docs/images/examples/stick-figure-animation-frame.jpg)
-
 ## Quick Start
 
 ### Install the Desktop App
@@ -348,6 +357,14 @@ pnpm web:dev
 ```
 
 Open `http://127.0.0.1:19861/`. The development server starts the local daemon on demand and injects a temporary Runtime token through a same-origin proxy, so no connection token needs to be copied manually.
+
+For a deterministic restart that keeps the same local history, use:
+
+```bash
+pnpm web:restart
+```
+
+The local Web workflow always uses `~/.opencreator`, including the existing `data/app.sqlite`. It only stops the OpenCreator Web process listening on `127.0.0.1:19861` before starting it again; it does not delete or recreate the local data directory.
 
 To connect the Web development server to a specific OpenCreator Gateway, run either command from the repository root or `apps/web`:
 
@@ -568,9 +585,11 @@ See the [user guide and troubleshooting reference](./docs/opencreator-user-guide
 
 | Command | Purpose |
 | --- | --- |
-| `pnpm web:dev` | Start Web and launch the local daemon on demand |
+| `pnpm web:dev` | Start Web with the persistent local home and launch the local daemon on demand |
+| `pnpm web:restart` | Restart the persistent local Web workflow without changing its data home |
+| `pnpm dev:local` | Start the persistent local Web workflow |
 | `pnpm dev:test` | Start Web with the test Gateway and an isolated local home |
-| `pnpm dev:production` | Start Web with the production Gateway |
+| `pnpm dev:production` | Start Web with the production Gateway and the development local home |
 | `pnpm daemon:dev` | Start the daemon only |
 | `pnpm desktop:dev` | Build dependencies and start Electron in development mode |
 | `pnpm test` | Run workspace unit and integration tests |
@@ -603,7 +622,7 @@ The root `README.md` is the canonical English document. Maintained translations 
 
 ## Community
 
-<p>GitHub users from <strong>at least 108 countries and regions</strong> have starred OpenCreator.</p>
+<p>GitHub users from <strong>at least 110 countries and regions</strong> have starred OpenCreator.</p>
 
 <img src="./docs/images/star-coverage-map.svg" alt="World map highlighting countries and regions with OpenCreator GitHub Stars" width="760" />
 

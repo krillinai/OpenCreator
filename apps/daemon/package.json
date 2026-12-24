@@ -47,8 +47,6 @@
     "zod": "4.6.6"
   },
   "devDependencies": {
-    "@remotion/bundler": "4.0.473",
-    "@remotion/renderer": "4.0.473",
     "@types/better-sqlite3": "^7.6.13",
     "@types/cross-spawn": "^6.0.6",
     "@types/pdf-parse": "1.1.5",

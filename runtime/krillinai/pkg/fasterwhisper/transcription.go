@@ -33,10 +33,12 @@ func (c *FastwhisperProcessor) Transcription(audioFile, language, workDir string
 		"--model", c.Model,
 		"--one_word", "2",
 		"--output_format", "json",
-		"--language", language,
 		"--output_dir", workDir,
-		audioFile,
 	}
+	if language != "" && language != "auto" {
+		cmdArgs = append(cmdArgs, "--language", language)
+	}
+	cmdArgs = append(cmdArgs, audioFile)
 
 	if config.Conf.Transcribe.EnableGpuAcceleration {
 		cmdArgs = append(cmdArgs[:len(cmdArgs)-1], "--compute_type", "float16", cmdArgs[len(cmdArgs)-1])

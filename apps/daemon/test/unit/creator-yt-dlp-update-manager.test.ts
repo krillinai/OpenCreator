@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { createServer as createHttpServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -332,6 +334,34 @@ describe('yt-dlp update manager', () => {
     await expect(result).resolves.toMatchObject({
       code: 'creator_yt_dlp_update_check_failed'
     });
+  });
+
+  it('routes release checks through proxy-aware official fetch when fetchImpl is omitted', async () => {
+    root = await mkdtemp(join(tmpdir(), 'creator-yt-dlp-proxy-'));
+    const bundledRuntime = await createBundledRuntime(root);
+    const connectTargets: string[] = [];
+    const proxyServer = createHttpServer();
+    proxyServer.on('connect', (req, socket) => {
+      connectTargets.push(req.url ?? '');
+      socket.end('HTTP/1.1 502 Proxy Mock\r\n\r\n');
+    });
+    await new Promise<void>(resolve => proxyServer.listen(0, '127.0.0.1', resolve));
+    const proxyPort = (proxyServer.address() as AddressInfo).port;
+    const manager = await createYtDlpUpdateManager({
+      root: join(root, 'updates'),
+      bundledRuntime,
+      readProxy: async () => `http://127.0.0.1:${proxyPort}`
+    });
+    try {
+      await expect(manager.check({ force: true })).rejects.toMatchObject({
+        code: 'creator_yt_dlp_update_check_failed'
+      });
+      expect(connectTargets).toContain('api.github.com:443');
+    } finally {
+      manager.close();
+      proxyServer.closeAllConnections();
+      await new Promise<void>(resolve => proxyServer.close(() => resolve()));
+    }
   });
 });
 

@@ -9,7 +9,7 @@
   クリエイターのためのオープンソース AI ワークスペース & Skills
 </h1>
 
-<p>可視化制作ツール、再利用可能な Skills、Agent をひとつのワークスペースに集約し、脚本、動画、画像、音声、アバター、翻訳、編集を進めます。</p>
+<p>可視化制作ツール、再利用可能な Skills、Agent をひとつのワークスペースに集約し、脚本、動画、画像、音声、翻訳、編集を進めます。</p>
 
 <p><strong>OpenCreator の旧称は KrillinAI です。</strong></p>
 
@@ -23,11 +23,36 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[特徴](#主な特徴) · [ツール](#制作ツール) · [Skills](#skills) · [活用例](#活用例) · [はじめに](#クイックスタート) · [Desktop](#desktop) · [文書](#ドキュメント) · [コミュニティ](#コミュニティ)
+[特徴](#主な特徴) · [ツール](#制作ツール) · [Skills](#skills) · [活用例](#活用例) · [はじめに](#クイックスタート) · [Desktop](#desktop) · [文書](#ドキュメント) · [コミュニティ](#コミュニティ) · [スポンサー](#スポンサー)
 
 </div>
 
 ![OpenCreator Agent ワークスペース](../images/opencreator-home-en.png)
+
+## スポンサー
+
+> スポンサード枠です。Metaso と Swiftproxy は OpenCreator の有償スポンサーです。
+
+### 動画生成 API｜Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
+</a>
+
+- **【MiniMax H3】** 動画生成が **0.01 元/秒**から、8,000 台の GPU で支えるサービス：**768P は 0.01 元/秒〜**、**1080P は 0.016 元/秒〜**。最長 30 秒の動画を直接生成でき、OpenAI 互換 API と ComfyUI に対応しており、ローカル構築よりも低コストです。
+- **【HappyWan】** 期間限定セール：**42% OFF**！
+
+[専用リンクから登録](https://metaso.cn/minimax-h3/?s=opcre)すると、ボーナス枠および限定割引をご利用いただけます。
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** は、220 以上の地域でローテーション型および静的な住宅用プロキシを提供し、クリエイターがグローバルなコンテンツへのアクセス、メディアのダウンロード、地域別のオンラインワークフロー管理を支援します。柔軟な地域ターゲティング、期限切れにならないトラフィック、無料テストを利用できます。
 
 ## プロジェクト概要
 
@@ -35,7 +60,7 @@ OpenCreator は、制作や開発の作業をローカル環境で継続的に�
 
 OpenCreator には、連携して使える2つの操作方法があります。
 
-- **コンテンツワークスペース**：ビジュアルツールと制作テンプレートを使って、動画翻訳、動画ダウンロード、サムネイル生成、画像生成などの制作を進められます。
+- **コンテンツワークスペース**：ビジュアルツールと制作テンプレートを使って、動画翻訳、動画ダウンロード、画像生成などの制作を進められます。
 - **Agent との対話**：自然言語で制作や開発のタスクを開始・進行し、会話をプロジェクト単位で整理できます。Run をバックグラウンドで継続しながら、承認、添付ファイル、ファイル、Skills、MCP、スケジュール、通知、メモリ、診断を一元管理できます。
 
 Web が唯一のフロントエンド実装です。Desktop は同じ Web ビルドを読み込み、ディレクトリ選択、ウィンドウのライフサイクル、トレイ、ネイティブ通知など、OS が必要な機能だけを追加します。同じデータとコンテンツビューポートを使用する場合、両プラットフォームで共通の UI と Runtime の動作が一致します。
@@ -68,9 +93,9 @@ Web が唯一のフロントエンド実装です。Desktop は同じ Web ビル
 
 ## 制作ツール
 
-現行リリースには、6つの制作ツールが含まれています。利用可能なモデルとサービスは、ローカルの Codex 環境および AI サービス設定によって異なります。
+利用可能なモデルとサービスは、ローカルの Codex 環境および AI サービス設定によって異なります。
 
-Dashboard から、動画翻訳やダウンロード、サムネイル・画像生成、Text to Speechによるナレーション制作、Seedance による動画生成を開始できます。
+Dashboard から、動画翻訳やダウンロード、画像生成、Text to Speechによるナレーション制作、Seedance による動画生成を開始できます。
 
 ![OpenCreator 制作 Dashboard](../images/product/opencreator-dashboard-en.png)
 
@@ -97,16 +122,12 @@ Dashboard から、動画翻訳やダウンロード、サムネイル・画像�
 <tbody>
 <tr><td valign="top">動画翻訳</td><td valign="top">✅ 利用可能</td><td>ローカルまたは公開動画を読み込み、クラウドまたはローカルの Whisper サービスで文字起こしを実行します。LLM のコンテキストを活用して字幕の分割、位置合わせ、用語処理、翻訳を行い、二言語字幕、吹き替えまたはカスタム音声サンプル、字幕スタイル、横向き・縦向きの構成を設定し、SRT、音声、動画として書き出せます</td></tr>
 <tr><td valign="top">動画ダウンロード</td><td valign="top">✅ 利用可能</td><td>YouTube、Bilibili、X、TikTok、Instagram、抖音、Facebook、小紅書、Pinterest、Reddit の公開動画を個別に解析し、利用可能な形式を比較して動画または音声をダウンロードできます。一部のサイトでは Cookie が必要です。プラットフォームに字幕がある場合、一覧を確認して SRT をダウンロードできます。英語、次に利用可能なインターフェース言語の字幕を優先表示します。</td></tr>
-<tr><td valign="top">サムネイル生成</td><td valign="top">✅ 利用可能</td><td>テーマ、動画リンク、任意の参照画像を組み合わせ、複数のコンテンツ用サムネイル案を生成して比較できます</td></tr>
 <tr><td valign="top">画像生成</td><td valign="top">✅ 利用可能</td><td>プロンプトと任意の参照画像から GPT Image / Seedream / Kling Image / Gemini で画像を生成し、アスペクト比と生成枚数を設定して、各画像をプレビュー・ダウンロードできます</td></tr>
-<tr><td valign="top">記事作成</td><td valign="top">✅ 利用可能</td><td>トピック、リンク、動画、資料から編集可能なテーマ、構成、記事を作成し、画像を追加して Markdown、HTML、PDF に書き出します。</td></tr>
 <tr><td valign="top">小紅書投稿</td><td valign="top">✅ 利用可能</td><td>トピックや資料から、対象読者、投稿形式、長さを指定して投稿を作成し、コピーまたはダウンロードできます。</td></tr>
 <tr><td valign="top">ショート動画台本</td><td valign="top">✅ 利用可能</td><td>トピックや資料から、読者、プラットフォーム、長さ、トーンに合わせた撮影用の分割台本を作成・編集・出力できます。</td></tr>
 <tr><td valign="top">スティックフィギュアアニメーション</td><td valign="top">✅ 利用可能</td><td>テキストまたは YouTube のコンテンツから、ナレーション、音声、一貫したキャラクターの絵コンテ、字幕、ダウンロード可能なアニメーションを制作できます。</td></tr>
-<tr><td valign="top">自動クリップ</td><td valign="top">開発中</td><td>長尺動画を分析して見どころを特定し、選択した場面を再利用可能な短いクリップに仕上げます</td></tr>
 <tr><td valign="top">Text to Speech</td><td valign="top">✅ 利用可能</td><td>音声、テンポ、感情表現を選び、脚本からナレーションを生成します</td></tr>
 <tr><td valign="top">動画生成</td><td valign="top">✅ 利用可能</td><td>Seedance / Kling / Veo を使用してプロンプトと参照画像から動画を生成し、各バージョンをプレビュー、再生成、ダウンロードできます</td></tr>
-<tr><td valign="top">デジタルアバター</td><td valign="top">開発中</td><td>脚本、音声、アバター表現を組み合わせ、トーキングヘッド動画を制作します</td></tr>
 </tbody>
 </table>
 
@@ -297,16 +318,6 @@ https://github.com/user-attachments/assets/c2c7b528-0ef8-4ba9-b8ac-f9f92f6d4e71
 Seedance を使用して、テキストプロンプトまたは参照画像から AI 動画を生成します。モデル、アスペクト比、解像度、長さを設定し、プロジェクトワークスペースで各バージョンのプレビュー、再生成、ダウンロードを行えます。
 
 ![OpenCreator の Seedance 動画生成](../images/examples/video-generation-seedance-en.png)
-
-### スティックフィギュアアニメーション
-
-OpenCreator は、[Stickman on Behance](https://www.behance.net/gallery/254715463/Stickman) の作者であるアーティスト [Harbor Hsia](https://www.behance.net/xiaheyuan1) と共同で、このオリジナルキャラクターコレクションを開発しました。内蔵のキャラクターにより、アニメーション制作を通じて一貫した人物像を保てます。
-
-![アーティストと共同開発した OpenCreator のスティックフィギュアキャラクター](../images/examples/stick-figure-characters.webp)
-
-テキストや YouTube コンテンツから、脚本の確認、ナレーション、タイミング調整、絵コンテ、字幕、レンダリングを経て、ダウンロードできるアニメーションを制作します。
-
-![OpenCreator スティックフィギュアアニメーションのサンプルフレーム](../images/examples/stick-figure-animation-frame.jpg)
 
 ## クイックスタート
 
@@ -573,7 +584,7 @@ pnpm --filter @opencreator/daemon test -- test/smoke/real-codex-smoke.test.ts
 
 ## コミュニティ
 
-<p>OpenCreator は<strong>少なくとも108の国と地域</strong>の GitHub ユーザーから Star を獲得しています。</p>
+<p>OpenCreator は<strong>少なくとも110の国と地域</strong>の GitHub ユーザーから Star を獲得しています。</p>
 
 <img src="../images/star-coverage-map.svg" alt="OpenCreator に Star を付けた GitHub ユーザーの国と地域を示す世界地図" width="760" />
 

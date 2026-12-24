@@ -9,7 +9,7 @@
   面向创作者的开源 AI 工作台与 Skills
 </h1>
 
-<p>将可视化创作工具、可复用 Skills 与 Agent 融合在一个工作空间内，完成脚本、视频、图像、语音、数字人、翻译与剪辑。</p>
+<p>将可视化创作工具、可复用 Skills 与 Agent 融合在一个工作空间内，完成脚本、视频、图像、语音、翻译与剪辑。</p>
 
 <p><strong>OpenCreator 原名 KrillinAI。</strong></p>
 
@@ -25,11 +25,36 @@
 [![QQ Group](https://img.shields.io/badge/QQ-Join%20Group-12B7F5?logo=qq&logoColor=white)](https://qm.qq.com/q/kc2cNpQ42A)
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white)](https://discord.gg/wnzKcJntQ)
 
-[项目特色](#项目特色) · [创作工具](#创作工具) · [Skills](#skills-技能) · [案例](#案例展示) · [快速开始](#快速开始) · [Desktop](#desktop) · [文档](#文档) · [社区](#社区)
+[项目特色](#项目特色) · [创作工具](#创作工具) · [Skills](#skills-技能) · [案例](#案例展示) · [快速开始](#快速开始) · [Desktop](#desktop) · [文档](#文档) · [社区](#社区) · [赞助商](#赞助商)
 
 </div>
 
 ![OpenCreator Agent 工作台](../images/opencreator-home-en.png)
+
+## 赞助商
+
+> 以下为付费赞助位。秘塔科技与 Swiftproxy 是 OpenCreator 的付费赞助商。
+
+### 视频生成 API｜秘塔科技
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
+</a>
+
+- **【MiniMax H3】** 视频生成 1 分钱一秒，配备 8,000 张 GPU 支撑服务：**768P 低至 0.01 元/秒**，**1080P 低至 0.016 元/秒**。支持直出 30 秒视频、API 兼容 OpenAI 协议与 ComfyUI，比本地部署还便宜。
+- **【HappyWan】** 限时折扣：**5.8 折**！
+
+通过 [专属链接注册](https://metaso.cn/minimax-h3/?s=opcre)，即可享受赠送额度及专属优惠。
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** 在 220 多个地区提供动态和静态住宅代理，帮助创作者访问全球内容、下载媒体并处理具有区域限制的在线工作流。支持灵活的地域定向、永不过期的流量，并可免费测试。
 
 ## 项目介绍
 
@@ -37,7 +62,7 @@ OpenCreator 面向需要在本机持续完成创作与开发任务的个人和�
 
 OpenCreator 提供两种相互衔接的操作方式：
 
-- **内容工作台**：通过可视化工具和创作模板，完成视频翻译与下载、图像与视频生成、文本转语音、文章与社媒帖子写作、短视频脚本和火柴人动画等任务。
+- **内容工作台**：通过可视化工具和创作模板，完成视频翻译与下载、图像与视频生成、文本转语音、社媒帖子写作、短视频脚本和火柴人动画等任务。
 - **Agent 对话**：用自然语言发起和推进创作或开发任务，按项目组织会话，让 Run 在后台持续执行，并统一处理审批、附件、文件、技能、MCP、计划任务、通知、记忆和诊断。
 
 Web 是唯一的前端实现；Desktop 直接加载同一份 Web 构建产物，只额外提供目录选择、窗口生命周期、托盘和原生通知等系统能力。因此在相同数据和内容视口下，两端拥有一致的通用界面与 Runtime 行为。
@@ -70,9 +95,9 @@ Web 是唯一的前端实现；Desktop 直接加载同一份 Web 构建产物，
 
 ## 创作工具
 
-当前版本提供十项创作工具。实际可用的模型与服务由本地 Codex 环境和 AI 服务设置共同决定。
+实际可用的模型与服务由本地 Codex 环境和 AI 服务设置共同决定。
 
-从工作台进入文章写作、小红书帖子、短视频脚本和火柴人动画，也可进行视频翻译与下载、封面与图像生成、文本转语音或视频生成。
+在工作台可以撰写小红书帖子和短视频脚本、制作火柴人动画，也可以翻译或下载视频、生成图像和视频，以及将文本转为语音。
 
 ![OpenCreator 创作工作台](../images/product/opencreator-dashboard-en.png)
 
@@ -99,16 +124,12 @@ Web 是唯一的前端实现；Desktop 直接加载同一份 Web 构建产物，
 <tbody>
 <tr><td valign="top">视频翻译</td><td valign="top">✅ 已开放</td><td>导入本地或公开视频；通过云端或本地 Whisper 服务转写；利用 LLM 上下文完成字幕断句、对齐、术语处理和翻译；设置双语字幕、配音或自定义声音样本、字幕样式及横竖屏合成，并导出 SRT、音频或成片</td></tr>
 <tr><td valign="top">视频下载</td><td valign="top">✅ 已开放</td><td>解析 YouTube、Bilibili、X、TikTok、Instagram、抖音、Facebook、小红书、Pinterest 和 Reddit 的单个公开视频，比较可用格式并下载视频或音频；部分平台可能需要 Cookie。平台提供字幕时，可查看字幕列表并下载 SRT；优先展示英文，其次为可用的客户端当前语言字幕。</td></tr>
-<tr><td valign="top">封面生成</td><td valign="top">✅ 已开放</td><td>结合主题、视频链接和可选参考图片生成多版内容封面，并进行对比选择</td></tr>
 <tr><td valign="top">图像生成</td><td valign="top">✅ 已开放</td><td>使用 GPT Image / Seedream / Kling Image / Gemini，根据提示词和可选参考图片生成图像，设置画幅与生成数量，并预览和单独下载图片</td></tr>
-<tr><td valign="top">文章写作</td><td valign="top">✅ 已开放</td><td>根据主题、链接、视频或参考文档生成可编辑的候选选题、大纲和完整文章，支持添加生成配图，并导出 Markdown、HTML 或 PDF</td></tr>
 <tr><td valign="top">小红书帖子</td><td valign="top">✅ 已开放</td><td>根据主题或素材生成完整的小红书帖子，可设置目标读者、内容类型和篇幅，并复制或下载结果</td></tr>
 <tr><td valign="top">短视频脚本</td><td valign="top">✅ 已开放</td><td>根据主题或素材生成可直接拍摄的分段脚本，并按目标受众、发布平台、时长和语气调整，支持编辑、复制或下载</td></tr>
 <tr><td valign="top">火柴人动画</td><td valign="top">✅ 已开放</td><td>将文本或 YouTube 内容转化为旁白、配音、角色一致的分镜画面、字幕及可下载的火柴人动画</td></tr>
-<tr><td valign="top">自动剪辑</td><td valign="top">开发中</td><td>分析长视频内容、识别高光片段，并将选定内容制作成可复用的短视频</td></tr>
 <tr><td valign="top">文本转语音</td><td valign="top">✅ 已开放</td><td>将脚本生成为配音，并调整音色、节奏与情绪表达</td></tr>
 <tr><td valign="top">视频生成</td><td valign="top">✅ 已开放</td><td>使用 Seedance / Kling / Veo 根据提示词和参考图片生成视频，并预览、重新生成或下载各个版本</td></tr>
-<tr><td valign="top">数字人口播</td><td valign="top">开发中</td><td>组合文案、声音和数字人形象，制作口播视频</td></tr>
 </tbody>
 </table>
 
@@ -145,8 +166,6 @@ OpenCreator 支持以 `SKILL.md` 定义的本地 Codex Skills，可接入自己�
 ## 对话与工作区，协同推进
 
 用自然语言描述任务，需要精细控制时，随时进入可视化工具。
-
-![OpenCreator 对话与可视化工作区协同界面](../images/examples/opencreator-auto-clips-en.png)
 
 ### 精细的工作区控制
 
@@ -299,16 +318,6 @@ https://github.com/user-attachments/assets/c2c7b528-0ef8-4ba9-b8ac-f9f92f6d4e71
 使用 Seedance 根据文本提示词或参考图片生成 AI 视频。设置模型、画面比例、分辨率和时长，然后在项目工作区预览、重新生成或下载各个版本。
 
 ![OpenCreator Seedance 视频生成](../images/examples/video-generation-seedance-en.png)
-
-### 火柴人动画
-
-OpenCreator 与艺术家 [Harbor Hsia](https://www.behance.net/xiaheyuan1) 合作设计了这套原创火柴人角色形象，其作品可见 Behance 上的 [Stickman](https://www.behance.net/gallery/254715463/Stickman)。内置角色可在整个动画工作流中保持形象一致。
-
-![OpenCreator 与艺术家合作设计的火柴人角色](../images/examples/stick-figure-characters.webp)
-
-输入文本或YouTube内容源以后，可在引导式工作流中完成脚本审核、旁白配音、节奏调整、分镜画面、字幕、渲染及成片下载。
-
-![OpenCreator 火柴人动画画面案例](../images/examples/stick-figure-animation-frame.jpg)
 
 ## 快速开始
 
@@ -576,7 +585,7 @@ pnpm --filter @opencreator/daemon test -- test/smoke/real-codex-smoke.test.ts
 
 ## 社区
 
-<p>来自<strong>至少 108 个国家和地区</strong>的 GitHub 用户为 OpenCreator 点亮了 Star。</p>
+<p>来自<strong>至少 110 个国家和地区</strong>的 GitHub 用户为 OpenCreator 点亮了 Star。</p>
 
 <img src="../images/star-coverage-map.svg" alt="世界地图：标出有 GitHub 用户为 OpenCreator 点亮 Star 的国家和地区" width="760" />
 

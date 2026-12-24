@@ -5,11 +5,53 @@ import (
 	"errors"
 	"fmt"
 	"krillin-ai/internal/types"
+	openaitts "krillin-ai/pkg/openai"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
+
+const defaultTTSConcurrency = 3
+
+type concurrentTTS interface {
+	SupportsConcurrentRequests() bool
+}
+
+type contextSynthesizer interface {
+	Synthesize(context.Context, types.TTSSpeechOptions) error
+}
+
+func isRetryableTTSError(err error) bool {
+	if err == nil ||
+		errors.Is(err, context.Canceled) ||
+		errors.Is(err, context.DeadlineExceeded) ||
+		openaitts.IsFatalBillingError(err) {
+		return false
+	}
+	var diag types.TTSDiagnosticError
+	if errors.As(err, &diag) {
+		return diag.TTSRetryable()
+	}
+	return true
+}
+
+func preferredJobError(current, incoming error) error {
+	if incoming == nil {
+		return current
+	}
+	if current == nil {
+		return incoming
+	}
+	if openaitts.IsFatalBillingError(incoming) && !openaitts.IsFatalBillingError(current) {
+		return incoming
+	}
+	if errors.Is(current, context.Canceled) && !errors.Is(incoming, context.Canceled) {
+		return incoming
+	}
+	return current
+}
 
 func GenerateRawSegments(ctx context.Context, tts types.Ttser, plan []PlanItem, voice, dir string, run CommandRunner, duration DurationProbe) ([]PlanItem, error) {
 	return GenerateRawSegmentsWithProgress(ctx, tts, plan, voice, dir, run, duration, nil)
@@ -39,21 +81,119 @@ func generateRawSegmentsWithProgress(ctx context.Context, tts types.Ttser, plan 
 	if reportProgress != nil {
 		reportProgress(0, len(plan))
 	}
-
-	for i := range plan {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-
-		if err := generateRawSegment(ctx, tts, &plan[i], voice, dir, run, duration, cache); err != nil {
-			return nil, err
-		}
+	completed := 0
+	if err := generateRawSegmentIndexes(ctx, tts, plan, allPlanIndexes(len(plan)), voice, dir, run, duration, cache, func(int) {
+		completed++
 		if reportProgress != nil {
-			reportProgress(i+1, len(plan))
+			reportProgress(completed, len(plan))
 		}
+	}); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+func generateRawSegmentIndexes(ctx context.Context, tts types.Ttser, plan []PlanItem, indexes []int, voice, dir string, run CommandRunner, duration DurationProbe, cache segmentCache, onCompleted func(int)) error {
+	return runSegmentJobs(ctx, tts, len(plan), indexes, func(jobCtx context.Context, index int) error {
+		return generateRawSegment(jobCtx, tts, &plan[index], voice, dir, run, duration, cache)
+	}, onCompleted)
+}
+
+func runSegmentJobs(ctx context.Context, tts types.Ttser, planSize int, indexes []int, generate func(context.Context, int) error, onCompleted func(int)) error {
+	if len(indexes) == 0 {
+		return nil
+	}
+	workers := 1
+	if capable, ok := tts.(concurrentTTS); ok && capable.SupportsConcurrentRequests() {
+		workers = defaultTTSConcurrency
+	}
+	if workers > len(indexes) {
+		workers = len(indexes)
+	}
+	if workers <= 1 {
+		for _, index := range indexes {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if index < 0 || index >= planSize {
+				return fmt.Errorf("segment index %d out of range", index)
+			}
+			if err := generate(ctx, index); err != nil {
+				return err
+			}
+			if onCompleted != nil {
+				onCompleted(index)
+			}
+		}
+		return nil
 	}
 
-	return plan, nil
+	type jobResult struct {
+		index int
+		err   error
+	}
+	jobCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	jobs := make(chan int)
+	results := make(chan jobResult, len(indexes))
+	var wait sync.WaitGroup
+	wait.Add(workers)
+	for worker := 0; worker < workers; worker++ {
+		go func() {
+			defer wait.Done()
+			for index := range jobs {
+				if jobCtx.Err() != nil {
+					return
+				}
+				if index < 0 || index >= planSize {
+					err := fmt.Errorf("segment index %d out of range", index)
+					cancel()
+					results <- jobResult{index: index, err: err}
+					return
+				}
+				err := generate(jobCtx, index)
+				if err != nil {
+					cancel()
+				}
+				results <- jobResult{index: index, err: err}
+			}
+		}()
+	}
+	go func() {
+		defer close(results)
+		defer wait.Wait()
+		defer close(jobs)
+		for _, index := range indexes {
+			select {
+			case jobs <- index:
+			case <-jobCtx.Done():
+				return
+			}
+		}
+	}()
+
+	var firstErr error
+	for result := range results {
+		if result.err != nil {
+			firstErr = preferredJobError(firstErr, result.err)
+			continue
+		}
+		if onCompleted != nil {
+			onCompleted(result.index)
+		}
+	}
+	if firstErr != nil {
+		return firstErr
+	}
+	return ctx.Err()
+}
+
+func allPlanIndexes(length int) []int {
+	indexes := make([]int, length)
+	for index := range indexes {
+		indexes[index] = index
+	}
+	return indexes
 }
 
 func generateRawSegment(ctx context.Context, tts types.Ttser, item *PlanItem, voice, dir string, run CommandRunner, duration DurationProbe, cache segmentCache) error {
@@ -94,7 +234,7 @@ func generateRawSegment(ctx context.Context, tts types.Ttser, item *PlanItem, vo
 		if tts == nil {
 			return errors.New("tts is required for non-silence text")
 		}
-		if err := retryTTS(tts, item.SpokenText, voice, output, 3); err != nil {
+		if err := retryTTS(ctx, tts, item.SpokenText, voice, output, 3); err != nil {
 			return fmt.Errorf("tts segment %d failed: %w", item.Index, err)
 		}
 	}
@@ -159,7 +299,7 @@ func GenerateRawChunkSegments(
 			if tts == nil {
 				return nil, nil, errors.New("tts is required for non-silence text")
 			}
-			if err := retryTTS(tts, text, voice, output, 3); err != nil {
+			if err := retryTTS(ctx, tts, text, voice, output, 3); err != nil {
 				return nil, nil, fmt.Errorf("tts chunk %d failed: %w", outChunks[i].ID, err)
 			}
 		}
@@ -191,22 +331,49 @@ func chunkSpeechText(plan []PlanItem, chunk Chunk) (string, error) {
 	return strings.Join(parts, " "), nil
 }
 
-func retryTTS(tts types.Ttser, text, voice, output string, attempts int) error {
+func retryTTS(ctx context.Context, tts types.Ttser, text, voice, output string, attempts int) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if attempts <= 0 {
 		return fmt.Errorf("attempts must be > 0: %d", attempts)
 	}
 
 	var last error
 	for i := 0; i < attempts; i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := os.Remove(output); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("remove stale output %s: %w", output, err)
 		}
-		last = tts.Text2Speech(text, voice, output)
+		if synth, ok := tts.(contextSynthesizer); ok {
+			last = synth.Synthesize(ctx, types.TTSSpeechOptions{
+				Text:       text,
+				Voice:      voice,
+				OutputFile: output,
+			})
+		} else {
+			last = tts.Text2Speech(text, voice, output)
+		}
 		if last == nil {
-			if _, err := os.Stat(output); err == nil {
+			info, err := os.Stat(output)
+			if err == nil && info.Size() > 0 {
 				return nil
 			}
-			last = fmt.Errorf("output file missing: %s", output)
+			if err == nil {
+				last = &types.SpeechError{
+					Provider:     "dubbing",
+					UpstreamCode: "tts_empty_audio",
+					Message:      fmt.Sprintf("output audio file is empty: %s", output),
+					Retryable:    true,
+				}
+			} else {
+				last = fmt.Errorf("output file missing: %s", output)
+			}
+		}
+		if ctx.Err() != nil || !isRetryableTTSError(last) {
+			return last
 		}
 	}
 	return last

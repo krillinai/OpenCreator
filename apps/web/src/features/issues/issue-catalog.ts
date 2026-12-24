@@ -41,6 +41,32 @@ export function isYtDlpCaptionExtractorFailure(code: string | null | undefined, 
     && /please update|confirm you are on the latest version|signature extraction failed|nsig extraction failed|unable to extract|extractor error/i.test(lastError);
 }
 
+const ytDlpPlatformLoginPattern = /sign in to confirm you['’]re not a bot|use --cookies-from-browser or --cookies/i;
+
+export function isYtDlpPlatformLoginRequired(
+  code: string | null | undefined,
+  message: string | null | undefined,
+  facts?: Pick<PublicErrorFacts, 'kind' | 'provider'>
+): boolean {
+  if (code === 'login_required') return true;
+  const detail = message ?? '';
+  if (code !== 'platform_caption_access_failed'
+    || /cookies? (?:are )?no longer valid|cookies? (?:have |has )?expired/i.test(detail)) {
+    return false;
+  }
+  const lastError = finalYtDlpError(detail);
+  return (facts?.kind === 'unauthorized' && facts.provider === 'yt-dlp')
+    || (/(?:yt-dlp|downloadYouTubeSubtitle)/i.test(detail) && ytDlpPlatformLoginPattern.test(lastError));
+}
+
+function isYouTubeCaptionLoginIssue(issue: OpenCreatorIssue): boolean {
+  return issue.stageId === 'subtitle' && isYtDlpPlatformLoginRequired(
+    issue.code,
+    issue.publicFacts?.upstreamMessage ?? issue.technicalDetail,
+    issue.publicFacts
+  );
+}
+
 export function isYtDlpPreviewTimeout(code: string | null | undefined, message: string | null | undefined,
   facts?: Pick<PublicErrorFacts, 'kind' | 'provider'>): boolean {
   return code === 'network_unavailable' && (
@@ -139,6 +165,11 @@ function issueDescription(issue: OpenCreatorIssue, language: AppLanguage): strin
     'YouTube 登录态已失效，无法读取平台字幕。错误码：platform_caption_access_failed。',
     'The YouTube session expired, so platform captions could not be read. Error code: platform_caption_access_failed.'
   );
+  if (isYouTubeCaptionLoginIssue(issue)) return localize(
+    `YouTube 需要登录验证，无法读取平台字幕。错误码：${safePublicErrorCode(issue.code) ?? 'platform_caption_access_failed'}。`,
+    `YouTube requires sign-in verification, so platform captions could not be read. Error code: ${safePublicErrorCode(issue.code) ?? 'platform_caption_access_failed'}.`,
+    `YouTube kräver inloggningsverifiering, så plattformens undertexter kunde inte läsas. Felkod: ${safePublicErrorCode(issue.code) ?? 'platform_caption_access_failed'}.`
+  );
   if (recoveredProviderIssue(issue)) return localize('请求状态已核对，任务已恢复。', 'The request status was confirmed and the task recovered.', 'Begäransstatusen har bekräftats och uppgiften har återhämtats.');
   if (issue.code === 'creator_provider_resolution_required') return localize(
     '尚未确认外部服务的最终结果，请先查询原请求状态。',
@@ -216,6 +247,32 @@ function localizedIssueSummary(issue: OpenCreatorIssue, localize: LocalizeCopy):
   return localize(entry.zh, entry.en);
 }
 
+const THIRD_PARTY_BYOK_PROVIDERS = new Set([
+  'seedance',
+  'kling',
+  'veo',
+  'aliyun',
+  'minimax',
+  'volcengine'
+]);
+
+export function isCreditsInsufficientError(input: {
+  code?: string | null;
+  publicFacts?: PublicErrorFacts;
+  upstreamCode?: string | null;
+} | null | undefined): boolean {
+  if (!input) return false;
+  const provider = input.publicFacts?.provider?.trim().toLowerCase();
+  if (provider !== undefined && THIRD_PARTY_BYOK_PROVIDERS.has(provider)) {
+    return false;
+  }
+  return input.code === 'credits_insufficient'
+    || input.code === 'model_probe_credits_insufficient'
+    || input.publicFacts?.httpStatus === 402
+    || input.publicFacts?.upstreamCode === 'credits_insufficient'
+    || input.upstreamCode === 'credits_insufficient';
+}
+
 export function creditInsufficientCopy(localize: LocalizeCopy): { message: string; nextStep: string } {
   return {
     message: localize('积分不足。', 'Not enough credits.', 'Otillräckligt med krediter.'),
@@ -223,10 +280,19 @@ export function creditInsufficientCopy(localize: LocalizeCopy): { message: strin
   };
 }
 
+export function transcriptionRateLimitedCopy(localize: LocalizeCopy): { message: string; nextStep: string } {
+  return {
+    message: localize('语音转录请求频率受限。', 'The transcription request was rate-limited.', 'Transkriptionsbegäran begränsades på grund av för många anrop.'),
+    nextStep: localize('请稍后重试当前阶段。', 'Try this stage again later.', 'Försök igen med det här steget senare.')
+  };
+}
+
 function transcriptionIssueCopy(code: string | undefined, localize: LocalizeCopy): { message: string; nextStep: string } | undefined {
   switch (code) {
     case 'credits_insufficient':
       return creditInsufficientCopy(localize);
+    case 'audio_transcription_rate_limited':
+      return transcriptionRateLimitedCopy(localize);
     case 'creator_transcription_language_unsupported':
       return {
         message: localize('当前识别模型不支持所选源语言。', 'The speech recognition model does not support the selected source language.', 'Taligenkänningsmodellen stöder inte det valda källspråket.'),
@@ -268,9 +334,153 @@ function transcriptionIssueCopy(code: string | undefined, localize: LocalizeCopy
   }
 }
 
+const hanScriptPattern = /\p{Script=Han}/u;
+const internalSupplierMessagePattern = /令牌额度不足|令牌分组|无可用渠道|pre_consume_token_quota_failed|请在控制台[「"']?API\s*密钥|提高该令牌的额度|设为无限配额/i;
+
+export function containsHanScript(value: string): boolean {
+  return hanScriptPattern.test(value);
+}
+
+export function isChineseLanguage(language: AppLanguage | LocalizeCopy): boolean {
+  if (typeof language === 'string') return language === 'zh-CN' || language === 'zh-TW';
+  return language('__oc_zh__', '__oc_en__', '__oc_sv__') === '__oc_zh__';
+}
+
+export function isOfficialGatewayProvider(provider: string | undefined): boolean {
+  return provider === 'opencreator-gateway' || provider?.startsWith('opencreator-gateway-') === true;
+}
+
+export function isOfficialGatewayServerError(facts: PublicErrorFacts): boolean {
+  if (['timeout', 'dns', 'connection-refused', 'connection-reset', 'tls'].includes(facts.kind)) {
+    return false;
+  }
+  return isOfficialGatewayProvider(facts.provider) && (
+    facts.kind === 'unavailable'
+    || (facts.httpStatus !== undefined && facts.httpStatus >= 500)
+    || facts.upstreamCode === 'upstream_service_unavailable'
+    || facts.upstreamCode === 'official_service_unavailable'
+    || facts.upstreamCode === 'pre_consume_token_quota_failed'
+  );
+}
+
+export function isInternalSupplierMessage(message: string): boolean {
+  return internalSupplierMessagePattern.test(message);
+}
+
+function localizedUpstreamMessage(
+  facts: PublicErrorFacts,
+  language: AppLanguage | LocalizeCopy,
+  localize: LocalizeCopy
+): string | undefined {
+  if (facts.upstreamMessage === undefined) return undefined;
+  const safetyReason = mediaContentSafetyReason(facts, localize);
+  if (safetyReason !== undefined) return safetyReason;
+  const size = /\bFile size \((\d+)\) is greater than 2 GiB\b/.exec(facts.upstreamMessage);
+  if (size !== null) {
+    return localize(
+      `文件为 ${size[1]} 字节（约 ${(Number(size[1]) / 1024 ** 3).toFixed(2)} GiB），超过本地单次读取的 2 GiB 限制`,
+      `The file is ${size[1]} bytes (about ${(Number(size[1]) / 1024 ** 3).toFixed(2)} GiB), exceeding the local 2 GiB limit for a single read`,
+      `Filen är ${size[1]} byte (cirka ${(Number(size[1]) / 1024 ** 3).toFixed(2)} GiB) och överskrider den lokala gränsen på 2 GiB för en enskild läsning`
+    );
+  }
+  if (isOfficialGatewayServerError(facts)) return undefined;
+  if (isOfficialGatewayProvider(facts.provider) && isInternalSupplierMessage(facts.upstreamMessage)) {
+    return undefined;
+  }
+  if (!isChineseLanguage(language) && containsHanScript(facts.upstreamMessage)) return undefined;
+  return facts.upstreamMessage;
+}
+
+function videoPreparationError(facts: PublicErrorFacts, localize: LocalizeCopy): string | undefined {
+  if (facts.provider !== 'opencreator-gateway-video' || facts.upstreamCode !== 'video_preparation_failed') return undefined;
+  return localize(
+    '视频参考素材准备失败，预留积分已释放。',
+    'Could not prepare the video references. Reserved credits have been released.',
+    'Det gick inte att förbereda videons referensmaterial. De reserverade krediterna har frigjorts.'
+  );
+}
+
+export function officialGatewayWorkspaceError(
+  facts: PublicErrorFacts,
+  localize: LocalizeCopy
+): string | undefined {
+  if (!isOfficialGatewayProvider(facts.provider)) return undefined;
+  const preparationError = videoPreparationError(facts, localize);
+  if (preparationError) return preparationError;
+  const contentReason = mediaContentSafetyReason(facts, localize);
+  if (contentReason !== undefined) return contentReason;
+  if (facts.upstreamCode === 'credits_insufficient') {
+    return localize(
+      '积分不足，请充值后重试',
+      'Insufficient credits. Add credits and try again.',
+      'Krediterna räcker inte. Fyll på och försök igen.'
+    );
+  }
+  if (facts.kind === 'rate-limited') {
+    return localize(
+      '请求过于频繁，请稍后重试',
+      'Too many requests. Try again later.',
+      'För många förfrågningar. Försök igen senare.'
+    );
+  }
+  if (facts.kind === 'unauthorized') {
+    return localize(
+      '官方服务连接已失效，请重新登录',
+      'The official service connection expired. Sign in again.',
+      'Anslutningen till den officiella tjänsten har gått ut. Logga in igen.'
+    );
+  }
+  if (facts.kind === 'timeout') {
+    return localize(
+      '请求超时，请稍后重试',
+      'The request timed out. Try again later.',
+      'Förfrågan tog för lång tid. Försök igen senare.'
+    );
+  }
+  if (facts.upstreamCode === 'request_outcome_unknown') {
+    if (facts.requestId !== undefined) {
+      return localize(
+        `官方服务未能确认本次生成结果，请重试（请求编号：${facts.requestId}）。`,
+        `The official service could not confirm the generation result. Try again (Request ID: ${facts.requestId}).`,
+        `Den officiella tjänsten kunde inte bekräfta genereringsresultatet. Försök igen (Begärans-ID: ${facts.requestId}).`
+      );
+    }
+    return localize(
+      '官方服务未能确认本次生成结果，请重试。',
+      'The official service could not confirm the generation result. Try again.',
+      'Den officiella tjänsten kunde inte bekräfta genereringsresultatet. Försök igen.'
+    );
+  }
+  if (isOfficialGatewayServerError(facts)) {
+    if (facts.requestId !== undefined) {
+      return localize(
+        `官方服务暂时不可用，请稍后重试（请求编号：${facts.requestId}）。`,
+        `The official service is temporarily unavailable. Try again later (Request ID: ${facts.requestId}).`,
+        `Den officiella tjänsten är tillfälligt otillgänglig. Försök igen senare (Begärans-ID: ${facts.requestId}).`
+      );
+    }
+    return localize(
+      '官方服务暂时不可用，请稍后重试。',
+      'The official service is temporarily unavailable. Try again later.',
+      'Den officiella tjänsten är tillfälligt otillgänglig. Försök igen senare.'
+    );
+  }
+  if (facts.upstreamCode === 'invalid_parameters' || facts.upstreamCode === 'invalid_parameter') {
+    return localize(
+      '当前模型不支持这些参数，请调整设置后重试',
+      'This model does not support these settings. Adjust them and try again.',
+      'Modellen stöder inte dessa inställningar. Ändra dem och försök igen.'
+    );
+  }
+  return undefined;
+}
+
 export function publicErrorReason(input: PublicErrorFacts, language: AppLanguage | LocalizeCopy): string {
   const facts = sanitizePublicErrorFacts(input);
   const localize = typeof language === 'function' ? language : createLocalizedCopy(language);
+  const preparationError = videoPreparationError(facts, localize);
+  if (preparationError) return preparationError;
+  const officialServerError = isOfficialGatewayServerError(facts);
   const reasons: Record<PublicErrorFacts['kind'], { zh: string; en: string; sv?: string }> = {
     timeout: { zh: '请求超时', en: 'The request timed out' },
     dns: { zh: '域名解析失败', en: 'DNS resolution failed' },
@@ -301,16 +511,11 @@ export function publicErrorReason(input: PublicErrorFacts, language: AppLanguage
     parts.push(`provider: ${safeIdentifier(facts.provider)}`);
   }
   if (facts.httpStatus !== undefined) parts.push(`HTTP ${facts.httpStatus}`);
-  if (facts.upstreamCode !== undefined && safePublicErrorCode(facts.upstreamCode) !== undefined) {
+  if (!officialServerError && facts.upstreamCode !== undefined && safePublicErrorCode(facts.upstreamCode) !== undefined) {
     parts.push(localize(`底层错误码：${safeIdentifier(facts.upstreamCode)}`, `Upstream error code: ${safeIdentifier(facts.upstreamCode)}`, `Underliggande felkod: ${safeIdentifier(facts.upstreamCode)}`));
   }
-  if (facts.upstreamMessage !== undefined) {
-    const size = /\bFile size \((\d+)\) is greater than 2 GiB\b/.exec(facts.upstreamMessage);
-    const message = mediaContentSafetyReason(facts, localize) ?? (size === null ? facts.upstreamMessage : localize(
-      `文件为 ${size[1]} 字节（约 ${(Number(size[1]) / 1024 ** 3).toFixed(2)} GiB），超过本地单次读取的 2 GiB 限制`,
-      `The file is ${size[1]} bytes (about ${(Number(size[1]) / 1024 ** 3).toFixed(2)} GiB), exceeding the local 2 GiB limit for a single read`,
-      `Filen är ${size[1]} byte (cirka ${(Number(size[1]) / 1024 ** 3).toFixed(2)} GiB) och överskrider den lokala gränsen på 2 GiB för en enskild läsning`
-    ));
+  const message = localizedUpstreamMessage(facts, language, localize);
+  if (message !== undefined) {
     parts.push(localize(`服务说明：${message}`, `Provider message: ${message}`, `Leverantörens meddelande: ${message}`));
   }
   if (facts.requestId !== undefined) {
@@ -355,6 +560,10 @@ export function issueConversationText(
     : isYouTubeCaptionSessionIssue(issue)
     ? localize('请在设置的“平台连接”中重新连接 YouTube，再重试字幕翻译；更换代理节点不会更新登录态。',
       'Reconnect YouTube in Settings > Platform connections, then retry subtitle translation. Changing proxy nodes does not refresh the session.')
+    : isYouTubeCaptionLoginIssue(issue)
+    ? localize('请在设置的“平台连接”中连接或重新连接 YouTube（或切换代理节点），再重试字幕翻译。',
+      'Connect or reconnect YouTube in Settings > Platform connections (or switch proxy nodes), then retry subtitle translation.',
+      'Anslut eller återanslut YouTube under Inställningar > Plattformsanslutningar (eller byt proxynod) och försök sedan översätta undertexterna igen.')
     : ytDlpTarget === 'components'
     ? localize('请在第三方组件中检查 yt-dlp 版本和可用更新，然后返回任务重试。',
       'Check the yt-dlp version and available updates in Third-party components, then return to the task and retry.',
@@ -395,6 +604,10 @@ export function issueConversationText(
         : localize('请检查服务凭据和模型访问权限后重试。', 'Check the provider credentials and model access permissions before retrying.', 'Kontrollera leverantörens autentiseringsuppgifter och modellbehörigheter innan du försöker igen.')
     : issue.publicFacts?.kind === 'rate-limited'
       ? localize('请检查服务配额或稍后重试。', 'Check the provider quota or retry later.', 'Kontrollera leverantörens kvot eller försök igen senare.')
+    : facts !== undefined && isOfficialGatewayServerError(facts)
+      ? localize('官方服务暂时不可用，请稍后重试。', 'The official service is temporarily unavailable. Try again later.', 'Den officiella tjänsten är tillfälligt otillgänglig. Försök igen senare.')
+    : issue.publicFacts?.kind === 'unavailable'
+      ? localize('服务暂时不可用，请稍后重试。', 'The service is temporarily unavailable. Try again later.', 'Tjänsten är tillfälligt otillgänglig. Försök igen senare.')
     : issue.category === 'network'
     ? localize('请检查本地服务连接，然后重试。', 'Check the local service connection, then retry.', 'Kontrollera anslutningen till den lokala tjänsten och försök igen.')
     : issue.category === 'configuration'

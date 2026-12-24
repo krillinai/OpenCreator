@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   ChevronRight,
   CircleDot,
+  CreditCard,
   Link2,
   LoaderCircle,
   LogIn,
@@ -30,7 +31,8 @@ import { MarkdownRenderer } from '../../components/markdown/MarkdownRenderer.js'
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { formatRoute, parseRoute } from '../../app/routes.js';
-import { issueConversationText, issueDiagnosticText, ytDlpRecoveryTarget } from '../issues/issue-catalog.js';
+import { isCreditsInsufficientError, issueConversationText, issueDiagnosticText, isYtDlpPlatformLoginRequired, ytDlpRecoveryTarget } from '../issues/issue-catalog.js';
+import { buyCreditsCtaLabel, useBillingRecharge } from '../account/billing-recharge.js';
 import { creatorWorkspaceForTemplate } from './creator-workspace.js';
 import { OriginalErrorDetails } from '../issues/OriginalErrorDetails.js';
 import { creatorPreflightMessage } from './creator-preflight-copy.js';
@@ -440,7 +442,9 @@ function CollaborationIssueView(props: {
 }) {
   const l = useLocalizedCopy();
   const { language } = useAppLanguage();
+  const recharge = useBillingRecharge();
   const copy = issueConversationText(props.issue, language);
+  const creditsInsufficient = isCreditsInsufficientError(props.issue);
   const retryable = props.issue.stageId !== undefined
     && props.issue.repairActions.some(action => (
       action.kind === 'retry-operation'
@@ -461,6 +465,17 @@ function CollaborationIssueView(props: {
       </div>
       {props.issue.status === 'open' ? (
         <div className="creator-collaboration-issue-actions">
+          {creditsInsufficient ? (
+            <button
+              type="button"
+              className="creator-collaboration-login-action creator-collaboration-recharge-action"
+              disabled={recharge.opening}
+              onClick={() => void recharge.openRecharge()}
+            >
+              <CreditCard size={15} aria-hidden="true" />
+              {buyCreditsCtaLabel(l)}
+            </button>
+          ) : null}
           {isOpenCreatorAuthIssue(props.issue) ? (
             <a className="creator-collaboration-login-action" href="#/account">
               <LogIn size={15} aria-hidden="true" />
@@ -495,7 +510,11 @@ function isYouTubeSessionIssue(issue: OpenCreatorIssue, job: CreatorJob): boolea
   try { hostname = new URL(job.state.sourceUrl).hostname.toLowerCase(); }
   catch { return false; }
   if (hostname !== 'youtube.com' && !hostname.endsWith('.youtube.com') && hostname !== 'youtu.be') return false;
-  return issue.code === 'login_required' || issue.code === 'platform_caption_access_failed'
+  return isYtDlpPlatformLoginRequired(
+    issue.code,
+    issue.publicFacts?.upstreamMessage ?? issue.technicalDetail,
+    issue.publicFacts
+  ) || issue.code === 'platform_caption_access_failed'
     && /cookies? (?:are )?no longer valid|cookies? (?:have |has )?expired/i.test(
       issue.publicFacts?.upstreamMessage ?? issue.technicalDetail ?? ''
     );
@@ -593,6 +612,7 @@ export function CreatorTaskProgressNotice(props: { stageId?: string; stage?: Cre
 
 export function useCreatorTaskProgress(options: {
   starting?: boolean;
+  beforeRetry?(stageId: string): Promise<boolean>;
   onCompleted?(version: number | undefined, key: string, stageId: string): void;
 } = {}) {
   const l = useLocalizedCopy();
@@ -641,16 +661,18 @@ export function useCreatorTaskProgress(options: {
     : status === 'failed' ? l(`${label}失败`, `${label} failed`)
     : status === 'canceled' || status === 'interrupted' ? l(`${label}已${status === 'canceled' ? '终止' : '中断'}`, `${label} ${status === 'canceled' ? 'stopped' : 'interrupted'}`)
     : status === 'queued' ? l(`等待${label}`, `Waiting to ${label}`)
+    : progress?.title ? progress.title
     : progress?.phase ? l(`正在${adapter.phaseLabel(progress.phase, l) ?? label}`, adapter.phaseLabel(progress.phase, l) ?? label) : l(`正在${label}`, `${label} in progress`);
   const counted = progress?.completed != null && progress.total != null && progress.total > 0;
   const summary = starting ? l('正在检查配置并提交任务，请稍候', 'Checking settings and submitting the task')
     : status === 'failed' ? adapter.failedProgressText?.(stage!, l) ?? creatorSystemIssueText(stage!.errorCode, l)
       ?? stage!.errorMessage ?? l('请查看详情后重试，已有产出会保留', 'View details and retry. Existing outputs are preserved.')
     : status === 'needs_input' ? l('请在设置中完成配置，再继续任务', 'Complete the configuration in settings to continue')
-    : status === 'succeeded' ? l('已有版本保留，可预览或下载最新产出', 'Previous versions are preserved. Preview or download the latest output.')
+    : status === 'succeeded' ? workflow?.completionSummary ?? l('已有版本保留，可预览或下载最新产出', 'Previous versions are preserved. Preview or download the latest output.')
     : status === 'canceled' || status === 'interrupted' ? l('已有产出保留，继续时从当前阶段重新开始', 'Existing outputs are preserved. Resume to restart this stage.')
     : workflow?.waitingForNext ? l('前一阶段已完成，正在准备下一阶段', 'The previous stage is complete. Preparing the next stage.')
-    : progress?.summary ? progress.summary
+    : workflow?.activeSummary !== undefined ? workflow.activeSummary
+    : progress?.summary !== undefined ? progress.summary
     : counted ? l(`已完成 ${progress.completed} / ${progress.total} 段${progress.failed ? ` · ${progress.failed} 段失败` : ''}`, `Completed ${progress.completed} / ${progress.total} segments${progress.failed ? ` · ${progress.failed} failed` : ''}`)
     : progress?.message ?? l('任务正在后台执行，可继续查看字幕', 'The task runs in the background. You can continue reviewing subtitles.');
 
@@ -659,8 +681,12 @@ export function useCreatorTaskProgress(options: {
       || retryingRef.current || session.job.stages.some(run => run.status === 'queued' || run.status === 'running')) return false;
     retryingRef.current = true;
     setRetryState({ id: stage.id, pending: true });
-    session.clearError();
     try {
+      if (options.beforeRetry && !await options.beforeRetry(stage.stageId)) {
+        setRetryState(undefined);
+        return false;
+      }
+      session.clearError();
       const issue = session.issues.find(candidate => candidate.status === 'open' && candidate.stageRunId === stage.id
         && candidate.repairActions.some(action => action.kind === 'retry-operation' && action.operationId === 'creator.retry-stage'));
       // Retry the same stage and version instead of generating all upstream outputs again.
@@ -679,14 +705,22 @@ export function useCreatorTaskProgress(options: {
       return false;
     } finally { retryingRef.current = false; }
   }
-  return { workflow, stage, status, active, starting, canceling, retryBlocked, progress, percent, title, summary,
-    retry, retryPending: retryState?.id === stage?.id && retryState?.pending === true,
+  const creditsInsufficient = status === 'failed' && stage !== undefined && (
+    stage.errorCode === 'credits_insufficient'
+    || (session?.issues ?? []).some(issue => issue.status !== 'resolved'
+      && (issue.stageRunId === stage.id || issue.stageId === stage.stageId)
+      && isCreditsInsufficientError(issue))
+  );
+  return { workflow, stage, status, active, starting, canceling, retryBlocked, creditsInsufficient, progress, percent, title, summary,
+    retry, retryLabel: stage ? adapter.stageRetryLabel?.(stage, l) : undefined,
+    retryPending: retryState?.id === stage?.id && retryState?.pending === true,
     controlError: retryState?.id === stage?.id ? retryState?.error : undefined,
     dismiss: () => { if (workflow && status === 'succeeded') setDismissed(workflow.key); } };
 }
 
 export function CreatorTaskProgressBar(props: {
   task: NonNullable<ReturnType<typeof useCreatorTaskProgress>>;
+  hideSteps?: boolean;
   onDetails?(): void;
   onCancel?(): void;
   onResume?(): void;
@@ -695,37 +729,54 @@ export function CreatorTaskProgressBar(props: {
   controlPending?: 'canceling' | 'resuming';
 }) {
   const l = useLocalizedCopy();
+  const recharge = useBillingRecharge();
   const { task } = props;
   const success = task.status === 'succeeded';
   const failed = task.status === 'failed';
   const stopped = task.status === 'canceled' || task.status === 'interrupted';
   const busy = task.retryPending || props.controlPending !== undefined;
   const phase = task.workflow?.stepIndex ?? 0;
-  return <section className="creator-task-progress-bar" data-state={task.status} aria-label={l('当前任务进度', 'Current task progress')}>
+  const summary = task.controlError ?? task.summary;
+  const percentLabel = task.workflow?.percentLabel;
+  const progressLabel = l('当前任务进度', 'Current task progress', 'Aktuellt uppgiftsförlopp');
+  return <section className="creator-task-progress-bar" data-state={task.status} aria-label={progressLabel}>
     <div className="creator-task-progress-bar-content">
       <span className="creator-task-progress-bar-icon" aria-hidden="true" data-spinning={task.active || undefined}>
         {task.active ? <LoaderCircle size={18} /> : success ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
       </span>
       <div className="creator-task-progress-bar-summary">
         <strong role="status">{task.title}{!task.starting && task.workflow?.resultVersion ? <small className="creator-task-progress-bar-version"> · V{task.workflow.resultVersion}</small> : null}</strong>
-        <div><span title={task.controlError ?? task.summary}>{task.controlError ?? task.summary}</span>
+        <div>{summary !== null ? <span title={summary} data-wrap={Boolean(task.active && task.progress?.summary) || undefined}>{summary}</span> : null}
           {task.active && !task.starting && task.stage && task.progress ? <CreatorStageProgressDetails stage={task.stage} progress={task.progress} compact /> : null}
         </div>
         {task.progress?.phase === 'normalizing_media' && task.progress.phasePercent !== null && task.progress.phasePercent !== undefined
           ? <span>{l(`当前转换阶段 ${Math.round(task.progress.phasePercent)}%`, `Current conversion phase ${Math.round(task.progress.phasePercent)}%`)}</span>
           : null}
       </div>
-      {!task.starting ? <ol className="creator-task-progress-bar-stages" aria-label={l('执行阶段', 'Workflow stages')}>
+      {!task.starting && !props.hideSteps ? <ol className="creator-task-progress-bar-stages" aria-label={l('执行阶段', 'Workflow stages')}>
         {task.workflow?.steps.map((step, index) => <li key={step.id} aria-current={!success && index === phase ? 'step' : undefined} data-completed={index < phase || success || undefined}>
           {index > 0 ? <ChevronRight size={13} aria-hidden="true" /> : null}
           <span>{index < phase || success ? <CheckCircle2 size={12} /> : index + 1}</span>{step.label}
         </li>)}
       </ol> : null}
-      {task.percent !== null ? <strong className="creator-task-progress-bar-percent" title={l('当前任务进度', 'Current task progress')}>{task.percent}<span>%</span></strong> : null}
+      {task.percent !== null ? <strong className="creator-task-progress-bar-percent" title={percentLabel ?? l('当前任务进度', 'Current task progress')}>
+        {percentLabel ? <small>{percentLabel}</small> : null}{task.percent}<span>%</span>
+      </strong> : null}
       <div className="creator-task-progress-bar-actions">
+        {failed && task.creditsInsufficient ? (
+          <button
+            type="button"
+            className="creator-task-progress-bar-recharge"
+            disabled={recharge.opening}
+            onClick={() => void recharge.openRecharge()}
+          >
+            <CreditCard size={13} aria-hidden="true" />
+            {buyCreditsCtaLabel(l)}
+          </button>
+        ) : null}
         {failed ? <button type="button" disabled={busy || task.retryBlocked}
           title={task.retryBlocked ? l('当前还有阶段正在运行，请等待完成后重试', 'Wait for the active stage to finish before retrying') : undefined}
-          onClick={() => void task.retry()}>{task.retryPending ? l('正在重试…', 'Retrying…') : l('重试当前阶段', 'Retry stage')}</button> : null}
+          onClick={() => void task.retry()}>{task.retryPending ? l('正在重试…', 'Retrying…') : task.retryLabel ?? l('重试当前阶段', 'Retry stage')}</button> : null}
         {stopped && props.onResume ? <button type="button" disabled={busy} onClick={props.onResume}>{props.controlPending === 'resuming' ? l('正在继续…', 'Resuming…') : l('继续任务', 'Resume task')}</button> : null}
         {success && props.onPreview ? <button type="button" onClick={props.onPreview}>{l('查看成片', 'View video')}</button> : null}
         {success && props.onDownload ? <button type="button" onClick={props.onDownload}>{l('下载视频', 'Download video')}</button> : null}
@@ -741,7 +792,7 @@ export function CreatorTaskProgressBar(props: {
         {success ? <button type="button" aria-label={l('关闭完成提示', 'Dismiss completion notice')} onClick={task.dismiss}><X size={15} /></button> : null}
       </div>
     </div>
-    {task.active || success ? <div className="creator-task-progress-bar-track" role="progressbar" aria-label={l('当前任务进度', 'Current task progress')}
+    {task.active || success ? <div className="creator-task-progress-bar-track" role="progressbar" aria-label={progressLabel}
       data-indeterminate={task.percent === null || undefined} aria-valuemin={0} aria-valuemax={100} aria-valuenow={task.percent ?? undefined}
       aria-valuetext={task.percent === null ? task.title : `${task.percent}%`}><span style={{ width: `${task.percent ?? 30}%` }} /></div> : null}
   </section>;
@@ -1135,6 +1186,7 @@ function stageProgressText(
   if (stage.status === 'canceled') return l('已终止，可继续', 'Stopped. Ready to resume');
   const formatted = adapter.runningProgressText?.(stage, progress, l);
   if (formatted) return formatted;
+  if (progress.title) return progress.title;
   if (progress.phase) {
     return adapter.phaseLabel(progress.phase, l) ?? l('执行中', 'Running');
   }

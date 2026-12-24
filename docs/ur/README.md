@@ -25,7 +25,7 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[نمایاں خصوصیات](#project-highlights) · [تخلیقی ٹولز](#creator-tools) · [Skills](#skills) · [مثالیں](#examples) · [آغاز](#quick-start) · [Desktop](#desktop) · [دستاویزات](#documentation) · [کمیونٹی](#community)
+[نمایاں خصوصیات](#project-highlights) · [تخلیقی ٹولز](#creator-tools) · [Skills](#skills) · [مثالیں](#examples) · [آغاز](#quick-start) · [Desktop](#desktop) · [دستاویزات](#documentation) · [کمیونٹی](#community) · [سپانسرز](#سپانسرز)
 
 </div>
 
@@ -33,13 +33,38 @@
 
 <a id="project-overview"></a>
 
+## سپانسرز
+
+> اسپانسر شدہ پلیسمنٹ۔ Metaso اور Swiftproxy، OpenCreator کے معاوضہ شدہ سپانسرز ہیں۔
+
+### ویڈیو جنریشن API | Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
+</a>
+
+- **MiniMax H3**: 8,000 GPU کی معاونت سے **¥0.01/سیکنڈ** سے شروع ہونے والی ویڈیو جنریشن — **768P کے لیے ¥0.01/سیکنڈ سے**، **1080P کے لیے ¥0.016/سیکنڈ سے**۔ OpenAI کے مطابق API اور ComfyUI سپورٹ کے ساتھ براہ راست 30 سیکنڈ تک کی ویڈیو بنائیں—مقامی ڈپلائمنٹ سے بھی کم لاگت۔
+- **HappyWan**: محدود مدت کی رعایت — **42% رعایت**!
+
+[خصوصی لنک سے رجسٹر کریں](https://metaso.cn/minimax-h3/?s=opcre) اور بونس کریڈٹ اور خصوصی رعایات حاصل کریں۔
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** 220 سے زائد مقامات پر گھومنے والے اور جامد رہائشی پروکسیاں فراہم کرتی ہے، تخلیق کاروں کو عالمی مواد تک رسائی، میڈیا ڈاؤن لوڈ اور علاقائی آن لائن ورک فلوز کو منظم کرنے میں مدد کرتی ہے۔ لچکدار جغرافیائی ٹارگٹنگ، بغیر میعاد ختم ہونے والا ٹریفک اور مفت ٹیسٹنگ کا لطف اٹھائیں۔
+
 ## منصوبے کا تعارف
 
 OpenCreator ان افراد اور ٹیموں کے لیے ہے جو تخلیقی اور ترقیاتی کام اپنے کمپیوٹر پر چلانا چاہتے ہیں۔ Agent لوپ دوبارہ بنانے کے بجائے یہ Codex CLI کو عملی انجن بناتا ہے، اور اس کے ساتھ مستحکم مقامی Runtime، بصری ورک اسپیس اور Desktop ہوسٹ شامل کرتا ہے۔
 
 OpenCreator میں کام کے دو مربوط طریقے ہیں:
 
-- **مواد کی ورک اسپیس**: بصری ٹولز اور سانچوں سے ویڈیو ترجمہ اور ڈاؤن لوڈ، تصاویر اور ویڈیو بنانا، وائس اوور، مضامین اور سوشل پوسٹ، مختصر ویڈیو کے اسکرپٹ اور اسٹک فگر اینیمیشن تیار کریں۔
+- **مواد کی ورک اسپیس**: بصری ٹولز اور سانچوں سے ویڈیو ترجمہ اور ڈاؤن لوڈ، تصاویر اور ویڈیو بنانا، وائس اوور، سوشل پوسٹ، مختصر ویڈیو کے اسکرپٹ اور اسٹک فگر اینیمیشن تیار کریں۔
 - **Agent گفتگو**: عام زبان میں تخلیقی یا ترقیاتی کام شروع کریں اور رہنمائی دیں؛ گفتگو منصوبوں کے مطابق ترتیب دیں، Run پس منظر میں جاری رکھیں، اور منظوری، منسلکات، فائلیں، Skills، MCP، شیڈول، اطلاعات، یادداشت اور تشخیصی معلومات ایک جگہ سنبھالیں۔
 
 Web واحد فرنٹ اینڈ ہے۔ Desktop وہی Web بلڈ لوڈ کرتا ہے اور صرف آپریٹنگ سسٹم کی سہولتیں شامل کرتا ہے، مثلاً فولڈر کا انتخاب، ونڈو کا دورِ حیات، سسٹم ٹرے اور مقامی اطلاعات۔ یکساں ڈیٹا اور مواد کے یکساں ویوپورٹ پر دونوں کا عمومی UI اور Runtime رویہ یکساں ہے۔
@@ -76,9 +101,9 @@ Web واحد فرنٹ اینڈ ہے۔ Desktop وہی Web بلڈ لوڈ کرتا 
 
 ## تخلیقی ٹولز
 
-موجودہ ریلیز میں دس تخلیقی ٹولز ہیں۔ دستیاب ماڈل اور خدمات مقامی Codex ماحول اور AI خدمات کی ترتیبات پر منحصر ہیں۔
+دستیاب ماڈل اور خدمات مقامی Codex ماحول اور AI خدمات کی ترتیبات پر منحصر ہیں۔
 
-Dashboard سے مضمون، Xiaohongshu پوسٹ یا مختصر ویڈیو اسکرپٹ لکھیں؛ اسٹک فگر اینیمیشن بنائیں؛ ویڈیو ترجمہ یا ڈاؤن لوڈ کریں؛ تھمب نیل، تصاویر یا ویڈیو بنائیں؛ Text to Speech سے وائس اوور تیار کریں۔
+Dashboard سے Xiaohongshu پوسٹ یا مختصر ویڈیو اسکرپٹ لکھیں؛ اسٹک فگر اینیمیشن بنائیں؛ ویڈیو ترجمہ یا ڈاؤن لوڈ کریں؛ تصاویر یا ویڈیو بنائیں؛ Text to Speech سے وائس اوور تیار کریں۔
 
 ![OpenCreator تخلیقی Dashboard](../images/product/opencreator-dashboard-en.png)
 
@@ -105,16 +130,12 @@ Dashboard سے مضمون، Xiaohongshu پوسٹ یا مختصر ویڈیو اس
 <tbody>
 <tr><td valign="top">ویڈیو ترجمہ</td><td valign="top">✅ دستیاب</td><td>مقامی یا عوامی ویڈیو درآمد؛ کلاؤڈ یا مقامی Whisper سے نقل نویسی؛ LLM سیاق سے سب ٹائٹل کی تقسیم، مطابقت، اصطلاحات اور ترجمہ؛ دو لسانی سب ٹائٹل، ڈبنگ یا اپنی آواز کا نمونہ، انداز، افقی/عمودی ترتیب؛ SRT، آڈیو یا ویڈیو برآمد</td></tr>
 <tr><td valign="top">ویڈیو ڈاؤن لوڈر</td><td valign="top">✅ دستیاب</td><td>YouTube، Bilibili، X، TikTok، Instagram، Douyin، Facebook، Xiaohongshu، Pinterest اور Reddit کی انفرادی عوامی ویڈیو جانچیں؛ فارمیٹ کا موازنہ اور ویڈیو یا آڈیو ڈاؤن لوڈ۔ بعض ذرائع کو پلیٹ فارم کوکی درکار ہے. پلیٹ فارم پر سب ٹائٹل دستیاب ہوں تو فہرست دیکھیں اور SRT ڈاؤن لوڈ کریں؛ پہلے انگریزی، پھر دستیاب ہونے پر انٹرفیس کی زبان دکھائی جاتی ہے۔</td></tr>
-<tr><td valign="top">تھمب نیل بنانا</td><td valign="top">✅ دستیاب</td><td>موضوع، ویڈیو لنک اور اختیاری حوالہ تصویر سے متعدد تھمب نیل بنائیں اور موازنہ کریں</td></tr>
 <tr><td valign="top">تصویر بنانا</td><td valign="top">✅ دستیاب</td><td>پرامپٹ اور اختیاری حوالہ تصویر سے GPT Image / Seedream / Kling Image / Gemini؛ تناسب اور تعداد مقرر کریں؛ ہر تصویر دیکھیں اور ڈاؤن لوڈ کریں</td></tr>
-<tr><td valign="top">مضمون نگاری</td><td valign="top">✅ دستیاب</td><td>موضوع، لنک، ویڈیو یا ماخذ دستاویز سے قابلِ تدوین موضوعات، خاکہ اور مکمل مضمون؛ تیار تصاویر شامل اور Markdown، HTML یا PDF برآمد کریں</td></tr>
 <tr><td valign="top">Xiaohongshu پوسٹ</td><td valign="top">✅ دستیاب</td><td>موضوع یا مواد سے مکمل پوسٹ؛ قارئین، قسم اور طوالت مقرر؛ نتیجہ نقل یا ڈاؤن لوڈ کریں</td></tr>
 <tr><td valign="top">مختصر ویڈیو اسکرپٹ</td><td valign="top">✅ دستیاب</td><td>موضوع یا ماخذ سے ناظرین، پلیٹ فارم، دورانیے اور لہجے کے مطابق شوٹنگ کے لیے تیار حصوں والا اسکرپٹ؛ تدوین، نقل یا ڈاؤن لوڈ</td></tr>
 <tr><td valign="top">اسٹک فگر اینیمیشن</td><td valign="top">✅ دستیاب</td><td>متن یا YouTube سے بیان، آواز، یکساں کرداروں والا اسٹوری بورڈ، سب ٹائٹل اور قابلِ ڈاؤن لوڈ اینیمیشن</td></tr>
-<tr><td valign="top">خودکار کلپس</td><td valign="top">زیرِ تیاری</td><td>طویل ویڈیو جانچیں، نمایاں لمحات تلاش کریں اور منتخب حصوں کو قابلِ استعمال مختصر کلپس بنائیں</td></tr>
 <tr><td valign="top">Text to Speech</td><td valign="top">✅ دستیاب</td><td>آواز، رفتار اور جذبات کے انتخاب سے اسکرپٹ کو وائس اوور بنائیں</td></tr>
 <tr><td valign="top">ویڈیو بنانا</td><td valign="top">✅ دستیاب</td><td>پرامپٹ اور حوالہ تصاویر سے Seedance / Kling / Veo ویڈیو؛ ہر ورژن دیکھیں، دوبارہ بنائیں اور ڈاؤن لوڈ کریں</td></tr>
-<tr><td valign="top">ڈیجیٹل اوتار</td><td valign="top">زیرِ تیاری</td><td>اسکرپٹ، آواز اور اوتار سے بولتے کردار کی ویڈیو بنائیں</td></tr>
 </tbody>
 </table>
 
@@ -159,8 +180,6 @@ OpenCreator میں `SKILL.md` سے متعین مقامی Codex Skills کے ذر�
 ## گفتگو اور ورک اسپیس ساتھ ساتھ
 
 کام عام زبان میں بتائیں؛ درست کنٹرول کے لیے بصری ٹولز کھولیں۔
-
-![OpenCreator گفتگو اور بصری ورک اسپیس کا اشتراک](../images/examples/opencreator-auto-clips-en.png)
 
 <a id="fine-grained-workspace-controls"></a>
 
@@ -345,18 +364,6 @@ https://github.com/user-attachments/assets/c2c7b528-0ef8-4ba9-b8ac-f9f92f6d4e71
 Seedance سے متنی پرامپٹ یا حوالہ تصویر پر AI ویڈیو بنائیں۔ ماڈل، تناسب، ریزولیوشن اور دورانیہ مقرر کرکے منصوبے میں ہر ورژن دیکھیں، دوبارہ بنائیں یا ڈاؤن لوڈ کریں۔
 
 ![Seedance سے OpenCreator ویڈیو تخلیق](../images/examples/video-generation-seedance-en.png)
-
-<a id="stick-figure-animation"></a>
-
-### اسٹک فگر اینیمیشن
-
-OpenCreator نے یہ اصل کرداروں کا مجموعہ مصور [Harbor Hsia](https://www.behance.net/xiaheyuan1)، [Behance پر Stickman](https://www.behance.net/gallery/254715463/Stickman) کے خالق، کے ساتھ تیار کیا۔ شامل کردار پورے اینیمیشن عمل میں یکساں شناخت رکھتے ہیں۔
-
-![مصور کے تعاون سے OpenCreator اسٹک فگر کردار](../images/examples/stick-figure-characters.webp)
-
-اسکرپٹ جائزے، بیان، وقت، اسٹوری بورڈ، سب ٹائٹل اور رینڈرنگ کے رہنما عمل سے متن یا YouTube مواد کو مکمل قابلِ ڈاؤن لوڈ اینیمیشن بنائیں۔
-
-![OpenCreator اسٹک فگر اینیمیشن کا فریم](../images/examples/stick-figure-animation-frame.jpg)
 
 <a id="quick-start"></a>
 
@@ -718,7 +725,7 @@ pnpm --filter @opencreator/daemon test -- test/smoke/real-codex-smoke.test.ts
 
 ## کمیونٹی
 
-<p><strong>کم از کم 108 ممالک اور خطوں</strong> کے GitHub صارفین نے OpenCreator کو اسٹار دیا ہے۔</p>
+<p><strong>کم از کم 110 ممالک اور خطوں</strong> کے GitHub صارفین نے OpenCreator کو اسٹار دیا ہے۔</p>
 
 <img src="../images/star-coverage-map.svg" alt="OpenCreator کو GitHub اسٹار دینے والے ممالک اور خطوں کا نقشہ" width="760" />
 

@@ -549,7 +549,7 @@ describe('App', () => {
   });
 
   it.each(['browser', 'desktop'] as const)('recovers silently and retains Creator and composer drafts in the %s host', async hostKind => {
-    window.location.hash = '#/workbench?tool=stickman-video';
+    window.location.hash = '#/workbench?tool=cover-generator';
     const hostBridge = createHostBridge();
     hostBridge.kind = hostKind;
     let online = true;

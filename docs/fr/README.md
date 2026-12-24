@@ -9,7 +9,7 @@
   L'espace de travail IA open source & les Skills pour les créateurs
 </h1>
 
-<p>Réunissez outils de création visuels, Skills réutilisables et Agents pour les scripts, la vidéo, les images, la voix, les avatars, la traduction et le montage, dans un seul espace de travail.</p>
+<p>Réunissez outils de création visuels, Skills réutilisables et Agents pour les scripts, la vidéo, les images, la voix, la traduction et le montage, dans un seul espace de travail.</p>
 
 <p><strong>OpenCreator s'appelait auparavant KrillinAI.</strong></p>
 
@@ -23,11 +23,36 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[Points forts](#points-forts) · [Outils](#outils-de-création) · [Skills](#skills) · [Exemples](#exemples) · [Démarrer](#démarrage-rapide) · [Desktop](#desktop) · [Docs](#documentation) · [Communauté](#communauté)
+[Points forts](#points-forts) · [Outils](#outils-de-création) · [Skills](#skills) · [Exemples](#exemples) · [Démarrer](#démarrage-rapide) · [Desktop](#desktop) · [Docs](#documentation) · [Communauté](#communauté) · [Sponsors](#sponsors)
 
 </div>
 
 ![Espace de travail Agent d'OpenCreator](../images/opencreator-home-en.png)
+
+## Sponsors
+
+> Emplacements sponsorisés. Metaso et Swiftproxy sont des sponsors payants d'OpenCreator.
+
+### API de génération vidéo | Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
+</a>
+
+- **MiniMax H3** : Génération vidéo dès **0,01 ¥/s**, soutenue par 8 000 GPU — **768P dès 0,01 ¥/s**, **1080P dès 0,016 ¥/s**. Générez directement des vidéos jusqu’à 30 secondes avec une API compatible OpenAI et la prise en charge de ComfyUI, à moindre coût qu’un déploiement local.
+- **HappyWan** : Offre à durée limitée — **-42 %** !
+
+[Inscrivez-vous via le lien exclusif](https://metaso.cn/minimax-h3/?s=opcre) pour bénéficier de crédits offerts et de réductions exclusives.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** propose des proxys résidentiels rotatifs et statiques dans plus de 220 emplacements, aidant les créateurs à accéder à des contenus mondiaux, télécharger des médias et gérer des flux de travail en ligne propres à chaque région. Profitez d’un ciblage géographique flexible, d’un trafic sans expiration et d’un essai gratuit.
 
 ## Présentation du projet
 
@@ -35,7 +60,7 @@ OpenCreator s'adresse aux personnes et aux équipes qui souhaitent exécuter loc
 
 OpenCreator propose deux façons de travailler qui se complètent :
 
-- **Espace de travail pour le contenu** : utilisez des outils visuels et des modèles de création pour traduire et télécharger des vidéos, générer des miniatures et des images, et réaliser d'autres créations.
+- **Espace de travail pour le contenu** : utilisez des outils visuels et des modèles de création pour traduire et télécharger des vidéos, générer des images, et réaliser d'autres créations.
 - **Conversation avec l'Agent** : lancez et guidez des tâches créatives ou de développement en langage naturel, organisez les conversations par projet, laissez les Runs s'exécuter en arrière-plan et gérez les approbations, les pièces jointes, les fichiers, les Skills, MCP, les planifications, les notifications, la mémoire et les diagnostics depuis un seul endroit.
 
 Web constitue l'unique implémentation du frontend. Desktop charge la même compilation Web et ajoute uniquement les capacités qui nécessitent le système d'exploitation, telles que la sélection de répertoires, le cycle de vie des fenêtres, le comportement de la zone de notification et les notifications natives. Avec les mêmes données et la même zone d'affichage du contenu, les deux plateformes partagent la même interface générale et le même comportement du Runtime.
@@ -68,9 +93,9 @@ Web constitue l'unique implémentation du frontend. Desktop charge la même comp
 
 ## Outils de création
 
-La version actuelle comprend six outils de création. Les modèles et services disponibles dépendent de votre environnement Codex local et de la configuration des services d'IA.
+Les modèles et services disponibles dépendent de votre environnement Codex local et de la configuration des services d'IA.
 
-Ouvrez le Dashboard pour traduire ou télécharger des vidéos, générer des miniatures ou des images, créer des voix off avec le Text to Speech ou générer des vidéos avec Seedance.
+Ouvrez le Dashboard pour traduire ou télécharger des vidéos, générer des images, créer des voix off avec le Text to Speech ou générer des vidéos avec Seedance.
 
 ![Dashboard de création d'OpenCreator](../images/product/opencreator-dashboard-en.png)
 
@@ -97,16 +122,12 @@ Ouvrez le Dashboard pour traduire ou télécharger des vidéos, générer des mi
 <tbody>
 <tr><td valign="top">Traduction vidéo</td><td valign="top">✅ Disponible</td><td>Importez des vidéos locales ou publiques ; transcrivez-les avec des services Whisper locaux ou dans le cloud ; utilisez le contexte d'un LLM pour segmenter et aligner les sous-titres, gérer la terminologie et traduire ; configurez des sous-titres bilingues, un doublage ou un échantillon vocal personnalisé, le style des sous-titres et une composition horizontale ou verticale, puis exportez au format SRT, audio ou vidéo</td></tr>
 <tr><td valign="top">Téléchargement de vidéos</td><td valign="top">✅ Disponible</td><td>Analysez des vidéos publiques individuelles de YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest et Reddit ; comparez les formats disponibles et téléchargez la vidéo ou l'audio. Certaines plateformes peuvent nécessiter des cookies. Si la plateforme fournit des sous-titres, consultez la liste et téléchargez le SRT ; l'anglais est prioritaire, puis la langue de l'interface si elle est disponible.</td></tr>
-<tr><td valign="top">Génération de miniatures</td><td valign="top">✅ Disponible</td><td>Combinez un sujet, un lien vidéo et une image de référence facultative pour générer et comparer plusieurs variantes de miniatures de contenu</td></tr>
 <tr><td valign="top">Génération d'images</td><td valign="top">✅ Disponible</td><td>Générez des images avec GPT Image / Seedream / Kling Image / Gemini à partir d'un prompt et d'une image de référence facultative, configurez le format et le nombre de résultats, puis prévisualisez et téléchargez chaque image</td></tr>
-<tr><td valign="top">Rédaction d’articles</td><td valign="top">✅ Disponible</td><td>Transformez un sujet, des liens, des vidéos ou des documents en choix de sujets, plan et article modifiables ; ajoutez des images et exportez en Markdown, HTML ou PDF.</td></tr>
 <tr><td valign="top">Publications Xiaohongshu</td><td valign="top">✅ Disponible</td><td>Générez une publication à partir d’un sujet ou de sources en choisissant le public, le type et la longueur, puis copiez ou téléchargez le résultat.</td></tr>
 <tr><td valign="top">Script de vidéo courte</td><td valign="top">✅ Disponible</td><td>Créez un script découpé prêt au tournage à partir d’un sujet ou de sources, adapté au public, à la plateforme, à la durée et au ton ; modifiez-le ou exportez-le.</td></tr>
 <tr><td valign="top">Animation de bonshommes allumettes</td><td valign="top">✅ Disponible</td><td>Transformez du texte ou du contenu YouTube en narration, voix, images de storyboard aux personnages cohérents, sous-titres et animation téléchargeable.</td></tr>
-<tr><td valign="top">Clips automatiques</td><td valign="top">En développement</td><td>Analysez de longues vidéos, identifiez les temps forts et transformez les moments choisis en clips courts réutilisables</td></tr>
 <tr><td valign="top">Text to Speech</td><td valign="top">✅ Disponible</td><td>Transformez des scripts en voix off avec un choix de voix et des réglages de rythme et d'émotion</td></tr>
 <tr><td valign="top">Génération vidéo</td><td valign="top">✅ Disponible</td><td>Générez des vidéos avec Seedance / Kling / Veo à partir de prompts et d'images de référence, puis prévisualisez, régénérez ou téléchargez chaque version</td></tr>
-<tr><td valign="top">Avatar numérique</td><td valign="top">En développement</td><td>Combinez scripts, voix et présentation d'avatar pour produire des vidéos face caméra</td></tr>
 </tbody>
 </table>
 
@@ -297,16 +318,6 @@ La disponibilité dépend de la vidéo et de la région ; certaines sources peuv
 Générez une vidéo par IA à partir d'un prompt textuel ou d'une image de référence avec Seedance. Configurez le modèle, le format, la résolution et la durée, puis prévisualisez, régénérez ou téléchargez chaque version depuis l'espace de travail du projet.
 
 ![Génération vidéo dans OpenCreator avec Seedance](../images/examples/video-generation-seedance-en.png)
-
-### Animation de bonshommes allumettes
-
-OpenCreator a développé cette collection de personnages originaux avec l’artiste [Harbor Hsia](https://www.behance.net/xiaheyuan1), créateur de [Stickman sur Behance](https://www.behance.net/gallery/254715463/Stickman). Les personnages intégrés conservent une identité cohérente tout au long de la création.
-
-![Personnages bonshommes allumettes d'OpenCreator développés avec des artistes](../images/examples/stick-figure-characters.webp)
-
-Transformez du texte ou du contenu YouTube en animation grâce à la révision du scénario, la narration, le minutage, le storyboard, les sous-titres, le rendu et le téléchargement de la vidéo.
-
-![Exemple d'image d'animation de bonshommes allumettes OpenCreator](../images/examples/stick-figure-animation-frame.jpg)
 
 ## Démarrage rapide
 
@@ -573,7 +584,7 @@ Le fichier `README.md` situé à la racine est le document anglais de référenc
 
 ## Communauté
 
-<p>OpenCreator a reçu des étoiles d’utilisateurs GitHub dans <strong>au moins 108 pays et régions</strong>.</p>
+<p>OpenCreator a reçu des étoiles d’utilisateurs GitHub dans <strong>au moins 110 pays et régions</strong>.</p>
 
 <img src="../images/star-coverage-map.svg" alt="Carte du monde indiquant les pays et régions des utilisateurs GitHub ayant attribué une étoile à OpenCreator" width="760" />
 

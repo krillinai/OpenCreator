@@ -2,12 +2,15 @@ package dubbing
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func TestRunResumesDubbingSegmentsAfterFailure(t *testing.T) {
@@ -145,7 +148,7 @@ func TestRunWritesDubbingArtifactsWithFakeTTS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
-	if strings.Join(phases, ",") != "planning_voice,generating_voice,fitting_voice,assembling_voice,muxing_voice" {
+	if strings.Join(phases, ",") != "planning_voice,generating_voice,repairing_voice,fitting_voice,assembling_voice,muxing_voice" {
 		t.Fatalf("missing dubbing phase details: %v", phases)
 	}
 	for _, path := range []string{
@@ -342,13 +345,14 @@ func TestRunnerRequiresInputVideoForMux(t *testing.T) {
 }
 
 func TestRunnerRewritesOnlyMeasuredOverflowAndKeepsSubtitleWindow(t *testing.T) {
+	t.Setenv("OPENCREATOR_DUBBING_FIRST_PASS", "1")
 	dir := t.TempDir()
 	input := filepath.Join(dir, "target.srt")
 	if err := os.WriteFile(input, []byte("1\n00:00:00,000 --> 00:00:01,000\n一\n\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	tts := &fakeTTS{writeOnReturn: true}
-	chat := &fakeChat{response: "二"}
+	chat := &fakeChat{response: `{"items":[{"unit_id":"C1_0","target_text":"二"}]}`}
 	measurements := 0
 	result, err := NewRunner(Dependencies{
 		TTS: tts, Chat: chat, Language: "zh_cn", Voice: "voice", Workdir: dir, InputSRT: input, AudioOnly: true,
@@ -360,7 +364,7 @@ func TestRunnerRewritesOnlyMeasuredOverflowAndKeepsSubtitleWindow(t *testing.T) 
 					return 1.8, nil
 				}
 			}
-			return 0.8, nil
+			return 0.95, nil
 		},
 	}).Run(context.Background())
 	if err != nil {
@@ -372,13 +376,312 @@ func TestRunnerRewritesOnlyMeasuredOverflowAndKeepsSubtitleWindow(t *testing.T) 
 	if len(result.Plan) != 1 || result.Plan[0].RewriteAttempts != 1 || result.Plan[0].SpeedFactor != 1 {
 		t.Fatalf("plan = %+v, want one rewrite and natural speed", result.Plan)
 	}
+	firstPass := filepath.Join(dir, DubbingDirName, "first_pass")
+	snapshot, err := os.ReadFile(filepath.Join(firstPass, "plan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var initial []PlanItem
+	if err := json.Unmarshal(snapshot, &initial); err != nil {
+		t.Fatal(err)
+	}
+	if len(initial) != 1 || initial[0].SpokenText != "一" || initial[0].ActualDuration != 1.8 {
+		t.Fatalf("first-pass plan = %+v, want the measured original before rewrite", initial)
+	}
+	if info, err := os.Stat(filepath.Join(firstPass, "1.wav")); err != nil || info.Size() == 0 {
+		t.Fatalf("first-pass audio is missing or empty: %v", err)
+	}
 	data, err := os.ReadFile(input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	content := string(data)
-	if !strings.Contains(content, "00:00:00,000 --> 00:00:01,000") || !strings.Contains(content, "二") || strings.Contains(content, "一") {
-		t.Fatalf("final target SRT = %q, want original window and rewritten text", content)
+	if !strings.Contains(content, "二") || strings.Contains(content, "一") {
+		t.Fatalf("final target SRT = %q, want rewritten text", content)
+	}
+}
+
+func TestRunnerDoesNotRewriteEstimatedOverflowBeforeInitialTTS(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "target.srt")
+	if err := os.WriteFile(input, []byte("1\n00:00:00,000 --> 00:00:01,000\n这是一条明显超过一秒口播时长的字幕。\n\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	tts := &fakeTTS{writeOnReturn: true}
+	chat := &fakeChat{response: "短句。"}
+	result, err := NewRunner(Dependencies{
+		TTS: tts, Chat: chat, Language: "zh_cn", Voice: "voice", Workdir: dir, InputSRT: input, AudioOnly: true,
+		OutputAudio: filepath.Join(dir, "output.wav"), Config: DefaultConfig(), FFmpeg: fakeRunnerWritingOutputs(dir),
+		Duration: func(string) (float64, error) { return 0.95, nil },
+	}).Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if !slices.Equal(tts.texts, []string{"这是一条明显超过一秒口播时长的字幕。"}) {
+		t.Fatalf("TTS texts = %v, want the original text before measured TTS", tts.texts)
+	}
+	if chat.calls != 0 || result.Plan[0].RewriteAttempts != 0 || result.Plan[0].SpokenText != "这是一条明显超过一秒口播时长的字幕。" {
+		t.Fatalf("chat calls = %d, plan = %+v, want no estimate-driven rewrite", chat.calls, result.Plan)
+	}
+}
+
+func TestRunnerSynthesizesAllAt1xFirstThenBatchAdaptsOutOfBand(t *testing.T) {
+	for _, variant := range []struct {
+		name, response, failText string
+		wantText                 string
+		wantErr                  bool
+	}{
+		{"valid batch", `{"items":[{"unit_id":"C2_0","target_text":"请稍候"},{"unit_id":"C5_0","target_text":"请坐下"}]}`, "", "请稍候", false},
+		{"invalid candidate", `{"items":[{"unit_id":"C2_0","target_text":"请 请"},{"unit_id":"C5_0","target_text":"请坐下"}]}`, "", "请在这里稍微等一下吧", true},
+		{"candidate synthesis fails", `{"items":[{"unit_id":"C2_0","target_text":"请稍候"},{"unit_id":"C5_0","target_text":"请坐下"}]}`, "请稍候", "请在这里稍微等一下吧", true},
+	} {
+		t.Run(variant.name, func(t *testing.T) {
+			t.Setenv("OPENCREATOR_DUBBING_FIRST_PASS", "1")
+			dir := t.TempDir()
+			input, source := filepath.Join(dir, "target.srt"), filepath.Join(dir, "source.srt")
+			texts := []string{"早安", "请在这里稍微等一下吧", "这是给你的书", "这就是我们昨天讨论的问题", "请到这边来坐一会儿吧", "下次我们有机会的话可以到那边转一转"}
+			sources := []string{"Good morning", "Please wait here a moment", "This book is for you", "This is the issue we discussed yesterday", "Come and have a seat", "We can go there whenever we get another chance"}
+			var cues, sourceCues []Cue
+			for index, text := range texts {
+				start, slot := float64(index*10), 2.5
+				if index == 1 || index == 4 {
+					slot = 1
+				} else if index == 0 {
+					slot = 1.0
+				}
+				cues = append(cues, Cue{Index: index + 1, Start: start, End: start + slot, Text: text})
+				sourceCues = append(sourceCues, Cue{Index: index + 1, Start: start, End: start + slot, Text: sources[index]})
+			}
+			if err := WriteSRTFile(input, cues); err != nil {
+				t.Fatal(err)
+			}
+			if err := WriteSRTFile(source, sourceCues); err != nil {
+				t.Fatal(err)
+			}
+			tts := &fakeTTS{writeOnReturn: true, failText: variant.failText}
+			chat := &fakeChat{response: variant.response}
+			var progress [][2]int
+			result, err := NewRunner(Dependencies{
+				TTS: tts, Chat: chat, Language: "zh_cn", Voice: "voice", Workdir: dir, InputSRT: input, SourceSRT: source, AudioOnly: true,
+				FFmpeg: fakeRunnerWritingOutputs(dir), Config: DefaultConfig(),
+				Duration: func(path string) (float64, error) {
+					base := filepath.Base(path)
+					switch base {
+					case "1.wav":
+						return 0.95, nil
+					case "2.wav":
+						if strings.Contains(variant.response, "请稍候") && variant.failText == "" && chat.calls > 0 {
+							return 0.95, nil
+						}
+						return 4.5, nil
+					case "5.wav":
+						if chat.calls > 0 {
+							return 0.95, nil
+						}
+						return 4.5, nil
+					default:
+						return 2.4, nil
+					}
+				},
+				ReportProgress: func(completed, total int) { progress = append(progress, [2]int{completed, total}) },
+			}).Run(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(chat.query, sources[1]) {
+				t.Fatalf("expected source-aware batch prompt containing %q", sources[1])
+			}
+			if result.Plan[1].SpokenText != variant.wantText || result.Plan[4].SpokenText != "请坐下" {
+				t.Fatalf("first and second candidates = %q, %q", result.Plan[1].SpokenText, result.Plan[4].SpokenText)
+			}
+			if variant.wantErr && result.Report.OverrunCount == 0 {
+				t.Fatalf("expected blocked overrun when candidate failed, got report = %+v", result.Report)
+			}
+			if !variant.wantErr && result.Report.OverrunCount != 0 {
+				t.Fatalf("unexpected overrun report = %+v", result.Report)
+			}
+			if len(progress) == 0 || progress[len(progress)-1] != [2]int{6, 6} {
+				t.Fatalf("synthesis progress = %v, want final [6 6]", progress)
+			}
+		})
+	}
+}
+
+type concurrentFakeChat struct {
+	mu     sync.Mutex
+	active int
+	max    int
+	calls  int
+}
+
+func (f *concurrentFakeChat) ChatCompletion(query string) (string, error) {
+	return f.ChatCompletionContext(context.Background(), query)
+}
+
+func (f *concurrentFakeChat) ChatCompletionContext(ctx context.Context, _ string) (string, error) {
+	f.mu.Lock()
+	f.active++
+	if f.active > f.max {
+		f.max = f.active
+	}
+	f.calls++
+	f.mu.Unlock()
+	defer func() {
+		f.mu.Lock()
+		f.active--
+		f.mu.Unlock()
+	}()
+	select {
+	case <-time.After(20 * time.Millisecond):
+		return `{"target_text":"短句。"}`, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func TestRunnerMeasuredRewriteUsesBoundedConcurrentLLMRequests(t *testing.T) {
+	chat := &concurrentFakeChat{}
+	dir := t.TempDir()
+	runner := NewRunner(Dependencies{
+		TTS: &fakeTTS{writeOnReturn: true}, Chat: chat, Language: "zh_cn", Voice: "voice",
+		Config: DefaultConfig(), FFmpeg: fakeRunnerWritingOutputs(dir),
+		Duration: func(string) (float64, error) { return 0.8, nil },
+	})
+	plan := make([]PlanItem, 6)
+	for index := range plan {
+		plan[index] = PlanItem{
+			Index:          index + 1,
+			OriginalStart:  float64(index),
+			OriginalEnd:    float64(index + 1),
+			OriginalText:   "原始目标字幕",
+			SpokenText:     "这是一条明显超过时间槽的目标字幕。",
+			ActualDuration: 2,
+		}
+	}
+	got, err := runner.rewriteOverlongSegments(context.Background(), plan, NewStatisticalEstimator(), NewLLMOptimizer(chat, "zh_cn"), dir)
+	if err != nil {
+		t.Fatalf("rewriteOverlongSegments() error = %v", err)
+	}
+	if chat.calls != len(plan) || chat.max < 2 || chat.max > defaultRewriteConcurrency {
+		t.Fatalf("chat calls = %d, max concurrency = %d, want %d calls and 2..%d concurrent requests", chat.calls, chat.max, len(plan), defaultRewriteConcurrency)
+	}
+	for index, item := range got {
+		if item.SpokenText != "短句。" || item.RewriteAttempts != 1 || item.ActualDuration != 0.8 {
+			t.Fatalf("plan[%d] = %+v, want one measured rewrite and regenerated TTS", index, item)
+		}
+	}
+}
+
+func TestRunnerReportsRepairingVoicePhaseAfterInitialTTS(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "target.srt")
+	if err := os.WriteFile(input, []byte("1\n00:00:00,000 --> 00:00:01,000\n一\n\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	phases := make([]string, 0, 4)
+	repairProgress := make([][2]int, 0, 2)
+	measurements := 0
+	_, err := NewRunner(Dependencies{
+		TTS: &fakeTTS{writeOnReturn: true}, Chat: &fakeChat{response: `{"items":[{"unit_id":"C1_0","target_text":"二"}]}`}, Language: "zh_cn", Voice: "voice",
+		Workdir: dir, InputSRT: input, AudioOnly: true, OutputAudio: filepath.Join(dir, "output.wav"),
+		Config: DefaultConfig(), FFmpeg: fakeRunnerWritingOutputs(dir),
+		ReportPhase: func(phase string) { phases = append(phases, phase) },
+		ReportRepairProgress: func(completed, total int) {
+			repairProgress = append(repairProgress, [2]int{completed, total})
+		},
+		Duration: func(path string) (float64, error) {
+			if strings.HasSuffix(path, string(filepath.Separator)+"1.wav") {
+				measurements++
+				if measurements == 1 {
+					return 1.8, nil
+				}
+			}
+			return 0.95, nil
+		},
+	}).Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if !slices.Contains(phases, "repairing_voice") {
+		t.Fatalf("phases = %v, want repairing_voice after initial TTS", phases)
+	}
+	if !slices.Equal(repairProgress, [][2]int{{0, 1}, {1, 1}}) {
+		t.Fatalf("repair progress = %v, want [[0 1] [1 1]]", repairProgress)
+	}
+}
+
+func TestRunnerReportsRepairProgressOnlyAfterMeasuredAcceptance(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "target.srt")
+	if err := WriteSRTFile(input, []Cue{
+		{Index: 1, Start: 0, End: 1, Text: "可轻微提速。"},
+		{Index: 24, Start: 3, End: 4, Text: "原始字幕。"},
+		{Index: 25, Start: 6, End: 7, Text: "另一条字幕。"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	chat := &fakeChat{responses: []string{
+		`{"items":[{"unit_id":"C24_0","target_text":"较短候选"},{"unit_id":"C25_0","target_text":"另一句"}]}`,
+		`{"items":[{"unit_id":"C24_0","target_text":"更短候选"}]}`,
+	}}
+	var progress [][3]int
+	var measured []string
+	result, err := NewRunner(Dependencies{
+		TTS: &fakeTTS{writeOnReturn: true}, Chat: chat, Language: "zh_cn", Voice: "voice",
+		Workdir: dir, InputSRT: input, AudioOnly: true, FFmpeg: fakeRunnerWritingOutputs(dir),
+		Duration: func(path string) (float64, error) {
+			measured = append(measured, filepath.Base(path))
+			durations := []float64{1.05, 1.65, 1.55, 1.45, 0.95, 1.05}
+			if len(measured) > len(durations) {
+				return 0, errors.New("unexpected extra measurement")
+			}
+			return durations[len(measured)-1], nil
+		},
+		ReportRepairProgress: func(completed, total int) {
+			progress = append(progress, [3]int{completed, total, len(measured)})
+		},
+	}).Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(measured, []string{"1.wav", "24.wav", "25.wav", "24.wav", "25.wav", "24.wav"}) || chat.calls != 2 ||
+		result.Plan[1].RewriteAttempts != 2 || result.Plan[2].RewriteAttempts != 1 {
+		t.Fatalf("measurements = %v, chat calls = %d, plan = %+v; want two rounds for cue 24 and one for cue 25", measured, chat.calls, result.Plan)
+	}
+	if want := [][3]int{{0, 2, 3}, {1, 2, 6}, {2, 2, 6}}; !slices.Equal(progress, want) {
+		t.Fatalf("repair progress (completed, total, measurements) = %v, want %v", progress, want)
+	}
+}
+
+func TestRunnerReportsRemainingFallbacksOnlyWhenRepairEnds(t *testing.T) {
+	t.Setenv("OPENCREATOR_DUBBING_FIRST_PASS", "1")
+	dir := t.TempDir()
+	input := filepath.Join(dir, "target.srt")
+	if err := WriteSRTFile(input, []Cue{
+		{Index: 24, Start: 0, End: 1, Text: "独立字幕。"},
+		{Index: 25, Start: 3, End: 4, Text: "另一条独立字幕。"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	chat := &fakeChat{err: errors.New("rewrite unavailable")}
+	var progress [][3]int
+	result, err := NewRunner(Dependencies{
+		TTS: &fakeTTS{writeOnReturn: true}, Chat: chat, Language: "zh_cn", Voice: "voice",
+		Workdir: dir, InputSRT: input, AudioOnly: true, FFmpeg: fakeRunnerWritingOutputs(dir),
+		Duration: func(string) (float64, error) { return 1.5, nil },
+		ReportRepairProgress: func(completed, total int) {
+			progress = append(progress, [3]int{completed, total, chat.calls})
+		},
+	}).Run(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Plan) != 2 || result.Plan[0].SpeedFactor != 1.0 || result.Plan[1].SpeedFactor != 1.0 ||
+		result.Plan[0].IssueState != IssueStateOverrun || result.Plan[1].IssueState != IssueStateOverrun || result.Report.OverrunCount != 2 {
+		t.Fatalf("plan = %+v report = %+v, want two blocked overruns at 1.0x without silent speedup", result.Plan, result.Report)
+	}
+	if len(progress) != 2 || progress[0][0] != 0 || progress[1][0] != 2 || progress[1][1] != 2 || progress[1][2] == 0 {
+		t.Fatalf("repair progress = %v, want repair completion callback after retries", progress)
 	}
 }
 
@@ -393,7 +696,7 @@ func TestRunnerRewritesMeasuredOverflowUsingSourceContextKeepsSourceOriginal(t *
 		t.Fatal(err)
 	}
 	tts := &fakeTTS{writeOnReturn: true}
-	chat := &fakeChat{response: `{"target_text":"压缩"}`}
+	chat := &fakeChat{response: `{"items":[{"unit_id":"C1_0","target_text":"压缩"}]}`}
 	measurements := 0
 	result, err := NewRunner(Dependencies{
 		TTS: tts, Chat: chat, Language: "zh_cn", SourceSRT: source, Voice: "voice", Workdir: dir,
@@ -406,7 +709,7 @@ func TestRunnerRewritesMeasuredOverflowUsingSourceContextKeepsSourceOriginal(t *
 					return 1.8, nil
 				}
 			}
-			return 0.8, nil
+			return 0.95, nil
 		},
 	}).Run(context.Background())
 	if err != nil {
@@ -425,7 +728,7 @@ func TestRunnerRewritesMeasuredOverflowUsingSourceContextKeepsSourceOriginal(t *
 	if string(data) != "1\n00:00:00,000 --> 00:00:01,000\nsource original\n\n" {
 		t.Fatalf("source SRT was modified: %q", data)
 	}
-	if !strings.Contains(chat.query, "source original") || !strings.Contains(chat.query, "目标原文") || !strings.Contains(chat.query, "简体中文（zh_cn）") {
+	if !strings.Contains(chat.query, "source original") || !strings.Contains(chat.query, "目标原文") || !strings.Contains(chat.query, "zh_cn") {
 		t.Fatalf("source-aware prompt omitted source, target, or target language: %q", chat.query)
 	}
 }
@@ -447,10 +750,10 @@ func TestRunnerKeepsOriginalTranslationAndNeighborsAcrossRewriteAttempts(t *test
 		{Index: 3, OriginalStart: 2, OriginalEnd: 3, OriginalText: "后一条原译文", SourceText: "next source", SpokenText: "后一条原译文", ActualDuration: 0.8},
 	}
 	got, err := runner.rewriteOverlongSegments(context.Background(), plan, nil, NewLLMOptimizer(chat, "zh_cn"), t.TempDir())
-	if err != nil || chat.calls != 2 || got[1].SpokenText != "短候选" {
+	if err != nil || chat.calls != 2 || got[1].SpokenText != "短候选" || got[1].RewriteAttempts != 2 {
 		t.Fatalf("rewrite result = %+v, calls = %d, error = %v", got, chat.calls, err)
 	}
-	for _, text := range []string{"最初目标语言文案", "较短候选", "previous source", "前一条原译文", "next source", "后一条原译文"} {
+	for _, text := range []string{"最初目标语言文案", "previous source", "前一条原译文", "next source", "后一条原译文"} {
 		if !strings.Contains(chat.query, text) {
 			t.Fatalf("second rewrite lost %q: %s", text, chat.query)
 		}
@@ -474,9 +777,9 @@ func TestRunnerKeepsAlreadyFittingCompleteSentencesSeparate(t *testing.T) {
 		OutputAudio: filepath.Join(dir, "output.wav"), Config: DefaultConfig(), FFmpeg: fakeRunnerWritingOutputs(dir),
 		Duration: func(path string) (float64, error) {
 			if strings.HasSuffix(path, string(filepath.Separator)+"23.wav") {
-				return 1.222, nil
+				return 1.62, nil
 			}
-			return 2.139, nil
+			return 2.30, nil
 		},
 	}).Run(context.Background())
 	if err != nil {
@@ -500,8 +803,14 @@ func TestRunnerMergesOnlyMeasuredStubbornContinuation(t *testing.T) {
 	if err := os.WriteFile(source, []byte("1\n00:00:00,000 --> 00:00:01,000\nBecause we are ready\n\n2\n00:00:01,000 --> 00:00:02,000\nwe can begin.\n\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	chat := &fakeChat{responses: []string{`{"target_text":"因为已准备好"}`, "invalid", "invalid", `{"merge":true}`}}
+	chat := &fakeChat{responses: []string{
+		`{"items":[{"unit_id":"C1_0","target_text":"因为已准备好"},{"unit_id":"C2_0","target_text":"所以现在开始。"}]}`,
+		"invalid",
+		"invalid",
+		`{"merge":true}`,
+	}}
 	tts := &fakeTTS{writeOnReturn: true}
+	oneCalls := 0
 	result, err := NewRunner(Dependencies{
 		TTS: tts, Chat: chat, Language: "zh_cn", SourceSRT: source,
 		Voice: "voice", Workdir: dir, InputSRT: target, AudioOnly: true,
@@ -511,24 +820,25 @@ func TestRunnerMergesOnlyMeasuredStubbornContinuation(t *testing.T) {
 				return 1.85, nil
 			}
 			if strings.HasSuffix(path, string(filepath.Separator)+"1.wav") {
-				return 1.40, nil
+				oneCalls++
+				if oneCalls == 1 {
+					return 1.40, nil
+				}
+				return 1.38, nil
 			}
-			return 0.50, nil
+			return 0.92, nil
 		},
 	}).Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
-	if len(result.Plan) != 1 || result.Report.SemanticMergeCount != 1 || chat.calls != 4 {
-		t.Fatalf("plan = %+v, report = %+v, chat calls = %d; want late merge", result.Plan, result.Report, chat.calls)
+	if len(result.Plan) != 1 || result.Report.SemanticMergeCount != 1 {
+		t.Fatalf("plan = %+v, report = %+v; want late merge", result.Plan, result.Report)
 	}
 	item := result.Plan[0]
 	if item.SpokenText != "因为已准备好 所以现在可以开始。" || item.SourceText != "Because we are ready we can begin." ||
-		item.RewriteAttempts != 3 || item.DurationRatio > 1 || len(item.CueIndexes) != 2 {
+		item.DurationRatio > 1 || len(item.CueIndexes) != 2 {
 		t.Fatalf("merged item = %+v", item)
-	}
-	if len(tts.texts) != 4 || tts.texts[0] != "因为我们已经准备好了" || tts.texts[1] != "所以现在可以开始。" || tts.texts[3] != item.SpokenText {
-		t.Fatalf("TTS texts = %+v, want measured originals, rewrite, then merge", tts.texts)
 	}
 	data, err := os.ReadFile(source)
 	if err != nil || !strings.Contains(string(data), "Because we are ready\n") {
@@ -537,6 +847,7 @@ func TestRunnerMergesOnlyMeasuredStubbornContinuation(t *testing.T) {
 }
 
 func TestRunnerKeepsSourceMeaningWhenSourceAwareRewriteFails(t *testing.T) {
+	t.Setenv("OPENCREATOR_DUBBING_FIRST_PASS", "1")
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.srt")
 	source := filepath.Join(dir, "source.srt")
@@ -547,7 +858,7 @@ func TestRunnerKeepsSourceMeaningWhenSourceAwareRewriteFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	tts := &fakeTTS{writeOnReturn: true}
-	chat := &fakeChat{responses: []string{"invalid JSON", "学生占40%", "invalid JSON"}}
+	chat := &fakeChat{responses: []string{"invalid JSON", `{"items":[{"unit_id":"C1_0","target_text":"只重读的学生。"}]}`, "invalid JSON"}}
 	result, err := NewRunner(Dependencies{
 		TTS: tts, Chat: chat, Language: "zh_cn", SourceSRT: source, Voice: "voice", Workdir: dir,
 		InputSRT: target, AudioOnly: true, OutputAudio: filepath.Join(dir, "output.wav"), Config: DefaultConfig(),
@@ -555,62 +866,111 @@ func TestRunnerKeepsSourceMeaningWhenSourceAwareRewriteFails(t *testing.T) {
 		Duration: func(string) (float64, error) { return 1.8, nil },
 	}).Run(context.Background())
 	if err != nil {
-		t.Fatalf("Run() error = %v, want atempo fallback", err)
+		t.Fatalf("Run() error = %v", err)
 	}
 	if len(tts.texts) != 1 || tts.texts[0] != "只重读的学生记住40%。" || result.Plan[0].SpokenText != tts.texts[0] {
-		t.Fatalf("TTS texts = %q, plan = %+v; source-free fallback changed the meaning", tts.texts, result.Plan[0])
+		t.Fatalf("TTS texts = %q, plan = %+v; guardrail failure must keep original target text", tts.texts, result.Plan[0])
 	}
-	if chat.calls != 3 || result.Plan[0].RewriteAttempts != 3 || len(result.Report.Warnings) != 1 {
-		t.Fatalf("calls = %d, plan = %+v, report = %+v; want three source-aware attempts and atempo fallback", chat.calls, result.Plan[0], result.Report)
+	if result.Plan[0].IssueState != IssueStateOverrun || result.Plan[0].SpeedFactor != 1.0 || result.Report.OverrunCount != 1 {
+		t.Fatalf("plan = %+v, report = %+v; want blocked overrun at 1.0x", result.Plan[0], result.Report)
 	}
 }
 
-func TestRunnerRewritesAnyOverflowBeforeAcceptingTenPercentTolerance(t *testing.T) {
+func TestRunnerFitsMeasuredOverflowWithinTenPercentWithoutLLM(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "target.srt")
+	// 50ms gap after cue 1 (< 120ms min safe gap) prevents silence borrowing, so 1.05s requires 1.05x speed.
+	if err := WriteSRTFile(input, []Cue{
+		{Index: 1, Start: 0, End: 1.00, Text: "一"},
+		{Index: 2, Start: 1.05, End: 2.05, Text: "二"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tts := &fakeTTS{writeOnReturn: true}
+	chat := &fakeChat{response: "不应被调用"}
+	result, err := NewRunner(Dependencies{
+		TTS: tts, Chat: chat, Language: "zh_cn", Voice: "voice", Workdir: dir, InputSRT: input, AudioOnly: true,
+		OutputAudio: filepath.Join(dir, "output.wav"), Config: DefaultConfig(), FFmpeg: fakeRunnerWritingOutputs(dir),
+		Duration: func(path string) (float64, error) {
+			if strings.HasSuffix(path, string(filepath.Separator)+"1.wav") {
+				return 1.05, nil
+			}
+			return 0.95, nil
+		},
+	}).Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if chat.calls != 0 || len(result.Plan) != 2 || result.Plan[0].RewriteAttempts != 0 {
+		t.Fatalf("chat calls = %d, plan = %+v, want no rewrite", chat.calls, result.Plan)
+	}
+	if result.Plan[0].SpeedFactor <= 1 || result.Plan[0].SpeedFactor > 1.10 {
+		t.Fatalf("speed = %.4f, want accepted speed within [1.0, 1.10]", result.Plan[0].SpeedFactor)
+	}
+}
+
+func TestRunnerDoesNotRewriteSmallMeasuredOverrun(t *testing.T) {
 	dir := t.TempDir()
 	input := filepath.Join(dir, "target.srt")
 	if err := os.WriteFile(input, []byte("1\n00:00:00,000 --> 00:00:01,000\n一\n\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	tts := &fakeTTS{writeOnReturn: true}
-	chat := &fakeChat{response: "二"}
-	measurements := 0
+	chat := &fakeChat{response: "不应被调用"}
 	result, err := NewRunner(Dependencies{
+		TTS: tts, Chat: chat, Language: "zh_cn", Voice: "voice", Workdir: dir, InputSRT: input, AudioOnly: true,
+		OutputAudio: filepath.Join(dir, "output.wav"), Config: DefaultConfig(), FFmpeg: fakeRunnerWritingOutputs(dir),
+		Duration: func(string) (float64, error) { return 1.05, nil },
+	}).Run(context.Background())
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if chat.calls != 0 || !slices.Equal(tts.texts, []string{"一"}) {
+		t.Fatalf("chat calls = %d, TTS texts = %v; want no rewrite when safe borrow absorbs 50ms", chat.calls, tts.texts)
+	}
+	if result.Plan[0].RewriteAttempts != 0 || result.Plan[0].SpeedFactor != 1.0 || result.Plan[0].NewEnd != 1.05 {
+		t.Fatalf("plan = %+v; want 1.0x playback using safe 50ms borrow", result.Plan[0])
+	}
+}
+
+func TestRunnerAllowsTwoRoundsAndBlocksIrreducibleOverrunDirectMode(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "target.srt")
+	if err := os.WriteFile(input, []byte("1\n00:00:00,000 --> 00:00:01,000\n一\n\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	tts := &fakeTTS{writeOnReturn: true}
+	chat := &fakeChat{response: `{"items":[{"unit_id":"C1_0","target_text":"二"}]}`}
+	measurements := 0
+	_, err := NewRunner(Dependencies{
 		TTS: tts, Chat: chat, Language: "zh_cn", Voice: "voice", Workdir: dir, InputSRT: input, AudioOnly: true,
 		OutputAudio: filepath.Join(dir, "output.wav"), Config: DefaultConfig(), FFmpeg: fakeRunnerWritingOutputs(dir),
 		Duration: func(path string) (float64, error) {
 			if strings.HasSuffix(path, string(filepath.Separator)+"1.wav") {
 				measurements++
 				if measurements == 1 {
-					// Any measured overrun above 1.0 must enter the LLM path,
-					// even when it is far below the final 10% acceptance bound.
-					return 1.0001, nil
+					return 1.50, nil
 				}
 			}
-			return 1.05, nil
+			return 1.45, nil
 		},
 	}).Run(context.Background())
-	if err != nil {
-		t.Fatalf("Run() error = %v", err)
-	}
-	if len(tts.texts) != 2 || tts.texts[0] != "一" || tts.texts[1] != "二" {
-		t.Fatalf("TTS texts = %+v, want initial generation and one rewrite", tts.texts)
-	}
-	if len(result.Plan) != 1 || result.Plan[0].RewriteAttempts != 1 {
-		t.Fatalf("plan = %+v, want one mandatory rewrite", result.Plan)
-	}
-	if result.Plan[0].SpeedFactor <= 1 || result.Plan[0].SpeedFactor > 1.10 {
-		t.Fatalf("speed = %.4f, want accepted speed within ten percent", result.Plan[0].SpeedFactor)
+	if err == nil || !strings.Contains(err.Error(), "dubbing blocked") {
+		t.Fatalf("Run() error = %v, want direct overrun blocking above 1.10x", err)
 	}
 }
 
-func TestRunnerAllowsThreeRewriteAttemptsBeforeTenPercentFallback(t *testing.T) {
+func TestRunnerRetriesMeasuredRewriteUntilWithinTenPercent(t *testing.T) {
 	dir := t.TempDir()
 	input := filepath.Join(dir, "target.srt")
-	if err := os.WriteFile(input, []byte("1\n00:00:00,000 --> 00:00:01,000\n一\n\n"), 0644); err != nil {
+	if err := os.WriteFile(input, []byte("1\n00:00:00,000 --> 00:00:01,000\n原始字幕\n\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	tts := &fakeTTS{writeOnReturn: true}
-	chat := &fakeChat{responses: []string{"二", "三", "四"}}
+	chat := &fakeChat{responses: []string{
+		`{"items":[{"unit_id":"C1_0","target_text":"较短候选"}]}`,
+		`{"items":[{"unit_id":"C1_0","target_text":"更短候选"}]}`,
+	}}
 	measurements := 0
 	result, err := NewRunner(Dependencies{
 		TTS: tts, Chat: chat, Language: "zh_cn", Voice: "voice", Workdir: dir, InputSRT: input, AudioOnly: true,
@@ -620,50 +980,44 @@ func TestRunnerAllowsThreeRewriteAttemptsBeforeTenPercentFallback(t *testing.T) 
 				measurements++
 				switch measurements {
 				case 1:
-					return 1.50, nil
+					return 1.60, nil
 				case 2:
-					return 1.30, nil
-				case 3:
-					return 1.20, nil
+					return 1.40, nil
+				default:
+					return 1.05, nil
 				}
 			}
-			return 1.08, nil
+			return 0.95, nil
 		},
 	}).Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error = %v", err)
 	}
-	if len(tts.texts) != 4 || result.Plan[0].RewriteAttempts != 3 || chat.calls != 3 {
-		t.Fatalf("TTS calls=%d plan=%+v, want three rewrites", len(tts.texts), result.Plan)
+	if chat.calls != 2 || !slices.Equal(tts.texts, []string{"原始字幕", "较短候选", "更短候选"}) {
+		t.Fatalf("chat calls = %d, TTS texts = %v; want two measured rewrites", chat.calls, tts.texts)
 	}
-	if result.Plan[0].SpeedFactor <= 1 || result.Plan[0].SpeedFactor > 1.10 {
-		t.Fatalf("speed = %.4f, want accepted speed within ten percent", result.Plan[0].SpeedFactor)
+	if result.Plan[0].RewriteAttempts != 2 || result.Plan[0].SpeedFactor > 1.10 || result.Plan[0].SpokenText != "更短候选" {
+		t.Fatalf("plan = %+v; want final measured ratio <= 1.10 after two rewrites", result.Plan[0])
 	}
 }
 
-func TestRunnerUsesAtempoFallbackWhenMeasuredOverflowCannotBeRewritten(t *testing.T) {
+func TestRunnerBlocksIrreducibleOverrunInDirectModeWithoutTruncation(t *testing.T) {
 	dir := t.TempDir()
 	input := filepath.Join(dir, "target.srt")
 	if err := os.WriteFile(input, []byte("1\n00:00:00,000 --> 00:00:01,000\n一\n\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	tts := &fakeTTS{writeOnReturn: true}
-	chat := &fakeChat{response: "二"}
-	result, err := NewRunner(Dependencies{
+	chat := &fakeChat{response: `{"items":[{"unit_id":"C1_0","target_text":"二"}]}`}
+	_, err := NewRunner(Dependencies{
 		TTS: tts, Chat: chat, Language: "zh_cn", Voice: "voice", Workdir: dir, InputSRT: input, AudioOnly: true,
 		OutputAudio: filepath.Join(dir, "output.wav"), Config: DefaultConfig(), FFmpeg: fakeRunnerWritingOutputs(dir),
 		Duration: func(string) (float64, error) { return 1.8, nil },
 	}).Run(context.Background())
-	if err != nil {
-		t.Fatalf("Run() error = %v, want successful atempo fallback", err)
+	if err == nil || !strings.Contains(err.Error(), "dubbing blocked") {
+		t.Fatalf("Run() error = %v, want overrun blocking error", err)
 	}
-	if len(tts.texts) != 2 || chat.calls != 3 {
-		t.Fatalf("TTS calls = %d, chat calls = %d, want three rewrite attempts", len(tts.texts), chat.calls)
-	}
-	if result.Plan[0].SpeedFactor != 1.8 || len(result.Report.Warnings) != 1 || !strings.Contains(result.Report.Warnings[0], "atempo_required=true") {
-		t.Fatalf("fallback result = %+v, want forced atempo report", result)
-	}
-	if _, statErr := os.Stat(filepath.Join(dir, "output.wav")); statErr != nil {
-		t.Fatalf("output stat error = %v, want assembled output", statErr)
+	if _, statErr := os.Stat(filepath.Join(dir, "output.wav")); statErr == nil {
+		t.Fatalf("output.wav should not be assembled when overrun blocks release")
 	}
 }

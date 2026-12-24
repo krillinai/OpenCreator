@@ -204,9 +204,9 @@ export function OpenCreatorSidebar(props: {
       label: l('视频', 'Video'),
       icon: Video,
       sections: [
-        { id: 'translate', label: 'Translate' },
-        { id: 'generate', label: 'Generate' },
-        { id: 'process', label: 'Process' }
+        { id: 'translate', label: l('翻译', 'Translate') },
+        { id: 'generate', label: l('生成', 'Generate') },
+        { id: 'process', label: l('处理', 'Process') }
       ],
       children: [
         { workspace: 'video-translation', label: l('视频翻译', 'Video Translation'), icon: Languages, section: 'translate' },
@@ -214,7 +214,6 @@ export function OpenCreatorSidebar(props: {
         { workspace: 'video-translation', label: l('视频配音', 'Voiceover'), icon: Mic2, section: 'translate' },
         { workspace: 'video-generation', label: l('文生视频', 'Text to Video'), icon: Video, section: 'generate' },
         { workspace: 'video-generation', label: l('图生视频', 'Image to Video'), icon: ImageIcon, section: 'generate' },
-        { workspace: 'stickman-video', label: l('火柴人动画', 'Stickman Animation'), icon: Video, section: 'generate' },
         { workspace: 'video-download', label: l('视频下载', 'Video Downloader'), icon: Download, section: 'process', mode: 'download' },
         { workspace: 'transcription', label: l('视频转录', 'Video Transcription'), icon: Captions, section: 'process', mode: 'transcription' },
         { workspace: 'auto-clips', label: l('视频切片', 'Video Clips'), icon: Clapperboard, section: 'process', mode: 'clips' }

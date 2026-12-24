@@ -22,3 +22,12 @@ export function isDirectTransport(transport: string | undefined): boolean {
 export function isKnownDirectBase(baseUrl: string): boolean {
   return Object.values(supplierBases).some(base => base === baseUrl) || baseUrl === chatAnywhereOverseasBase;
 }
+
+export const openRouterAttributionHeaders = {
+  'HTTP-Referer': 'https://www.open-creator.ai',
+  'X-Title': 'OpenCreator',
+} as const;
+
+export function supplierAttributionHeaders(baseUrl: string): Record<string, string> {
+  return baseUrl === supplierBases.openrouter ? { ...openRouterAttributionHeaders } : {};
+}

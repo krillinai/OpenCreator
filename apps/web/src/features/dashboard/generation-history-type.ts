@@ -5,7 +5,6 @@ export type GenerationHistoryType = 'all' | 'image' | 'video' | 'text' | 'audio'
 const workspaceTypes: Record<CreatorWorkspace, Exclude<GenerationHistoryType, 'all'>> = {
   'video-translation': 'video',
   'video-download': 'video',
-  'stickman-video': 'video',
   'auto-clips': 'video',
   'smart-dubbing': 'audio',
   transcription: 'video',

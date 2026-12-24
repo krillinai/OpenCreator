@@ -8,9 +8,29 @@ import (
 
 	"github.com/sashabaranov/go-openai"
 	"krillin-ai/config"
+	"krillin-ai/internal/types"
 )
 
 const defaultRequestTimeout = 2 * time.Minute
+
+type responseRequestIDKey struct{}
+type responseRequestID struct{ value string }
+
+type requestIDRoundTripper struct {
+	next http.RoundTripper
+}
+
+func (rt requestIDRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	response, err := rt.next.RoundTrip(req)
+	if response != nil {
+		if id, ok := req.Context().Value(responseRequestIDKey{}).(*responseRequestID); ok && id != nil {
+			if requestID := types.SafeGatewayRequestID(response.Header.Get("X-Request-ID")); requestID != "" {
+				id.value = requestID
+			}
+		}
+	}
+	return response, err
+}
 
 type Client struct {
 	client         *openai.Client
@@ -39,7 +59,7 @@ func newClient(baseUrl, apiKey, proxyAddr string, requestTimeout time.Duration) 
 			transport.Proxy = http.ProxyURL(proxyURL)
 		}
 	}
-	cfg.HTTPClient = &http.Client{Transport: transport}
+	cfg.HTTPClient = &http.Client{Transport: requestIDRoundTripper{next: transport}}
 
 	client := openai.NewClientWithConfig(cfg)
 	return &Client{client: client, requestTimeout: requestTimeout}

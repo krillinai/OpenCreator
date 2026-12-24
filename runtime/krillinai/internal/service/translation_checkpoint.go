@@ -33,9 +33,19 @@ func (t *Translator) withTranslationRecovery(workdir string, task *types.Subtitl
 }
 
 func (t *Translator) openTranslationCheckpoint(texts []string, originLang, targetLang types.StandardLanguageCode, terms ...translationTerm) (*translationCheckpoint, error) {
+	return t.openTranslationCheckpointWithGuide(texts, originLang, targetLang, nil, terms...)
+}
+
+func (t *Translator) openTranslationCheckpointWithGuide(texts []string, originLang, targetLang types.StandardLanguageCode, guide *translationGuide, terms ...translationTerm) (*translationCheckpoint, error) {
 	checkpoint := &translationCheckpoint{sentences: make(map[string]pairedSentence)}
 	if t.checkpointDir == "" || len(texts) == 0 {
 		return checkpoint, nil
+	}
+	if len(terms) == 0 {
+		terms = nil
+	}
+	if guide.isEmpty() {
+		guide = nil
 	}
 	// 排版目标和批次大小不进入内容指纹；重新排版可以复用已取得的完整译文。
 	identity, err := json.Marshal(struct {
@@ -43,7 +53,8 @@ func (t *Translator) openTranslationCheckpoint(texts []string, originLang, targe
 		FilterFillers                                                    bool
 		Texts                                                            []string
 		Terminology                                                      []translationTerm
-	}{"paired-recovery-v2", string(originLang), string(targetLang), config.Conf.Llm.Model, config.Conf.Llm.BaseUrl, pairedTranslationPrompt, t.filterNonSemanticFillers, texts, terms})
+		Guide                                                            *translationGuide `json:"Guide,omitempty"`
+	}{"paired-recovery-v2", string(originLang), string(targetLang), config.Conf.Llm.Model, config.Conf.Llm.BaseUrl, pairedTranslationPrompt, t.filterNonSemanticFillers, texts, terms, guide})
 	if err != nil {
 		return nil, err
 	}

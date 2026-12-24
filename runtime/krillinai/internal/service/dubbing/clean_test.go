@@ -9,6 +9,19 @@ func TestCleanTextForSpeechRemovesNoiseButKeepsMeaning(t *testing.T) {
 	}
 }
 
+func TestCleanTextForSpeechNormalizesLatinAmpersands(t *testing.T) {
+	cases := map[string]string{
+		"R&D":               "R and D",
+		"shock & vibration": "shock and vibration",
+		"A & B & C":         "A and B and C",
+	}
+	for input, want := range cases {
+		if got := CleanTextForSpeech(input); got != want {
+			t.Fatalf("CleanTextForSpeech(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestCleanTextForSpeechKeepsMeaningfulHyphenatedText(t *testing.T) {
 	cases := map[string]string{
 		"COVID-19": "COVID-19",

@@ -9,9 +9,11 @@ import SupportedVideoSources from './SupportedVideoSources.js';
 export default function VideoSourceInput(props: {
   file: File | null;
   registeredFile?: { name: string; size: number; mime: string };
+  registeredThumbnail?: string;
   sourceType: 'url' | 'file';
   url: string;
   hasSource: boolean;
+  disabled?: boolean;
   invalid?: boolean;
   showSupportedPlatforms?: boolean;
   metadataService?: VideoMetadataService;
@@ -29,7 +31,7 @@ export default function VideoSourceInput(props: {
   const [dragActive, setDragActive] = useState(false);
 
   function openFilePicker() {
-    if (!fileInputRef.current) return;
+    if (props.disabled || !fileInputRef.current) return;
     fileInputRef.current.value = '';
     fileInputRef.current.click();
   }
@@ -37,7 +39,7 @@ export default function VideoSourceInput(props: {
   function dropVideo(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragActive(false);
-    props.onFileChange(event.dataTransfer.files[0] ?? null);
+    if (!props.disabled) props.onFileChange(event.dataTransfer.files[0] ?? null);
   }
 
   return (
@@ -59,6 +61,7 @@ export default function VideoSourceInput(props: {
         <input
           ref={fileInputRef}
           type="file"
+          disabled={props.disabled}
           accept="video/*,audio/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.mp3,.wav,.m4a,.aac,.flac,.ogg"
           onChange={event => props.onFileChange(event.target.files?.[0] ?? null)}
           aria-label={l('上传本地视频', 'Upload a local video')}
@@ -67,11 +70,13 @@ export default function VideoSourceInput(props: {
           <VideoSourcePreview
             file={props.file}
             registeredFile={props.registeredFile}
+            registeredThumbnail={props.registeredThumbnail}
             sourceType={props.sourceType}
             url={props.url}
             metadataService={props.metadataService}
             metadata={props.metadata}
             previewEnabled={props.previewEnabled}
+            readOnly={props.disabled}
             playbackPreview={props.playbackPreview}
             onChooseFile={openFilePicker}
             onClear={props.onClear}
@@ -85,7 +90,7 @@ export default function VideoSourceInput(props: {
             </span>
             <h2 id="add-video-title">{l('拖放视频到这里', 'Drop a video here')}</h2>
             <p>{l('支持常见视频与音频格式', 'Supports common video and audio formats')}</p>
-            <button className="video-translation-browse" type="button" onClick={openFilePicker}>
+            <button className="video-translation-browse" type="button" disabled={props.disabled} onClick={openFilePicker}>
               {l('选择本地视频', 'Choose a local video')}
             </button>
           </>
@@ -102,6 +107,7 @@ export default function VideoSourceInput(props: {
               <Link2 size={17} strokeWidth={1.7} aria-hidden="true" />
               <input
                 type="url"
+                disabled={props.disabled}
                 value={props.url}
                 onChange={event => props.onUrlChange(event.target.value)}
                 placeholder={props.showSupportedPlatforms ? l('粘贴视频链接', 'Paste a video URL') : l(

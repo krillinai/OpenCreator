@@ -18,6 +18,7 @@ import DashboardGenerationAccess from './DashboardGenerationAccess.js';
 import VideoGenerationWorkspace from './VideoGenerationWorkspace.js';
 import { CreatorSessionProvider, useCreatorSession } from './creator-session-store.js';
 import { OfficialServicesContext } from './official-services.js';
+import { BillingRechargeProvider } from '../account/billing-recharge.js';
 
 describe('VideoGenerationWorkspace', () => {
   it.each([true, false])('defaults to the first listed ready video model when no local service is configured (account ready at mount: %s)', async readyAtMount => {
@@ -1413,6 +1414,116 @@ describe('VideoGenerationWorkspace', () => {
       language === 'zh-CN' ? '积分不足' : language === 'sv-SE' ? 'Krediterna räcker inte' : 'Insufficient credits'
     ));
     expect(screen.getByRole('alert')).not.toHaveTextContent(/sk-private-value|Bearer|Authorization/);
+  });
+
+  it('blocks video submission before calling run-stage when balance is insufficient and offers top-up + focus resume', async () => {
+    const gatewayState: GatewayAccountState = {
+      source: 'gateway', transport: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'account_1', email: 'user@example.com', verified: true }, bindingVersion: 'account_1:1',
+      selectedModels: { video: 'grok-imagine-video-1.5' },
+      models: [{
+        id: 'grok-imagine-video-1.5', name: 'Grok Imagine Video 1.5', modality: 'video',
+        capabilities: ['generate'], sizes: ['720p@16:9'], durations: [6],
+        price: { version: 'v1', videoUnitsPerSecond: { '720p': 17_140_000 } }
+      }],
+      activationError: null
+    };
+    const openExternal = vi.fn();
+    const openWebAccount = vi.fn(async () => ({ url: 'https://www.open-creator.ai/auth#handoff=' + 'a'.repeat(40) }));
+    const getBalance = vi.fn()
+      .mockResolvedValueOnce({ status: 'ready', value: { availableUnits: '50000000', reservedUnits: '0', periodEnd: null, asOf: new Date().toISOString() } })
+      .mockResolvedValueOnce({ status: 'ready', value: { availableUnits: '2500000000', reservedUnits: '0', periodEnd: null, asOf: new Date().toISOString() } });
+    const gatewayAccountService = { getBalance, openWebAccount, getCachedSummary: () => ({ plansUrl: 'https://www.open-creator.ai/pricing' }) };
+    const applyAction = vi.fn(async (_id: string, request: { action: string; input: Record<string, CreatorJson> }) => ({
+      job: { ...creatorJob({ state: { prompt: 'A city at dusk' } }), revision: 2 }, receipt: {}
+    }));
+    render(
+      <LanguageProvider initialPreference="zh-CN">
+        <BillingRechargeProvider gatewayState={gatewayState} gatewayAccountService={gatewayAccountService as never} openExternal={openExternal}>
+          <CreatorSessionProvider initialJob={creatorJob({ state: { prompt: 'A city at dusk', size: '720p@16:9', duration: 6, videoServiceSource: 'gateway', officialModels: { video: 'grok-imagine-video-1.5' } } })}
+            service={{ applyAction, runAgentTurn: vi.fn() } as never}>
+            <OfficialServicesContext.Provider value={gatewayState}>
+              <VideoGenerationWorkspace gatewayAccountService={gatewayAccountService as never} onBack={vi.fn()} />
+            </OfficialServicesContext.Provider>
+          </CreatorSessionProvider>
+        </BillingRechargeProvider>
+      </LanguageProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '生成' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('当前可用 50 积分');
+    expect(alert).toHaveTextContent('103 积分');
+    expect(applyAction.mock.calls.some(([, req]) => req.action === 'run-stage')).toBe(false);
+
+    fireEvent.click(within(alert).getByRole('button', { name: '充值积分（$5 / ¥39）' }));
+    await waitFor(() => expect(openWebAccount).toHaveBeenCalledWith('recharge', 'zh'));
+    await waitFor(() => expect(openExternal).toHaveBeenCalledOnce());
+
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    const resumeButton = await screen.findByRole('button', { name: '从断点继续' });
+    fireEvent.click(resumeButton);
+    await waitFor(() => expect(applyAction.mock.calls.some(([, req]) => req.action === 'run-stage')).toBe(true));
+  });
+
+  it('auto-reconciles size, duration, and incompatible references when switching official video models', async () => {
+    const gatewayState: GatewayAccountState = {
+      source: 'gateway', transport: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'account_1', email: 'user@example.com', verified: true }, bindingVersion: 'account_1:1',
+      selectedModels: { video: 'vendor/i2v' },
+      models: [
+        {
+          id: 'vendor/i2v', name: 'I2V Model', modality: 'video', capabilities: ['generate', 'image_to_video'],
+          sizes: ['720p@9:16'], durations: [5],
+          videoOptions: { profile: 'sd', maxImages: 2, maxVideos: 0, maxAudios: 0, firstLastFrames: false, framesExclusive: false, generateAudio: true }
+        },
+        {
+          id: 'vendor/t2v', name: 'T2V Model', modality: 'video', capabilities: ['generate'],
+          sizes: ['480p@16:9'], durations: [4],
+          videoOptions: { profile: 'sd', maxImages: 0, maxVideos: 0, maxAudios: 0, firstLastFrames: false, framesExclusive: false, generateAudio: false }
+        }
+      ],
+      activationError: null
+    };
+    const imageRef = { role: 'image', fileName: 'ref.png', assetId: `ocasset_${'a'.repeat(48)}` };
+    const view = renderWorkspace(creatorJob({ state: {
+      prompt: 'Ocean waves', size: '720p@9:16', duration: 5, videoServiceSource: 'gateway',
+      officialModels: { video: 'vendor/i2v' }, videoReferences: [imageRef], generateAudio: true
+    } }), { gatewayState });
+
+    fireEvent.click(screen.getByRole('combobox', { name: '模型' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'T2V Model' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '模型' })).toHaveValue('T2V Model'));
+    expect(screen.getByRole('button', { name: '视频设置' })).toHaveTextContent('4 秒');
+    fireEvent.click(screen.getByRole('button', { name: '生成' }));
+    await waitFor(() => expect(view.applyAction.mock.calls.some(([, req]) => req.action === 'run-stage')).toBe(true));
+    expect(mergedSettingsPatch(view.applyAction.mock.calls)).toMatchObject({
+      size: '480p@16:9', duration: 4, videoReferences: [], generateAudio: null
+    });
+  });
+
+  it('preserves 9:16 aspect ratio when reconciling a local draft saved with official size syntax', async () => {
+    const view = renderWorkspace(creatorJob({ state: {
+      prompt: 'Vertical clip', provider: 'seedance', size: '720p@9:16', duration: 6
+    } }));
+    await waitFor(() => expect(mergedSettingsPatch(view.applyAction.mock.calls)).toMatchObject({
+      size: '720x1280', duration: 5
+    }));
+    expect(screen.getByRole('button', { name: '视频设置' })).toHaveTextContent('9:16');
+    expect(screen.getByRole('button', { name: '视频设置' })).toHaveTextContent('5 秒');
+  });
+
+  it('does not show the OpenCreator Buy credits CTA for local BYOK HTTP 402 failures', async () => {
+    const failure = Object.assign(new Error('BYOK provider billing error'), {
+      publicFacts: { kind: 'http-rejected', provider: 'seedance', httpStatus: 402 }
+    });
+    const view = renderWorkspace(creatorJob({ state: {
+      prompt: 'City skyline', provider: 'seedance', size: '1280x720', duration: 5
+    } }), { runStageError: failure });
+    await waitFor(() => expect(screen.getByRole('button', { name: '生成' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '生成' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toBeVisible());
+    expect(screen.queryByRole('button', { name: '充值积分（$5 / ¥39）' })).not.toBeInTheDocument();
   });
 
   it.each([

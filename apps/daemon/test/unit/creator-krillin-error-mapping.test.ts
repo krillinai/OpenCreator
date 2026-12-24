@@ -90,4 +90,75 @@ describe('KrillinAI error mapping', () => {
       message: '使用OpenAI转录服务需要配置 OpenAI API Key'
     }).code).toBe('creator_transcription_config_missing');
   });
+
+  it('classifies YouTube bot-check sign-in failures from captions and media preparation as unauthorized', () => {
+    const captionError = new KrillinCliError(
+      'platform_caption_access_failed',
+      'downloadYouTubeSubtitle: resolve origin subtitle: platform caption access failed: yt-dlp subtitle metadata error: exit status 1: ERROR: [youtube] 9tDkkKDQWlg: Sign in to confirm you’re not a bot. This helps protect our community. Use --cookies-from-browser or --cookies for the authentication.'
+    );
+    expect(captionError.publicFacts).toMatchObject({
+      kind: 'unauthorized',
+      provider: 'yt-dlp',
+      upstreamCode: 'platform_caption_access_failed'
+    });
+    expect(normalizeKrillinFailure(captionError).code).toBe('platform_caption_access_failed');
+
+    const mediaError = new KrillinCliError(
+      'prepare_media_failed',
+      "linkToFile download audio yt-dlp error: exit status 1: ERROR: [youtube] 9tDkkKDQWlg: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies"
+    );
+    expect(mediaError.publicFacts).toMatchObject({
+      kind: 'unauthorized',
+      provider: 'yt-dlp'
+    });
+    expect(normalizeKrillinFailure(mediaError).code).toBe('login_required');
+  });
+
+  it('preserves structured provider and upstream_code diagnostics for TTS and billing failures', () => {
+    const requestId = `ocreq_${'c'.repeat(48)}`;
+    const credits = new KrillinCliError(
+      'credits_insufficient',
+      'Insufficient credits',
+      'usage',
+      false,
+      undefined,
+      { provider: 'openai', http_status: 402, upstream_code: 'credits_insufficient', request_id: requestId }
+    );
+    expect(credits.publicFacts).toMatchObject({
+      provider: 'openai',
+      httpStatus: 402,
+      upstreamCode: 'credits_insufficient',
+      requestId
+    });
+    expect(normalizeKrillinFailure(credits).code).toBe('credits_insufficient');
+
+    const edge = new KrillinCliError(
+      'generate_speech_failed',
+      'edge-tts failed: 403',
+      'retryable',
+      false,
+      undefined,
+      { provider: 'edge-tts', http_status: 403, upstream_code: 'edge_tts_http_403' }
+    );
+    expect(edge.publicFacts).toMatchObject({
+      kind: 'unauthorized',
+      provider: 'edge-tts',
+      httpStatus: 403,
+      upstreamCode: 'edge_tts_http_403'
+    });
+
+    const overrun = new KrillinCliError(
+      'generate_speech_failed',
+      'dubbing blocked due to 2 segment(s) exceeding 1.10x hard speed ceiling',
+      'retryable',
+      false,
+      undefined,
+      { provider: 'dubbing', upstream_code: 'tts_timing_overrun' }
+    );
+    expect(overrun.publicFacts).toMatchObject({
+      kind: 'unsupported',
+      provider: 'dubbing',
+      upstreamCode: 'tts_timing_overrun'
+    });
+  });
 });

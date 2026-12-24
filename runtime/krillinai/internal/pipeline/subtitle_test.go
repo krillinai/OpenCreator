@@ -2,12 +2,14 @@ package pipeline
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"krillin-ai/internal/service"
 	subtitlestyle "krillin-ai/internal/subtitle_style"
 	"krillin-ai/internal/types"
 	pkgimage "krillin-ai/pkg/image"
+	openaitts "krillin-ai/pkg/openai"
 	"krillin-ai/pkg/util"
 	"krillin-ai/pkg/whisper"
 	"os"
@@ -304,7 +306,7 @@ func TestGenerateSubtitlesPreservesPlatformAndAudioFallbackErrors(t *testing.T) 
 }
 
 func TestGenerateSubtitlesPreservesTranscriptionClassification(t *testing.T) {
-	for _, code := range []string{"audio_no_speech", "audio_transcription_empty", "audio_transcription_invalid_response", "audio_transcription_timestamps_missing", "audio_transcription_api_failed", "audio_transcription_pending", "credits_insufficient"} {
+	for _, code := range []string{"audio_no_speech", "audio_transcription_empty", "audio_transcription_invalid_response", "audio_transcription_timestamps_missing", "audio_transcription_api_failed", "audio_transcription_pending", "audio_transcription_rate_limited", "credits_insufficient"} {
 		for _, fallback := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/fallback=%v", code, fallback), func(t *testing.T) {
 				classified := &whisper.TranscriptionError{Code: code, Message: "fixture reason"}
@@ -324,11 +326,27 @@ func TestGenerateSubtitlesPreservesTranscriptionClassification(t *testing.T) {
 	}
 }
 
+type positionedSubtitleFailure struct{ error }
+
+func (err positionedSubtitleFailure) Unwrap() error { return err.error }
+
+func (positionedSubtitleFailure) TranscriptionPosition() (int, int) { return 2, 3 }
+
 func TestSubtitleFailureResponsePreservesHTTPDiagnostics(t *testing.T) {
 	cause := &whisper.TranscriptionError{Code: "audio_transcription_api_failed", Message: "private response", HTTPStatus: 503, UpstreamCode: "server_error", RequestID: "ocreq_" + strings.Repeat("b", 48)}
 	response := subtitleFailureResponse(SubtitleRequest{}, nil, ErrorKindRetryable, cause.Code, fmt.Errorf("segment 1: %w", cause))
 	if response.Error == nil || response.Error.Code != cause.Code || response.Error.HTTPStatus != 503 || response.Error.UpstreamCode != "server_error" || response.Error.RequestID != cause.RequestID {
 		t.Fatalf("diagnostics = %+v", response.Error)
+	}
+	legacy, err := json.Marshal(response)
+	if err != nil || strings.Contains(string(legacy), `"transcription":`) {
+		t.Fatalf("unexpected transcription metadata for unpositioned error: %s, %v", legacy, err)
+	}
+	response = subtitleFailureResponse(SubtitleRequest{}, nil, ErrorKindRetryable, cause.Code, positionedSubtitleFailure{cause})
+	encoded, err := json.Marshal(response)
+	if err != nil || !strings.Contains(string(encoded), `"transcription":{"segment_number":2,"attempt_number":3}`) ||
+		response.Error.HTTPStatus != 503 || response.Error.RequestID != cause.RequestID {
+		t.Fatalf("missing structured position or existing HTTP diagnostic: %s, %v", encoded, err)
 	}
 }
 
@@ -788,4 +806,47 @@ func TestIsYouTubeInput(t *testing.T) {
 			t.Fatalf("IsYouTubeInput(%q) = %v, want %v", test.input, got, test.want)
 		}
 	}
+}
+
+func TestGenerateSubtitlesClassifiesCreditsInsufficientAcrossAllPaths(t *testing.T) {
+	reqID := "ocreq_" + strings.Repeat("f", 48)
+	creditErr := &openaitts.ChatCompletionError{
+		Code:         "credits_insufficient",
+		Message:      "Insufficient credits",
+		HTTPStatus:   402,
+		UpstreamCode: "credits_insufficient",
+		RequestID:    reqID,
+	}
+
+	t.Run("import_srt", func(t *testing.T) {
+		dir := t.TempDir()
+		srt := filepath.Join(dir, "in.srt")
+		if err := os.WriteFile(srt, []byte("1\n00:00:00,000 --> 00:00:01,000\nHello\n\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := GenerateSubtitles(context.Background(), &fakeStageService{processErr: fmt.Errorf("batch: %w", creditErr)}, SubtitleRequest{
+			Input: "local:demo.mp4", InputSRT: srt, Workdir: dir, TaskID: "t1", OriginLang: "en", TargetLang: "zh_cn",
+		})
+		if err == nil || resp.Error == nil || resp.Error.Code != "credits_insufficient" || resp.Error.Kind != ErrorKindUsage || resp.Error.Retryable || resp.Error.Provider != "openai" || resp.Error.HTTPStatus != 402 || resp.Error.UpstreamCode != "credits_insufficient" || resp.Error.RequestID != reqID {
+			t.Fatalf("import_srt error = %+v, err=%v", resp.Error, err)
+		}
+	})
+
+	t.Run("youtube_captions", func(t *testing.T) {
+		resp, err := GenerateSubtitles(context.Background(), &fakeStageService{processErr: fmt.Errorf("translate: %w", creditErr)}, SubtitleRequest{
+			Input: "https://www.youtube.com/watch?v=demo", Workdir: t.TempDir(), TaskID: "t2", OriginLang: "en", TargetLang: "zh_cn", CaptionSource: CaptionSourceAny,
+		})
+		if err == nil || resp.Error == nil || resp.Error.Code != "credits_insufficient" || resp.Error.Kind != ErrorKindUsage || resp.Error.Retryable || resp.Error.Provider != "openai" || resp.Error.HTTPStatus != 402 || resp.Error.UpstreamCode != "credits_insufficient" || resp.Error.RequestID != reqID {
+			t.Fatalf("youtube_captions error = %+v, err=%v", resp.Error, err)
+		}
+	})
+
+	t.Run("audio_transcription", func(t *testing.T) {
+		resp, err := GenerateSubtitles(context.Background(), &fakeStageService{audioErr: fmt.Errorf("translate: %w", creditErr)}, SubtitleRequest{
+			Input: "local:demo.mp4", Workdir: t.TempDir(), TaskID: "t3", OriginLang: "en", TargetLang: "zh_cn", CaptionSource: CaptionSourceWhisper,
+		})
+		if err == nil || resp.Error == nil || resp.Error.Code != "credits_insufficient" || resp.Error.Kind != ErrorKindUsage || resp.Error.Retryable || resp.Error.Provider != "openai" || resp.Error.HTTPStatus != 402 || resp.Error.UpstreamCode != "credits_insufficient" || resp.Error.RequestID != reqID {
+			t.Fatalf("audio_transcription error = %+v, err=%v", resp.Error, err)
+		}
+	})
 }

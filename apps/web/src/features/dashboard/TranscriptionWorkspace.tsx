@@ -4,6 +4,7 @@ import {
   normalizeVideoSourceUrl,
   type CreatorArtifact,
   type CreatorJson,
+  type CreatorServicesCapabilitiesResponse,
   type CreatorServicesConfig,
   type CreatorTranscriptionProvider
 } from '@opencreator/protocol';
@@ -23,11 +24,13 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import AppSelect from '../../components/forms/Select.js';
+import type { LocalizeCopy } from '../../i18n/localized-copy.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { CreatorServicesSettingsService } from '../../services/creator-services-service.js';
 import CreatorTaskSummary from './CreatorTaskSummary.js';
 import CreatorToolShell from './CreatorToolShell.js';
 import { IssueNotice } from '../issues/IssuePresenter.js';
+import { transcriptionRateLimitedCopy } from '../issues/issue-catalog.js';
 import DashboardVideoTranslationSettings from './DashboardVideoTranslationSettings.js';
 import TranscriptionSubtitleEditor from './TranscriptionSubtitleEditor.js';
 import VideoSourceInput from './VideoSourceInput.js';
@@ -88,6 +91,7 @@ export default function TranscriptionWorkspace(props: {
   const [currentStep, setCurrentStep] = useState<0 | 1>(() => readStep(session?.state.currentStep));
   const [furthestStep, setFurthestStep] = useState<0 | 1>(() => readStep(session?.state.furthestStep));
   const [config, setConfig] = useState<CreatorServicesConfig>();
+  const [capabilities, setCapabilities] = useState<CreatorServicesCapabilitiesResponse | null>();
   const [selectedProvider, setSelectedProvider] = useState<CreatorTranscriptionProvider>(() => (
     readTranscriptionProvider(session?.state.transcriptionProvider) ?? 'openai'
   ));
@@ -141,11 +145,13 @@ export default function TranscriptionWorkspace(props: {
   const model = official.official ? official.model?.id ?? '' : selectedModel;
   const provider = official.official ? 'openai' : selectedProvider;
   const modelOptions = useMemo(() => {
-    if (config === undefined) return [];
+    if (config === undefined || (props.creatorServicesService?.getCapabilities !== undefined && capabilities === undefined)) return [];
     const providers: CreatorTranscriptionProvider[] = [
       'openai', 'faster-whisper', 'whisperkit', 'whisper.cpp', 'aliyun', 'volcengine', 'funasr'
     ];
     return providers.flatMap(nextProvider => {
+      const capability = capabilities?.transcription.providers.find(candidate => candidate.provider === nextProvider);
+      if (capabilities !== null && capability?.available !== true) return [];
       const models = nextProvider === 'whisper.cpp'
         ? ['tiny', 'medium', 'large-v2', 'large-v3-turbo']
         : nextProvider === 'faster-whisper'
@@ -163,20 +169,42 @@ export default function TranscriptionWorkspace(props: {
         label: `${providerLabel(nextProvider, l)} · ${nextModel}`
       }));
     });
-  }, [config, l]);
+  }, [capabilities, config, l, props.creatorServicesService]);
 
   useEffect(() => {
     let active = true;
     if (!props.creatorServicesService) return () => { active = false; };
-    void props.creatorServicesService.getConfig().then(response => {
+    setCapabilities(undefined);
+    const capabilitiesRequest = props.creatorServicesService.getCapabilities?.()
+      .then(value => value as CreatorServicesCapabilitiesResponse)
+      .catch(() => null)
+      ?? Promise.resolve(null);
+    void Promise.all([props.creatorServicesService.getConfig(), capabilitiesRequest]).then(([response, nextCapabilities]) => {
       if (!active) return;
-      setConfig(response.config);
-      const nextProvider = readTranscriptionProvider(session?.state.transcriptionProvider) ?? response.config.transcription.provider;
-      setSelectedProvider(nextProvider);
-      setSelectedModel(readString(session?.state.transcriptionModel) || creatorTranscriptionModel({
-        ...response.config,
-        transcription: { ...response.config.transcription, provider: nextProvider }
-      }));
+      setCapabilities(nextCapabilities);
+      const requestedProvider = readTranscriptionProvider(session?.state.transcriptionProvider) ?? response.config.transcription.provider;
+      const requestedModel = readString(session?.state.transcriptionModel);
+      const selection = resolveTranscriptionSelection(response.config, requestedProvider, requestedModel, nextCapabilities);
+      const nextConfig = withTranscriptionModel(response.config, selection.provider, selection.model);
+      setConfig(nextConfig);
+      setSelectedProvider(selection.provider);
+      setSelectedModel(selection.model);
+      if (session && (readTranscriptionProvider(session.state.transcriptionProvider) !== selection.provider
+        || readString(session.state.transcriptionModel) !== selection.model)) {
+        session.updateDraft({
+          transcriptionProvider: selection.provider,
+          transcriptionModel: selection.model
+        }, { userEdited: false });
+      }
+      const configuredModel = creatorTranscriptionModel(response.config);
+      if ((response.config.transcription.provider !== selection.provider || configuredModel !== selection.model)
+        && props.creatorServicesService?.saveConfig !== undefined) {
+        void props.creatorServicesService.saveConfig(nextConfig)
+          .catch(cause => {
+            if (active) setError(l('模型配置保存失败，请前往设置检查当前 Runtime 支持的服务', 'Could not save the transcription model. Open Settings and choose a provider supported by the current Runtime.'));
+            session?.captureCreatorFailure('transcription.save-service-config', cause, l('模型配置保存失败，请稍后重试。', 'Could not save transcription settings. Try again.'), 'client');
+          });
+      }
     }).catch(cause => {
       if (!active) return;
       session?.captureCreatorFailure(
@@ -297,7 +325,7 @@ export default function TranscriptionWorkspace(props: {
 
   async function transcribe(): Promise<boolean> {
     if (busy || (!props.embedded && currentStep !== 1)) return false;
-    if (!requireGenerationAccess()) return false;
+    if (!requireGenerationAccess(!official.official)) return false;
     if (!session) {
       setError(l('视频转录服务暂不可用，请检查 Runtime 连接', 'Video transcription is unavailable. Check the Runtime connection.'));
       return false;
@@ -665,6 +693,32 @@ function withTranscriptionModel(
   return next;
 }
 
+function resolveTranscriptionSelection(
+  config: CreatorServicesConfig,
+  provider: CreatorTranscriptionProvider,
+  preferredModel: string,
+  capabilities: CreatorServicesCapabilitiesResponse | null
+): { provider: CreatorTranscriptionProvider; model: string } {
+  const configuredModel = preferredModel || creatorTranscriptionModel({
+    ...config,
+    transcription: { ...config.transcription, provider }
+  });
+  if (capabilities === null) return { provider, model: configuredModel };
+  const capability = capabilities?.transcription.providers.find(candidate => candidate.provider === provider);
+  if (capability?.available !== false || capability?.kind !== 'local') {
+    return { provider, model: configuredModel };
+  }
+  const fallback = capabilities.transcription.providers.find(candidate => candidate.kind === 'local' && candidate.available);
+  if (fallback === undefined) return { provider, model: configuredModel };
+  const model = fallback.models.includes(configuredModel)
+    ? configuredModel
+    : fallback.models[0] ?? creatorTranscriptionModel({
+      ...config,
+      transcription: { ...config.transcription, provider: fallback.provider }
+    });
+  return { provider: fallback.provider, model };
+}
+
 function providerLabel(provider: CreatorServicesConfig['transcription']['provider'] | undefined, l: (zh: string, en: string) => string): string {
   if (provider === 'faster-whisper') return 'faster-whisper';
   if (provider === 'whisperkit') return 'WhisperKit';
@@ -675,7 +729,11 @@ function providerLabel(provider: CreatorServicesConfig['transcription']['provide
   return provider === 'openai' ? 'OpenAI Whisper' : '—';
 }
 
-function formatTranscriptionError(code: string | null | undefined, l: (zh: string, en: string) => string): string {
+function formatTranscriptionError(code: string | null | undefined, l: LocalizeCopy): string {
+  if (code === 'audio_transcription_rate_limited') {
+    const { message, nextStep } = transcriptionRateLimitedCopy(l);
+    return `${message}${l('', ' ', ' ')}${nextStep}`;
+  }
   if (code === 'creator_transcription_config_missing') return l('请先在设置中完成当前转录服务的配置', 'Configure the selected transcription service in Settings first');
   if (code === 'creator_transcription_language_unsupported') return l('当前转录服务不支持所选语言，请更换服务或源语言', 'The selected service does not support this language. Change the service or source language.');
   if (code === 'creator_transcription_timestamps_unavailable') return l('当前模型不提供时间戳，请选择支持 SRT 的转录服务', 'This model does not return timestamps. Choose a transcription service that supports SRT.');

@@ -5,13 +5,13 @@ import type {
   CreatorJson,
   CreatorServicesConfig
 } from '@opencreator/protocol';
-import { gatewayModelIdMatches, gatewayTranslationFlashModel, normalizeSubtitleRenderCues, type SubtitleRenderCueInput } from '@opencreator/protocol';
+import { gatewayModelIdMatches, gatewayTranslationFlashModel, normalizeSubtitleRenderCues, openCreatorLanguages, type SubtitleRenderCueInput } from '@opencreator/protocol';
 import type { CreatorExecutorInput } from '../executor.js';
 import { CreatorExecutorError } from '../executor.js';
 import { sha256CreatorFile } from '../file-hash.js';
 import { publicErrorKindForCode, sanitizePublicErrorFacts, type PublicErrorFacts } from '@opencreator/protocol';
 import { spawnCreatorProcess } from '../process-tree.js';
-import { attachFailureDiagnostic, processFailureDiagnostic } from '../../telemetry/diagnostic.js';
+import { attachFailureDiagnostic, processFailureDiagnostic, sanitizeFailureDiagnostic } from '../../telemetry/diagnostic.js';
 import { createKrillinConfigToml } from './config-bridge.js';
 import { dubbingSegmentCacheDir } from './dubbing-resume.js';
 import { gatewayCreatorBinding } from '../../gateway/creator-service-source.js';
@@ -63,9 +63,11 @@ type KrillinCliResponse = {
     code?: string;
     message?: string;
     retryable?: boolean;
+    provider?: string;
     http_status?: number;
     upstream_code?: string;
     request_id?: string;
+    transcription?: unknown;
   };
 };
 
@@ -85,6 +87,51 @@ type RunProcess = (input: {
   signal: AbortSignal;
 }) => Promise<void>;
 
+function kindFromStructuredDiagnostic(
+  code: string,
+  diagnostic?: { http_status?: number; upstream_code?: string }
+): PublicErrorFacts['kind'] | undefined {
+  const fromCode = publicErrorKindForCode(code);
+  if (fromCode !== undefined) return fromCode;
+  if (diagnostic?.http_status !== undefined) {
+    if (diagnostic.http_status === 429) return 'rate-limited';
+    if (diagnostic.http_status === 401 || diagnostic.http_status === 403) return 'unauthorized';
+    if (diagnostic.http_status >= 500) return 'unavailable';
+    if (diagnostic.http_status >= 400) return 'http-rejected';
+  }
+  switch (diagnostic?.upstream_code) {
+    case 'timeout':
+    case 'network_timeout':
+    case 'edge_tts_timeout':
+      return 'timeout';
+    case 'dns_failed':
+    case 'edge_tts_dns_failed':
+      return 'dns';
+    case 'tls_failed':
+    case 'edge_tts_tls_failed':
+      return 'tls';
+    case 'connection_refused':
+    case 'edge_tts_connection_refused':
+      return 'connection-refused';
+    case 'connection_reset':
+    case 'edge_tts_connection_reset':
+      return 'connection-reset';
+    case 'tts_api_key_missing':
+    case 'edge_tts_binary_missing':
+    case 'edge_tts_voice_invalid':
+      return 'configuration';
+    case 'rate_limited':
+    case 'edge_tts_rate_limited':
+      return 'rate-limited';
+    case 'tts_timing_overrun':
+    case 'tts_input_srt_invalid':
+    case 'volcengine_text_too_long':
+      return 'unsupported';
+    default:
+      return undefined;
+  }
+}
+
 export class KrillinCliError extends Error {
   readonly publicFacts: PublicErrorFacts;
   constructor(
@@ -93,7 +140,7 @@ export class KrillinCliError extends Error {
     readonly kind?: string,
     readonly retryable = false,
     options?: ErrorOptions,
-    diagnostic?: { http_status?: number; upstream_code?: string; request_id?: string }
+    diagnostic?: { provider?: string; http_status?: number; upstream_code?: string; request_id?: string }
   ) {
     super(message, options);
     this.name = 'KrillinCliError';
@@ -104,10 +151,15 @@ export class KrillinCliError extends Error {
     const outputRejected = /\bstatus code:\s*400\b/i.test(message)
       && /Requested output exceeds the gateway limit of \d+ tokens/.test(message);
     const ytDlpFailure = embeddedYtDlpFailure(code, message);
+    const provider = ytDlpFailure
+      ? 'yt-dlp'
+      : (typeof diagnostic?.provider === 'string' && diagnostic.provider.trim().length > 0
+          ? diagnostic.provider.trim()
+          : 'krillinai');
     this.publicFacts = sanitizePublicErrorFacts({
       kind: ytDlpFailure?.publicFacts?.kind ?? (outputRejected ? 'http-rejected' : signatureRequired ? 'unsupported' : sessionRequired ? 'unauthorized' : /^prepare_(?:media|audio_fallback)_failed$/.test(code)
         && /bilibili risk control (?:rejected the media request|blocked media extraction)/i.test(message)
-        ? 'http-rejected' : publicErrorKindForCode(code) ?? 'unknown'), provider: ytDlpFailure ? 'yt-dlp' : 'krillinai',
+        ? 'http-rejected' : kindFromStructuredDiagnostic(code, diagnostic) ?? 'unknown'), provider,
       upstreamCode: diagnostic?.upstream_code ?? (outputRejected ? 'output_too_large' : code), upstreamMessage: message,
       ...(diagnostic?.request_id === undefined ? {} : { requestId: diagnostic.request_id }),
       ...(diagnostic?.http_status !== undefined ? { httpStatus: diagnostic.http_status }
@@ -190,6 +242,19 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
     const targetSubtitle = input.artifacts.find(artifact => artifact.kind === 'target_subtitle');
     if (targetSubtitle !== undefined) {
       await copyFile(targetSubtitle.path, join(input.stage.workdir, 'target_language_srt.srt'));
+      const stageTargetMeta = input.stage.inputArtifacts.find(artifact => artifact.kind === 'target_subtitle')?.metadata;
+      const alignmentCandidate = typeof stageTargetMeta?.dubbingAlignmentPath === 'string'
+        ? stageTargetMeta.dubbingAlignmentPath
+        : join(dirname(targetSubtitle.path), 'dubbing_alignment.json');
+      try {
+        const jobRoot = await realpath(resolve(input.jobsRoot, input.stage.job.id));
+        const resolvedAlignment = await realpath(alignmentCandidate);
+        if (isInside(jobRoot, resolvedAlignment)) {
+          await copyFile(resolvedAlignment, join(input.stage.workdir, 'dubbing_alignment.json'));
+        }
+      } catch {
+        // Alignment sidecar is optional; Go falls back to per-cue synthesis if missing.
+      }
     }
     const sourceSubtitle = input.artifacts.find(artifact => artifact.kind === 'source_subtitle');
     if (sourceSubtitle !== undefined) {
@@ -265,6 +330,8 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
         ytDlpRuntime: input.ytDlpRuntime,
         nlpPython: resolveKrillinNlpPython(input.resourceRoot, input.manifest),
         dubbingCacheDir,
+        preserveFirstDubbingPass: input.options.reviewedDubbing === true,
+        clipReasonLocale: args[0] === 'clip' ? openCreatorLanguages.find(locale => locale === input.options.reasonLocale) : undefined,
         reportProgress: progress => input.stage.reportProgress(progress),
         signal: input.stage.signal
       });
@@ -428,6 +495,33 @@ export function buildKrillinCliCommandArguments(
       );
     }
     const video = dubbed ? dubbedVideo ?? sourceVideo : sourceVideo;
+    const embedSubtitles = booleanOption(options, 'embedSubtitles', true);
+    if (!embedSubtitles) {
+      if (!dubbed) {
+        throw new CreatorExecutorError(
+          'creator_stage_input_missing',
+          'Dubbing is required to render a video without subtitles'
+        );
+      }
+      if (!video && !sourceUrl) {
+        throw new CreatorExecutorError('creator_stage_input_missing', 'Render video input is required');
+      }
+      return [
+        command,
+        ...common,
+        ...mediaCache,
+        ...(video ? ['--video', video] : ['--source-url', sourceUrl!]),
+        '--no-subtitle',
+        ...(dubbed && !dubbedVideo && dubbedAudio ? ['--audio', dubbedAudio] : []),
+        ...(dubbed ? ['--dubbed'] : []),
+        ...(command === 'render-vertical'
+          ? [
+              ...optionalArgument('--major-title', stringOption(options, 'verticalTitle')),
+              ...optionalArgument('--minor-title', stringOption(options, 'verticalSubtitle'))
+            ]
+          : [])
+      ];
+    }
     const vertical = artifactPath(artifacts, 'vertical_subtitle');
     const target = artifactPath(artifacts, 'target_subtitle');
     const bilingual = artifactPath(artifacts, 'bilingual_subtitle');
@@ -493,6 +587,8 @@ function executeCli(input: {
   ytDlpRuntime?: YtDlpRuntime;
   nlpPython?: string;
   dubbingCacheDir?: string;
+  preserveFirstDubbingPass?: boolean;
+  clipReasonLocale?: string;
   reportProgress(progress: Record<string, CreatorJson>): void;
   signal: AbortSignal;
 }): Promise<KrillinCliResponse> {
@@ -503,7 +599,9 @@ function executeCli(input: {
       env: {
         ...createKrillinCliEnvironment(process.env, input.runtimeBin, input.resourceRoot,
           input.dependencyBin, input.ytDlpRuntime, input.nlpPython),
-        OPENCREATOR_KRILLIN_DUBBING_CACHE: input.dubbingCacheDir
+        OPENCREATOR_KRILLIN_DUBBING_CACHE: input.dubbingCacheDir,
+        ...(input.preserveFirstDubbingPass ? { OPENCREATOR_DUBBING_FIRST_PASS: '1' } : {}),
+        OPENCREATOR_CLIP_REASON_LOCALE: input.clipReasonLocale
       },
       stdio: ['ignore', 'pipe', 'pipe']
     }, input.signal);
@@ -519,7 +617,17 @@ function executeCli(input: {
       );
     });
     child.stderr?.on('data', chunk => { stderr = boundedAppend(stderr, String(chunk)); });
-    const diagnostic = (output: string, exitCode?: number | null) => processFailureDiagnostic({
+    const diagnostic = (
+      output: string,
+      exitCode?: number | null,
+      structured?: {
+        errorCode?: string;
+        upstreamCode?: string;
+        httpStatus?: number;
+        provider?: string;
+        requestId?: string;
+      }
+    ) => processFailureDiagnostic({
       operation: /downloadYouTubeSubtitle/i.test(output) ? 'yt-dlp.subtitle'
         : /yt-dlp/i.test(output) ? 'yt-dlp.prepare-media' : input.operation,
       tool: 'krillinai',
@@ -527,7 +635,8 @@ function executeCli(input: {
       exitCode,
       output,
       proxy: input.proxy,
-      sourceUrl: input.sourceUrl
+      sourceUrl: input.sourceUrl,
+      ...structured
     });
     child.once('error', error => reject(attachFailureDiagnostic(error, diagnostic(error.message))));
     child.once('exit', code => {
@@ -545,6 +654,14 @@ function executeCli(input: {
         return;
       }
       if (response.ok !== true || code !== 0) {
+        const facts = diagnostic(`${stderr}\n${response.error?.message ?? ''}`, code, {
+          errorCode: response.error?.code,
+          upstreamCode: response.error?.upstream_code,
+          httpStatus: response.error?.http_status,
+          provider: response.error?.provider,
+          requestId: response.error?.request_id
+        });
+        const transcription = input.operation === 'krillinai.subtitle' ? response.error?.transcription : undefined;
         reject(attachFailureDiagnostic(new KrillinCliError(
           response.error?.code ?? 'krillin_cli_failed',
           redact(response.error?.message ?? (stderr || 'KrillinAI CLI failed')),
@@ -552,7 +669,7 @@ function executeCli(input: {
           response.error?.retryable === true,
           undefined,
           response.error
-        ), diagnostic(`${stderr}\n${response.error?.message ?? ''}`, code)));
+        ), transcription === undefined ? facts : sanitizeFailureDiagnostic({ ...facts, transcription }) ?? facts));
         return;
       }
       resolvePromise(response);
@@ -618,6 +735,26 @@ async function collectArtifacts(
   for (const { field, kind, path } of candidates) {
     const info = await stat(path);
     if (!info.isFile() || info.size === 0) continue;
+    let dubbingAlignmentPath: string | undefined;
+    if (kind === 'target_subtitle') {
+      for (const alignmentCandidate of [
+        join(dirname(path), 'dubbing_alignment.json'),
+        join(input.stage.workdir, 'dubbing_alignment.json')
+      ]) {
+        try {
+          const resolvedAlignment = await realpath(alignmentCandidate);
+          if (isInside(jobRoot, resolvedAlignment)) {
+            const alignmentStat = await stat(resolvedAlignment);
+            if (alignmentStat.isFile() && alignmentStat.size > 0) {
+              dubbingAlignmentPath = resolvedAlignment;
+              break;
+            }
+          }
+        } catch {
+          // Optional manifest may not exist for legacy or imported-target-only runs.
+        }
+      }
+    }
     result.push({
       id: `${input.stage.stageRun.id}:${kind}`,
       kind,
@@ -626,7 +763,13 @@ async function collectArtifacts(
       size: info.size,
       sha256: await sha256CreatorFile(path, input.stage.signal),
       ...(kind === 'target_subtitle' || kind === 'bilingual_subtitle' || kind === 'vertical_subtitle'
-        ? { metadata: krillinTranslationReport(response) } : {})
+        ? {
+          metadata: {
+            ...krillinTranslationReport(response),
+            ...(kind === 'target_subtitle' && dubbingAlignmentPath !== undefined ? { dubbingAlignmentPath } : {})
+          }
+        }
+        : {})
     });
   }
   if (input.stage.stageRun.stageId === 'clip') {
@@ -678,6 +821,8 @@ async function collectArtifacts(
       if (!info.isFile() || info.size === 0) {
         throw new CreatorExecutorError('krillin_output_invalid', 'Clip output is empty');
       }
+      const durationMs = (clip.end_ms as number) - (clip.start_ms as number);
+      const selectionReason = readClipSelectionReason(clip.selection_reason, durationMs);
       result.push({
         id: `${input.stage.stageRun.id}:auto_clip_video:${clip.id}`,
         kind: 'auto_clip_video',
@@ -689,13 +834,25 @@ async function collectArtifacts(
           candidateId: clip.id,
           start: (clip.start_ms as number) / 1000,
           end: (clip.end_ms as number) / 1000,
-          duration: ((clip.end_ms as number) - (clip.start_ms as number)) / 1000,
-          score: clip.score
+          duration: durationMs / 1000,
+          score: clip.score,
+          ...(selectionReason === undefined ? {} : { selectionReason })
         }
       });
     }
   }
   return result;
+}
+
+function readClipSelectionReason(value: unknown, durationMs: number) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const { text, offset_ms: offsetMs, locale } = value as Record<string, unknown>;
+  const reasonLocale = openCreatorLanguages.find(language => language === locale);
+  if (typeof text !== 'string' || typeof offsetMs !== 'number' || !Number.isInteger(offsetMs)
+    || offsetMs < 0 || offsetMs >= durationMs || reasonLocale === undefined) return undefined;
+  const summary = text.trim();
+  if (!summary || Array.from(summary).length > 240) return undefined;
+  return { text: summary, offsetMs, locale: reasonLocale };
 }
 
 export function krillinTranslationReport(response: Pick<KrillinCliResponse, 'warnings' | 'translation_failures' | 'subtitle_quality'>): Record<string, CreatorJson> {

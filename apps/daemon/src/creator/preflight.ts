@@ -11,6 +11,8 @@ import type {
 } from '@opencreator/protocol';
 import {
   creatorPreflightFailure,
+  needsTranslationModel,
+  translationModelIssues,
   imagePromptRequiresReference,
   volcengineTtsUsesApiKey,
   volcengineAsrCredentialsReady
@@ -30,13 +32,9 @@ import {
 } from './image-settings.js';
 import { creatorResultSnapshotForVersion } from './result-snapshots.js';
 import { resolveCreatorStageInputs } from './stage-runner.js';
-import { readStickmanRemotionRuntime } from './stickman/remotion-runtime.js';
-import type { RemotionComponentManager } from './stickman/remotion-component.js';
 import { validateBilibiliSource } from './templates/video-translation-actions.js';
 import type { VideoMetadataService } from '../video-metadata/service.js';
-import { gatewayCreatorBinding } from '../gateway/creator-service-source.js';
-import { stickmanShotSpecSchema } from './stickman/contracts.js';
-import { shouldUsePreviousShotReference } from './stickman/image-prompt.js';
+import { CreatorGatewayNotReadyError, gatewayCreatorBinding } from '../gateway/creator-service-source.js';
 
 export type CreatorPreflight = ReturnType<typeof createCreatorPreflight>;
 
@@ -64,8 +62,6 @@ export function createCreatorPreflight(input: {
   jobsRoot: string;
   ffmpegPath?: string;
   ffprobePath?: string;
-  stickmanRuntimeRoot?: string;
-  remotionComponent?: Pick<RemotionComponentManager, 'status'>;
   getYtDlpRuntime?(): YtDlpRuntime | undefined;
   runtimeVerificationCachePath?: string;
   ensureRuntimeReady?(): Promise<void>;
@@ -105,7 +101,8 @@ export function createCreatorPreflight(input: {
       add('ready', { id: 'executor', title: 'Executor', message: `${stage.executor} loaded`, executionMode: mode });
     }
 
-    try { input.assertServiceSource?.(job.id); } catch {
+    try { input.assertServiceSource?.(job.id); } catch (error) {
+      if (error instanceof CreatorGatewayNotReadyError) throw error;
       add('blocked', { id: 'service-source', title: 'Task service source mismatch', message: 'Restore the original task account and service source before continuing.', executionMode: 'remote' }, { label: 'Open account settings', deepLink: '#/settings?tab=ai-services' });
       return { templateId: job.templateId, templateVersion: job.templateVersion, stageId: stage.id, executionMode: mode, canStart: false, ready, warning, blocked, checkedAt: new Date().toISOString() };
     }
@@ -173,18 +170,19 @@ export function createCreatorPreflight(input: {
     const gateway = gatewayCreatorBinding(config);
     if (gateway && blocked.length === 0 && input.validateOfficialModel) {
       const modalities = new Set<import('@opencreator/protocol').GatewayModel['modality']>();
+      const resolvedTtsProvider = readTtsProvider({ ...job, state: inputState }, config);
       for (const check of ready) {
         if (check.id === 'llm') modalities.add('text');
-        if (check.id === 'tts') modalities.add('speech');
+        if (check.id === 'tts' && resolvedTtsProvider !== 'edge-tts') modalities.add('speech');
         if (check.id === 'transcription-config') modalities.add('transcription');
         if (check.id === 'image-provider') modalities.add('image');
         if (check.id === 'video-provider') modalities.add('video');
       }
       // Translation starts a workflow; validate its downstream models before processing the video.
       if (job.templateId === 'video-translation' && ['download', 'subtitle'].includes(stage.id)) {
-        modalities.add('text');
+        if (needsTranslationModel(inputState, job.artifacts)) modalities.add('text');
         if (inputState.sourceType !== 'subtitle' && !hasImportedSubtitle({ ...job, state: inputState }) && !canTryPlatformCaptions({ ...job, state: inputState })) modalities.add('transcription');
-        if (inputState.dubbing === true) modalities.add('speech');
+        if (inputState.dubbing === true && resolvedTtsProvider !== 'edge-tts') modalities.add('speech');
       }
       for (const modality of modalities) {
         const choices = inputState.officialModels;
@@ -262,8 +260,8 @@ export function createCreatorPreflight(input: {
     }
     if (input.validateRuntimeAssets !== false) {
       const requiredTools = new Map<string, string | undefined>();
-      if (['download', 'clip', 'krillinai', 'stickman-media-validation'].includes(stage.executor)) requiredTools.set('ffmpeg', input.ffmpegPath);
-      if (['download', 'clip', 'krillinai', 'stickman-audio', 'stickman-remotion', 'stickman-media-validation', 'stickman-delivery'].includes(stage.executor)) requiredTools.set('ffprobe', input.ffprobePath);
+      if (['download', 'clip', 'krillinai'].includes(stage.executor)) requiredTools.set('ffmpeg', input.ffmpegPath);
+      if (['download', 'clip', 'krillinai'].includes(stage.executor)) requiredTools.set('ffprobe', input.ffprobePath);
       for (const [id, path] of requiredTools) {
         const label = id === 'ffmpeg' ? 'FFmpeg' : 'ffprobe';
         if (path === undefined) add('blocked', {
@@ -273,32 +271,6 @@ export function createCreatorPreflight(input: {
           executionMode: 'local'
         }, { label: 'Open local component settings', deepLink: '#/settings?tab=local-components' });
         else add('ready', { id, title: label, message: `${label} is ready.`, executionMode: 'local' });
-      }
-      if (stage.executor === 'stickman-delivery' && input.ffmpegPath === undefined) {
-        add('warning', { id: 'ffmpeg', title: 'FFmpeg unavailable', message: 'Delivery checks will skip video frame sampling.', executionMode: 'local' });
-      }
-      if (stage.executor === 'stickman-remotion') {
-        try {
-          if (input.remotionComponent) {
-            const component = await input.remotionComponent.status();
-            if (!component.available) throw new Error(component.error ?? 'remotion_component_unavailable');
-            add(component.state === 'ready' ? 'ready' : 'warning', {
-              id: 'stickman-runtime', title: 'Remotion rendering component',
-              message: component.state === 'ready' ? 'The Remotion rendering component is ready.' : 'Remotion will be prepared on demand. Rendering will continue automatically when ready.', executionMode: 'local'
-            });
-          } else {
-            if (input.stickmanRuntimeRoot === undefined) throw new Error('stickman_runtime_unavailable');
-            readStickmanRemotionRuntime(input.stickmanRuntimeRoot);
-            add('ready', { id: 'stickman-runtime', title: 'Stickman rendering Runtime', message: 'Remotion Runtime assets passed verification.', executionMode: 'local' });
-          }
-        } catch (error) {
-          add('blocked', {
-            id: 'stickman-runtime',
-            title: 'Stickman rendering Runtime unavailable',
-            message: error instanceof Error ? error.message : 'Remotion Runtime asset verification failed.',
-            executionMode: 'local'
-          }, { label: 'Open local component settings', deepLink: '#/settings?tab=local-components&component=remotion' });
-        }
       }
     }
     if (input.validateRuntimeAssets !== false && (stage.executor === 'download' || stage.executor === 'cover-analysis' || (stage.executor === 'krillinai' && job.state.sourceType !== 'file' && job.state.sourceType !== 'subtitle'))) {
@@ -344,11 +316,7 @@ function runtimeBackedExecutor(executorId: string): boolean {
     'krillinai',
     'download',
     'cover-analysis',
-    'clip',
-    'stickman-audio',
-    'stickman-remotion',
-    'stickman-media-validation',
-    'stickman-delivery'
+    'clip'
   ].includes(executorId);
 }
 
@@ -363,18 +331,10 @@ async function checkProviderConfig(
 ): Promise<void> {
   const needs = new Set<string>();
   if (stage.executor === 'krillinai') {
-    if (
-      stage.id === 'subtitle'
-      && !job.artifacts.some(artifact => (
-        artifact.id === job.state.importedTargetSubtitleId
-        && artifact.kind === 'target_subtitle'
-        && artifact.status === 'completed'
-      ))
-    ) needs.add('llm');
+    if (stage.id === 'subtitle' && needsTranslationModel(job.state, job.artifacts)) needs.add('llm');
     if (stage.id === 'tts' && job.state.dubbing === true) needs.add('tts');
   }
   if (stage.executor === 'clip') needs.add('llm');
-  if (stage.executor === 'stickman-content' && ['source-brief', 'content-plan', 'script', 'storyboard'].includes(stage.id)) needs.add('llm');
   if (stage.executor === 'cover-analysis') needs.add('llm');
   if (stage.executor === 'image') {
     needs.add('image');
@@ -382,8 +342,6 @@ async function checkProviderConfig(
   }
   if (stage.executor === 'video') needs.add('video');
   if (stage.executor === 'smart-dubbing') needs.add('tts');
-  if (stage.executor === 'stickman-audio' && stage.id === 'narration') needs.add('tts');
-  if (stage.executor === 'stickman-image') needs.add('image');
   if (stage.executor === 'wechat-article' && stage.id === 'images') needs.add('image');
 
   if (needs.has('llm')) {
@@ -394,17 +352,22 @@ async function checkProviderConfig(
         message: `Local Codex / ${config.llm.model || 'Runtime'} is enabled.`,
         executionMode: 'local'
       });
+    } else if (job.templateId === 'video-translation' && config.llm.source === 'custom'
+      && translationModelIssues(config.llm, !!config.llm.apiKey.trim()).length) {
+      add('blocked', { id: 'llm', title: 'Text model configuration incomplete',
+        message: 'Complete the HTTP(S) Base URL, model, and API key for Text model.', executionMode: 'remote' },
+      { label: 'Open AI service settings', deepLink: '#/settings?tab=ai-services&section=text' });
     } else {
       checkOpenAi(config.llm, 'llm', 'Text model', '#/settings?tab=ai-services&section=text', add);
     }
   }
   if (needs.has('tts')) {
     const gateway = gatewayCreatorBinding(config);
-    if (gateway && (stage.executor === 'smart-dubbing' && typeof job.state.style === 'string' && job.state.style !== 'natural' && !gateway.capabilities?.speech?.includes('speech_instructions')
+    const provider = readTtsProvider(job, config);
+    if (gateway && provider !== 'edge-tts' && (stage.executor === 'smart-dubbing' && typeof job.state.style === 'string' && job.state.style !== 'natural' && !gateway.capabilities?.speech?.includes('speech_instructions')
       || typeof job.state.speed === 'number' && job.state.speed !== 1 && !gateway.capabilities?.speech?.includes('speech_speed'))) {
       add('blocked', { id: 'tts-style-capability', title: 'Unsupported speech settings', message: 'Style and speed controls are not verified for this official speech model. Select another TTS service.', executionMode: 'remote' }, { label: 'Open speech settings', deepLink: '#/settings?tab=ai-services&section=tts' });
     }
-    const provider = readTtsProvider(job, config);
     if (provider === 'edge-tts') add('ready', { id: 'tts', title: 'Speech service', message: 'Edge TTS does not require an API key.', executionMode: 'remote' });
     else checkTts(config, provider, add);
   }
@@ -437,24 +400,10 @@ async function checkProviderConfig(
         id: 'image-provider', title: 'Image service configuration incomplete', message: `Configure the Base URL, model, and credentials for ${provider}.`, executionMode: settings.executionMode
       }, { label: 'Open AI service settings', deepLink: '#/settings?tab=ai-services&section=image' });
     }
-    const hasReference = stage.executor === 'stickman-image'
-      || (stage.inputArtifacts.some(item => item.kind === 'reference_image')
-        && typeof job.state.referenceImageArtifactId === 'string');
+    const hasReference = stage.inputArtifacts.some(item => item.kind === 'reference_image')
+      && typeof job.state.referenceImageArtifactId === 'string';
     const gateway = gatewayCreatorBinding(config);
     const supportsReference = gateway ? gateway.capabilities?.image?.includes('edit') === true : settings.supportsReferenceImage;
-    if (gateway && stage.executor === 'stickman-image') {
-      let multiple = inputArtifacts.some(artifact => artifact.kind === 'style_reference');
-      const shotSpec = inputArtifacts.find(artifact => artifact.kind === 'shot_spec');
-      if (shotSpec?.path) {
-        try {
-          const spec = stickmanShotSpecSchema.parse(JSON.parse(await readFile(shotSpec.path, 'utf8')));
-          multiple ||= spec.shots.some(shouldUsePreviousShotReference);
-        } catch {
-          add('blocked', { id: 'shot-spec-invalid', title: 'Storyboard data unavailable', message: 'Could not check storyboard reference requirements. Generate the storyboard again.', executionMode: 'local' });
-        }
-      }
-      if (multiple && settings.maxReferenceImages < 2) add('blocked', { id: 'reference-image-count', title: 'Unsupported number of reference images', message: 'This image model does not support the multiple references required by this task.', executionMode: 'remote' });
-    }
     if (gateway?.capabilities?.image?.includes('reference_required') && !hasReference) add('blocked', {
       id: 'reference-image-required', title: 'Reference image missing', message: 'The selected image model requires a reference image.', executionMode: 'remote'
     }, { label: 'Upload a reference image', deepLink: `#/workbench?tool=${encodeURIComponent(job.templateId)}&jobId=${encodeURIComponent(job.id)}` });
@@ -488,7 +437,7 @@ async function checkProviderConfig(
       id: 'transcription-language', title: 'Speech recognition language unsupported',
       message: `${assessment.provider} / ${assessment.model} does not support ${assessment.productLanguage}.${fallbackOnly ? ' Platform subtitles can still be used; audio fallback is unavailable.' : ' Change the speech recognition service or import source subtitles.'}`, executionMode: languageExecutionMode
     }, repair);
-    else if (assessment.support === 'unknown') add('warning', {
+    else if (assessment.support === 'unknown' && !(job.templateId === 'video-translation' && assessment.productLanguage === 'auto')) add('warning', {
       id: 'transcription-language-unknown', title: 'Speech recognition language unverified',
       message: `Language coverage for ${assessment.provider} / ${assessment.model} is unverified. Confirm that the service supports ${assessment.productLanguage}.`, executionMode: languageExecutionMode
     }, repair);
@@ -572,6 +521,7 @@ async function checkInputs(
 }
 
 function readTtsProvider(job: CreatorJob, config: CreatorServicesConfig): CreatorServicesConfig['tts']['provider'] {
+  if (job.state.ttsProvider === 'edge-tts' && job.templateId !== 'smart-dubbing') return 'edge-tts';
   if (gatewayCreatorBinding(config)) return 'openai';
   const value = job.state.ttsProvider;
   return value === 'openai' || value === 'aliyun' || value === 'edge-tts' || value === 'minimax' || value === 'volcengine' ? value : config.tts.provider;
@@ -581,12 +531,10 @@ function readVideoProvider(job: CreatorJob, config: CreatorServicesConfig): Crea
   return value === 'seedance' || value === 'kling' || value === 'veo' ? value : config.video.provider;
 }
 function executionMode(stage: CreatorTemplateStage, job: CreatorJob): CreatorPreflightExecutionMode {
-  if (stage.executor === 'image' || stage.executor === 'video' || stage.executor === 'smart-dubbing' || stage.executor === 'stickman-image') return 'remote';
+  if (stage.executor === 'image' || stage.executor === 'video' || stage.executor === 'smart-dubbing') return 'remote';
   if (
     stage.executor === 'cover-analysis'
     || (stage.executor === 'clip')
-    || (stage.executor === 'stickman-content' && ['source-brief', 'content-plan', 'script', 'storyboard'].includes(stage.id))
-    || (stage.executor === 'stickman-audio' && stage.id === 'narration')
   ) return 'mixed';
   if (stage.executor === 'krillinai' && job.state.sourceType !== 'file') return 'mixed';
   return 'local';

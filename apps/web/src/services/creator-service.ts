@@ -11,6 +11,8 @@ import type {
   CreatorAgentTurnRequest,
   CreatorArtifactImportRequest,
   CreatorArtifactImportResponse,
+  CreatorDubbingSegment,
+  CreatorDubbingSynthesis,
   CreatorEventEnvelope,
   CreatorJob,
   CreatorJobListResponse,
@@ -31,7 +33,7 @@ import type {
 
 type ClientLike = {
   get(path: string, options?: { signal?: AbortSignal }): Promise<unknown>;
-  post(path: string, body?: unknown): Promise<unknown>;
+  post(path: string, body?: unknown, options?: { signal?: AbortSignal }): Promise<unknown>;
   delete(path: string): Promise<unknown>;
   postBinary?(path: string, body: BodyInit, contentType?: string): Promise<unknown>;
   rawGet?(path: string, options?: { signal?: AbortSignal }): Promise<Response>;
@@ -60,7 +62,40 @@ export type CreatorDownloadControlResponse = {
 export function createCreatorService(client: ClientLike) {
   const lastEventIdByJob = new Map<string, string>();
   const consumedEventIds = new Map<string, Set<string>>();
+  const dubbingPath = (jobId: string, version: number) => `/creator/jobs/${encodeURIComponent(jobId)}/dubbing/${version}`;
   return {
+    dubbing: {
+      list(jobId: string, version: number, signal?: AbortSignal) {
+        return client.get(dubbingPath(jobId, version), { signal }) as Promise<{ segments: CreatorDubbingSegment[] }>;
+      },
+      generate(jobId: string, version: number, id: string, request: CreatorDubbingSynthesis, signal: AbortSignal) {
+        return client.post(`${dubbingPath(jobId, version)}/${encodeURIComponent(id)}/generate`, request, { signal }) as Promise<{ segment: CreatorDubbingSegment }>;
+      },
+      rewrite(
+        jobId: string,
+        version: number,
+        id: string,
+        takeId: string | undefined,
+        speech: Omit<CreatorDubbingSynthesis, 'text'> & { text?: string },
+        signal: AbortSignal
+      ) {
+        return client.post(
+          `${dubbingPath(jobId, version)}/${encodeURIComponent(id)}/rewrite`,
+          { ...speech, ...(takeId ? { takeId } : {}) },
+          { signal }
+        ) as Promise<{ segment: CreatorDubbingSegment }>;
+      },
+      undoRewrite(jobId: string, version: number, id: string, takeId: string, signal: AbortSignal) {
+        return client.post(`${dubbingPath(jobId, version)}/${encodeURIComponent(id)}/undo-rewrite`, { takeId }, { signal }) as Promise<{ segment: CreatorDubbingSegment }>;
+      },
+      decide(jobId: string, version: number, id: string, takeId: string, adopt: boolean, signal: AbortSignal) {
+        return client.post(`${dubbingPath(jobId, version)}/${encodeURIComponent(id)}/decision`, { takeId, adopt }, { signal }) as Promise<{ segment: CreatorDubbingSegment }>;
+      },
+      open(jobId: string, version: number, takeId?: string, signal?: AbortSignal) {
+        if (!client.rawGet) throw new Error('Dubbing playback is unavailable');
+        return client.rawGet(`${dubbingPath(jobId, version)}/${takeId ? `takes/${encodeURIComponent(takeId)}` : 'track'}`, { signal });
+      }
+    },
     openDownloadThumbnail(jobId: string, probeArtifactId: string): Promise<Response> {
       if (client.rawGet === undefined) throw new Error('Video thumbnail transport is unavailable');
       return client.rawGet(`/creator/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(probeArtifactId)}/thumbnail`);
@@ -114,10 +149,10 @@ export function createCreatorService(client: ClientLike) {
     getJob(jobId: string, options?: { signal?: AbortSignal }): Promise<{ job: CreatorJob }> {
       return client.get(`/creator/jobs/${encodeURIComponent(jobId)}`, options) as Promise<{ job: CreatorJob }>;
     },
-    preflight(jobId: string, stageId: string, options?: { inputResultVersion?: number }): Promise<CreatorPreflightResponse> {
+    preflight(jobId: string, stageId: string, options?: { inputResultVersion?: number; launch?: boolean }): Promise<CreatorPreflightResponse> {
       const version = options?.inputResultVersion;
       const query = version === undefined ? '' : `&inputResultVersion=${encodeURIComponent(version)}`;
-      return client.get(`/creator/jobs/${encodeURIComponent(jobId)}/preflight?stageId=${encodeURIComponent(stageId)}${query}`) as Promise<CreatorPreflightResponse>;
+      return client.get(`/creator/jobs/${encodeURIComponent(jobId)}/preflight?stageId=${encodeURIComponent(stageId)}${query}${options?.launch ? '&launch=1' : ''}`) as Promise<CreatorPreflightResponse>;
     },
     deleteJob(jobId: string, options: { deleteFiles?: boolean } = {}): Promise<void> {
       const query = options.deleteFiles === true ? '?deleteFiles=true' : '';
@@ -216,9 +251,10 @@ export function createCreatorService(client: ClientLike) {
         request
       ) as Promise<CreatorArtifactImportResponse>;
     },
-    openProjectCover(jobId: string): Promise<Response> {
+    openProjectCover(jobId: string, sourceArtifactId?: string): Promise<Response> {
       if (client.rawGet === undefined) throw new Error('Creator project cover transport is unavailable');
-      return client.rawGet(`/creator/jobs/${encodeURIComponent(jobId)}/cover`);
+      const query = sourceArtifactId === undefined ? '' : `?${new URLSearchParams({ sourceArtifactId })}`;
+      return client.rawGet(`/creator/jobs/${encodeURIComponent(jobId)}/cover${query}`);
     },
     openArtifact(jobId: string, artifactId: string): Promise<Response> {
       if (client.rawGet === undefined) throw new Error('Creator artifact transport is unavailable');

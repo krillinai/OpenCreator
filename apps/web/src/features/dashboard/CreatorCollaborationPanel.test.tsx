@@ -106,11 +106,11 @@ describe('shared video progress timing', () => {
   });
 
   it.each([
-    ['subtitle', 'processing_audio', '字幕翻译', '音频分段 4/4；语音识别 3/4 段；字幕翻译 1/4 段；第 2 段已翻译 5/12 句'],
-    ['subtitle', 'translating_audio', '字幕翻译', '音频分段 1/1；语音识别 1/1 段；字幕翻译 0/1 段'],
-    ['tts', 'generating_voice', '配音生成', '已生成配音 1/4 段'],
-    ['render-horizontal', 'rendering_video', '横屏成片', '正在编码并合成字幕视频；已处理 12 秒 / 60 秒']
-  ])('shows video details and elapsed time for %s without advancing progress while waiting', (stageId, phase, label, message) => {
+    ['subtitle', 'processing_audio', '字幕翻译', '音频分段 4/4；语音识别 3/4 段；字幕翻译 1/4 段；第 2 段已翻译 5/12 句', '音频分段 4/4；语音识别 3/4 段；字幕翻译 1/4 段；第 2 段已翻译 5/12 句'],
+    ['subtitle', 'translating_audio', '字幕翻译', '音频分段 1/1；语音识别 1/1 段；字幕翻译 0/1 段', '音频分段 1/1；语音识别 1/1 段；字幕翻译 0/1 段'],
+    ['tts', 'generating_voice', '配音生成', '已生成配音 1/4 段', '正在把字幕转成语音，接下来会让配音和字幕对齐。'],
+    ['render-horizontal', 'rendering_video', '横屏成片', '正在编码并合成字幕视频；已处理 12 秒 / 60 秒', '正在编码并合成字幕视频；已处理 12 秒 / 60 秒']
+  ])('shows video details and elapsed time for %s without advancing progress while waiting', (stageId, phase, label, message, expectedMessage) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-09-07T08:00:08.000Z'));
     try {
@@ -123,8 +123,8 @@ describe('shared video progress timing', () => {
         </CreatorSessionProvider>
       </LanguageProvider>);
       const messageElement = phase === 'translating_audio'
-        ? screen.getByText(message, { exact: false })
-        : screen.getByText(message);
+        ? screen.getByText(expectedMessage, { exact: false })
+        : screen.getByText(expectedMessage);
       expect(messageElement).toBeVisible();
       act(() => { vi.advanceTimersByTime(30_000); });
       expect(screen.getByText('已运行 0:35')).toBeVisible();
@@ -243,10 +243,11 @@ describe('Short video script panel', () => {
 
 describe('CreatorCollaborationPanel', () => {
   it.each([
-    ['downloading_media', 41, '下载视频与音频', '正在下载视频：27.7 MiB / 39.8 MiB；预计剩余 165 秒'],
-    ['analyzing_clips', 48, '分析高光与传播潜力', '正在查找完整片段'],
-    ['rendering_clips', 60, '正在导出视频切片 0/3', '正在生成片段 1/3']
-  ])('shows the auto-clip %s phase and live detail beside overall progress', (phase, percent, label, message) => {
+    ['zh-CN', 'downloading_media', 41, '下载视频与音频', '正在下载视频：27.7 MiB / 39.8 MiB；预计剩余 165 秒', '视频: 27.7 MiB / 39.8 MiB · ~165 秒'],
+    ['en-US', 'downloading_media', 41, 'Downloading video and audio', '正在下载视频：27.7 MiB / 39.8 MiB；预计剩余 165 秒', 'Video: 27.7 MiB / 39.8 MiB · ~165 sec'],
+    ['en-US', 'analyzing_clips', 48, 'Analyzing highlights and social potential', '正在分析字幕窗口 2/4', '2/4'],
+    ['en-US', 'rendering_clips', 60, 'Exporting video clips 0/3', '正在生成片段 1/3', null]
+  ] as const)('localizes auto-clip %s progress for %s beside overall progress', (language, phase, percent, label, message, detail) => {
     const job = videoGenerationJob();
     job.templateId = 'auto-clip';
     job.templateVersion = 3;
@@ -256,15 +257,18 @@ describe('CreatorCollaborationPanel', () => {
       ...job.stages[0]!, stageId: 'clip', executor: 'krillinai',
       progress: { phase, percent, message, completed: 0, total: 3 }
     };
-    const { container } = render(<LanguageProvider initialPreference="zh-CN">
+    const { container } = render(<LanguageProvider initialPreference={language}>
       <CreatorSessionProvider initialJob={job} service={{ applyAction: vi.fn(), runAgentTurn: vi.fn() } as never}>
         <CreatorCollaborationPanel adapter={creatorPanelAdapterFor('auto-clip')} stepLabel="生成视频切片" contextSummary="3 个片段" />
       </CreatorSessionProvider>
     </LanguageProvider>);
 
     expect(screen.getByText(label)).toBeVisible();
-    expect(container.querySelector('.creator-collaboration-stage-message')).toHaveTextContent(message);
-    expect(screen.getByRole('progressbar', { name: '生成视频切片进度' })).toHaveAttribute('aria-valuenow', String(percent));
+    const displayedDetail = container.querySelector('.creator-collaboration-stage-message');
+    if (detail === null) expect(displayedDetail).not.toBeInTheDocument();
+    else expect(displayedDetail).toHaveTextContent(detail);
+    expect(screen.queryByText(message, { exact: true })).not.toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', String(percent));
   });
 
   it('keeps the failed subtitle retry distinct from an active source download', () => {
@@ -337,6 +341,36 @@ describe('CreatorCollaborationPanel', () => {
     window.location.hash = previousHash;
   });
 
+  it('links YouTube bot-check sign-in failures to Platform connections', () => {
+    const job = videoGenerationJob();
+    job.templateId = 'video-translation';
+    job.status = 'failed';
+    job.state = { sourceType: 'url', sourceUrl: 'https://www.youtube.com/watch?v=9tDkkKDQWlg',
+      targetLanguage: 'zh_cn', currentStage: 'subtitle' };
+    const failedSubtitle = { ...job.stages[0]!, id: 'subtitle_bot_check', stageId: 'subtitle', status: 'failed' as const,
+      errorCode: 'platform_caption_access_failed',
+      errorMessage: 'downloadYouTubeSubtitle: yt-dlp subtitle metadata error: ERROR: [youtube] 9tDkkKDQWlg: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies',
+      progress: { phase: 'reading_platform_captions', percent: 5, workflow: true }, finishedAt: job.updatedAt };
+    job.stages = [failedSubtitle];
+    const issue = { ...normalizePageIssue('runtime', 'creator.retry-stage', new Error(failedSubtitle.errorMessage),
+      failedSubtitle.errorMessage), source: 'stage' as const, code: failedSubtitle.errorCode,
+      stageId: 'subtitle', stageRunId: failedSubtitle.id, status: 'open' as const,
+      publicFacts: { kind: 'unauthorized' as const, provider: 'yt-dlp', upstreamCode: 'platform_caption_access_failed',
+        upstreamMessage: failedSubtitle.errorMessage },
+      repairActions: [{ kind: 'retry-operation' as const, operationId: 'creator.retry-stage', requiresConfirmation: false, risk: 'normal' as const }] };
+    render(<LanguageProvider initialPreference="zh-CN">
+      <CreatorSessionProvider initialJob={job} externalIssues={[issue]}
+        service={{ applyAction: vi.fn(), runAgentTurn: vi.fn() } as never}>
+        <CreatorCollaborationPanel adapter={videoTranslationPanelAdapter} stepLabel="项目结果" contextSummary="English → 简体中文" />
+        <TaskProgressBarHarness />
+      </CreatorSessionProvider>
+    </LanguageProvider>);
+
+    expect(screen.getAllByText('YouTube 需要登录验证，请在平台连接中连接或重新连接 YouTube，然后重试字幕翻译')).toHaveLength(2);
+    expect(screen.getByRole('log', { name: '协作时间线' })).toHaveTextContent('YouTube 需要登录验证');
+    expect(screen.getByRole('link', { name: '去平台连接' })).toHaveAttribute('href', '#/settings?tab=platform-connections');
+  });
+
   it('links a cover extractor failure to yt-dlp components and returns to the cover job', () => {
     const job = coverJob();
     job.status = 'failed';
@@ -380,9 +414,9 @@ describe('CreatorCollaborationPanel', () => {
       'creator-launch',
       'creator-launch.create-job',
       new Error('internal detail'),
-      '当前无法创建火柴人视频任务。'
+      '当前无法创建视频生成任务。'
     );
-    const pendingJob = { ...videoGenerationJob(), id: 'pending:project_1:stickman-video', templateId: 'stickman-video', stages: [], activities: [], issues: [] };
+    const pendingJob = { ...videoGenerationJob(), id: 'pending:project_1:video-generation', templateId: 'video-generation', stages: [], activities: [], issues: [] };
     const ensureJob = vi.fn();
     const onAskPendingIssue = vi.fn();
     const { container } = render(
@@ -395,8 +429,8 @@ describe('CreatorCollaborationPanel', () => {
           service={{ applyAction: vi.fn(), runAgentTurn: vi.fn() } as never}
         >
           <CreatorCollaborationPanel
-            adapter={creatorPanelAdapterFor('stickman-video')}
-            stepLabel="火柴人视频"
+            adapter={creatorPanelAdapterFor('video-generation')}
+            stepLabel="视频生成"
             contextSummary="创作任务"
           />
         </CreatorSessionProvider>
@@ -404,7 +438,7 @@ describe('CreatorCollaborationPanel', () => {
     );
 
     expect(container.querySelectorAll('[data-issue-id]')).toHaveLength(1);
-    expect(screen.getByText(/当前无法创建火柴人视频任务/)).toBeInTheDocument();
+    expect(screen.getByText(/当前无法创建视频生成任务/)).toBeInTheDocument();
     expect(screen.queryByText(/诊断编号/)).not.toBeInTheDocument();
     expect(container.querySelector('.issue-presenter')).not.toBeInTheDocument();
 

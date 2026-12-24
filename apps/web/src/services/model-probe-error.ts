@@ -1,7 +1,15 @@
-import { safePublicErrorMessage } from '@opencreator/protocol';
+import { isPublicErrorFacts, safePublicErrorMessage } from '@opencreator/protocol';
+import {
+  containsHanScript,
+  isChineseLanguage,
+  isInternalSupplierMessage,
+  isOfficialGatewayProvider,
+  isOfficialGatewayServerError
+} from '../features/issues/issue-catalog.js';
+import type { LocalizeCopy } from '../i18n/localized-copy.js';
 import { ApiClientError } from '../runtime/errors.js';
 
-export function modelProbeErrorMessage(error: unknown, l: (zh: string, en: string) => string): string | undefined {
+export function modelProbeErrorMessage(error: unknown, l: LocalizeCopy): string | undefined {
   const code = error instanceof ApiClientError ? error.details?.gatewayCode : undefined;
   if (typeof code !== 'string' || !code.startsWith('model_probe_')) return undefined;
   const message = code === 'model_probe_failed'
@@ -13,8 +21,16 @@ export function modelProbeErrorMessage(error: unknown, l: (zh: string, en: strin
         : code === 'model_probe_credits_insufficient'
           ? l('积分不足或模型额度已用完，请充值后重试', 'Insufficient credits or model quota. Add credits and try again.')
           : l('暂时无法确认模型可用性，请重试', 'Model availability could not be confirmed. Try again.');
-  const facts = error instanceof ApiClientError ? error.details?.publicFacts : undefined;
-  const reason = facts && typeof facts === 'object' && 'upstreamMessage' in facts ? facts.upstreamMessage : undefined;
+  const rawFacts = error instanceof ApiClientError ? error.details?.publicFacts : undefined;
+  const parsedFacts = isPublicErrorFacts(rawFacts) ? rawFacts : undefined;
+  const reason = rawFacts && typeof rawFacts === 'object' && 'upstreamMessage' in rawFacts ? rawFacts.upstreamMessage : undefined;
   const safeReason = safePublicErrorMessage(reason);
-  return safeReason ? `${message}\n${safeReason}` : message;
+  if (!safeReason) return message;
+  if (parsedFacts !== undefined && isOfficialGatewayServerError(parsedFacts)) return message;
+  if (parsedFacts !== undefined && isOfficialGatewayProvider(parsedFacts.provider) && isInternalSupplierMessage(safeReason)) {
+    return message;
+  }
+  if (parsedFacts === undefined && isInternalSupplierMessage(safeReason)) return message;
+  if (!isChineseLanguage(l) && containsHanScript(safeReason)) return message;
+  return `${message}\n${safeReason}`;
 }

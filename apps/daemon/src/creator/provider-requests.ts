@@ -60,6 +60,16 @@ export class CreatorProviderRequestLedger {
     return this.repository.listProviderRequests(jobId).filter(request => request.remoteTaskId === remoteTaskId);
   }
 
+  transcriptionRecovery(id: string, gateway: string) {
+    if (!this.repository.bindTranscriptionRecovery(id, gateway)) return undefined;
+    return {
+      read: () => this.repository.readTranscriptionRecovery(id),
+      markAccepted: () => this.repository.markTranscriptionAccepted(id),
+      claimReplay: (now: number, retryAt: number, limit: number, manualRetryOf?: string) =>
+        this.repository.claimTranscriptionReplay(id, now, retryAt, limit, manualRetryOf)
+    };
+  }
+
   registerBeforeSubmit(input: {
     gateway?: CreatorProviderRequest['gateway'];
     jobId: string;

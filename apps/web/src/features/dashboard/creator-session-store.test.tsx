@@ -359,6 +359,46 @@ describe('CreatorSessionStore', () => {
     vi.useRealTimers();
   });
 
+  it('keeps automatic model defaults local when viewing and leaving a completed job', async () => {
+    vi.useFakeTimers();
+    try {
+      let session!: ReturnType<typeof useCreatorSession>;
+      function Models() { session = useCreatorSession(); return null; }
+      const current = { ...job(4, {}), templateId: 'auto-clip', status: 'completed' as const };
+      const applyAction = vi.fn(async () => ({ job: current }));
+      const view = render(<CreatorSessionProvider initialJob={current} service={{ applyAction } as never}><Models /></CreatorSessionProvider>);
+      act(() => session.updateDraft({ officialModels: { text: 'default' } }, { userEdited: false }));
+      expect(session.state.officialModels).toEqual({ text: 'default' });
+      await act(() => vi.advanceTimersByTimeAsync(500));
+      view.unmount();
+      await act(() => vi.advanceTimersByTimeAsync(500));
+      expect(applyAction).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('saves an explicit selection matching a local default without overwriting newer remote settings', async () => {
+    let session!: ReturnType<typeof useCreatorSession>;
+    const initial = { ...job(1, {}), status: 'completed' as const };
+    const remote = { ...initial, revision: 2, state: { voiceCode: 'remote' } };
+    const applyAction = vi.fn(async (_id: string, request: { input: { patch: Record<string, unknown> } }) => ({
+      job: { ...remote, revision: 3, state: { ...remote.state, ...request.input.patch } }
+    }));
+    render(<CreatorSessionProvider initialJob={initial} service={{ applyAction } as never}>
+      <SessionCaptureHarness onSession={value => { session = value; }} />
+    </CreatorSessionProvider>);
+    act(() => session.updateDraft({ officialModels: { text: 'default' }, voiceCode: 'local' }, { userEdited: false }));
+    act(() => session.applyRemoteSnapshot(remote));
+    expect(session.state.voiceCode).toBe('remote');
+    expect(session.conflictedFields).toEqual([]);
+    act(() => session.updateDraft({ officialModels: { text: 'default' } }));
+    await waitFor(() => expect(applyAction).toHaveBeenCalledOnce());
+    expect(applyAction.mock.calls[0]![1].input.patch).toEqual({
+      officialModels: { text: 'default' }, __creatorUserEdited: true
+    });
+  });
+
   it('persists automatic settings on an existing job without marking user input', async () => {
     let session!: ReturnType<typeof useCreatorSession>;
     const applyAction = vi.fn(async (_id: string, request: { input: { patch: Record<string, unknown> } }) => ({
@@ -818,6 +858,73 @@ describe('CreatorSessionStore', () => {
     });
 
     expect(revisions).toEqual([0, 1]);
+    expect(screen.getByLabelText('error')).toBeEmptyDOMElement();
+  });
+
+  it('serializes draft flushes that occur during preflight or while an action request is in flight', async () => {
+    const calls: Array<{ action: string; expectedRevision: number }> = [];
+    let currentRevision = 0;
+    let releaseAction!: () => void;
+    const actionGate = new Promise<void>(resolve => { releaseAction = resolve; });
+    let session: ReturnType<typeof useCreatorSession> | undefined;
+
+    const preflight = vi.fn(async () => {
+      // Simulate async voice resolution updating draft during preflight and flushing immediately
+      session!.updateDraft({ voiceName: 'Alloy' }, { semantic: true });
+      await new Promise(resolve => setTimeout(resolve, 10));
+      return { canStart: true, stageId: 'tts', blocked: [], warnings: [] };
+    });
+
+    const applyAction = vi.fn(async (_jobId: string, request: { action: string; expectedRevision: number }) => {
+      calls.push({ action: request.action, expectedRevision: request.expectedRevision });
+      if (request.expectedRevision !== currentRevision) {
+        const conflict = Object.assign(new Error('Revision conflict'), { code: 'creator_revision_conflict', status: 409 });
+        throw conflict;
+      }
+      if (request.action === 'run-stage') {
+        // Simulate another semantic draft update firing while run-stage is over the network
+        session!.updateDraft({ subtitlePosition: 'bottom' }, { semantic: true });
+        await new Promise(resolve => setTimeout(resolve, 10));
+        releaseAction();
+        await actionGate;
+      }
+      currentRevision += 1;
+      return {
+        job: job(currentRevision, { targetLanguage: 'en', dubbing: true, voiceName: 'Alloy' }),
+        receipt: {
+          actor: 'user' as const,
+          action: request.action,
+          summary: 'updated',
+          affectedArtifacts: [],
+          newRevision: currentRevision,
+          createdAt: '2026-08-20T00:00:01.000Z'
+        }
+      };
+    });
+
+    function ActionHarness() {
+      session = useCreatorSession();
+      return <Harness />;
+    }
+    render(
+      <CreatorSessionProvider
+        initialJob={job(0, { targetLanguage: 'en', dubbing: true })}
+        service={{ applyAction, preflight, runAgentTurn: vi.fn() } as never}
+      >
+        <ActionHarness />
+      </CreatorSessionProvider>
+    );
+
+    await act(async () => {
+      await session!.applyAction({ action: 'run-stage', input: { stageId: 'tts' } });
+      await session!.flush();
+    });
+
+    expect(calls).toEqual([
+      { action: 'update-settings', expectedRevision: 0 },
+      { action: 'run-stage', expectedRevision: 1 },
+      { action: 'update-settings', expectedRevision: 2 }
+    ]);
     expect(screen.getByLabelText('error')).toBeEmptyDOMElement();
   });
 

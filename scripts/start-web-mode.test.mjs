@@ -15,12 +15,18 @@ test('Web startup modes pass the selected gateway origin to the existing dev com
   writeFileSync(fakePnpm, 'process.stdout.write(JSON.stringify({ origin: process.env.OPENCREATOR_GATEWAY_ORIGIN, home: process.env.OPENCREATOR_HOME, args: process.argv.slice(2), cwd: process.cwd() }));\n');
   try {
     for (const [mode, origin, home] of [
+      ['local', 'https://www.open-creator.ai', join(homedir(), '.opencreator')],
       ['test', 'https://test.open-creator.ai', join(homedir(), '.opencreator', 'development-test')],
       ['production', 'https://www.open-creator.ai', join(homedir(), '.opencreator', 'development')]
     ]) {
       const result = spawnSync(process.execPath, [launcher, mode], {
         cwd: root,
-        env: { ...process.env, npm_execpath: fakePnpm, OPENCREATOR_GATEWAY_ORIGIN: 'https://wrong.example' },
+        env: {
+          ...process.env,
+          npm_execpath: fakePnpm,
+          OPENCREATOR_GATEWAY_ORIGIN: 'https://wrong.example',
+          OPENCREATOR_HOME: '/tmp/wrong-opencreator-home'
+        },
         encoding: 'utf8'
       });
       assert.equal(result.status, 0, result.stderr);
@@ -36,8 +42,10 @@ test('Web startup modes pass the selected gateway origin to the existing dev com
 test('Web startup modes are available from the repository root and apps/web', () => {
   const rootScripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts;
   const webScripts = JSON.parse(readFileSync(join(root, 'apps/web/package.json'), 'utf8')).scripts;
-  for (const mode of ['test', 'production']) {
+  for (const mode of ['local', 'test', 'production']) {
     assert.match(rootScripts[`dev:${mode}`], new RegExp(`start-web-mode\\.mjs ${mode}$`));
     assert.match(webScripts[`dev:${mode}`], new RegExp(`start-web-mode\\.mjs ${mode}$`));
   }
+  assert.match(rootScripts['web:dev'], /start-web-mode\.mjs local$/);
+  assert.match(rootScripts['web:restart'], /restart-web\.mjs$/);
 });

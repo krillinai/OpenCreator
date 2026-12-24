@@ -69,6 +69,11 @@ export async function registerGatewayAccountRoutes(server: FastifyInstance, serv
     if (!value.success) throw new GatewayError('invalid_model', 400);
     return service.selectModel(value.data.modality, value.data.model);
   }, reply));
+  server.patch('/gateway/translation-target', (r, reply) => respond(async () => {
+    const value = z.object({ language: z.string().min(1).max(35), accountId: z.string().min(1).max(512).nullable() }).strict().safeParse(r.body);
+    if (!value.success) throw new GatewayError('invalid_parameters', 400);
+    return service.rememberTranslationTarget(value.data.language, value.data.accountId);
+  }, reply));
   server.patch('/gateway/task-model', (r, reply) => respond(async () => {
     const value = z.object({ templateId: z.string().min(1).max(128), modality: z.enum(['text', 'image', 'video', 'speech', 'transcription']), model: z.string().min(1).max(256) }).strict().safeParse(r.body);
     if (!value.success) throw new GatewayError('invalid_model', 400);

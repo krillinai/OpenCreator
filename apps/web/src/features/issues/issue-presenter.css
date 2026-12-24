@@ -89,6 +89,13 @@
   font-size: 12px;
 }
 
+.issue-presenter-actions .issue-presenter-recharge-action {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent, #fff);
+  font-weight: 600;
+}
+
 .issue-presenter-actions button:disabled {
   cursor: wait;
   opacity: 0.6;

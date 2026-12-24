@@ -32,6 +32,7 @@ import type {
 import { FolderInput } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { AppLayout } from '../components/layout/AppLayout.js';
+import { BillingRechargeProvider } from '../features/account/billing-recharge.js';
 import { RuntimeConnectionNotice, RuntimeConnectionProvider } from './runtime-connection-context.js';
 import { DesktopWindowControls } from '../components/layout/DesktopWindowControls.js';
 import { beginPaneResize, paneInlineDirection } from '../components/layout/pane-resize-2026-07-29.js';
@@ -4573,6 +4574,7 @@ export function AppController(props: AppControllerProps) {
       jobId={props.route.view === 'workbench' ? props.route.jobId : undefined}
       returnTo={props.route.view === 'workbench' && props.route.returnTo === 'projects' ? 'projects' : undefined}
       onJobCreated={rememberCreatorJob}
+      onOpenGenerationHistory={() => openPrimaryView('projects')}
       onAskIssue={askAgentAboutIssue}
       onCreateProject={
         projectService === null
@@ -4815,7 +4817,13 @@ export function AppController(props: AppControllerProps) {
       ...(runtimeRecovery.restart === undefined
         ? {}
         : { restart: () => void runtimeRecovery.restart!() })
-    }}><div
+    }}><BillingRechargeProvider
+      gatewayAccountService={gatewayAccountService}
+      gatewayState={gatewayAccountState}
+      billingReturnUrl={hostBridge.billingReturnUrl}
+      prepareExternalNavigation={hostBridge.prepareExternalNavigation}
+      openExternal={url => hostBridge.openExternal(url)}
+    ><div
       className="app-drop-shell"
       data-integrated-title-bar={
         integratedTitleBar?.integratedTitleBar === true ? 'true' : undefined
@@ -5013,7 +5021,7 @@ export function AppController(props: AppControllerProps) {
           onAskIssue={askAgentAboutIssue}
         />
       </Suspense>
-    </div></RuntimeConnectionProvider></PageIssueRoutingProvider></RuntimeRecoveryContext.Provider>
+    </div></BillingRechargeProvider></RuntimeConnectionProvider></PageIssueRoutingProvider></RuntimeRecoveryContext.Provider>
   );
 
   function createDetailPanel() {

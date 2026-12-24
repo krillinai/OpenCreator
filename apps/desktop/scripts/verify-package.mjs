@@ -32,15 +32,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { treeSize } from './package-directory-size.mjs';
 import { verifyCreatorRuntimeBuild } from './creator-runtime-build.mjs';
 import { verifyCodexRuntime } from './codex-runtime-contract.mjs';
-import {
-  hashDirectory as hashStickmanDirectory,
-  hashFile as hashStickmanFile,
-  verifyStickmanRuntime
-} from './stickman-runtime-contract.mjs';
-import {
-  findPythonRuntimeMarker,
-  verifyStickmanBuildBinding
-} from './package-content-contract.mjs';
+import { findPythonRuntimeMarker } from './package-content-contract.mjs';
 import { verifyMacAppIcon } from './mac-app-icon.mjs';
 import { runStapler } from './apple-notarization.mjs';
 
@@ -70,13 +62,11 @@ const webCreatorPresetDir = join(webDir, 'creator-presets');
 const webCreatorSubtitleFontDir = join(webDir, 'fonts', 'opencreator');
 const creatorRuntimeDir = join(resourcesDir, 'creator-runtime', 'krillinai');
 const codexRuntimeDir = join(resourcesDir, 'codex-runtime');
-const stickmanRuntimeDir = join(resourcesDir, 'stickman-runtime');
 const sourceWebDir = resolve(desktopDir, '../web/dist');
 const sourceCreatorAgentRuntimeDir = resolve(
   desktopDir,
   '../daemon/runtime/opencreator-runtime'
 );
-const sourceStickmanRuntimeDir = resolve(desktopDir, '.pack', 'stickman-runtime');
 const sourceCreatorSubtitleFontManifestPath = resolve(
   desktopDir,
   '../../assets/creator-subtitle-fonts/manifest.json'
@@ -118,7 +108,7 @@ assertWebContents();
 await assertCreatorRuntime();
 assertCreatorSubtitleFontContents();
 assertCodexRuntime();
-assertStickmanRuntime();
+assertNoUnexpectedRemotionArtifacts();
 assertNoUnexpectedPythonRuntime();
 assertNoLocalData();
 assertSize('app.asar', appAsar, 80 * 1024 * 1024);
@@ -130,7 +120,6 @@ const creatorRuntimeLimitMiB = targetPlatform === 'win32' ? 704
   : targetPlatform === 'darwin' && targetArch === 'x64' ? 640 : 512;
 assertSize('Creator Runtime', creatorRuntimeDir, creatorRuntimeLimitMiB * 1024 * 1024);
 assertSize('Codex Runtime', codexRuntimeDir, 450 * 1024 * 1024);
-assertSize('Stickman assets', join(daemonDir, 'runtime', 'stickman-assets'), 16 * 1024 * 1024);
 assertSize('Desktop package', packageRoot, 1600 * 1024 * 1024);
 await assertFuseConfiguration();
 await verifyMacPackageMetadata();
@@ -650,31 +639,18 @@ function assertCodexRuntime() {
   }
 }
 
-function assertStickmanRuntime() {
-  const sourceManifest = verifyStickmanRuntime(
-    sourceStickmanRuntimeDir,
-    targetPlatform,
-    targetArch
-  );
-  const source = hashStickmanDirectory(sourceStickmanRuntimeDir);
-  if (existsSync(stickmanRuntimeDir) || existsSync(join(daemonDir, 'node_modules', '@remotion')) || existsSync(join(daemonDir, 'node_modules', 'remotion'))) throw new Error('Optional Remotion rendering resources must not be embedded in the App');
-  const descriptorPath = join(desktopDir, '.pack', 'components', 'remotion-component.json');
-  const packagedDescriptorPath = join(daemonDir, 'runtime', 'remotion-component.json');
-  if (hashStickmanFile(descriptorPath) !== hashStickmanFile(packagedDescriptorPath)) throw new Error('Packaged Remotion component descriptor differs from this build');
-  const descriptor = JSON.parse(readFileSync(descriptorPath, 'utf8'));
-  if (JSON.stringify(manifest.remotionComponent) !== JSON.stringify(descriptor)) throw new Error('Desktop build manifest is not bound to the Remotion component');
-  const archivePath = join(desktopDir, '.pack', 'components', descriptor.fileName);
-  if (hashStickmanFile(archivePath) !== descriptor.archiveSha256 || statSync(archivePath).size !== descriptor.bytes || hashStickmanFile(join(sourceStickmanRuntimeDir, 'manifest.json')) !== descriptor.manifestSha256) throw new Error('Remotion component archive failed its release checksum');
-  const sourceAssets = hashStickmanDirectory(join(desktopDir, '.pack', 'stickman-assets'));
-  const packagedAssets = hashStickmanDirectory(join(daemonDir, 'runtime', 'stickman-assets'));
-  if (sourceAssets.hash !== packagedAssets.hash || sourceAssets.fileCount !== packagedAssets.fileCount) throw new Error('Packaged Stickman assets differ from this build');
-  if (typeof manifest.packageRoot !== 'string') return;
-  verifyStickmanBuildBinding(
-    manifest,
-    source,
-    sourceManifest,
-    hashStickmanFile(join(sourceStickmanRuntimeDir, 'manifest.json'))
-  );
+function assertNoUnexpectedRemotionArtifacts() {
+  for (const forbidden of [
+    join(resourcesDir, 'stickman-runtime'),
+    join(daemonDir, 'runtime', 'stickman-assets'),
+    join(daemonDir, 'runtime', 'remotion-component.json'),
+    join(daemonDir, 'node_modules', '@remotion'),
+    join(daemonDir, 'node_modules', 'remotion')
+  ]) {
+    if (existsSync(forbidden)) {
+      throw new Error(`Removed Stickman/Remotion artifact must not be packaged: ${forbidden}`);
+    }
+  }
 }
 
 function assertNoUnexpectedPythonRuntime() {
@@ -938,7 +914,7 @@ function verifyDeveloperIdSignature() {
 
 function verifyEmbeddedRuntimeSignatures() {
   const embeddedBinaries = [];
-  for (const root of [daemonDir, creatorRuntimeDir, sourceStickmanRuntimeDir]) {
+  for (const root of [daemonDir, creatorRuntimeDir]) {
     walk(root, path => {
       if (isMachOBinary(path)) embeddedBinaries.push(path);
     });

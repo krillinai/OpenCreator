@@ -51,10 +51,6 @@ extraResources:
     to: creator-runtime
   - from: .pack/codex-runtime
     to: codex-runtime
-  - from: .pack/stickman-assets
-    to: daemon/runtime/stickman-assets
-  - from: .pack/components/remotion-component.json
-    to: daemon/runtime/remotion-component.json
   - from: ../web/dist
     to: web
   - from: resources

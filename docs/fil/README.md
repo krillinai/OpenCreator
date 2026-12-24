@@ -23,7 +23,7 @@
 [![AtomGit G-Star](https://img.shields.io/badge/AtomGit-G--Star-DA203E?style=flat)](https://atomgit.com/krillinai/OpenCreator)
 [![X](https://img.shields.io/badge/X-Follow-000000?logo=x&logoColor=white)](https://x.com/KrillinAIJunxi)
 
-[Mga tampok](#project-highlights) · [Mga tool](#creator-tools) · [Skills](#skills) · [Mga halimbawa](#examples) · [Pagsisimula](#quick-start) · [Desktop](#desktop) · [Dokumentasyon](#documentation) · [Komunidad](#community)
+[Mga tampok](#project-highlights) · [Mga tool](#creator-tools) · [Skills](#skills) · [Mga halimbawa](#examples) · [Pagsisimula](#quick-start) · [Desktop](#desktop) · [Dokumentasyon](#documentation) · [Komunidad](#community) · [Mga sponsor](#mga-sponsor)
 
 </div>
 
@@ -31,13 +31,38 @@
 
 <a id="project-overview"></a>
 
+## Mga sponsor
+
+> Mga bayad na sponsor na paglalagay. Ang Metaso at Swiftproxy ay mga bayad na sponsor ng OpenCreator.
+
+### Video Generation API | Metaso
+
+<a href="https://metaso.cn/minimax-h3/?s=opcre" target="_blank">
+  <img src="../images/sponsors/metaso-logo.png" alt="Metaso — Video Generation API" width="280" />
+</a>
+
+- **MiniMax H3**: Paggawa ng video mula **¥0.01/segundo**, sinusuportahan ng 8,000 GPU — **768P mula ¥0.01/segundo**, **1080P mula ¥0.016/segundo**. Gumawa nang diretso ng video na hanggang 30 segundo gamit ang OpenAI-compatible API at ComfyUI support—mas mura kaysa sa lokal na deployment.
+- **HappyWan**: Limitadong oras na diskwento — **42% diskwento**!
+
+[Magrehistro gamit ang eksklusibong link](https://metaso.cn/minimax-h3/?s=opcre) para sa bonus na credit at eksklusibong diskwento.
+
+---
+
+### Swiftproxy
+
+<a href="https://www.swiftproxy.net/?ref=opencreator" target="_blank">
+  <img src="../images/sponsors/swiftproxy-banner.png" alt="Swiftproxy" width="640" />
+</a>
+
+**[Swiftproxy](https://www.swiftproxy.net/?ref=opencreator)** nag-aalok ng rotating at static residential proxies sa mahigit 220 lokasyon, na tumutulong sa mga creator na mag-access ng global content, mag-download ng media, at mag-manage ng mga online workflow ayon sa rehiyon. Mag-enjoy ng flexible na geo-targeting, non-expiring traffic, at libreng testing.
+
 ## Pangkalahatang ideya ng proyekto
 
 Ang OpenCreator ay para sa mga indibidwal at pangkat na gustong gawin nang lokal ang paglikha at pag-develop. Ginagamit nito ang Codex CLI bilang execution engine at dinaragdagan ito ng matatag na lokal na Runtime, biswal na workspace, at Desktop host, sa halip na buuing muli ang Agent loop.
 
 May dalawang magkaugnay na paraan ng pagtatrabaho sa OpenCreator:
 
-- **Content workspace**: gumamit ng biswal na tool at template para sa pagsasalin at pag-download ng video, pagbuo ng larawan at video, voiceover, pagsulat ng artikulo at social post, script ng maikling video, at stick figure animation.
+- **Content workspace**: gumamit ng biswal na tool at template para sa pagsasalin at pag-download ng video, pagbuo ng larawan at video, voiceover, pagsulat ng social post, script ng maikling video, at stick figure animation.
 - **Pag-uusap sa Agent**: magsimula at gumabay ng malikhaing gawain o pag-develop gamit ang natural na wika; ayusin ang usapan ayon sa proyekto, hayaang tumakbo sa background ang mga Run, at pamahalaan ang pag-apruba, attachment, file, Skills, MCP, iskedyul, notification, memorya, at diagnostic sa iisang lugar.
 
 Web ang nag-iisang implementasyon ng frontend. Parehong Web build ang nilo-load ng Desktop, na nagdaragdag ng mga kakayahang nangangailangan ng operating system: pagpili ng directory, lifecycle ng window, system tray, at native notification. Kapag pareho ang datos at laki ng content viewport, pareho rin ang pangkalahatang UI at kilos ng Runtime sa dalawang platform.
@@ -74,9 +99,9 @@ Web ang nag-iisang implementasyon ng frontend. Parehong Web build ang nilo-load 
 
 ## Mga tool para sa creator
 
-May sampung tool para sa creator ang kasalukuyang release. Nakadepende ang mga magagamit na modelo at serbisyo sa lokal na Codex environment at AI service setting.
+Nakadepende ang mga magagamit na modelo at serbisyo sa lokal na Codex environment at AI service setting.
 
-Buksan ang Dashboard para magsulat ng artikulo, Xiaohongshu post, o script ng maikling video; gumawa ng stick figure animation; magsalin o mag-download ng video; bumuo ng thumbnail, larawan, o video; at lumikha ng voiceover sa Text to Speech.
+Buksan ang Dashboard para magsulat ng Xiaohongshu post o script ng maikling video; gumawa ng stick figure animation; magsalin o mag-download ng video; bumuo ng larawan o video; at lumikha ng voiceover sa Text to Speech.
 
 ![Creator Dashboard ng OpenCreator](../images/product/opencreator-dashboard-en.png)
 
@@ -103,16 +128,12 @@ Buksan ang Dashboard para magsulat ng artikulo, Xiaohongshu post, o script ng ma
 <tbody>
 <tr><td valign="top">Pagsasalin ng video</td><td valign="top">✅ Magagamit</td><td>Mag-import ng lokal o pampublikong video; mag-transcribe sa cloud o lokal na Whisper; gamitin ang konteksto ng LLM para sa paghahati, pag-align, termino, at pagsasalin ng subtitle; itakda ang bilingguwal na subtitle, dubbing o sariling voice sample, estilo, pahalang/patayong komposisyon; mag-export ng SRT, audio, o video</td></tr>
 <tr><td valign="top">Pag-download ng video</td><td valign="top">✅ Magagamit</td><td>Suriin ang indibidwal na pampublikong video mula sa YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, at Reddit; ihambing ang format at mag-download ng video o audio. Maaaring kailanganin ang platform cookie. Kung may subtitle ang platform, tingnan ang listahan at mag-download ng SRT; inuuna ang Ingles, saka ang wika ng interface kung available.</td></tr>
-<tr><td valign="top">Pagbuo ng thumbnail</td><td valign="top">✅ Magagamit</td><td>Pagsamahin ang paksa, video link, at opsyonal na reference image para bumuo at maghambing ng mga bersyon ng thumbnail</td></tr>
 <tr><td valign="top">Pagbuo ng larawan</td><td valign="top">✅ Magagamit</td><td>Gamitin ang GPT Image / Seedream / Kling Image / Gemini mula sa prompt at opsyonal na reference image; itakda ang aspect ratio at dami, saka i-preview at i-download ang bawat larawan</td></tr>
-<tr><td valign="top">Pagsulat ng artikulo</td><td valign="top">✅ Magagamit</td><td>Gawing mae-edit na mga paksa, outline, at buong artikulo ang paksa, link, video, o source document; magdagdag ng nabuong larawan at mag-export ng Markdown, HTML, o PDF</td></tr>
 <tr><td valign="top">Mga post sa Xiaohongshu</td><td valign="top">✅ Magagamit</td><td>Gumawa ng buong post mula sa paksa o sanggunian, itakda ang audience, uri, at haba, saka kopyahin o i-download</td></tr>
 <tr><td valign="top">Script ng maikling video</td><td valign="top">✅ Magagamit</td><td>Gumawa ng nahating script na handang kunan mula sa paksa o sanggunian, ayon sa audience, platform, tagal, at tono; i-edit, kopyahin, o i-download</td></tr>
 <tr><td valign="top">Stick figure animation</td><td valign="top">✅ Magagamit</td><td>Gawing salaysay, boses, storyboard na pare-pareho ang karakter, subtitle, at nada-download na animation ang teksto o YouTube content</td></tr>
-<tr><td valign="top">Awtomatikong clip</td><td valign="top">Ginagawa pa</td><td>Suriin ang mahabang video, hanapin ang highlight, at gawing muling magagamit na maikling clip ang mga napiling sandali</td></tr>
 <tr><td valign="top">Text to Speech</td><td valign="top">✅ Magagamit</td><td>Gawing voiceover ang script na may pagpili ng boses, bilis, at emosyon</td></tr>
 <tr><td valign="top">Pagbuo ng video</td><td valign="top">✅ Magagamit</td><td>Gumawa ng video gamit ang Seedance / Kling / Veo mula sa prompt at reference image; i-preview, buuing muli, at i-download ang bawat bersyon</td></tr>
-<tr><td valign="top">Digital na avatar</td><td valign="top">Ginagawa pa</td><td>Pagsamahin ang script, boses, at avatar upang gumawa ng video ng nagsasalitang tauhan</td></tr>
 </tbody>
 </table>
 
@@ -157,8 +178,6 @@ Sinusuportahan ng OpenCreator ang lokal na Codex Skills na may `SKILL.md`, kaya 
 ## Magkasabay ang usapan at workspace
 
 Ilarawan ang gawain nang natural, saka lumipat sa biswal na tool kapag kailangan ng eksaktong kontrol.
-
-![Magkaugnay na usapan at biswal na workspace ng OpenCreator](../images/examples/opencreator-auto-clips-en.png)
 
 <a id="fine-grained-workspace-controls"></a>
 
@@ -343,18 +362,6 @@ Nag-iiba ang availability ayon sa video at rehiyon; maaaring kailanganin ang pla
 Gumawa ng AI video mula sa text prompt o reference image gamit ang Seedance. Itakda ang modelo, aspect ratio, resolution, at tagal; i-preview, buuing muli, o i-download ang bawat bersyon sa workspace ng proyekto.
 
 ![Pagbuo ng video sa OpenCreator gamit ang Seedance](../images/examples/video-generation-seedance-en.png)
-
-<a id="stick-figure-animation"></a>
-
-### Stick figure animation
-
-Binuo ng OpenCreator ang orihinal na koleksiyon ng karakter kasama ang artist na si [Harbor Hsia](https://www.behance.net/xiaheyuan1), gumawa ng [Stickman sa Behance](https://www.behance.net/gallery/254715463/Stickman). Pinananatili ng mga kasamang karakter ang pare-parehong pagkakakilanlan sa buong paggawa ng animation.
-
-![Mga karakter na binuo ng OpenCreator kasama ang artist](../images/examples/stick-figure-characters.webp)
-
-Gawing buong animation ang teksto o YouTube content sa gabay na daloy ng pagsusuri ng script, salaysay, timing, storyboard, subtitle, rendering, at nada-download na video.
-
-![Halimbawang frame ng stick figure animation](../images/examples/stick-figure-animation-frame.jpg)
 
 <a id="quick-start"></a>
 
@@ -684,7 +691,7 @@ Ang root na `README.md` ang pamantayang dokumento sa English. Nasa `docs/<locale
 
 ## Komunidad
 
-<p>May GitHub user mula sa <strong>hindi bababa sa 108 bansa at rehiyon</strong> na nag-star sa OpenCreator.</p>
+<p>May GitHub user mula sa <strong>hindi bababa sa 110 bansa at rehiyon</strong> na nag-star sa OpenCreator.</p>
 
 <img src="../images/star-coverage-map.svg" alt="Mapa ng mga bansa at rehiyon na may nag-star sa OpenCreator sa GitHub" width="760" />
 

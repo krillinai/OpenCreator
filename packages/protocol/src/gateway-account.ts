@@ -134,6 +134,7 @@ export type GatewayAccountState = {
   modelAvailability?: GatewayModelAvailability[];
   selectedModels?: Partial<Record<GatewayModelPurpose, string>>;
   taskModels?: Record<string, Partial<Record<GatewayModelPurpose, string>>>;
+  translationTargetLanguage?: string;
   recommendedModels?: Partial<Record<GatewayModelPurpose, string>>;
   modelSelectionModes?: Partial<Record<GatewayModelPurpose, 'recommended' | 'manual'>>;
   modelSelectionNotice?: 'selection_updated';

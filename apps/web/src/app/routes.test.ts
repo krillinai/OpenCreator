@@ -19,9 +19,14 @@ describe('app routes', () => {
   it.each(['account', 'subscription'] as const)('opens the independent %s page for the old settings link', tab => {
     expect(parseRoute(`#/settings?tab=${tab}`)).toEqual({ view: tab });
   });
-  it('round-trips a Remotion component settings target', () => {
-    const route = { view: 'settings' as const, tab: 'local-components' as const, component: 'remotion' as const };
-    expect(parseRoute(formatRoute(route))).toEqual(route);
+  it('redirects removed stickman workspace links back to workbench', () => {
+    for (const query of ['', '&jobId=', '&jobId=+', '&jobId=job_stickman&returnTo=projects']) {
+      expect(parseRoute(`#/workbench?tool=stickman-video${query}`)).toEqual({ view: 'workbench' });
+    }
+    expect(parseRoute('#/settings?tab=local-components&component=remotion')).toEqual({
+      view: 'settings',
+      tab: 'local-components'
+    });
   });
   it('round-trips a component download target and a safe video-translation return route', () => {
     const route = { view: 'settings' as const, tab: 'local-components' as const, component: 'whisperkit' as const, from: 'video-translation' as const, returnPath: '#/workbench?tool=video-translation&jobId=job_1' };

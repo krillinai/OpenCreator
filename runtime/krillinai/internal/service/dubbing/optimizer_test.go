@@ -142,11 +142,35 @@ func TestLLMOptimizerOptimizeWithSourceParsesOnlyTargetText(t *testing.T) {
 	if !strings.Contains(chat.query, "禁止改写") || !strings.Contains(chat.query, `{"target_text":"..."}`) {
 		t.Fatalf("source protection was not explicit in prompt: %q", chat.query)
 	}
-	if !strings.Contains(chat.query, "3.600") || !strings.Contains(chat.query, "1.5x") || !strings.Contains(chat.query, "原样返回") || !strings.Contains(chat.query, "不能把“重复。”改成“再”") {
+	if !strings.Contains(chat.query, "2.520") || !strings.Contains(chat.query, "3.600") || !strings.Contains(chat.query, "1.5x") || !strings.Contains(chat.query, "原样返回") || !strings.Contains(chat.query, "不能把“重复。”改成“再”") {
 		t.Fatalf("measured timing budget was not explicit in prompt: %q", chat.query)
 	}
 	if !strings.Contains(chat.query, "简体中文（zh_cn）") || !strings.Contains(chat.query, "不要翻译成其他语言") {
 		t.Fatalf("measured rewrite prompt omitted target language: %q", chat.query)
+	}
+}
+
+func TestLLMOptimizerMeasuredPromptIncludesExecutableLengthBudget(t *testing.T) {
+	chat := &fakeChat{response: `{"target_text":"短句"}`}
+	opt := NewLLMOptimizer(chat, "zh_cn")
+	if _, err := opt.OptimizeWithSourceMeasured(
+		context.Background(),
+		"The source sentence still has all of its required meaning.",
+		"一二三四五六七八",
+		2.0,
+		2.8,
+		"measured_too_long: rewrite_attempt=2/3",
+	); err != nil {
+		t.Fatalf("OptimizeWithSourceMeasured() error = %v", err)
+	}
+	for _, text := range []string{
+		"本轮目标最多 6 个 Unicode 字素簇",
+		"不能超过这个字数",
+		"先给出一个满足字数上限的完整候选",
+	} {
+		if !strings.Contains(chat.query, text) {
+			t.Fatalf("measured prompt missing executable length guidance %q: %s", text, chat.query)
+		}
 	}
 }
 

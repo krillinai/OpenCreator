@@ -6,7 +6,7 @@ import { GatewayError } from './client.js';
 import { officialEventStream } from './official-stream.js';
 import { creatorServiceFailureFacts } from '../creator-services/upstream-fetch.js';
 import { publicFactsFromFailure } from '../creator/public-error-facts.js';
-import { isKnownDirectBase, isChatAnywhereBase, supplierBases } from './supplier.js';
+import { isKnownDirectBase, isChatAnywhereBase, supplierBases , supplierAttributionHeaders } from './supplier.js';
 import { chatAnywhereImage, chatAnywhereTranscription } from './chatanywhere-media.js';
 import { chatAnywhereMediaHosts, downloadSupplierMedia, uploadSupplierMedia } from './supplier-media.js';
 import { eightyEightImageRequest, eightyEightImageResult } from './eighty-eight-image.js';
@@ -166,7 +166,7 @@ export function createDirectTransport(root: string, fetcher: typeof fetch = fetc
   async function call(resource: string, options: RequestInit, key: string, account: string, base: string) {
     const submit = async (modelKey: string) => {
       options.signal?.throwIfAborted();
-      const work = fetcher(`${base}/${resource}`, { ...options, redirect: 'error', headers: { ...options.headers, Authorization: `Bearer ${modelKey}` } });
+      const work = fetcher(`${base}/${resource}`, { ...options, redirect: 'error', headers: { ...supplierAttributionHeaders(base), ...options.headers, Authorization: `Bearer ${modelKey}` } });
       try { return options.signal ? await abortable(work, options.signal) : await work; }
       catch (error) {
         void work.then(value => value.body?.cancel()).catch(() => undefined);

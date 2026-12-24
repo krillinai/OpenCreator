@@ -31,12 +31,17 @@ func TestDownloadFileRemovesPartialOnCopyError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	dst := filepath.Join(t.TempDir(), "model.zip")
-	if err := DownloadFile(srv.URL, dst, ""); err == nil {
-		t.Fatal("expected an error for a truncated body, got nil")
-	}
-	if _, err := os.Stat(dst); !os.IsNotExist(err) {
-		t.Fatalf("expected the partial file to be removed, stat err = %v", err)
+	for _, cli := range []string{"", "1"} {
+		t.Run("cli="+cli, func(t *testing.T) {
+			t.Setenv("OPENCREATOR_KRILLINAI_CLI", cli)
+			dst := filepath.Join(t.TempDir(), "model.zip")
+			if err := DownloadFile(srv.URL, dst, ""); err == nil {
+				t.Fatal("expected an error for a truncated body, got nil")
+			}
+			if _, err := os.Stat(dst); !os.IsNotExist(err) {
+				t.Fatalf("expected the partial file to be removed, stat err = %v", err)
+			}
+		})
 	}
 }
 

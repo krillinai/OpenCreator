@@ -9,6 +9,7 @@ Validation issues to fix:
 {{ISSUES}}
 
 Repair the actual defect:
+- Write EVERY target string strictly in {{TARGET_LANGUAGE}} (matching target_language in Input JSON). Never fall back to another language or script.
 - If either side exceeds {{MAX_TARGET_CHARS}} Unicode grapheme clusters, divide the affected aligned region into additional SHORT corresponding pairs. Count spaces and punctuation too. Prefer cuts comfortably below the ceiling.
 - If a target is empty or punctuation-only, its meaning may already have been placed in a neighboring target. Repartition that neighboring source/target region so EVERY pair contains meaningful text. Source and target word order may differ: approximate pairing over a small group of adjacent pairs is allowed when exact per-pair matching would force a long or empty segment. Preserve both complete texts in their own order. Prefer natural short phrases, and do not isolate function words or invent filler.
 - A pair is not repaired until BOTH sides fit, source coverage is complete, and target_text is preserved when provided. Keep each side on one line and preserve necessary word spaces at segment edges. Do not split a grapheme.

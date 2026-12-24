@@ -79,6 +79,7 @@ type SpeechRequest struct {
 	Format       string
 	Speed        float64
 	Instructions string
+	CheckDeps    bool
 }
 
 func Parse(args []string) (Command, error) {
@@ -210,6 +211,7 @@ Flags:
   --preview-width <px> --preview-height <px>  Render a transparent subtitle PNG
   --target-only        Render only the translation from bilingual input
   --mixed-target-subtitle <file>  Target timeline for legacy mixed vertical SRT
+  --no-subtitle         Render video without burning subtitles
   --dubbed              Render dubbed variant
   --dry-run             Validate command without external calls
   -h, --help            Show this help
@@ -230,6 +232,7 @@ Flags:
   --preview-width <px> --preview-height <px>  Render a transparent subtitle PNG
   --target-only        Render only the translation from bilingual input
   --mixed-target-subtitle <file>  Target timeline for legacy mixed vertical SRT
+  --no-subtitle         Render video without burning subtitles
   --dubbed              Render dubbed variant
   --major-title <text>  Vertical video major title
   --minor-title <text>  Vertical video minor title
@@ -423,6 +426,7 @@ func parseSpeech(name string, args []string) (Command, error) {
 	format := fs.String("format", "", "audio format")
 	speed := fs.Float64("speed", 1, "speaking rate")
 	instructions := fs.String("instructions", "", "delivery instructions")
+	checkDeps := fs.Bool("check-deps", false, "verify offline speech dependencies without synthesizing audio")
 	dryRun := fs.Bool("dry-run", false, "validate command without running external services")
 	if err := fs.Parse(args); err != nil {
 		return Command{}, err
@@ -430,11 +434,13 @@ func parseSpeech(name string, args []string) (Command, error) {
 	if fs.NArg() != 0 {
 		return Command{}, errors.New("speech does not accept positional arguments")
 	}
-	if (strings.TrimSpace(*text) == "") == (strings.TrimSpace(*textFile) == "") {
-		return Command{}, errors.New("speech requires exactly one of --text or --text-file")
-	}
-	if strings.TrimSpace(*output) == "" {
-		return Command{}, errors.New("speech requires --output")
+	if !*checkDeps {
+		if (strings.TrimSpace(*text) == "") == (strings.TrimSpace(*textFile) == "") {
+			return Command{}, errors.New("speech requires exactly one of --text or --text-file")
+		}
+		if strings.TrimSpace(*output) == "" {
+			return Command{}, errors.New("speech requires --output")
+		}
 	}
 	if *format != "" && *format != "wav" && *format != "mp3" {
 		return Command{}, errors.New("speech --format must be wav or mp3")
@@ -454,6 +460,7 @@ func parseSpeech(name string, args []string) (Command, error) {
 			Format:       *format,
 			Speed:        *speed,
 			Instructions: *instructions,
+			CheckDeps:    *checkDeps,
 		},
 	}, nil
 }
@@ -500,6 +507,34 @@ func executeSpeech(ctx context.Context, req SpeechRequest) pipeline.Response {
 }
 
 func speechFailure(provider, output, code string, err error) pipeline.Response {
+	pipelineErr := &pipeline.Error{
+		Kind:      pipeline.ErrorKindRetryable,
+		Code:      code,
+		Message:   err.Error(),
+		Retryable: true,
+	}
+	switch code {
+	case "speech_input_failed", "speech_input_empty", "speech_provider_unsupported":
+		pipelineErr.Kind = pipeline.ErrorKindUsage
+		pipelineErr.Retryable = false
+	}
+	var diag types.TTSDiagnosticError
+	if errors.As(err, &diag) {
+		diagProvider := strings.TrimSpace(diag.TTSProvider())
+		if diagProvider == "" {
+			diagProvider = provider
+		}
+		pipelineErr.Provider = diagProvider
+		pipelineErr.HTTPStatus = diag.TTSHTTPStatus()
+		pipelineErr.UpstreamCode = types.SafeDiagnosticCode(diag.TTSUpstreamCode())
+		pipelineErr.RequestID = types.SafeGatewayRequestID(diag.TTSRequestID())
+		pipelineErr.Retryable = diag.TTSRetryable()
+		if diag.TTSRetryable() {
+			pipelineErr.Kind = pipeline.ErrorKindRetryable
+		} else {
+			pipelineErr.Kind = nonRetryableSpeechErrorKind(pipelineErr.HTTPStatus, pipelineErr.UpstreamCode)
+		}
+	}
 	return pipeline.Response{
 		OK:    false,
 		Stage: pipeline.StageSpeech,
@@ -507,13 +542,18 @@ func speechFailure(provider, output, code string, err error) pipeline.Response {
 			"provider": provider,
 			"output":   output,
 		},
-		Error: &pipeline.Error{
-			Kind:      pipeline.ErrorKindRetryable,
-			Code:      code,
-			Message:   err.Error(),
-			Retryable: true,
-		},
+		Error: pipelineErr,
 	}
+}
+
+func nonRetryableSpeechErrorKind(httpStatus int, upstreamCode string) pipeline.ErrorKind {
+	if strings.HasSuffix(upstreamCode, "_binary_missing") {
+		return pipeline.ErrorKindDependency
+	}
+	if httpStatus == 402 || upstreamCode == "credits_insufficient" {
+		return pipeline.ErrorKindUsage
+	}
+	return pipeline.ErrorKindInternal
 }
 
 func parseCover(name string, args []string) (Command, error) {
@@ -570,6 +610,7 @@ func parseClip(name string, args []string) (Command, error) {
 		Input: *input, InputSRT: *inputSRT, Workdir: *workdir, TaskID: *taskID,
 		Count: *count, MinDurationSec: *minDuration, MaxDurationSec: *maxDuration,
 		OriginLang: *originLang, CaptionSource: pipeline.CaptionSource(*captionSource),
+		ReasonLocale:       os.Getenv("OPENCREATOR_CLIP_REASON_LOCALE"),
 		DeferTranscription: *deferTranscription,
 	}
 	if err := req.Validate(); err != nil {
@@ -696,6 +737,7 @@ func parseRender(name string, args []string, horizontal bool) (Command, error) {
 	previewHeight := fs.Int("preview-height", 0, "transparent subtitle preview height")
 	mixedTargetSubtitle := fs.String("mixed-target-subtitle", "", "target timeline for mixed vertical subtitle roles")
 	targetOnly := fs.Bool("target-only", false, "render only the translation from bilingual input")
+	noSubtitle := fs.Bool("no-subtitle", false, "render video without burning subtitles")
 	dryRun := fs.Bool("dry-run", false, "validate command without running external services")
 	if err := fs.Parse(args); err != nil {
 		return Command{}, err
@@ -705,6 +747,9 @@ func parseRender(name string, args []string, horizontal bool) (Command, error) {
 	}
 	if (*previewWidth != 0 || *previewHeight != 0) && (*previewWidth < 32 || *previewWidth > 1920 || *previewHeight < 32 || *previewHeight > 1920) {
 		return Command{}, errors.New("preview dimensions must both be between 32 and 1920")
+	}
+	if *noSubtitle && (*previewWidth != 0 || *previewHeight != 0) {
+		return Command{}, errors.New("cannot use --no-subtitle with preview dimensions")
 	}
 	return Command{
 		Name:              name,
@@ -728,6 +773,7 @@ func parseRender(name string, args []string, horizontal bool) (Command, error) {
 			PreviewHeight:       *previewHeight,
 			MixedTargetSubtitle: *mixedTargetSubtitle,
 			TargetOnly:          *targetOnly,
+			NoSubtitle:          *noSubtitle,
 		},
 	}, nil
 }

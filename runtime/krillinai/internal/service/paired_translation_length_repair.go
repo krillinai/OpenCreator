@@ -8,6 +8,8 @@ import (
 	"krillin-ai/pkg/util"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/clipperhouse/uax29/v2/graphemes"
 )
@@ -49,6 +51,25 @@ func mechanicallySplitPairedText(source, target string, limit int) ([]pairedTran
 	return result, true
 }
 
+func isMechanicalWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || r == '\'' || r == '’'
+}
+
+func mechanicalBoundaryTier(text string, pos int) int {
+	prevRune, _ := utf8.DecodeLastRuneInString(text[:pos])
+	nextRune, _ := utf8.DecodeRuneInString(text[pos:])
+	if unicode.IsSpace(prevRune) && !unicode.IsSpace(nextRune) {
+		return 0
+	}
+	if unicode.IsSpace(nextRune) || (strings.ContainsRune(",.;:!?，。；：！？、—–-)]}》」』】", prevRune) && !isMechanicalWordRune(nextRune)) {
+		return 1
+	}
+	if !(isMechanicalWordRune(prevRune) && isMechanicalWordRune(nextRune)) {
+		return 2
+	}
+	return 3
+}
+
 func mechanicallySplitText(text string, parts, limit int) ([]string, bool) {
 	if parts < 2 {
 		return nil, false
@@ -70,17 +91,21 @@ func mechanicallySplitText(text string, parts, limit int) ([]string, bool) {
 		maximum := total - (parts - part)
 		desired := total * part / parts
 		best := -1
+		bestTier := 4
 		bestDistance := total + 1
 		for candidate := minimum; candidate <= maximum; candidate++ {
-			if candidate-previous > limit || !hasSubtitleContent(text[boundaries[previous]:boundaries[candidate]]) {
+			if candidate-previous > limit || total-candidate > (parts-part)*limit ||
+				!hasSubtitleContent(text[boundaries[previous]:boundaries[candidate]]) ||
+				!hasSubtitleContent(text[boundaries[candidate]:]) {
 				continue
 			}
+			tier := mechanicalBoundaryTier(text, boundaries[candidate])
 			distance := candidate - desired
 			if distance < 0 {
 				distance = -distance
 			}
-			if distance < bestDistance {
-				best, bestDistance = candidate, distance
+			if tier < bestTier || (tier == bestTier && distance < bestDistance) {
+				best, bestTier, bestDistance = candidate, tier, distance
 			}
 		}
 		if best < 0 {
@@ -163,6 +188,9 @@ func (t *Translator) repairPairedLengths(ctx context.Context, input pairedTransl
 		if err != nil {
 			if ctx.Err() != nil {
 				return sentence, ctx.Err()
+			}
+			if isFatalTranslationError(err) {
+				return sentence, err
 			}
 			if translationOutputError(err) {
 				outputFloor = min(8192, max(outputFloor, maxTokens)*2)

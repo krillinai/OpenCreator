@@ -56,7 +56,6 @@ function setup(probeHealth?: (connection: DaemonConnection) => Promise<boolean>)
     dataDir: '.',
     codexRuntimeRoot: '.',
     creatorRuntimeRoot: '.',
-    stickmanRuntimeRoot: '.',
     defaultProjectRoot: '.',
     development: true,
     automaticRestartDelays: [0, 0],

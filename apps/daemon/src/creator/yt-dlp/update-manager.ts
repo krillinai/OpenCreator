@@ -17,7 +17,7 @@ import {
   readPrivateJsonFile,
   writePrivateJsonFile
 } from '../../config/private-json-file.js';
-import { fetchCreatorService } from '../../creator-services/upstream-fetch.js';
+import { createOfficialFetch } from '../../gateway/official-fetch.js';
 import type { YtDlpRuntime } from './runtime.js';
 
 const CHECK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -104,6 +104,7 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
   private readonly root: string;
   private readonly statePath: string;
   private readonly versionsRoot: string;
+  private readonly fetcher: typeof fetch;
   private readonly now: () => Date;
   private readonly checkIntervalMs: number;
   private readonly lifecycleController = new AbortController();
@@ -124,6 +125,7 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
     this.root = resolve(input.root);
     this.statePath = join(this.root, 'state.json');
     this.versionsRoot = join(this.root, 'versions');
+    this.fetcher = input.fetchImpl ?? createOfficialFetch({ readProxy: input.readProxy });
     this.now = input.now ?? (() => new Date());
     this.checkIntervalMs = input.checkIntervalMs ?? CHECK_INTERVAL_MS;
   }
@@ -315,11 +317,10 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
   private async fetchLatestRelease(): Promise<ReleaseDescriptor> {
     const response = await fetchWithLimit({
       url: NIGHTLY_RELEASE_URL,
-      proxy: await this.input.readProxy(),
       timeoutMs: CHECK_TIMEOUT_MS,
       maxBytes: MAX_RELEASE_RESPONSE_BYTES,
       signal: this.lifecycleController.signal,
-      fetchImpl: this.input.fetchImpl,
+      fetcher: this.fetcher,
       headers: {
         Accept: 'application/vnd.github+json',
         'User-Agent': 'OpenCreator-yt-dlp-updater',
@@ -337,11 +338,10 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
     try {
       const response = await fetchWithLimit({
         url: release.url,
-        proxy: await this.input.readProxy(),
         timeoutMs: DOWNLOAD_TIMEOUT_MS,
         maxBytes: MAX_YT_DLP_BYTES,
         signal: this.lifecycleController.signal,
-        fetchImpl: this.input.fetchImpl,
+        fetcher: this.fetcher,
         headers: {
           Accept: 'application/octet-stream',
           'User-Agent': 'OpenCreator-yt-dlp-updater'
@@ -443,12 +443,11 @@ function verifyRuntime(runtime: YtDlpRuntime, expectedVersion: string, signal: A
 
 async function fetchWithLimit(input: {
   url: string;
-  proxy: string;
   timeoutMs: number;
   maxBytes: number;
   signal: AbortSignal;
   headers: Record<string, string>;
-  fetchImpl?: typeof fetch;
+  fetcher: typeof fetch;
 }): Promise<{ ok: boolean; status: number; body: Buffer }> {
   let endpoint = new URL(input.url);
   const signal = AbortSignal.any([
@@ -456,26 +455,23 @@ async function fetchWithLimit(input: {
     AbortSignal.timeout(input.timeoutMs)
   ]);
   for (let redirectCount = 0; ; redirectCount += 1) {
-    const response = await fetchCreatorService({
-      endpoint,
+    const response = await input.fetcher(endpoint, {
       method: 'GET',
       headers: input.headers,
-      proxy: input.proxy,
       signal,
-      redirect: 'manual',
-      maxResponseBytes: input.maxBytes,
-      fetchImpl: input.fetchImpl
+      redirect: 'manual'
     });
     const location = response.headers.get('location');
     if (!isRedirect(response.status) || location === null) {
       const declaredSize = Number(response.headers.get('content-length'));
       if (Number.isFinite(declaredSize) && declaredSize > input.maxBytes) {
+        await response.body?.cancel().catch(() => undefined);
         throw new Error('response is too large');
       }
-      const body = Buffer.from(await response.arrayBuffer());
-      if (body.length > input.maxBytes) throw new Error('response is too large');
+      const body = await readBodyWithLimit(response, input.maxBytes);
       return { ok: response.ok, status: response.status, body };
     }
+    await response.body?.cancel().catch(() => undefined);
     if (redirectCount >= MAX_REDIRECTS) {
       throw new Error('yt-dlp update redirected too many times');
     }
@@ -488,6 +484,28 @@ async function fetchWithLimit(input: {
     }
     endpoint = redirected;
   }
+}
+
+async function readBodyWithLimit(response: Response, maxBytes: number): Promise<Buffer> {
+  const reader = response.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error('response is too large');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks.map(chunk => Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)));
 }
 
 function isRedirect(status: number): boolean {

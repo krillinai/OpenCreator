@@ -110,6 +110,9 @@ export function createGatewayAccountService(client: Pick<RuntimeClient, 'get' | 
     setSource(source: ServiceSource): Promise<GatewayAccountState> { return client.patch('/gateway/source', { source }); },
     setRegion(region: 'auto' | 'domestic' | 'overseas'): Promise<GatewayAccountState> { return client.patch('/gateway/supplier-region', { region }); },
     selectModel(modality: import('@opencreator/protocol').GatewayModelPurpose, model: string): Promise<GatewayAccountState> { return client.patch('/gateway/model', { modality, model }); },
+    rememberTranslationTarget(language: string, accountId: string | null): Promise<GatewayAccountState> {
+      return client.patch('/gateway/translation-target', { language, accountId });
+    },
     rememberTaskModel(templateId: string, modality: import('@opencreator/protocol').GatewayModelPurpose, model: string): Promise<GatewayAccountState> { return client.patch('/gateway/task-model', { templateId, modality, model }); },
     probeModel(modality: import('@opencreator/protocol').GatewayModel['modality'], model: string, options?: GatewayModelProbeOptions): Promise<{ model: string; modality: import('@opencreator/protocol').GatewayModel['modality']; costBearer: 'customer' }> {
       return client.post('/gateway/model/probe', { modality, model, ...options });
@@ -128,4 +131,8 @@ export function createGatewayAccountService(client: Pick<RuntimeClient, 'get' | 
     portal(): Promise<{ url: string }> { return client.post('/gateway/billing/portal', {}); }
   };
 }
-export type GatewayAccountSettingsService = Omit<ReturnType<typeof createGatewayAccountService>, 'openWebAccount' | 'probeModel' | 'setRegion' | 'getCachedSummary' | 'getImageCatalog' | 'getVideoCatalog' | 'getTextCatalog' | 'getCachedImageCatalog' | 'getCachedVideoCatalog' | 'getCachedTextCatalog' | 'rememberTaskModel'> & Partial<Pick<ReturnType<typeof createGatewayAccountService>, 'openWebAccount' | 'probeModel' | 'setRegion' | 'getCachedSummary' | 'getImageCatalog' | 'getVideoCatalog' | 'getTextCatalog' | 'getCachedImageCatalog' | 'getCachedVideoCatalog' | 'getCachedTextCatalog' | 'rememberTaskModel'>>;
+type OptionalGatewayMethods = 'openWebAccount' | 'probeModel' | 'setRegion' | 'getCachedSummary' | 'getImageCatalog'
+  | 'getCachedImageCatalog' | 'getVideoCatalog' | 'getCachedVideoCatalog' | 'getCachedTextCatalog' | 'getTextCatalog'
+  | 'rememberTaskModel' | 'rememberTranslationTarget';
+export type GatewayAccountSettingsService = Omit<ReturnType<typeof createGatewayAccountService>, OptionalGatewayMethods>
+  & Partial<Pick<ReturnType<typeof createGatewayAccountService>, OptionalGatewayMethods>>;

@@ -14,6 +14,7 @@ export default function DashboardTranslationModelSettings(props: {
   service?: CreatorServicesSettingsService | null;
   disabled?: boolean;
   compact?: boolean;
+  initialField?: 'baseUrl' | 'model' | 'apiKey';
   requestedOpen?: boolean;
   onRequestedOpenChange?(open: boolean): void;
   onClose?(): void;
@@ -28,7 +29,7 @@ export default function DashboardTranslationModelSettings(props: {
   const [summary, setSummary] = useState(() => l('跟随服务设置', 'Service default'));
   const [modelId, setModelId] = useState('codex-native');
   const refresh = useCallback(async () => {
-    if (!props.service) return;
+    if (props.compact || !props.service) return;
     try {
       const { config } = await props.service.getConfig();
       setModelId(config.llm.source === 'codex' ? 'codex-native' : config.llm.model);
@@ -38,7 +39,7 @@ export default function DashboardTranslationModelSettings(props: {
     } catch {
       setSummary(l('跟随服务设置', 'Service default'));
     }
-  }, [l, props.service]);
+  }, [l, props.compact, props.service]);
 
   useEffect(() => {
     void refresh();
@@ -83,6 +84,8 @@ export default function DashboardTranslationModelSettings(props: {
             role="dialog"
             aria-modal="true"
             aria-label={l('翻译模型设置', 'Translation model settings')}
+            // React propagates portal submissions to the translation form.
+            onSubmit={event => event.stopPropagation()}
           >
             <button type="button" className="dashboard-translation-model-close" aria-label={l('关闭模型设置', 'Close model settings')} onClick={close}>
               <X size={18} aria-hidden="true" />
@@ -92,6 +95,8 @@ export default function DashboardTranslationModelSettings(props: {
                 connected={props.service != null}
                 service={props.service ?? null}
                 initialSection="text"
+                initialTextField={props.initialField}
+                onTextSaved={close}
               />
             </Suspense>
           </section>

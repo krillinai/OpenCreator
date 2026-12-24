@@ -37,7 +37,6 @@ export type DaemonStartInput = {
   dataDir: string;
   creatorRuntimeRoot?: string;
   creatorPresetAssetsRoot?: string;
-  stickmanRuntimeRoot?: string;
   codexRuntimeRoot?: string;
   codexRuntimeMode?: 'bundled' | 'external';
   defaultCwd: string;
@@ -335,9 +334,6 @@ export function buildDaemonEnvironment(
     ...(input.creatorPresetAssetsRoot === undefined
       ? {}
       : { OPENCREATOR_PRESET_ASSETS_ROOT: input.creatorPresetAssetsRoot }),
-    ...(input.stickmanRuntimeRoot === undefined
-      ? {}
-      : { OPENCREATOR_STICKMAN_RUNTIME_ROOT: input.stickmanRuntimeRoot }),
     ...(input.codexRuntimeRoot === undefined
       ? {}
       : { OPENCREATOR_CODEX_RUNTIME_ROOT: input.codexRuntimeRoot }),

@@ -136,8 +136,6 @@ async function launchDesktop(): Promise<void> {
     ?? (development
       ? join(appRoot, '.pack', 'codex-runtime')
       : join(process.resourcesPath, 'codex-runtime'));
-  const stickmanRuntimeRoot = process.env.OPENCREATOR_STICKMAN_RUNTIME_ROOT
-    ?? join(dataDir, 'creator-runtime', 'stickman');
 
   logger.info('OpenCreator Desktop starting', {
     development,
@@ -156,7 +154,6 @@ async function launchDesktop(): Promise<void> {
     codexRuntimeRoot,
     creatorRuntimeRoot,
     creatorPresetAssetsRoot: development ? undefined : join(webRoot, 'creator-presets'),
-    stickmanRuntimeRoot,
     defaultProjectRoot,
     development
   });

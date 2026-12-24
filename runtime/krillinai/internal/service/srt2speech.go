@@ -248,6 +248,8 @@ func (s Service) srtFileToSpeech(ctx context.Context, stepParam *types.SubtitleT
 				phaseStart, phaseEnd, phaseLabel = 20, 20, "正在规划配音片段"
 			case "generating_voice":
 				phaseStart, phaseEnd, phaseLabel = 20, 90, "正在生成配音"
+			case "repairing_voice":
+				phaseStart, phaseEnd, phaseLabel = 90, 90, "正在调整配音时间轴"
 			case "fitting_voice":
 				phaseStart, phaseEnd, phaseLabel = 91, 91, "正在对齐配音时间轴"
 			case "assembling_voice":
@@ -279,6 +281,16 @@ func (s Service) srtFileToSpeech(ctx context.Context, stepParam *types.SubtitleT
 				percent = 90
 			}
 			stepParam.TaskPtr.ReportProgress(types.TaskProgress{Phase: "generating_voice", Percent: percent, Message: fmt.Sprintf("已生成配音 %d/%d 段", completed, total), Completed: completed, Total: total})
+		},
+		ReportRepairProgress: func(completed, total int) {
+			if stepParam.TaskPtr == nil {
+				return
+			}
+			message := "正在调整配音时间轴"
+			if total > 0 {
+				message = fmt.Sprintf("正在调整配音时间轴，已处理 %d/%d 段", completed, total)
+			}
+			stepParam.TaskPtr.ReportProgress(types.TaskProgress{Phase: "repairing_voice", Percent: 90, Message: message, Completed: completed, Total: total})
 		},
 		Config: dubbing.Config{
 			MinSubtitleDuration:   config.Conf.Dubbing.MinSubtitleDuration,

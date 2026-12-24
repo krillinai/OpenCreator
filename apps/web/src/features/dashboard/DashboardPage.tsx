@@ -45,7 +45,6 @@ import SmartDubbingWorkspace from './SmartDubbingWorkspace.js';
 import TranscriptionWorkspace from './TranscriptionWorkspace.js';
 import XiaohongshuPostWorkspace from './XiaohongshuPostWorkspace.js';
 import WechatArticleWorkspace from './WechatArticleWorkspace.js';
-import StickmanVideoWorkspace from './StickmanVideoWorkspace.js';
 import VideoDownloadBatchWorkspace from './VideoDownloadBatchWorkspace.js';
 import VideoTranslationWorkspace, { resultVersionsFromArtifacts } from './VideoTranslationWorkspace.js';
 import VideoGenerationWorkspace from './VideoGenerationWorkspace.js';
@@ -129,14 +128,6 @@ const creatorTools: DashboardEntry[] = [
     workspace: 'wechat-article'
   },
   {
-    title: '火柴人动画',
-    description: '角色、分镜与完整动画',
-    prompt: '根据我的创意生成一支动画短片，请先帮我完善故事、角色和分镜。',
-    category: '视频创作',
-    icon: Sparkles,
-    workspace: 'stickman-video'
-  },
-  {
     title: '视频切片',
     description: 'AI 识别长视频高光片段',
     prompt: '帮我从这段长视频中识别适合独立传播的高光片段，并生成多个短视频切片。',
@@ -209,7 +200,6 @@ const recommendedTabWorkspaces = new Set<CreatorWorkspace>([
 const creatorToolImages: Record<CreatorWorkspace, string> = {
   'video-translation': '/dashboard/templates/video-translation-example.png',
   'video-download': '/dashboard/templates/video-download-cover.png',
-  'stickman-video': '/dashboard/templates/ai-video-insane.jpg',
   'auto-clips': '/dashboard/templates/intelligent-clipping-cover.png',
   'smart-dubbing': '/dashboard/templates/intelligent-clipping-cover.png',
   'transcription': '/dashboard/templates/video-localization.jpg',
@@ -251,6 +241,7 @@ export default function DashboardPage(props: {
   creatorService?: CreatorWebService | null;
   runtimeDependencies?: RuntimeDependenciesController;
   onJobCreated?(job: CreatorJob): void;
+  onOpenGenerationHistory?(): void;
   onAskIssue?(issue: OpenCreatorIssue, question: string): void;
   onCreateProject?(projectType: CreatorProjectType): boolean | void | Promise<boolean | void>;
   createProjectError?: string;
@@ -367,16 +358,30 @@ export default function DashboardPage(props: {
   }, [props.jobId, props.workspace]);
 
   useEffect(() => {
-    if ((props.workspace !== 'video-generation' && props.workspace !== 'video-translation')
-      || props.returnTo !== 'projects' || !props.jobId || !props.creatorService) return;
+    const clipWorkspace = props.workspace === 'auto-clips';
+    if ((!clipWorkspace && ((props.workspace !== 'video-generation' && props.workspace !== 'video-translation')
+      || props.returnTo !== 'projects')) || !props.jobId || !props.creatorService) return;
     const controller = new AbortController();
     void props.creatorService.getJob(props.jobId, { signal: controller.signal }).then(({ job }) => {
       if (controller.signal.aborted) return;
+      if (clipWorkspace) {
+        if (job.templateId === 'auto-clip' && job.templateVersion >= 3
+          && (job.status === 'failed' || job.status === 'needs_input')
+          && [...job.stages].reverse().find(stage => stage.stageId === 'clip')?.status === 'failed') {
+          setGenerationResultActive(true);
+          setGenerationSessionActive(false);
+        }
+        return;
+      }
+      const hasActiveOrResumableTranslation = job.status === 'running'
+        || job.stages.some(stage => ['subtitle', 'tts', 'render-horizontal', 'render-vertical'].includes(stage.stageId)
+          && ['queued', 'running', 'canceled', 'interrupted'].includes(stage.status));
       setGenerationResultActive(props.workspace === 'video-generation'
         ? job.stages.some(stage => stage.stageId === 'generate')
-        : (job.status === 'failed' || job.status === 'needs_input')
-          && job.stages.some(stage => stage.status === 'failed')
-          && resultVersionsFromArtifacts(job.artifacts, job.state).length === 0);
+        : hasActiveOrResumableTranslation
+          || (job.status === 'failed' || job.status === 'needs_input')
+            && job.stages.some(stage => stage.status === 'failed')
+            && resultVersionsFromArtifacts(job.artifacts, job.state).length === 0);
       setGenerationSessionActive(false);
     }).catch(() => undefined);
     return () => controller.abort();
@@ -446,6 +451,13 @@ export default function DashboardPage(props: {
     if (activeWorkspace) generationSessionReturnRef.current = { workspace: activeWorkspace, jobId: activeJobId };
     openWorkspace(workspace, job.id, true, job);
     setGenerationSessionActive(false);
+  };
+
+  const openNewAutoClip = () => {
+    resetCreationSession('auto-clips');
+    setGenerationHistoryActive(false);
+    generationSessionReturnRef.current = undefined;
+    openWorkspace('auto-clips');
   };
 
   const openGenerationHistory = () => {
@@ -576,6 +588,7 @@ export default function DashboardPage(props: {
         initialDubbing={mode === 'voiceover' ? true : mode === 'translation-subtitles' ? false : undefined}
         initialComposeVideo={mode === 'voiceover' ? true : mode === 'translation-subtitles' ? false : undefined}
         runtimeDependencies={props.runtimeDependencies}
+        openSourceCover={props.creatorService?.openProjectCover}
         videoMetadataService={props.videoMetadataService}
         creatorServicesService={props.creatorServicesService}
         gatewayAccountService={props.gatewayAccountService}
@@ -607,6 +620,7 @@ export default function DashboardPage(props: {
         embeddedTabs={tabs}
         forceComposer={generationSessionActive || generationHistoryActive}
         startInResults={generationResultActive && !generationSessionActive && !generationHistoryActive}
+        onNewClip={openNewAutoClip}
         onGenerated={onGenerated}
         service={props.creatorService!}
         videoMetadataService={props.videoMetadataService}
@@ -694,9 +708,14 @@ export default function DashboardPage(props: {
         } : closeWorkspace,
         onOpenJob: job => {
           setPendingDownloadProbe(undefined);
-          if (props.historyView?.onOpenJob) props.historyView.onOpenJob(job);
-          else if (generationHistoryActive) openWorkspace(creatorWorkspaceForTemplate(job.templateId) ?? activeWorkspace, job.id, true, job);
-          else openJobEditor(creatorWorkspaceForTemplate(job.templateId) ?? activeWorkspace, job);
+          if (props.historyView?.onOpenJob) {
+            props.historyView.onOpenJob(job);
+            return;
+          }
+          const workspace = creatorWorkspaceForTemplate(job.templateId);
+          if (workspace === undefined) return;
+          if (generationHistoryActive) openWorkspace(workspace, job.id, true, job);
+          else openJobEditor(workspace, job);
         }
       }}
       composer={{
@@ -732,6 +751,7 @@ export default function DashboardPage(props: {
       <VideoTranslationWorkspace
         runtimeDependencies={props.runtimeDependencies}
         promptHint={activePromptHint}
+        openSourceCover={props.creatorService?.openProjectCover}
         videoMetadataService={props.videoMetadataService}
         creatorServicesService={props.creatorServicesService}
         gatewayAccountService={props.gatewayAccountService}
@@ -837,23 +857,17 @@ export default function DashboardPage(props: {
     );
   }
 
-  if (activeWorkspace === 'stickman-video') {
-    return renderCreatorWorkspace('stickman-video', (
-      <StickmanVideoWorkspace
-        promptHint={activePromptHint}
-        creatorServicesService={props.creatorServicesService}
-        creatorService={props.creatorService}
-        onBack={closeWorkspace}
-      />
-    ));
-  }
-
   if (activeWorkspace === 'auto-clips') {
     return renderCreatorWorkspace('auto-clips', (
       <AutoClipWorkspace
         promptHint={activePromptHint}
         startInResults={generationResultActive && !generationSessionActive}
         videoMetadataService={props.videoMetadataService}
+        onNewClip={openNewAutoClip}
+        onRetryStarted={() => {
+          if (props.returnTo === 'projects' || (generationHistoryActive && generationHistoryOriginRef.current)) closeWorkspace();
+          else (props.onOpenGenerationHistory ?? openGenerationHistory)();
+        }}
         onBack={closeWorkspace}
       />
     ));
