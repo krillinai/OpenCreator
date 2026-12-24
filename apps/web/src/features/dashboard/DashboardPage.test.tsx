@@ -1004,12 +1004,12 @@ describe('DashboardPage', () => {
   });
 
   it.each([
-    ['video-translation', '视频翻译', '视频翻译', ['视频翻译', '视频生成', '视频转录', '视频下载免费', '视频切片'], undefined],
-    ['transcription', '视频转录', '视频转录', ['视频翻译', '视频生成', '视频转录', '视频下载免费', '视频切片'], undefined],
-    ['image-generation', '图像生成', '图像生成', ['图像生成', '封面生成'], undefined],
+    ['video-translation', '视频翻译', '视频翻译', ['视频翻译', '视频生成', '视频转录', '视频下载免费', '视频切片实验性'], undefined],
+    ['transcription', '视频转录', '视频转录', ['视频翻译', '视频生成', '视频转录', '视频下载免费', '视频切片实验性'], undefined],
+    ['image-generation', '图像生成', '图像生成', ['图像生成'], undefined],
     ['cover-generator', '封面生成', '封面生成', ['图像生成', '封面生成'], undefined],
-    ['video-generation', '视频生成', '视频生成', ['视频翻译', '视频生成', '视频转录', '视频下载免费', '视频切片'], undefined],
-    ['auto-clips', '视频切片', '视频切片', ['视频翻译', '视频生成', '视频转录', '视频下载免费', '视频切片'], undefined],
+    ['video-generation', '视频生成', '视频生成', ['视频翻译', '视频生成', '视频转录', '视频下载免费', '视频切片实验性'], undefined],
+    ['auto-clips', '视频切片 实验性', '视频切片', ['视频翻译', '视频生成', '视频转录', '视频下载免费', '视频切片实验性'], undefined],
     ['smart-dubbing', '文本转语音', '文本转语音', ['音频转录', '文本转语音'], undefined],
     ['short-video-script', '短视频脚本生成', '短视频脚本生成', ['短视频脚本生成'], undefined],
     ['transcription', '音频转录', '视频转录', ['音频转录', '文本转语音'], 'audio-transcription']
@@ -1910,22 +1910,28 @@ describe('DashboardPage', () => {
     for (const [category, expected] of [
       ['视频创作', ['视频生成']],
       ['视频编辑', ['视频下载', '视频翻译', '视频切片']],
-      ['图像创作', ['图像生成', '封面生成']],
-      ['文案创作', ['短视频脚本']],
+      ['图像创作', ['图像生成']],
       ['音频处理', ['文本转语音', '视频转录']]
     ] as const) {
       fireEvent.click(screen.getByRole('tab', { name: category }));
       const current = Array.from(container.querySelectorAll('.dashboard-app-title strong')).map(card => card.textContent ?? '');
       expect(current).toEqual(expected);
+      if (category === '视频编辑') {
+        const clipsCard = screen.getByRole('button', { name: /^视频切片/ });
+        expect(clipsCard.querySelector('[data-badge="experimental"]')).toHaveTextContent('实验性');
+      }
       titles.push(...current);
     }
     expect([...titles].sort()).toEqual([
       '视频下载', '视频翻译', '视频生成', '图像生成',
-      '视频切片', '封面生成', '短视频脚本', '文本转语音', '视频转录'
+      '视频切片', '文本转语音', '视频转录'
     ].sort());
     expect(screen.queryByRole('tab', { name: '全部' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '文案创作' })).not.toBeInTheDocument();
     expect(screen.queryByRole('searchbox', { name: '搜索应用' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^数字人口播/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^封面生成/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^短视频脚本/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: '推荐' }));
     expect(container.querySelectorAll('.dashboard-app-card')).toHaveLength(4);
@@ -2543,9 +2549,7 @@ describe('DashboardPage', () => {
   });
 
   it('configures cover output in the unified composer', () => {
-    render(<DashboardPage onSelectPrompt={vi.fn()} />);
-    fireEvent.click(screen.getByRole('tab', { name: '图像创作' }));
-    openBlankWorkspace('封面生成', '空白封面生成');
+    render(<DashboardPage onSelectPrompt={vi.fn()} workspace="cover-generator" />);
 
     expect(screen.getByRole('form', { name: '封面生成' })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: '封面内容要求' }), {
@@ -2566,12 +2570,11 @@ describe('DashboardPage', () => {
     render(
       <DashboardPage
         onSelectPrompt={vi.fn()}
+        workspace="cover-generator"
         creatorService={creatorService}
       />
     );
 
-    fireEvent.click(screen.getByRole('tab', { name: '图像创作' }));
-    openBlankWorkspace('封面生成', '空白封面生成');
     fireEvent.change(screen.getByRole('textbox', { name: '封面内容要求' }), {
       target: { value: '验证空白封面使用当前模板版本' }
     });
@@ -2984,13 +2987,13 @@ describe('DashboardPage', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: '图像创作' }));
     const directory = screen.getByRole('region', { name: '创作应用' });
-    expect(within(directory).getByRole('button', { name: /^封面生成/ })).toBeInTheDocument();
+    expect(within(directory).queryByRole('button', { name: /^封面生成/ })).not.toBeInTheDocument();
     expect(within(directory).getByRole('button', { name: /^图像生成/ })).toBeInTheDocument();
-    expect(directory.querySelectorAll('.dashboard-app-card')).toHaveLength(2);
+    expect(directory.querySelectorAll('.dashboard-app-card')).toHaveLength(1);
     expect(within(directory).queryByRole('button', { name: /^视频翻译/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('searchbox', { name: '搜索应用' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: '全部' })).not.toBeInTheDocument();
-    expect(within(directory).getByRole('button', { name: /^封面生成/ })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '文案创作' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: '音频处理' }));
     expect(within(directory).getByRole('button', { name: /^文本转语音/ })).toBeInTheDocument();

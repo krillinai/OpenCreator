@@ -1,11 +1,12 @@
 import { readCreatorResultSnapshots, safePublicErrorCode, safePublicErrorMessage, type CreatorArtifact, type CreatorJson, type PublicErrorFacts } from '@opencreator/protocol';
 import { Download, FileVideo, Link2, LoaderCircle, Plus, RefreshCw, Scissors, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatRoute, parseRoute } from '../../app/routes.js';
 import NativeSelect from '../../components/forms/NativeSelect.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { useLocalizedCopy, type LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
 import type { CreatorWebService } from '../../services/creator-service.js';
+import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
 import type { VideoMetadataService } from '../../services/video-metadata-service.js';
 import { CreatorTaskProgressNotice, useCreatorTaskProgress } from './CreatorCollaborationPanel.js';
 import { isCreditsInsufficientError } from '../issues/issue-catalog.js';
@@ -17,6 +18,8 @@ import { VideoTranslationSubtitleImport } from './VideoTranslationSubtitleImport
 import VideoSourcePreview from './VideoSourcePreview.js';
 import { creatorSystemIssueText } from './creator-panel-adapters.js';
 import { useCreatorRecoveryCopy } from './creator-recovery-copy.js';
+import { OfficialServicesContext, useOfficialServices } from './official-services.js';
+import { OfficialCreditGuardBanner, estimateOfficialAutoClipUnits, useOfficialCreditGuard } from './official-credit-guard.js';
 import { createCreatorArtifactObjectUrl, useOptionalCreatorSession } from './creator-session-store.js';
 
 type ClipDuration = '15-30' | '30-60' | '60-90' | '90-180';
@@ -36,6 +39,7 @@ export default function AutoClipWorkspaceV3(props: {
   forceComposer?: boolean;
   startInResults?: boolean;
   service?: CreatorWebService;
+  gatewayAccountService?: GatewayAccountSettingsService | null;
   onGenerated?(jobId?: string): void;
 }) {
   const { language } = useAppLanguage();
@@ -43,6 +47,9 @@ export default function AutoClipWorkspaceV3(props: {
   const l = useLocalizedCopy();
   const recoveryCopy = useCreatorRecoveryCopy();
   const session = useOptionalCreatorSession();
+  const gatewayAccount = useContext(OfficialServicesContext);
+  const officialText = useOfficialServices('text');
+  const officialTranscription = useOfficialServices('transcription');
   const task = useCreatorTaskProgress();
   const [videoUrl, setVideoUrl] = useState(() => readString(session?.state.sourceUrl));
   const [videoFile, setVideoFile] = useState<File | null>(null);
@@ -72,6 +79,33 @@ export default function AutoClipWorkspaceV3(props: {
   const issue = failedStage && session?.issues.find(candidate => candidate.stageRunId === failedStage.id && candidate.status !== 'resolved');
   const failure = failedStage && clipFailureRecovery(failedStage.errorCode,
     [issue?.publicFacts?.upstreamMessage, failedStage.errorMessage].filter(Boolean).join('\n'), issue?.publicFacts, l, hasSpecificCopy);
+  const usingOfficial = gatewayAccount?.source === 'gateway'
+    && gatewayAccount.authState === 'signed_in'
+    && officialText.official;
+  const usingOfficialTranscription = gatewayAccount?.source === 'gateway'
+    && gatewayAccount.authState === 'signed_in'
+    && officialTranscription.official;
+  const hasCreditsError = usingOfficial && (
+    isCreditsInsufficientError({ code: failedStage?.errorCode, publicFacts: issue?.publicFacts })
+    || isCreditsInsufficientError(session?.error)
+    || failure?.creditsInsufficient === true
+  );
+  const estimatedAutoClipUnits = useMemo(
+    () => (usingOfficial
+      ? estimateOfficialAutoClipUnits(officialText.model, officialTranscription.model, {
+          sourceType: videoFile || importedSource || sourceArtifactId ? 'file' : 'url',
+          usingOfficialTranscription
+        })
+      : undefined),
+    [usingOfficial, usingOfficialTranscription, officialText.model, officialTranscription.model, videoFile, importedSource, sourceArtifactId]
+  );
+  const creditGuard = useOfficialCreditGuard({
+    enabled: usingOfficial,
+    accountId: gatewayAccount?.authState === 'signed_in' ? gatewayAccount.account?.id : undefined,
+    gatewayAccountService: props.gatewayAccountService,
+    estimatedUnits: estimatedAutoClipUnits,
+    hasCreditsError
+  });
   const errorCode = safePublicErrorCode(failedStage?.errorCode);
   const failureDetails = safePublicErrorMessage(issue?.technicalDetail) ?? safePublicErrorMessage(failedStage?.errorMessage);
   const canRetry = task && (issue === undefined || issue.repairActions.some(action =>
@@ -169,6 +203,10 @@ export default function AutoClipWorkspaceV3(props: {
     setSubmitting(true);
     setLocalError('');
     try {
+      if (usingOfficial) {
+        const guardResult = await creditGuard.checkBeforeSubmit();
+        if (!guardResult.allowed) return;
+      }
       if (stageRunning) {
         if (!props.service) return;
         const { job: next } = await props.service.createJob({
@@ -324,6 +362,16 @@ export default function AutoClipWorkspaceV3(props: {
               </div>
             </fieldset>
           </form>
+          {!recovering ? (
+            <OfficialCreditGuardBanner
+              guard={creditGuard}
+              onResume={() => {
+                creditGuard.clearPreflightBlock();
+                void startClip();
+              }}
+              resumeDisabled={running}
+            />
+          ) : null}
         </div>
       </div>
     );
@@ -348,7 +396,7 @@ export default function AutoClipWorkspaceV3(props: {
         description: failure.reason,
         nextStep: failure.nextStep,
         detail: [errorCode, failureDetails].filter(Boolean).join('\n'),
-        creditsInsufficient: failure.creditsInsufficient,
+        creditsInsufficient: failure.creditsInsufficient && !creditGuard.replenished,
         settingsLink
       }}
       onCancelTask={running && !submitting ? () => void session?.cancelJob().catch(() => undefined) : undefined}
@@ -357,6 +405,15 @@ export default function AutoClipWorkspaceV3(props: {
     >
       <div className="creator-tool-stack auto-clip-v3">
         {failure ? renderComposer(true) : null}
+        <OfficialCreditGuardBanner
+          guard={creditGuard}
+          onResume={() => {
+            creditGuard.clearPreflightBlock();
+            if (failedStage && task) void task.retry();
+            else void startClip();
+          }}
+          resumeDisabled={running}
+        />
         {stageRunning ? <CreatorTaskProgressNotice stageId="clip" /> : null}
         {selected && activeEntry && activeClip ? (
           <section className="auto-clip-v3-results" aria-label={l('切片结果', 'Clip results')}>

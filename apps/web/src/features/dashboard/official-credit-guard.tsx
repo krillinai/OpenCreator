@@ -27,6 +27,49 @@ function parsePositiveUnitString(value: string | undefined): bigint | undefined 
   return parsed > 0n ? parsed : undefined;
 }
 
+export function estimateOfficialImageUnits(
+  model: GatewayModel | undefined,
+  count: number,
+  _options?: { resolution?: string; quality?: string }
+): bigint | undefined {
+  const safeCount = Number.isFinite(count) && count > 0 ? Math.max(1, Math.round(count)) : 1;
+  const price = model?.price;
+  const estimate = price?.estimates?.image;
+  const imagesPerBatch = Math.max(1, estimate?.images ?? model?.imageOptions?.imagesPerRequest ?? 1);
+  const batches = BigInt(Math.ceil(safeCount / imagesPerBatch));
+  const estimateUnits = parsePositiveUnitString(estimate?.creditUnits);
+  if (estimateUnits !== undefined) {
+    return estimateUnits * batches;
+  }
+  if (typeof price?.perRequest === 'number' && Number.isFinite(price.perRequest) && price.perRequest > 0) {
+    return BigInt(Math.round(price.perRequest * CREDIT_UNIT_SCALE)) * batches;
+  }
+  return 1_000_000n;
+}
+
+export function estimateOfficialAutoClipUnits(
+  textModel: GatewayModel | undefined,
+  transcriptionModel: GatewayModel | undefined,
+  input: {
+    sourceType: 'url' | 'file';
+    durationSeconds?: number;
+    usingOfficialTranscription: boolean;
+  }
+): bigint | undefined {
+  let total = parsePositiveUnitString(textModel?.price?.estimates?.call?.creditUnits) ?? 0n;
+  if (input.usingOfficialTranscription && input.sourceType === 'file') {
+    const minutes = Math.max(1, (input.durationSeconds ?? 60) / 60);
+    const perMinute = transcriptionModel?.price?.perMinute;
+    const estMinute = Number(transcriptionModel?.price?.estimates?.minute?.creditUnits);
+    if (typeof perMinute === 'number' && Number.isFinite(perMinute) && perMinute > 0) {
+      total += BigInt(Math.round(perMinute * minutes * CREDIT_UNIT_SCALE));
+    } else if (Number.isFinite(estMinute) && estMinute > 0) {
+      total += BigInt(Math.round(estMinute * minutes));
+    }
+  }
+  return total > 0n ? total : 1_000_000n;
+}
+
 export function estimateOfficialVideoUnits(
   model: GatewayModel | undefined,
   size: string,

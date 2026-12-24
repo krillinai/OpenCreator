@@ -3,6 +3,8 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
 import {
+  estimateOfficialAutoClipUnits,
+  estimateOfficialImageUnits,
   estimateOfficialTranslationUnits,
   estimateOfficialVideoUnits,
   useOfficialCreditGuard
@@ -73,6 +75,66 @@ describe('official-credit-guard', () => {
       hasImportedSubtitle: false,
       durationSeconds: 120
     })).toBe(15_000_000n);
+  });
+
+  it('estimates image units with batch ceiling for 4-image models and safe fallbacks', () => {
+    const singleImageModel: GatewayModel = {
+      id: 'gpt-image-2',
+      modality: 'image',
+      capabilities: ['generate'],
+      price: { version: 'v1', estimates: { image: { creditUnits: '4000000', images: 1 } } }
+    };
+    expect(estimateOfficialImageUnits(singleImageModel, 1)).toBe(4_000_000n);
+    expect(estimateOfficialImageUnits(singleImageModel, 3)).toBe(12_000_000n);
+
+    const fourImageBatchModel: GatewayModel = {
+      id: 'midjourney-v8.2',
+      modality: 'image',
+      capabilities: ['generate'],
+      imageOptions: { maxImages: 1, maxReferences: 0, imagesPerRequest: 4 },
+      price: { version: 'v1', estimates: { image: { creditUnits: '10000000', images: 4 } } }
+    };
+    expect(estimateOfficialImageUnits(fourImageBatchModel, 1)).toBe(10_000_000n);
+    expect(estimateOfficialImageUnits(fourImageBatchModel, 4)).toBe(10_000_000n);
+    expect(estimateOfficialImageUnits(fourImageBatchModel, 5)).toBe(20_000_000n);
+
+    const perRequestBatchModel: GatewayModel = {
+      id: 'batch-per-req',
+      modality: 'image',
+      capabilities: ['generate'],
+      imageOptions: { maxImages: 1, maxReferences: 0, imagesPerRequest: 4 },
+      price: { version: 'v1', perRequest: 8 }
+    };
+    expect(estimateOfficialImageUnits(perRequestBatchModel, 4)).toBe(8_000_000n);
+    expect(estimateOfficialImageUnits(undefined, 2)).toBe(1_000_000n);
+  });
+
+  it('estimates auto-clip units for url and file sources with safe fallbacks', () => {
+    const textModel: GatewayModel = {
+      id: 't',
+      modality: 'text',
+      capabilities: ['responses'],
+      price: { version: 'v1', estimates: { call: { creditUnits: '3000000' } } }
+    };
+    const transcriptionModel: GatewayModel = {
+      id: 'w',
+      modality: 'transcription',
+      capabilities: ['subtitle_timestamps'],
+      price: { version: 'v1', perMinute: 6 }
+    };
+    expect(estimateOfficialAutoClipUnits(textModel, transcriptionModel, {
+      sourceType: 'url',
+      usingOfficialTranscription: true
+    })).toBe(3_000_000n);
+    expect(estimateOfficialAutoClipUnits(textModel, transcriptionModel, {
+      sourceType: 'file',
+      durationSeconds: 120,
+      usingOfficialTranscription: true
+    })).toBe(15_000_000n);
+    expect(estimateOfficialAutoClipUnits(undefined, undefined, {
+      sourceType: 'url',
+      usingOfficialTranscription: false
+    })).toBe(1_000_000n);
   });
 
   it('blocks preflight when balance is insufficient and unlocks resume after focus refresh', async () => {

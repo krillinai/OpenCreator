@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -42,9 +42,12 @@ export function createCodexSkillSourceInstaller(input: {
   );
   const pythonBin = input.pythonBin ?? 'python3';
   const runProcess = input.runProcess ?? runInstallerProcess;
-  const sslCertFile =
-    input.sslCertFile ??
-    (input.runProcess === undefined ? resolvePythonSslCertFile(pythonBin) : process.env.SSL_CERT_FILE);
+  let sslCertFilePromise: Promise<string | undefined> | undefined;
+  const getSslCertFile = (): Promise<string | undefined> => {
+    if (input.sslCertFile !== undefined) return Promise.resolve(input.sslCertFile);
+    if (input.runProcess !== undefined) return Promise.resolve(process.env.SSL_CERT_FILE);
+    return (sslCertFilePromise ??= resolvePythonSslCertFile(pythonBin));
+  };
 
   return {
     async install(request) {
@@ -56,6 +59,7 @@ export function createCodexSkillSourceInstaller(input: {
 
       const workDir = resolve(request.workDir);
       mkdirSync(workDir, { recursive: true });
+      const sslCertFile = await getSslCertFile();
       try {
         await runProcess(
           pythonBin,
@@ -98,16 +102,17 @@ export function createCodexSkillSourceInstaller(input: {
   };
 }
 
-function resolvePythonSslCertFile(pythonBin: string): string | undefined {
+async function resolvePythonSslCertFile(pythonBin: string): Promise<string | undefined> {
   const configured = process.env.SSL_CERT_FILE?.trim();
   if (configured && existsSync(configured)) return configured;
 
   try {
-    const resolved = execFileSync(
+    const { stdout } = await execFileAsync(
       pythonBin,
       ['-c', 'import certifi; print(certifi.where())'],
-      { encoding: 'utf8', timeout: 5_000 }
-    ).trim();
+      { encoding: 'utf8', timeout: 5_000, windowsHide: true }
+    );
+    const resolved = stdout.trim();
     return resolved.length > 0 && existsSync(resolved) ? resolved : undefined;
   } catch {
     return undefined;

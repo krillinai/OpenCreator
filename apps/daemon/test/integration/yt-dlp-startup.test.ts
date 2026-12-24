@@ -30,6 +30,7 @@ it('runs one update per daemon start without blocking HTTP or waiting on shutdow
     const address = await server.listen({ host: '127.0.0.1', port: 0 });
     expect(await (await fetch(`${address}/healthz`)).json()).toEqual({ ok: true });
     expect(update).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenCalledWith({ force: false });
     const readStatus = () => fetch(`${address}/creator/yt-dlp/status`, { headers: { Authorization: `Bearer ${token}` } });
     expect(await (await readStatus()).json()).toEqual({ ytDlp: status });
     expect(await (await readStatus()).json()).toEqual({ ytDlp: status });

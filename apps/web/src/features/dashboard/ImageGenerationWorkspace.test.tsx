@@ -1184,6 +1184,92 @@ describe('ImageGenerationWorkspace', () => {
     expect(screen.queryByText('Generation started. Results will appear automatically.')).not.toBeInTheDocument();
   });
 
+  it('blocks official image submission before flushing when balance is zero and unlocks after top-up', async () => {
+    const fixture = createFixture();
+    const state: GatewayAccountState = {
+      ...readyImageGatewayState(),
+      models: [{
+        id: 'gpt-image-2',
+        name: 'GPT Image 2',
+        catalogSchema: 2,
+        modality: 'image',
+        capabilities: ['generate'],
+        imageOptions: { aspectRatios: ['1:1'], resolutions: ['1K'], qualities: ['medium'], maxImages: 4, maxReferences: 0, imagesPerRequest: 1 },
+        price: { version: 'v1', estimates: { image: { creditUnits: '4000000', images: 1 } } }
+      }]
+    };
+    const getBalance = vi.fn(async () => ({
+      status: 'ready' as const,
+      value: { availableUnits: '0', reservedUnits: '0', periodEnd: null, asOf: new Date().toISOString() }
+    }));
+    renderWorkspace(
+      fixture,
+      { ...fixture.currentJob(), state: { prompt: 'Sunset mountains', candidateCount: 1 } },
+      undefined,
+      state,
+      'zh-CN',
+      true,
+      { getImageCatalog: vi.fn(), getBalance }
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '开始生成' }));
+
+    expect(await screen.findByText('积分不足，无法提交任务')).toBeInTheDocument();
+    expect(fixture.applyAction).not.toHaveBeenCalled();
+
+    getBalance.mockResolvedValueOnce({
+      status: 'ready' as const,
+      value: { availableUnits: '50000000', reservedUnits: '0', periodEnd: null, asOf: new Date().toISOString() }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '刷新余额' }));
+
+    const resumeButton = await screen.findByRole('button', { name: '从断点继续' });
+    fireEvent.click(resumeButton);
+    await waitFor(() => expect(fixture.applyAction).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ action: 'run-stage', input: { stageId: 'generate' } })
+    ));
+  });
+
+  it('never blocks BYOK local image generation even when official balance is zero', async () => {
+    const fixture = createFixture();
+    const config = createDefaultCreatorServicesConfig();
+    config.image.provider = 'openai';
+    config.image.openai.model = 'gpt-image-2';
+    const getBalance = vi.fn(async () => ({
+      status: 'ready' as const,
+      value: { availableUnits: '0', reservedUnits: '0', periodEnd: null, asOf: new Date().toISOString() }
+    }));
+    const signedOutManual: GatewayAccountState = {
+      source: 'manual',
+      authState: 'signed_out',
+      activationState: 'inactive',
+      account: null,
+      bindingVersion: '0',
+      models: [],
+      activationError: null
+    };
+    renderWorkspace(
+      fixture,
+      { ...fixture.currentJob(), state: { prompt: 'A city', provider: 'openai', providerSource: 'user' } },
+      { getConfig: async () => ({ config, configuredCredentials: ['image.openai.apiKey'] }) },
+      signedOutManual,
+      'zh-CN',
+      true,
+      { getImageCatalog: vi.fn(), getBalance }
+    );
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '模型' })).toHaveValue('本地生图服务'));
+    fireEvent.click(screen.getByRole('button', { name: '开始生成' }));
+
+    await waitFor(() => expect(fixture.applyAction).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ action: 'run-stage', input: { stageId: 'generate' } })
+    ));
+    expect(getBalance).not.toHaveBeenCalled();
+    expect(screen.queryByText('积分不足，无法提交任务')).not.toBeInTheDocument();
+  });
+
 });
 
 function readyImageGatewayState(): GatewayAccountState {
@@ -1230,7 +1316,12 @@ function renderWorkspace(
   gatewayState?: GatewayAccountState,
   language: AppLanguage = 'zh-CN',
   embedded = false,
-  gatewayService?: { getImageCatalog(): Promise<unknown>; getCachedImageCatalog?(): unknown; getState?(options?: { refreshModels?: boolean }): Promise<GatewayAccountState> }
+  gatewayService?: {
+    getImageCatalog(): Promise<unknown>;
+    getCachedImageCatalog?(): unknown;
+    getState?(options?: { refreshModels?: boolean }): Promise<GatewayAccountState>;
+    getBalance?(): Promise<{ status: 'ready'; value: { availableUnits: string; reservedUnits: string; periodEnd: string | null; asOf: string } }>;
+  }
 ) {
   const defaultConfig = createDefaultCreatorServicesConfig();
   defaultConfig.image.provider = 'openai';

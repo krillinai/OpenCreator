@@ -80,7 +80,7 @@ type DashboardEntry = {
   prompt: string;
   category: DashboardCategory;
   icon: LucideIcon;
-  badge?: 'NEW' | 'HOT' | 'LANGUAGE';
+  badge?: 'NEW' | 'HOT' | 'LANGUAGE' | 'LABS';
   workspace?: CreatorWorkspace;
 };
 
@@ -133,6 +133,7 @@ const creatorTools: DashboardEntry[] = [
     prompt: '帮我从这段长视频中识别适合独立传播的高光片段，并生成多个短视频切片。',
     category: '视频编辑',
     icon: Clapperboard,
+    badge: 'LABS',
     workspace: 'auto-clips'
   },
   {
@@ -300,6 +301,19 @@ export default function DashboardPage(props: {
   );
   const [category, setCategory] = useState<CategoryFilter>('推荐');
   const localize = (value: string) => createLocalizedCopy(language)(value, englishDashboardLabels[value] ?? value);
+  const visibleCategories = useMemo(() => categories.filter(item => (
+    item === '推荐'
+      ? creatorTools.some(tool => (
+          tool.workspace !== undefined
+          && isVisibleCreatorWorkspace(tool.workspace)
+          && recommendedTabWorkspaces.has(tool.workspace)
+        ))
+      : creatorTools.some(tool => (
+          tool.workspace !== undefined
+          && isVisibleCreatorWorkspace(tool.workspace)
+          && tool.category === item
+        ))
+  )), []);
   const visibleTools = useMemo(() => creatorTools.filter(tool => {
     if (tool.workspace === undefined || !isVisibleCreatorWorkspace(tool.workspace)) return false;
     return category === '推荐' ? recommendedTabWorkspaces.has(tool.workspace) : tool.category === category;
@@ -623,6 +637,7 @@ export default function DashboardPage(props: {
         onNewClip={openNewAutoClip}
         onGenerated={onGenerated}
         service={props.creatorService!}
+        gatewayAccountService={props.gatewayAccountService}
         videoMetadataService={props.videoMetadataService}
         onBack={closeWorkspace}
       />
@@ -862,6 +877,7 @@ export default function DashboardPage(props: {
       <AutoClipWorkspace
         promptHint={activePromptHint}
         startInResults={generationResultActive && !generationSessionActive}
+        gatewayAccountService={props.gatewayAccountService}
         videoMetadataService={props.videoMetadataService}
         onNewClip={openNewAutoClip}
         onRetryStarted={() => {
@@ -909,7 +925,7 @@ export default function DashboardPage(props: {
               role="tablist"
               aria-label={t('dashboard.categories')}
             >
-              {categories.map(item => (
+              {visibleCategories.map(item => (
                 <button
                   type="button"
                   role="tab"
@@ -960,7 +976,11 @@ export default function DashboardPage(props: {
                   <span className="dashboard-app-copy">
                     <span className="dashboard-app-title">
                       <strong>{localize(title)}</strong>
-                      {badge && badge !== 'LANGUAGE' ? <small>{badge}</small> : null}
+                      {badge && badge !== 'LANGUAGE' ? (
+                        <small data-badge={badge === 'LABS' ? 'experimental' : undefined}>
+                          {badge === 'LABS' ? l('实验性', 'Labs') : badge}
+                        </small>
+                      ) : null}
                     </span>
                     {badge === 'LANGUAGE'
                       ? <span className="dashboard-app-badges">

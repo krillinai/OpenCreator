@@ -1441,7 +1441,7 @@ export async function buildServer(input: BuildServerInput) {
   let closing = false;
   let backgroundStartup: Promise<void> | undefined;
   server.addHook('onListen', () => {
-    void creatorYtDlpUpdateManager?.update().catch(error => {
+    void creatorYtDlpUpdateManager?.update({ force: false }).catch(error => {
       if (!closing) console.warn(`Background yt-dlp update failed: ${formatError(error)}`);
     });
     backgroundStartup = (async () => {

@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { GatewayAccountState } from '@opencreator/protocol';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AutoClipWorkspaceV3, { clipFailureRecovery } from './AutoClipWorkspaceV3.js';
+import { OfficialServicesContext } from './official-services.js';
 import type { CreatorWebService } from '../../services/creator-service.js';
+import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
 import { createLocalizedCopy, type LocalizeCopy } from '../../i18n/localized-copy.js';
 
 const sessionRef = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
@@ -307,5 +310,98 @@ describe('KrillinAI auto clip workspace', () => {
     expect(screen.getByText(message)).toBeVisible();
     expect(container.querySelector('.auto-clip-v3-reason button')).not.toBeInTheDocument();
     await waitFor(() => expect(container.querySelector('video')).toHaveAttribute('src', 'blob:clip-1'));
+  });
+
+  it('blocks official auto-clip submission at zero credits and unlocks after top-up', async () => {
+    const gatewayState: GatewayAccountState = {
+      source: 'gateway',
+      transport: 'gateway',
+      authState: 'signed_in',
+      activationState: 'ready',
+      account: { id: 'acc_clip', email: 'clip@example.test', verified: true },
+      bindingVersion: '1',
+      activationError: null,
+      selectedModels: { text: 'text-1', transcription: 'trans-1' },
+      models: [
+        { id: 'text-1', modality: 'text', capabilities: ['responses'], price: { version: 'v1', estimates: { call: { creditUnits: '3000000' } } } },
+        { id: 'trans-1', modality: 'transcription', capabilities: ['subtitle_timestamps'], price: { version: 'v1', perMinute: 6 } }
+      ]
+    };
+    const getBalance = vi.fn(async () => ({
+      status: 'ready' as const,
+      value: { availableUnits: '0', reservedUnits: '0', periodEnd: null, asOf: new Date().toISOString() }
+    }));
+    const gatewayAccountService = { getBalance } as unknown as GatewayAccountSettingsService;
+
+    render(
+      <OfficialServicesContext.Provider value={gatewayState}>
+        <AutoClipWorkspaceV3
+          embedded
+          embeddedTabs={<span>视频</span>}
+          gatewayAccountService={gatewayAccountService}
+          onBack={() => undefined}
+        />
+      </OfficialServicesContext.Provider>
+    );
+
+    fireEvent.change(screen.getByRole('textbox', { name: '视频链接' }), {
+      target: { value: 'https://www.youtube.com/watch?v=zero-credit-clip' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '开始切片' }));
+
+    expect(await screen.findByText('积分不足，无法提交任务')).toBeInTheDocument();
+    expect(sessionRef.current?.flush).not.toHaveBeenCalled();
+    expect(sessionRef.current?.applyAction).not.toHaveBeenCalled();
+
+    getBalance.mockResolvedValueOnce({
+      status: 'ready' as const,
+      value: { availableUnits: '20000000', reservedUnits: '0', periodEnd: null, asOf: new Date().toISOString() }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '刷新余额' }));
+    const resumeButton = await screen.findByRole('button', { name: '从断点继续' });
+    fireEvent.click(resumeButton);
+
+    await waitFor(() => expect(sessionRef.current?.applyAction).toHaveBeenCalledWith({
+      actor: 'user', action: 'run-stage', input: { stageId: 'clip' }
+    }));
+  });
+
+  it('never blocks BYOK/manual auto-clip submission even when official balance is zero', async () => {
+    const manualState: GatewayAccountState = {
+      source: 'manual',
+      authState: 'signed_in',
+      activationState: 'ready',
+      account: { id: 'acc_byok', email: 'byok@example.test', verified: true },
+      bindingVersion: '1',
+      activationError: null,
+      models: []
+    };
+    const getBalance = vi.fn(async () => ({
+      status: 'ready' as const,
+      value: { availableUnits: '0', reservedUnits: '0', periodEnd: null, asOf: new Date().toISOString() }
+    }));
+    const gatewayAccountService = { getBalance } as unknown as GatewayAccountSettingsService;
+
+    render(
+      <OfficialServicesContext.Provider value={manualState}>
+        <AutoClipWorkspaceV3
+          embedded
+          embeddedTabs={<span>视频</span>}
+          gatewayAccountService={gatewayAccountService}
+          onBack={() => undefined}
+        />
+      </OfficialServicesContext.Provider>
+    );
+
+    fireEvent.change(screen.getByRole('textbox', { name: '视频链接' }), {
+      target: { value: 'https://www.youtube.com/watch?v=byok-clip' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '开始切片' }));
+
+    await waitFor(() => expect(sessionRef.current?.applyAction).toHaveBeenCalledWith({
+      actor: 'user', action: 'run-stage', input: { stageId: 'clip' }
+    }));
+    expect(getBalance).not.toHaveBeenCalled();
+    expect(screen.queryByText('积分不足，无法提交任务')).not.toBeInTheDocument();
   });
 });

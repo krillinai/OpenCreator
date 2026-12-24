@@ -20,7 +20,8 @@ import {
   type ImageGenerationQuality,
   type ImageGenerationSize
 } from '@opencreator/protocol';
-import { OfficialModelField, useOfficialServices } from './official-services.js';
+import { OfficialModelField, OfficialServicesContext, useOfficialServices } from './official-services.js';
+import { OfficialCreditGuardBanner, estimateOfficialImageUnits, useOfficialCreditGuard } from './official-credit-guard.js';
 import { useGenerationAccess } from './DashboardGenerationAccess.js';
 import {
   Download,
@@ -34,7 +35,7 @@ import {
   X,
   WandSparkles
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocalizedCopy, type LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
 import OfficialModelSelect from '../../components/forms/OfficialModelSelect.js';
 import CreatorResultVersionMenu from './CreatorResultVersionMenu.js';
@@ -107,6 +108,7 @@ export default function ImageGenerationWorkspace(props: {
   const l = useLocalizedCopy();
   const requireGenerationAccess = useGenerationAccess();
   const session = useOptionalCreatorSession();
+  const gatewayAccount = useContext(OfficialServicesContext);
   const official = useOfficialServices('image', true, undefined, models => models[0]);
   const [prompt, setPrompt] = useState(() => readString(session?.state.prompt));
   const [provider, setProvider] = useState<ImageGenerationProvider>(() => readProvider(session?.state.provider));
@@ -193,6 +195,7 @@ export default function ImageGenerationWorkspace(props: {
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({});
   const [previewError, setPreviewError] = useState('');
   const [error, setError] = useState('');
+  const [submissionErrorIsCredits, setSubmissionErrorIsCredits] = useState(false);
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const characterCount = useMemo(() => [...prompt.trim()].length, [prompt]);
@@ -257,6 +260,22 @@ export default function ImageGenerationWorkspace(props: {
     ? { zh: imageQualityLabel(savedModelQuality, l) || l('默认', 'Default'), en: imageQualityLabel(savedModelQuality, l) || l('默认', 'Default') }
     : qualities.find(item => item.value === readQuality(resultSettings?.quality)) ?? qualities[1]!;
   const outputBatchSize = official.model?.catalogSchema === 2 ? official.model.imageOptions?.imagesPerRequest ?? 1 : 1;
+  const usingOfficialImage = official.official
+    && gatewayAccount?.source === 'gateway'
+    && gatewayAccount.authState === 'signed_in';
+  const estimatedImageUnits = useMemo(
+    () => (usingOfficialImage
+      ? estimateOfficialImageUnits(official.model, count * outputBatchSize, { resolution, quality: activeQuality })
+      : undefined),
+    [usingOfficialImage, official.model, count, outputBatchSize, resolution, activeQuality]
+  );
+  const creditGuard = useOfficialCreditGuard({
+    enabled: usingOfficialImage,
+    accountId: gatewayAccount?.authState === 'signed_in' ? gatewayAccount.account?.id : undefined,
+    gatewayAccountService: props.gatewayAccountService,
+    estimatedUnits: estimatedImageUnits,
+    hasCreditsError: usingOfficialImage && (submissionErrorIsCredits || imageCreditsInsufficient)
+  });
   const showsImageFormat = !imageOptions || Boolean(imageOptions.aspectRatios?.length);
   const showsImageResolution = !imageOptions || Boolean(imageOptions.resolutions?.length);
   const showsImageQuality = !imageOptions || Boolean(imageOptions.qualities?.length);
@@ -576,17 +595,22 @@ export default function ImageGenerationWorkspace(props: {
       return;
     }
     setError('');
+    setSubmissionErrorIsCredits(false);
     setNotice('');
     setSubmitting(true);
-    session.updateDraft({
-      prompt: prompt.trim(),
-      provider: official.official ? 'openai' : localProvider,
-      size,
-      quality,
-      candidateCount: count,
-      ...(official.official ? { ...official.draftPatch, aspectRatio, resolution, officialQuality } : { aspectRatio: imageOptions ? aspectRatio : '', resolution: imageOptions ? resolution : '', modelQuality: imageOptions ? modelQuality : quality })
-    }, { semantic: true });
     try {
+      if (usingOfficialImage) {
+        const guardResult = await creditGuard.checkBeforeSubmit();
+        if (!guardResult.allowed) return;
+      }
+      session.updateDraft({
+        prompt: prompt.trim(),
+        provider: official.official ? 'openai' : localProvider,
+        size,
+        quality,
+        candidateCount: count,
+        ...(official.official ? { ...official.draftPatch, aspectRatio, resolution, officialQuality } : { aspectRatio: imageOptions ? aspectRatio : '', resolution: imageOptions ? resolution : '', modelQuality: imageOptions ? modelQuality : quality })
+      }, { semantic: true });
       await session.flush();
       if (referenceFile !== null && !artifactMatchesFile(activeReferenceArtifact, referenceFile)) {
         setNotice(l('正在上传参考图...', 'Uploading the reference image...'));
@@ -614,6 +638,7 @@ export default function ImageGenerationWorkspace(props: {
       }
     } catch (caught) {
       setNotice('');
+      setSubmissionErrorIsCredits(isCreditsInsufficientError(caught as { code?: string | null; publicFacts?: PublicErrorFacts }));
       setError(formatImageError(caught, l));
     } finally {
       setSubmitting(false);
@@ -797,7 +822,7 @@ export default function ImageGenerationWorkspace(props: {
       workspaceIssue={!props.embedded && visibleError ? {
         title: `${l('图片生成', 'Image generation')} · ${l('失败', 'Failed')}`,
         description: visibleError,
-        creditsInsufficient: !error && !previewError && imageCreditsInsufficient
+        creditsInsufficient: !error && !previewError && imageCreditsInsufficient && !creditGuard.replenished
       } : undefined}
       suggestions={[l('填入示例提示词', 'Use a sample prompt'), ...(showsImageFormat ? [l('生成横向图片', 'Create a landscape image')] : [])]}
       placeholder={props.promptHint ?? l('描述需要生成的图片', 'Describe the image to generate')}
@@ -951,6 +976,16 @@ export default function ImageGenerationWorkspace(props: {
             )}
           </section>
         ) : null}
+        <OfficialCreditGuardBanner
+          guard={creditGuard}
+          onResume={() => {
+            creditGuard.clearPreflightBlock();
+            setSubmissionErrorIsCredits(false);
+            setError('');
+            void generate();
+          }}
+          resumeDisabled={busy}
+        />
         {props.embedded && visibleError ? <p className="creator-tool-error" role="alert">{visibleError}</p> : null}
         {notice ? <p className="creator-tool-notice" role="status">{notice}</p> : null}
         {!props.embedded ? (

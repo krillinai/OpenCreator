@@ -62,7 +62,7 @@ export type YtDlpUpdateManager = {
   getRuntime(): YtDlpRuntime;
   status(): CreatorYtDlpStatus;
   check(input?: { force?: boolean }): Promise<CreatorYtDlpStatus>;
-  update(): Promise<CreatorYtDlpStatus>;
+  update(input?: { force?: boolean }): Promise<CreatorYtDlpStatus>;
   close(): void;
 };
 
@@ -199,8 +199,9 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
     return this.checkPending;
   }
 
-  update(): Promise<CreatorYtDlpStatus> {
-    this.updatePending ??= this.performUpdate().finally(() => {
+  update(input: { force?: boolean } = {}): Promise<CreatorYtDlpStatus> {
+    const force = input.force ?? true;
+    this.updatePending ??= this.performUpdate(force).finally(() => {
       this.updatePending = undefined;
     });
     return this.updatePending;
@@ -240,8 +241,8 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
     }
   }
 
-  private async performUpdate(): Promise<CreatorYtDlpStatus> {
-    await this.checkRelease({ force: true });
+  private async performUpdate(force: boolean): Promise<CreatorYtDlpStatus> {
+    await this.checkRelease({ force });
     const latest = this.state.latest;
     if (
       latest === undefined

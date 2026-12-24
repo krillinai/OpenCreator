@@ -113,7 +113,7 @@ export default function DashboardGenerationComposer(props: {
           {l('图像生成', 'Image Generation')}
         </button>
       ) : null}
-      {props.showExtendedModes && showImageModes ? (
+      {props.showExtendedModes && showImageModes && mode === 'cover' ? (
         <button
           id="dashboard-generation-cover-tab"
           type="button"
@@ -193,7 +193,7 @@ export default function DashboardGenerationComposer(props: {
           {l('文本转语音', 'Text to Speech')}
         </button>
       ) : null}
-      {props.showExtendedModes && showTextModes ? (
+      {props.showExtendedModes && showTextModes && mode === 'script' ? (
         <button
           id="dashboard-generation-script-tab"
           type="button"
@@ -231,6 +231,7 @@ export default function DashboardGenerationComposer(props: {
         >
           <Clapperboard size={17} strokeWidth={1.8} aria-hidden="true" />
           {l('视频切片', 'Video Clips')}
+          <span className="dashboard-app-badge" data-badge="experimental">{l('实验性', 'Labs')}</span>
         </button>
       ) : null}
     </div>

@@ -363,6 +363,45 @@ describe('yt-dlp update manager', () => {
       await new Promise<void>(resolve => proxyServer.close(() => resolve()));
     }
   });
+
+  it('respects CHECK_INTERVAL_MS when update({ force: false }) is called while manual update() still forces a check', async () => {
+    root = await mkdtemp(join(tmpdir(), 'creator-yt-dlp-update-throttle-'));
+    const bundledRuntime = await createBundledRuntime(root);
+    const release = releaseFixture(LATEST_VERSION);
+    const fetchImpl = releaseFetch(release);
+    let now = new Date('2026-08-31T00:00:00.000Z');
+    const manager = await createYtDlpUpdateManager({
+      root: join(root, 'updates'),
+      bundledRuntime,
+      readProxy: async () => '',
+      fetchImpl,
+      now: () => now
+    });
+
+    // First startup update({ force: false }): checkDue is true -> fetches release + asset (2 calls).
+    await manager.update({ force: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(manager.status()).toMatchObject({
+      source: 'managed',
+      currentVersion: LATEST_VERSION,
+      checkDue: false
+    });
+
+    // Second startup update({ force: false }) within CHECK_INTERVAL_MS -> zero network calls.
+    now = new Date('2026-09-02T00:00:00.000Z');
+    await manager.update({ force: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+
+    // Manual update() (defaults to force: true) still queries GitHub release API immediately.
+    await manager.update();
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+
+    // After CHECK_INTERVAL_MS elapses, update({ force: false }) checks again.
+    now = new Date('2026-09-10T00:00:00.000Z');
+    await manager.update({ force: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    manager.close();
+  });
 });
 
 async function createBundledRuntime(

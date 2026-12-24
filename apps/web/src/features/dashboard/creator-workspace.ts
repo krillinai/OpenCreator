@@ -41,8 +41,6 @@ export const visibleCreatorWorkspaces = [
   'auto-clips',
   'smart-dubbing',
   'transcription',
-  'short-video-script',
-  'cover-generator',
   'image-generation',
   'video-generation'
 ] as const satisfies readonly CreatorWorkspace[];

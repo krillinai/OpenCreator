@@ -10,7 +10,6 @@ import {
   Clapperboard,
   Clock3,
   Download,
-  FilePenLine,
   Folder,
   FolderCog,
   FolderKanban,
@@ -197,6 +196,7 @@ export function OpenCreatorSidebar(props: {
       icon: LucideIcon;
       section?: string;
       mode?: DashboardGenerationMode;
+      experimental?: boolean;
     }>;
   }> = [
     {
@@ -216,7 +216,7 @@ export function OpenCreatorSidebar(props: {
         { workspace: 'video-generation', label: l('图生视频', 'Image to Video'), icon: ImageIcon, section: 'generate' },
         { workspace: 'video-download', label: l('视频下载', 'Video Downloader'), icon: Download, section: 'process', mode: 'download' },
         { workspace: 'transcription', label: l('视频转录', 'Video Transcription'), icon: Captions, section: 'process', mode: 'transcription' },
-        { workspace: 'auto-clips', label: l('视频切片', 'Video Clips'), icon: Clapperboard, section: 'process', mode: 'clips' }
+        { workspace: 'auto-clips', label: l('视频切片', 'Video Clips'), icon: Clapperboard, section: 'process', mode: 'clips', experimental: true }
       ]
     },
     {
@@ -225,16 +225,7 @@ export function OpenCreatorSidebar(props: {
       icon: ImageIcon,
       children: [
         { workspace: 'image-generation', label: l('文生图', 'Text to Image'), icon: ImageIcon },
-        { workspace: 'image-generation', label: l('图生图', 'Image to Image'), icon: ImagePlus },
-        { workspace: 'cover-generator', label: l('封面生成', 'Cover Generator'), icon: ImagePlus, mode: 'cover' }
-      ]
-    },
-    {
-      id: 'text',
-      label: l('文本', 'Text'),
-      icon: FilePenLine,
-      children: [
-        { workspace: 'short-video-script', label: l('短视频脚本生成', 'Short Video Script'), icon: FilePenLine, mode: 'script' }
+        { workspace: 'image-generation', label: l('图生图', 'Image to Image'), icon: ImagePlus }
       ]
     },
     {
@@ -273,7 +264,18 @@ export function OpenCreatorSidebar(props: {
         <span className="sidebar-creation-child-icon" aria-hidden="true">
           <ChildIcon size={16} strokeWidth={1.8} />
         </span>
-        <span className="sidebar-creation-child-label">{child.label}</span>
+        <span className="sidebar-creation-child-label">
+          {child.label}
+          {child.experimental ? (
+            <span
+              className="dashboard-app-badge"
+              data-badge="experimental"
+              style={{ marginInlineStart: 6, padding: '2px 5px', fontSize: 9 }}
+            >
+              {l('实验性', 'Labs')}
+            </span>
+          ) : null}
+        </span>
       </button>
     );
   };

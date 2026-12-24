@@ -128,10 +128,11 @@ describe('OpenCreatorSidebar', () => {
     const onOpenWorkspace = vi.fn();
     renderSidebar({ onOpenWorkspace, activeWorkspace: 'image-generation' });
 
-    for (const label of ['视频', '图像', '文本', '音频']) {
+    for (const label of ['视频', '图像', '音频']) {
       expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-expanded', 'false');
       expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-haspopup', 'menu');
     }
+    expect(screen.queryByRole('button', { name: '文本' })).not.toBeInTheDocument();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
     const video = screen.getByRole('button', { name: '视频' });
@@ -167,12 +168,12 @@ describe('OpenCreatorSidebar', () => {
     expect(onOpenWorkspace).toHaveBeenCalledWith('video-generation', undefined);
     await user.hover(video);
     expect(screen.queryByRole('menuitem', { name: '火柴人动画' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('menuitem', { name: '视频切片' }));
+    const clipsItem = screen.getByRole('menuitem', { name: '视频切片 实验性' });
+    expect(clipsItem.querySelector('[data-badge="experimental"]')).toHaveTextContent('实验性');
+    await user.click(clipsItem);
     expect(onOpenWorkspace).toHaveBeenCalledWith('auto-clips', 'clips');
 
-    fireEvent.focus(screen.getByRole('button', { name: '文本' }));
-    await user.click(screen.getByRole('menuitem', { name: '短视频脚本生成' }));
-    expect(onOpenWorkspace).toHaveBeenCalledWith('short-video-script', 'script');
+    expect(screen.queryByRole('button', { name: '文本' })).not.toBeInTheDocument();
 
     fireEvent.focus(screen.getByRole('button', { name: '音频' }));
     await user.click(screen.getByRole('menuitem', { name: '文本转语音' }));
@@ -184,14 +185,12 @@ describe('OpenCreatorSidebar', () => {
     await user.hover(screen.getByRole('button', { name: '图像' }));
     expect(screen.getByRole('menuitem', { name: '文生图' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('menuitem', { name: '图生图' })).not.toHaveAttribute('aria-current');
+    expect(screen.queryByRole('menuitem', { name: '封面生成' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('menuitem', { name: '文生图' }));
     expect(onOpenWorkspace).toHaveBeenCalledWith('image-generation', undefined);
     await user.hover(screen.getByRole('button', { name: '图像' }));
     await user.click(screen.getByRole('menuitem', { name: '图生图' }));
     expect(onOpenWorkspace).toHaveBeenCalledWith('image-generation', undefined);
-    await user.hover(screen.getByRole('button', { name: '图像' }));
-    await user.click(screen.getByRole('menuitem', { name: '封面生成' }));
-    expect(onOpenWorkspace).toHaveBeenCalledWith('cover-generator', 'cover');
 
     await user.hover(video);
     expect(screen.getByRole('menu', { name: '视频' })).toBeInTheDocument();
@@ -208,6 +207,8 @@ describe('OpenCreatorSidebar', () => {
     for (const label of ['Translate', 'Generate', 'Process']) {
       expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
     }
+    expect(screen.getByRole('menuitem', { name: 'Video Clips Labs' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Text' })).not.toBeInTheDocument();
   });
 
   it('highlights only the first child when multiple entries open the same workspace', async () => {
@@ -341,11 +342,10 @@ describe('OpenCreatorSidebar', () => {
       .querySelector('.lucide-video')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '图像' })
       .querySelector('.lucide-image')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '文本' })
-      .querySelector('.lucide-file-pen-line')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '文本' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '音频' })
       .querySelector('.lucide-audio-lines')).toBeInTheDocument();
-    expect(view.container.querySelectorAll('.sidebar-nav-icon')).toHaveLength(8);
+    expect(view.container.querySelectorAll('.sidebar-nav-icon')).toHaveLength(7);
   });
 
   it('renders global navigation in the selected display language', () => {

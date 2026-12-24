@@ -26,9 +26,10 @@ describe('DashboardGenerationComposer', () => {
       </LanguageProvider>
     );
     expect(screen.queryByRole('tab', { name: 'Image to Image' })).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Cover Generator' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Cover Generator' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Video Transcription' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Text to Speech' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Video Clips/ })).toHaveTextContent('Video ClipsLabs');
     expect(renderWorkspace).toHaveBeenCalledWith('transcription', expect.anything(), 'transcription');
 
     view.rerender(
@@ -54,11 +55,12 @@ describe('DashboardGenerationComposer', () => {
   });
 
   it.each([
-    { group: 'video', initialMode: 'translation', tabs: ['Video Translation', 'Video Generation', 'Video Transcription', 'Video DownloaderFree', 'Video Clips'] },
-    { group: 'image', initialMode: 'image', tabs: ['Image Generation', 'Cover Generator'] },
+    { group: 'video', initialMode: 'translation', tabs: ['Video Translation', 'Video Generation', 'Video Transcription', 'Video DownloaderFree', 'Video ClipsLabs'] },
+    { group: 'image', initialMode: 'image', tabs: ['Image Generation'] },
+    { group: 'image', initialMode: 'cover', tabs: ['Image Generation', 'Cover Generator'] },
     { group: 'audio', initialMode: 'audio-transcription', tabs: ['Audio Transcription', 'Text to Speech'] },
     { group: 'text', initialMode: 'script', tabs: ['Short Video Script'] }
-  ] as const)('shows only $group creation tabs in a grouped workspace', ({ group, initialMode, tabs }) => {
+  ] as const)('shows only $group creation tabs in a grouped workspace ($initialMode)', ({ group, initialMode, tabs }) => {
     render(
       <LanguageProvider initialPreference="en-US">
         <DashboardGenerationComposer showExtendedModes modeGroup={group} initialMode={initialMode} renderWorkspace={(_workspace, tabs) => <>{tabs}</>} />

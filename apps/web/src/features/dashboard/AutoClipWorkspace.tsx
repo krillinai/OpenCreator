@@ -21,6 +21,7 @@ import {
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import NativeSelect from '../../components/forms/NativeSelect.js';
 import type { CreatorWebService } from '../../services/creator-service.js';
+import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
 import type { VideoMetadataService } from '../../services/video-metadata-service.js';
 import CreatorResultVersionMenu from './CreatorResultVersionMenu.js';
 import CreatorTaskSummary from './CreatorTaskSummary.js';
@@ -86,6 +87,7 @@ type AutoClipWorkspaceProps = {
   startInResults?: boolean;
   forceComposer?: boolean;
   service?: CreatorWebService;
+  gatewayAccountService?: GatewayAccountSettingsService | null;
   onGenerated?(jobId?: string): void;
 };
 
