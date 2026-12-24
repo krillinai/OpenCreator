@@ -184,6 +184,24 @@ describe('creator telemetry outbox', () => {
     expect(traces.map(trace => trace.code)).toEqual(['blocked', 'blocked', 'configured']);
     expect(new Set(traces.map(trace => trace.event_id)).size).toBe(2);
     expect(traces.every(trace => trace.event_type === 'translation_setup' && trace.task_id === `setup:${sessionId}`)).toBe(true);
+    expect(traces.every(trace => trace.failure === undefined)).toBe(true);
+  });
+
+  it('attaches failure.error_code only when translation setup is blocked with a reason', async () => {
+    const enqueueTrace = vi.fn<ReturnType<typeof createCreatorTelemetryOutbox>['enqueueTrace']>(async () => {});
+    const sink = createCreatorTelemetrySink({
+      outbox: { enqueueTrace, clear: vi.fn() } as unknown as ReturnType<typeof createCreatorTelemetryOutbox>,
+      readAccount: () => account
+    });
+    const sessionId = '6df6b339-c470-4430-a90c-193e8999a136';
+    sink.translationSetup({ sessionId, step: 'blocked', reason: 'llm_missing' });
+    sink.translationSetup({ sessionId, step: 'blocked' });
+    sink.translationSetup({ sessionId, step: 'entered', reason: 'llm_missing' });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const traces = enqueueTrace.mock.calls[0]![0];
+    expect(traces[0]).toMatchObject({ event_type: 'translation_setup', code: 'blocked', failure: { error_code: 'llm_missing' } });
+    expect(traces[1]).not.toHaveProperty('failure');
+    expect(traces[2]).not.toHaveProperty('failure');
   });
 
   it('reports only a source category for video translation launches', async () => {

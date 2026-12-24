@@ -4,6 +4,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultCreatorServicesConfig, type CreatorJob, type CreatorJson } from '@opencreator/protocol';
 import { createCreatorPreflight, CreatorPreflightError } from '../../src/creator/preflight.js';
+import { openRuntimeDatabase } from '../../src/storage/database.js';
+import { createCreatorRepository } from '../../src/creator/repository.js';
+import { createCreatorService } from '../../src/creator/service.js';
+import { createCreatorStageRunner } from '../../src/creator/stage-runner.js';
+import { createDefaultCreatorTemplateRegistry } from '../../src/creator/templates/registry.js';
 import { createImageGenerationTemplate } from '../../src/creator/templates/image-generation.js';
 import { createVideoDownloadTemplate } from '../../src/creator/templates/video-download.js';
 import { createCoverTemplate } from '../../src/creator/templates/cover.js';
@@ -638,6 +643,180 @@ describe('creator preflight', () => {
 
     expect(result.blocked.map(item => item.id)).not.toContain('input-artifact:reference_image');
     expect(result.ready.map(item => item.id)).toContain('input-file:reference-image');
+  });
+
+  it('requires no LLM key or official text model for same-language translation preflight', async () => {
+    root = await mkdtemp(join(tmpdir(), 'creator-same-lang-preflight-'));
+    const config = createDefaultCreatorServicesConfig();
+    config.llm.source = 'custom';
+    config.llm.baseUrl = '';
+    config.llm.apiKey = '';
+    config.llm.model = '';
+    const stage = createVideoTranslationTemplate().stages.find(candidate => candidate.id === 'subtitle')!;
+    const preflight = createCreatorPreflight({
+      configStore: { read: async () => config },
+      readCapabilities: () => createKrillinCreatorServicesCapabilities('darwin', 'arm64'),
+      resourceRoot: root,
+      jobsRoot: join(root, 'jobs'),
+      executorIds: ['krillinai'],
+      validateRuntimeAssets: false
+    });
+
+    const sameLangResult = await preflight.check(fakeJob('video-translation', {
+      sourceType: 'url',
+      sourceUrl: 'https://www.youtube.com/watch?v=demo',
+      sourceLanguage: 'zh_cn',
+      targetLanguage: 'zh-CN',
+      preferPlatformCaptions: true
+    }), stage);
+    expect(sameLangResult.canStart).toBe(true);
+    expect(sameLangResult.blocked).toEqual([]);
+    expect([...sameLangResult.ready, ...sameLangResult.blocked].map(item => item.id)).not.toContain('llm');
+
+    for (const pair of [
+      { sourceLanguage: 'auto', targetLanguage: 'zh_cn' },
+      { sourceLanguage: 'zh_cn', targetLanguage: 'zh_tw' }
+    ]) {
+      const diffLangResult = await preflight.check(fakeJob('video-translation', {
+        sourceType: 'url',
+        sourceUrl: 'https://www.youtube.com/watch?v=demo',
+        ...pair,
+        preferPlatformCaptions: true
+      }), stage);
+      expect(diffLangResult.canStart).toBe(false);
+      expect(diffLangResult.blocked.map(item => item.id)).toContain('llm');
+    }
+
+    const officialSource = createGatewayCreatorSource({
+      account: {
+        peekState: () => ({
+          source: 'gateway', authState: 'signed_in', activationState: 'ready',
+          account: { id: 'a', email: 'a@example.test', verified: true },
+          bindingVersion: 'a:1', models: [], activationError: null
+        }),
+        modelCredentials: async () => ({
+          accountId: 'a', modelKey: 'customer-key', keyVersion: '1', bindingVersion: 'a:1',
+          baseUrl: 'https://gateway.example/v1', defaults: {}, models: []
+        })
+      },
+      manual: { read: async () => config, write: async c => c, reset: async () => config },
+      getLocalOrigin: () => 'http://127.0.0.1:39999'
+    });
+    const validateOfficialModel = vi.fn(async () => {});
+    const officialResult = await createCreatorPreflight({
+      configStore: officialSource.store,
+      validateOfficialModel,
+      readCapabilities: () => createKrillinCreatorServicesCapabilities('darwin', 'arm64'),
+      resourceRoot: root,
+      jobsRoot: join(root, 'jobs'),
+      executorIds: ['krillinai'],
+      validateRuntimeAssets: false
+    }).check(fakeJob('video-translation', {
+      sourceType: 'url',
+      sourceUrl: 'https://www.youtube.com/watch?v=demo',
+      sourceLanguage: 'en',
+      targetLanguage: 'en-US',
+      preferPlatformCaptions: true
+    }), stage);
+    expect(officialResult.canStart).toBe(true);
+    expect(validateOfficialModel).not.toHaveBeenCalledWith('text', expect.anything());
+  });
+
+  it('allows legacy jobs with a target_subtitle artifact and empty resultSnapshots when inputResultVersion is undefined', async () => {
+    root = await mkdtemp(join(tmpdir(), 'creator-legacy-empty-snapshots-'));
+    const subtitlePath = join(root, 'target.srt');
+    await writeFile(subtitlePath, '1\n00:00:00,000 --> 00:00:02,000\nHello legacy\n');
+    const outputVideoPath = join(root, 'horizontal.mp4');
+    await writeFile(outputVideoPath, 'fake-mp4-content');
+    const config = createDefaultCreatorServicesConfig();
+    const template = createVideoTranslationTemplate();
+    const renderStage = template.stages.find(candidate => candidate.id === 'render-horizontal')!;
+    const legacyJob = fakeJob('video-translation', {
+      sourceType: 'url',
+      sourceUrl: 'https://youtu.be/demo',
+      sourceLanguage: 'en',
+      targetLanguage: 'zh_cn',
+      resultSnapshots: []
+    });
+    legacyJob.artifacts = [{
+      id: 'legacy-target-srt',
+      jobId: legacyJob.id,
+      kind: 'target_subtitle',
+      version: 1,
+      status: 'completed',
+      path: subtitlePath,
+      scopeKey: null,
+      inputFingerprint: null,
+      sha256: null,
+      sourceArtifactIds: [],
+      metadata: {},
+      createdAt: legacyJob.createdAt
+    }];
+
+    const preflightResult = await createCreatorPreflight({
+      configStore: { read: async () => config },
+      readCapabilities: () => createKrillinCreatorServicesCapabilities('darwin', 'arm64'),
+      resourceRoot: root,
+      jobsRoot: join(root, 'jobs'),
+      executorIds: ['krillinai'],
+      validateRuntimeAssets: false
+    }).check(legacyJob, renderStage, { inputResultVersion: undefined });
+    expect(preflightResult.canStart).toBe(true);
+    expect(preflightResult.blocked).toEqual([]);
+    expect(preflightResult.ready.map(item => item.id)).toContain('input-file:legacy-target-srt');
+
+    const db = openRuntimeDatabase(join(root, 'app.sqlite'));
+    try {
+      const repository = createCreatorRepository(db);
+      const templates = createDefaultCreatorTemplateRegistry();
+      const service = createCreatorService({ repository, templates });
+      const created = service.createJob({
+        projectId: 'project-legacy',
+        templateId: 'video-translation',
+        state: {
+          sourceType: 'url',
+          sourceUrl: 'https://youtu.be/demo',
+          sourceLanguage: 'en',
+          targetLanguage: 'zh_cn',
+          resultSnapshots: []
+        }
+      });
+      const insertedTarget = repository.insertArtifact({
+        jobId: created.id,
+        kind: 'target_subtitle',
+        status: 'completed',
+        path: subtitlePath,
+        scopeKey: null,
+        inputFingerprint: null,
+        sha256: null,
+        sourceArtifactIds: [],
+        metadata: {}
+      });
+      const receivedInputs: string[][] = [];
+      const runner = createCreatorStageRunner({
+        repository,
+        templates,
+        workRoot: join(root, 'jobs'),
+        executors: [{
+          id: 'krillinai',
+          async run(stageInput) {
+            receivedInputs.push(stageInput.inputArtifacts.map(artifact => artifact.id));
+            return {
+              outputs: [{ kind: 'horizontal_video', status: 'completed', path: outputVideoPath, metadata: {} }]
+            };
+          }
+        }]
+      });
+      try {
+        const stageRun = await runner.run(created.id, 'render-horizontal');
+        expect(stageRun.status).toBe('succeeded');
+        expect(receivedInputs).toEqual([[insertedTarget.id]]);
+      } finally {
+        await runner.close();
+      }
+    } finally {
+      db.close();
+    }
   });
 });
 

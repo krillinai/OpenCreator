@@ -748,6 +748,27 @@ async function collectArtifacts(
     targetLanguage: input.options.targetLanguage,
     bilingualTop: booleanOption(input.options, 'bilingualTop', true)
   });
+  let passthroughTargetPath: string | undefined;
+  if (
+    input.stage.job.templateId === 'video-translation'
+    && input.stage.stageRun.stageId === 'subtitle'
+    && booleanOption(input.options, 'sourceOnly', false)
+    && !candidates.some(candidate => candidate.kind === 'target_subtitle')
+  ) {
+    const sourceCandidate = candidates.find(candidate => candidate.kind === 'source_subtitle');
+    if (sourceCandidate !== undefined) {
+      const targetDestination = resolve(input.stage.workdir, 'target_language.srt');
+      if (resolve(sourceCandidate.path) !== targetDestination) {
+        await copyFile(sourceCandidate.path, targetDestination);
+      }
+      const targetPath = await realpath(targetDestination);
+      if (!isInside(jobRoot, targetPath)) {
+        throw new CreatorExecutorError('krillin_output_escape', 'KrillinAI output escapes the current Job root: target_srt');
+      }
+      passthroughTargetPath = targetPath;
+      candidates.push({ field: 'target_srt', kind: 'target_subtitle', path: targetPath });
+    }
+  }
   const result: KrillinResultArtifact[] = [];
   for (const { field, kind, path } of candidates) {
     const info = await stat(path);
@@ -783,7 +804,8 @@ async function collectArtifacts(
         ? {
           metadata: {
             ...krillinTranslationReport(response),
-            ...(kind === 'target_subtitle' && dubbingAlignmentPath !== undefined ? { dubbingAlignmentPath } : {})
+            ...(kind === 'target_subtitle' && dubbingAlignmentPath !== undefined ? { dubbingAlignmentPath } : {}),
+            ...(kind === 'target_subtitle' && passthroughTargetPath === path ? { sameLanguagePassthrough: true } : {})
           }
         }
         : {})

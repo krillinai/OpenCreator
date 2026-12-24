@@ -1,5 +1,11 @@
 import { copyFile, link, lstat, mkdir, realpath, rename, writeFile } from 'node:fs/promises';
-import { normalizeVideoSourceUrl, publicErrorCodeFromFailure, videoSourceIdentity, normalizeCreatorLanguage } from '@opencreator/protocol';
+import {
+  isSameLanguageTranslation,
+  normalizeCreatorLanguage,
+  normalizeVideoSourceUrl,
+  publicErrorCodeFromFailure,
+  videoSourceIdentity
+} from '@opencreator/protocol';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type {
   CreatorArtifact,
@@ -350,6 +356,7 @@ export function buildKrillinStageOptions(input: CreatorExecutorInput): Record<st
   const state = input.job.state;
   const reviewedDubbing = input.job.templateId === 'video-translation' && input.stageRun.stageId === 'tts'
     && state.compositionReview === true;
+  const sameLanguage = input.job.templateId === 'video-translation' && isSameLanguageTranslation(state);
   return compactObject({
     sourceType: state.sourceType,
     sourceUrl: state.sourceType !== 'subtitle' && typeof state.sourceUrl === 'string' ? normalizeVideoSourceUrl(state.sourceUrl) : undefined,
@@ -363,11 +370,11 @@ export function buildKrillinStageOptions(input: CreatorExecutorInput): Record<st
     clipCount: input.job.templateId === 'auto-clip' && input.job.templateVersion >= 3 ? state.clipCount : undefined,
     reasonLocale: input.job.templateId === 'auto-clip' && input.job.templateVersion >= 3 ? state.reasonLocale : undefined,
     duration: input.job.templateId === 'auto-clip' && input.job.templateVersion >= 3 ? state.duration : undefined,
-    sourceOnly: input.job.templateId === 'transcription',
+    sourceOnly: input.job.templateId === 'transcription' || sameLanguage,
     prepareVideo: input.job.templateId !== 'video-translation',
     audioOnly: reviewedDubbing || input.job.templateId === 'video-translation' && state.sourceType === 'subtitle',
     reviewedDubbing,
-    bilingual: input.stageRun.stageId === 'subtitles' || state.bilingual === true,
+    bilingual: sameLanguage ? false : (input.stageRun.stageId === 'subtitles' || state.bilingual === true),
     embedSubtitles: state.embedSubtitles !== false,
     bilingualTop: state.subtitlePosition !== 'bottom',
     ttsProvider: typeof state.ttsProvider === 'string' ? state.ttsProvider : undefined,
@@ -691,12 +698,15 @@ export function resolveKrillinStageContract(
   }
   if (stageId === 'subtitle' || stageId === 'tts' || stageId === 'render-horizontal' || stageId === 'render-vertical') {
     const expected = expectedOutputKinds(stageId);
+    const sourceOnly = input.job.templateId === 'video-translation' && isSameLanguageTranslation(input.job.state);
     return {
       stageType: stageId,
       allowedOutputKinds: expected,
       outputAliases: Object.fromEntries([...expected].map(kind => [kind, kind])),
       requiredOutputKinds: stageId === 'tts' && input.job.templateId === 'video-translation'
-        && input.job.state.compositionReview === true ? ['dubbed_audio'] : requiredOutputKinds(stageId, input.job.templateId)
+        && input.job.state.compositionReview === true
+        ? ['dubbed_audio']
+        : requiredOutputKinds(stageId, input.job.templateId, { sourceOnly })
     };
   }
   throw new CreatorExecutorError('creator_stage_not_supported', `Unsupported KrillinAI stage ${stageId}`);
@@ -722,12 +732,21 @@ function expectedOutputKinds(stageId: string): Set<string> {
   return new Set();
 }
 
-function requiredOutputKinds(stageId: string, templateId?: string): string[] {
+function requiredOutputKinds(
+  stageId: string,
+  templateId?: string,
+  options?: { sourceOnly?: boolean }
+): string[] {
   if (stageId === 'subtitle' && templateId === 'auto-clip') {
     return ['target_subtitle'];
   }
   if (stageId === 'subtitle') {
-    return [...(templateId === 'video-translation' ? [] : ['source_video']), 'source_subtitle', 'target_subtitle', 'vertical_subtitle'];
+    return [
+      ...(templateId === 'video-translation' ? [] : ['source_video']),
+      'source_subtitle',
+      'target_subtitle',
+      ...(options?.sourceOnly ? [] : ['vertical_subtitle'])
+    ];
   }
   if (stageId === 'tts') return ['target_subtitle', 'dubbed_audio'];
   if (stageId === 'render-horizontal') return ['horizontal_video'];

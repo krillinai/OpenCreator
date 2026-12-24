@@ -1,5 +1,6 @@
 import { defaultVideoGenerationModels } from './media-generation.js';
 import { publicErrorKindForCode, safePublicErrorMessage } from './errors.js';
+import { normalizeCreatorLanguage } from './creator-languages.js';
 import type { PublicErrorFacts } from './issues.js';
 import type { GatewayVoiceProfile } from './gateway-account.js';
 import type { CreatorArtifact, CreatorJson } from './creator.js';
@@ -11,10 +12,20 @@ export type OpenAiCompatibleConfig = {
 };
 
 export const translationSetupSteps = ['entered', 'blocked', 'configured', 'submitted'] as const;
+export const translationSetupBlockReasons = [
+  'llm_missing',
+  'asr_missing',
+  'codex_unconfigured',
+  'model_unselected',
+  'official_unavailable',
+  'config_error'
+] as const;
+export type TranslationSetupBlockReason = (typeof translationSetupBlockReasons)[number];
 export type TranslationSetupEvent = {
   sessionId: string;
   step: typeof translationSetupSteps[number];
   jobId?: string;
+  reason?: TranslationSetupBlockReason;
 };
 
 export function translationModelIssues(config: Pick<OpenAiCompatibleConfig, 'baseUrl' | 'model'>, hasCredential: boolean) {
@@ -28,7 +39,17 @@ export function translationModelIssues(config: Pick<OpenAiCompatibleConfig, 'bas
   return issues;
 }
 
+export function isSameLanguageTranslation(state: Record<string, CreatorJson>): boolean {
+  const source = typeof state.sourceLanguage === 'string' ? state.sourceLanguage.trim() : '';
+  const target = typeof state.targetLanguage === 'string' ? state.targetLanguage.trim() : '';
+  if (!source || !target) return false;
+  const normalizedSource = normalizeCreatorLanguage(source);
+  if (normalizedSource === 'auto') return false;
+  return normalizedSource === normalizeCreatorLanguage(target);
+}
+
 export function needsTranslationModel(state: Record<string, CreatorJson>, artifacts: readonly CreatorArtifact[]): boolean {
+  if (isSameLanguageTranslation(state)) return false;
   return state.sourceType === 'subtitle' || !artifacts.some(artifact =>
     artifact.id === state.importedTargetSubtitleId && artifact.kind === 'target_subtitle' && artifact.status === 'completed');
 }

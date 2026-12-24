@@ -108,10 +108,16 @@ export function createCreatorTelemetrySink(input: {
       }
     },
     traceEnabled(): boolean { return enabled; },
-    translationSetup({ sessionId, step, jobId }: TranslationSetupEvent): void {
+    translationSetup({ sessionId, step, jobId, reason }: TranslationSetupEvent): void {
       // A draft may have no job yet. Only associate its setup session with a job after submission.
-      trace({ event_type: 'translation_setup', feature: 'video-translation', task_id: `setup:${sessionId}`,
-        code: step, ...(step === 'submitted' ? { attempt_id: jobId } : {}) }, `translation-setup:${sessionId}:${step}`);
+      trace({
+        event_type: 'translation_setup',
+        feature: 'video-translation',
+        task_id: `setup:${sessionId}`,
+        code: step,
+        ...(step === 'submitted' ? { attempt_id: jobId } : {}),
+        ...(step === 'blocked' && reason ? { failure: { error_code: reason } } : {})
+      }, `translation-setup:${sessionId}:${step}`);
     },
     taskStarted(job: CreatorJob): void {
       if (!enabled || !supportsCreatorTaskTrace(job.templateId)) return;

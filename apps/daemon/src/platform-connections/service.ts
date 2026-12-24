@@ -5,7 +5,7 @@ import type { ConnectionPlatform, PlatformConnectionState } from '@opencreator/p
 import { readPrivateJsonFile, writePrivateJsonFile } from '../config/private-json-file.js';
 import type { YtDlpRuntime } from '../creator/yt-dlp/runtime.js';
 import { listBrowserProfiles, readBrowserPlatformCookies, type BrowserProfile } from './browser.js';
-import { LoginBrowserCloseError, openWindowsYouTubeLogin, type BrowserLoginSession } from './browser-login.js';
+import { LoginBrowserCloseError, openWindowsPlatformLogin, type BrowserLoginSession } from './browser-login.js';
 import { PublicPlatformConnectionError } from './errors.js';
 import { filterPlatformCookies, hasPlatformSession, parsePlatformCookies,
   serializePlatformCookies, type PlatformCookie } from './cookies.js';
@@ -23,7 +23,7 @@ export type PlatformConnectionOptions = {
   getRuntime(): YtDlpRuntime | undefined;
   listProfiles?: typeof listBrowserProfiles;
   readBrowserCookies?: typeof readBrowserPlatformCookies;
-  openLoginBrowser?: typeof openWindowsYouTubeLogin;
+  openLoginBrowser?: typeof openWindowsPlatformLogin;
   connectionTimeoutMs?: number;
   osPlatform?: NodeJS.Platform;
 };
@@ -42,8 +42,13 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
     this.credentialFile = join(input.root, 'credentials.json');
   }
 
+  private get platformLabel(): string {
+    return this.platform === 'douyin' ? 'Douyin' : 'YouTube';
+  }
+
   private get managedLogin(): boolean {
-    return this.platform === 'youtube' && (this.input.osPlatform ?? process.platform) === 'win32';
+    return (this.platform === 'youtube' || this.platform === 'douyin')
+      && (this.input.osPlatform ?? process.platform) === 'win32';
   }
 
   async initialize(): Promise<void> {
@@ -92,7 +97,7 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
         if (await this.hasAuthentication()) { await this.refreshState(); return this.publicState(); }
         const attempt: ConnectionAttempt = { controller: new AbortController(), work: Promise.resolve() };
         this.attempt = attempt;
-        this.state = { platform: this.platform, status: 'connecting', message: 'Opening the YouTube sign-in window' };
+        this.state = { platform: this.platform, status: 'connecting', message: `Opening the ${this.platformLabel} sign-in window` };
         attempt.work = this.finishConnection(attempt);
         return this.publicState();
       }
@@ -115,7 +120,7 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
     return this.serialize(async () => {
       if (this.attempt?.completeLogin) {
         this.attempt.completeLogin();
-        this.state = { platform: this.platform, status: 'connecting', browser: 'chrome', message: 'Saving the YouTube session' };
+        this.state = { platform: this.platform, status: 'connecting', browser: 'chrome', message: `Saving the ${this.platformLabel} session` };
       }
       return this.publicState();
     });
@@ -184,9 +189,13 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
     let browserClosed = false;
     try {
       if (managed) {
-        login = await (this.input.openLoginBrowser ?? openWindowsYouTubeLogin)({ root: this.input.root, signal: attempt.controller.signal });
+        login = await (this.input.openLoginBrowser ?? openWindowsPlatformLogin)({
+          root: this.input.root,
+          signal: attempt.controller.signal,
+          platform: this.platform
+        });
         profile = login.profile;
-        let message = 'Sign in to YouTube in the Chrome window';
+        let message = `Sign in to ${this.platformLabel} in the Chrome window`;
         let actionRequired: 'complete-login' | 'close-login-browser' = 'complete-login';
         let watchExit = true;
         while (!browserClosed) {
@@ -194,7 +203,7 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
           await this.waitForLoginCompletion(attempt, login, watchExit);
           watchExit = false;
           attempt.controller.signal.throwIfAborted();
-          this.state = { platform: this.platform, status: 'connecting', browser: 'chrome', profileId: profile.id, message: 'Saving the YouTube session' };
+          this.state = { platform: this.platform, status: 'connecting', browser: 'chrome', profileId: profile.id, message: `Saving the ${this.platformLabel} session` };
           try { await login.close(attempt.controller.signal); browserClosed = true; }
           catch (error) {
             if (!(error instanceof LoginBrowserCloseError)) throw error;
@@ -206,7 +215,7 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
       if (!profile) throw new PublicPlatformConnectionError('No browser profile was found. Connect again.');
       const cookies = await this.readProfileCookies(profile, attempt.controller.signal);
       if (!hasPlatformSession(cookies, this.platform)) throw new PublicPlatformConnectionError(managed
-        ? 'YouTube sign-in is incomplete. Reconnect and finish signing in in the sign-in window.'
+        ? `${this.platformLabel} sign-in is incomplete. Reconnect and finish signing in in the sign-in window.`
         : this.platform === 'youtube'
         ? 'This browser profile is signed out of YouTube or its session expired. Sign in with this profile and reconnect.'
         : 'This browser profile has no valid Douyin session. Open the video, complete website verification, and reconnect.');

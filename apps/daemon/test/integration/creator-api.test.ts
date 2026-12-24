@@ -42,10 +42,18 @@ describe('creator api', () => {
     const sessionId = '6df6b339-c470-4430-a90c-193e8999a136';
     const post = (body: object) => request('POST', '/creator/translation-setup', { sessionId, ...body });
     expect((await post({ step: 'entered' })).statusCode).toBe(200);
+    expect((await post({ step: 'blocked' })).statusCode).toBe(200);
+    expect((await post({ step: 'blocked', reason: 'llm_missing' })).statusCode).toBe(200);
+    expect((await post({ step: 'blocked', reason: 'official_unavailable' })).statusCode).toBe(200);
+    expect((await post({ step: 'blocked', reason: 'invalid_reason' })).statusCode).toBe(400);
+    expect((await post({ step: 'blocked', reason: null })).statusCode).toBe(400);
+    expect((await post({ step: 'entered', reason: 'llm_missing' })).statusCode).toBe(400);
+    expect((await post({ step: 'configured', reason: 'asr_missing' })).statusCode).toBe(400);
     expect((await post({ step: 'blocked', url: 'private' })).statusCode).toBe(400);
     expect((await post({ step: 'unknown' })).statusCode).toBe(400);
     expect((await post({ step: 'submitted', jobId: 'missing' })).statusCode).toBe(400);
     const created = await request('POST', '/creator/jobs', { projectId: 'project_setup', templateId: 'video-translation', state: {} });
+    expect((await post({ step: 'submitted', jobId: created.json().job.id, reason: 'llm_missing' })).statusCode).toBe(400);
     expect((await post({ step: 'submitted', jobId: created.json().job.id })).statusCode).toBe(200);
   });
 
