@@ -68,6 +68,14 @@ describe('video translation failures', () => {
     expect(videoTranslationPanelAdapter.failedProgressText?.(failed, createLocalizedCopy('sv-SE')))
       .toBe('Målspråket är kinesiska, men de genererade undertexterna var mestadels på engelska och klarade inte kontrollen.');
   });
+  it.each([
+    ['zh-CN', '本地转录组件准备失败，可直接重试下载组件或前往组件页查看状态'],
+    ['en-US', 'Local transcription preparation failed. Retry component download or check the component page.'],
+    ['sv-SE', 'Förberedelsen av lokal transkription misslyckades. Försök ladda ned komponenten igen eller kontrollera komponentsidan.']
+  ] as const)('localizes creator_dependency_prepare_failed progress guidance in %s', (language, expected) => {
+    const failed = { ...stage('subtitle', '', 'failed', null, 'subtitle'), errorCode: 'creator_dependency_prepare_failed' };
+    expect(videoTranslationPanelAdapter.failedProgressText?.(failed, createLocalizedCopy(language))).toBe(expected);
+  });
 });
 
 describe('video generation progress', () => {

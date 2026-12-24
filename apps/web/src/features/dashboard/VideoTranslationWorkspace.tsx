@@ -2681,6 +2681,25 @@ export default function VideoTranslationWorkspace(props: {
     recoveryCopy.checkProxy,
     l
   ) : undefined;
+  const [componentRetryPending, setComponentRetryPending] = useState(false);
+  const retryComponentId = props.runtimeDependencies?.componentsStatus?.components.find(
+    component => component.id === props.runtimeDependencies?.componentsStatus?.selectedProvider && component.available
+  )?.id;
+  const componentDownloadBusy = props.runtimeDependencies?.componentsStatus?.components.some(
+    component => ['downloading', 'verifying', 'extracting'].includes(component.state)
+  ) ?? false;
+  const handleRetryComponentDownload = useCallback(async () => {
+    const download = props.runtimeDependencies?.downloadComponents;
+    if (!download || componentRetryPending) return;
+    setComponentRetryPending(true);
+    try {
+      await download(retryComponentId);
+    } catch {
+      // Download failures are surfaced via runtimeDependencies.componentError.
+    } finally {
+      setComponentRetryPending(false);
+    }
+  }, [componentRetryPending, props.runtimeDependencies?.downloadComponents, retryComponentId]);
   const failureSettingsHref = failureRecovery?.settingsTab === undefined ? undefined
     : `#/settings?${new URLSearchParams({
       tab: failureRecovery.settingsTab,
@@ -5035,6 +5054,15 @@ export default function VideoTranslationWorkspace(props: {
         description: failureRecovery.reason,
         nextStep: failureRecovery.nextStep,
         creditsInsufficient: 'creditsInsufficient' in failureRecovery && failureRecovery.creditsInsufficient === true && !creditGuard.replenished,
+        primaryAction: 'retryComponentDownload' in failureRecovery && failureRecovery.retryComponentDownload === true
+          && props.runtimeDependencies?.downloadComponents !== undefined
+          ? {
+            label: l('一键重试下载组件', 'Retry component download', 'Försök ladda ned komponenten igen'),
+            pendingLabel: l('正在重新下载组件…', 'Retrying component download…', 'Försöker ladda ned komponenten igen…'),
+            pending: componentRetryPending || componentDownloadBusy,
+            onClick: handleRetryComponentDownload
+          }
+          : undefined,
         settingsLink: failureSettingsHref && failureRecovery.settingsLabel
           ? { href: failureSettingsHref, label: failureRecovery.settingsLabel } : undefined
       } : undefined}
@@ -5877,6 +5905,7 @@ function translationFailureRecovery(code: string | null, message: string | null,
   reason: string;
   nextStep: string;
   creditsInsufficient?: boolean;
+  retryComponentDownload?: boolean;
   settingsTab?: 'general' | 'platform-connections' | 'local-components' | 'ai-services';
   settingsSection?: 'text' | 'transcription' | 'tts';
   settingsLabel?: string;
@@ -5886,6 +5915,14 @@ function translationFailureRecovery(code: string | null, message: string | null,
     reason: l('当前账户积分不足，任务已在当前阶段暂停，已完成的前置产物会保留。', 'Your credit balance is too low. Completed upstream outputs are preserved.', 'Ditt kreditsaldo är för lågt. Slutförda steg bevaras.'),
     nextStep: l('充值后即可从当前断点继续，无需重跑已完成阶段。', 'Top up credits to resume from the last checkpoint without rerunning finished stages.', 'Fyll på krediter för att fortsätta från kontrollpunkten utan att köra om färdiga steg.'),
     creditsInsufficient: true
+  };
+  if (code === 'creator_dependency_prepare_failed') return {
+    title: l('本地转录组件下载失败', 'Local transcription component download failed', 'Nedladdningen av den lokala transkriptionskomponenten misslyckades'),
+    reason: l('本地转录组件未能完成下载或校验，可能是网络或代理连接受阻。', 'Local transcription components could not be downloaded or verified. Check your network or proxy connection.', 'De lokala transkriptionskomponenterna kunde inte laddas ned eller verifieras. Kontrollera nätverket eller proxyanslutningen.'),
+    nextStep: l('可直接重试下载组件，或前往第三方组件页面查看状态与网络设置。', 'Retry downloading components directly, or open Third-party components to check status and network settings.', 'Försök ladda ned komponenterna igen direkt, eller öppna Tredjepartskomponenter för att kontrollera status och nätverksinställningar.'),
+    retryComponentDownload: true,
+    settingsTab: 'local-components',
+    settingsLabel: l('第三方组件', 'Third-party Components')
   };
   const transcription = videoTranslationTranscriptionRecovery(code, l);
   if (transcription) return transcription;

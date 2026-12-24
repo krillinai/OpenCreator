@@ -73,6 +73,13 @@ export type IssueNoticeProps = {
   detail?: string;
   compact?: boolean;
   creditsInsufficient?: boolean;
+  primaryAction?: {
+    label: string;
+    pendingLabel?: string;
+    pending?: boolean;
+    disabled?: boolean;
+    onClick: () => void | Promise<void>;
+  };
   settingsLink?: { href: string; label: string };
   actions?: ReactNode;
 };
@@ -87,6 +94,7 @@ export function IssueNotice({ status = 'open', ...props }: IssueNoticeProps & {
   const recharge = useBillingRecharge();
   const StatusIcon = status === 'resolved' ? CheckCircle2 : status === 'resolving' ? CircleDot : AlertCircle;
   const showRecharge = props.creditsInsufficient === true && status === 'open';
+  const showPrimaryAction = props.primaryAction !== undefined && status === 'open';
   return (
     <section
       className={`issue-presenter issue-presenter-${status}${props.compact ? ' issue-presenter-compact' : ''}`}
@@ -102,7 +110,7 @@ export function IssueNotice({ status = 'open', ...props }: IssueNoticeProps & {
         {props.description ? <p>{props.description}</p> : null}
         {props.nextStep ? <p>{props.nextStep}</p> : null}
         <OriginalErrorDetails detail={props.detail} />
-        {showRecharge || props.settingsLink ? <div className="issue-presenter-actions">
+        {showRecharge || showPrimaryAction || props.settingsLink ? <div className="issue-presenter-actions">
           {showRecharge ? (
             <button
               type="button"
@@ -112,6 +120,19 @@ export function IssueNotice({ status = 'open', ...props }: IssueNoticeProps & {
             >
               <CreditCard size={14} aria-hidden="true" />
               {buyCreditsCtaLabel(localize)}
+            </button>
+          ) : null}
+          {showPrimaryAction && props.primaryAction ? (
+            <button
+              type="button"
+              className="issue-presenter-recharge-action"
+              disabled={props.primaryAction.disabled || props.primaryAction.pending}
+              onClick={() => void props.primaryAction?.onClick()}
+            >
+              <RotateCw size={14} aria-hidden="true" />
+              {props.primaryAction.pending && props.primaryAction.pendingLabel
+                ? props.primaryAction.pendingLabel
+                : props.primaryAction.label}
             </button>
           ) : null}
           {props.settingsLink ? <a href={props.settingsLink.href}>

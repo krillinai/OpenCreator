@@ -3,7 +3,7 @@ import { userEvent } from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '../../i18n/LanguageProvider.js';
 import { languagePreferenceStorageKey } from '../../i18n/language.js';
-import { IssueList, IssuePresenter, PageIssueRoutingProvider } from './IssuePresenter.js';
+import { IssueList, IssueNotice, IssuePresenter, PageIssueRoutingProvider } from './IssuePresenter.js';
 import { LanguageSwitchControls } from '../../test/LanguageSwitchControls.js';
 
 beforeEach(() => window.localStorage.setItem(languagePreferenceStorageKey, 'zh-CN'));
@@ -80,6 +80,45 @@ describe('IssuePresenter', () => {
     const descriptions = screen.getAllByText(/上传未完成，请重试。 错误码：creator_upload_failed。/);
     expect(descriptions).toHaveLength(1);
     expect(descriptions[0]!.closest('[data-issue-id]')).toHaveAttribute('data-issue-id', 'creator-1');
+  });
+
+  it('renders IssueNotice primaryAction alongside settingsLink and reflects pending state', async () => {
+    const onRetry = vi.fn();
+    const { rerender } = render(
+      <LanguageProvider initialPreference="en-US">
+        <IssueNotice
+          title="Local transcription component download failed"
+          primaryAction={{
+            label: 'Retry component download',
+            pendingLabel: 'Retrying component download…',
+            pending: false,
+            onClick: onRetry
+          }}
+          settingsLink={{ href: '#/settings?tab=local-components', label: 'Third-party Components' }}
+        />
+      </LanguageProvider>
+    );
+    const button = screen.getByRole('button', { name: 'Retry component download' });
+    expect(button).toBeEnabled();
+    expect(screen.getByRole('link', { name: 'Third-party Components' })).toHaveAttribute('href', '#/settings?tab=local-components');
+    await userEvent.click(button);
+    expect(onRetry).toHaveBeenCalledOnce();
+
+    rerender(
+      <LanguageProvider initialPreference="en-US">
+        <IssueNotice
+          title="Local transcription component download failed"
+          primaryAction={{
+            label: 'Retry component download',
+            pendingLabel: 'Retrying component download…',
+            pending: true,
+            onClick: onRetry
+          }}
+          settingsLink={{ href: '#/settings?tab=local-components', label: 'Third-party Components' }}
+        />
+      </LanguageProvider>
+    );
+    expect(screen.getByRole('button', { name: 'Retrying component download…' })).toBeDisabled();
   });
 
 });

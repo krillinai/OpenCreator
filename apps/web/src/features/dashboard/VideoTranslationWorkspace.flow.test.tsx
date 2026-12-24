@@ -8,6 +8,7 @@ import type { AppLanguagePreference } from '../../i18n/language.js';
 import { CreatorSessionProvider, useCreatorSession } from './creator-session-store.js';
 import { readTranslationContinuation, saveTranslationContinuation } from './video-translation-continuation.js';
 import VideoTranslationWorkspace from './VideoTranslationWorkspace.js';
+import type { RuntimeDependenciesController } from '../../app/use-runtime-dependencies.js';
 import { OfficialServicesContext } from './official-services.js';
 import DashboardGenerationAccess from './DashboardGenerationAccess.js';
 
@@ -31,7 +32,7 @@ function initialJob(state: Record<string, CreatorJson> = {}, artifacts = [subtit
 function mount(initial = initialJob(), beforeAction?: (action: string) => Promise<void>, services = configuredSpeech(), gateway?: GatewayAccountState | null,
   catalogService?: { getTextCatalog(): Promise<unknown>; getCachedTextCatalog?(): unknown; getState?(options?: { refreshModels?: boolean }): Promise<GatewayAccountState>; cancel?(): Promise<GatewayAccountState> },
   accessGate = false, language: AppLanguagePreference = 'zh-CN',
-  runtimeExtras?: { dubbing?: unknown; openArtifact?(artifactId: string): Promise<Response> }) {
+  runtimeExtras?: { dubbing?: unknown; openArtifact?(artifactId: string): Promise<Response>; runtimeDependencies?: RuntimeDependenciesController }) {
   let current = initial;
   const applyAction = vi.fn(async (_id: string, request: { action: string; input: Record<string, CreatorJson> }) => {
     await beforeAction?.(request.action);
@@ -48,7 +49,7 @@ function mount(initial = initialJob(), beforeAction?: (action: string) => Promis
   const onGatewayStateChange = vi.fn();
   let session!: ReturnType<typeof useCreatorSession>;
   function Remote() { session = useCreatorSession(); return null; }
-  const content = () => <><Remote /><VideoTranslationWorkspace embedded={accessGate} onBack={onBack} creatorServicesService={services as never} gatewayAccountService={catalogService as never} /></>;
+  const content = () => <><Remote /><VideoTranslationWorkspace embedded={accessGate} onBack={onBack} creatorServicesService={services as never} gatewayAccountService={catalogService as never} runtimeDependencies={runtimeExtras?.runtimeDependencies} /></>;
   const workspace = (account: GatewayAccountState | null | undefined) => <StrictMode><LanguageProvider initialPreference={language}><OfficialServicesContext.Provider value={account}><CreatorSessionProvider initialJob={initial} service={{ applyAction, runAgentTurn: vi.fn(), ...runtimeExtras } as never}>
     {accessGate ? <DashboardGenerationAccess gatewayState={account} gatewayAccountService={catalogService as never} onGatewayStateChange={onGatewayStateChange}>{content()}</DashboardGenerationAccess> : content()}
   </CreatorSessionProvider></OfficialServicesContext.Provider></LanguageProvider></StrictMode>;
@@ -1683,6 +1684,81 @@ describe('video translation two-step flow', () => {
       stageId: 'subtitle',
       resumedFromStageRunId: 'subtitle_402'
     }));
+  });
+
+  it('shows primary retry component download CTA for creator_dependency_prepare_failed and preserves component settings link', async () => {
+    const failedJob: CreatorJob = {
+      ...initialJob({}, []),
+      status: 'failed',
+      stages: [{
+        id: 'subtitle_dep_fail', jobId: 'flow_job', stageId: 'subtitle', scopeKey: null, executor: 'krillinai',
+        status: 'failed', dispatchStatus: 'finished', claimOwner: null, claimExpiresAt: null, attempt: 1,
+        idempotencyKey: null, inputFingerprint: null,
+        errorCode: 'creator_dependency_prepare_failed', errorMessage: 'Could not load Whisper.cpp dependencies: connect refused',
+        progress: { phase: 'failed', percent: 2, workflow: true },
+        startedAt: '2026-10-21T00:00:00Z', finishedAt: '2026-10-21T00:00:05Z'
+      }]
+    };
+    let resolveDownload!: () => void;
+    const downloadComponents = vi.fn(() => new Promise<void>(resolve => { resolveDownload = resolve; }));
+    const runtimeDependencies: RuntimeDependenciesController = {
+      phase: 'idle',
+      componentsStatus: {
+        platform: 'win32',
+        arch: 'x64',
+        selectedProvider: 'whisper.cpp',
+        selectedModel: 'tiny',
+        components: [{
+          id: 'whisper.cpp',
+          name: 'whisper.cpp',
+          available: true,
+          version: null,
+          supportedVersion: '1.9.2',
+          installedAt: null,
+          path: 'C:\\deps',
+          source: 'GitHub / Hugging Face (HF Mirror) · SHA-256 verified',
+          models: [{ id: 'tiny', installed: false, bytes: 77_691_713 }],
+          state: 'failed',
+          model: 'tiny',
+          item: null,
+          downloadedBytes: 0,
+          totalBytes: null,
+          percent: null,
+          bytesPerSecond: null,
+          remainingSeconds: null,
+          error: 'download failed'
+        }]
+      },
+      downloadComponents,
+      refreshComponents: vi.fn(async () => {}),
+      checkYtDlpUpdate: vi.fn(),
+      updateYtDlp: vi.fn()
+    };
+
+    const view = mount(failedJob, undefined, configuredSpeech(), manual, catalog, false, 'zh-CN', { runtimeDependencies });
+    const retryButton = await screen.findByRole('button', { name: '一键重试下载组件' });
+    expect(retryButton).toBeEnabled();
+    const settingsLink = screen.getByRole('link', { name: '第三方组件' });
+    expect(settingsLink.getAttribute('href')).toContain('tab=local-components');
+
+    fireEvent.click(retryButton);
+    expect(downloadComponents).toHaveBeenCalledTimes(1);
+    expect(downloadComponents).toHaveBeenCalledWith('whisper.cpp');
+    expect(screen.getByRole('button', { name: '正在重新下载组件…' })).toBeDisabled();
+
+    await act(async () => { resolveDownload(); });
+    await waitFor(() => expect(screen.getByRole('button', { name: '一键重试下载组件' })).toBeEnabled());
+    view.unmount();
+
+    const enWithDeps = mount(failedJob, undefined, configuredSpeech(), manual, catalog, false, 'en-US', { runtimeDependencies });
+    expect(await screen.findByRole('button', { name: 'Retry component download' })).toBeEnabled();
+    expect(screen.getByRole('link', { name: 'Third-party Components' }).getAttribute('href')).toContain('tab=local-components');
+    enWithDeps.unmount();
+
+    const enView = mount(failedJob, undefined, configuredSpeech(), manual, catalog, false, 'en-US');
+    expect(screen.queryByRole('button', { name: 'Retry component download' })).toBeNull();
+    expect((await screen.findByRole('link', { name: 'Third-party Components' })).getAttribute('href')).toContain('tab=local-components');
+    enView.unmount();
   });
 
 });

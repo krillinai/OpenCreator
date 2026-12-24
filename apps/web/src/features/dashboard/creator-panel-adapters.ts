@@ -185,7 +185,10 @@ export const videoTranslationPanelAdapter: CreatorPanelAdapter = {
     if (stage.stageId === 'preview-source-video') return l('原视频预览准备失败，可重试', 'Source video preview preparation failed. You can retry.', 'Förberedelsen av originalvideons förhandsvisning misslyckades. Du kan försöka igen.');
     if (stage.stageId === 'prepare-source-video') return l('原视频准备失败，已有字幕未受影响，可重试', 'Source video preparation failed; subtitles are preserved. You can retry.');
     return stage.errorCode === 'creator_dependency_prepare_failed'
-      ? l('本地转录组件准备失败，可前往组件页查看原因并重试', 'Local transcription preparation failed. View the component page and retry.')
+      ? l(
+        '本地转录组件准备失败，可直接重试下载组件或前往组件页查看状态',
+        'Local transcription preparation failed. Retry component download or check the component page.'
+      )
       : null;
   },
   succeededProgressText(stage, localize) {

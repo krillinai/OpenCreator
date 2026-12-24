@@ -15,6 +15,7 @@ import { attachFailureDiagnostic, processFailureDiagnostic, sanitizeFailureDiagn
 import { createKrillinConfigToml } from './config-bridge.js';
 import { dubbingSegmentCacheDir } from './dubbing-resume.js';
 import { gatewayCreatorBinding } from '../../gateway/creator-service-source.js';
+import { resolveSystemProxy } from '../../gateway/system-proxy.js';
 import { isYouTubeSource } from './execution-plan.js';
 import {
   resolveInside,
@@ -316,12 +317,20 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
   try {
     let response: KrillinCliResponse;
     try {
+      const envProxy = process.env.HTTPS_PROXY?.trim()
+        || process.env.https_proxy?.trim()
+        || process.env.ALL_PROXY?.trim()
+        || '';
+      const activeProxy = input.config.proxy.trim()
+        || envProxy
+        || (await resolveSystemProxy())
+        || '';
       response = await executeCli({
         executable: resolveInside(input.resourceRoot, cli.path),
         args,
         operation: `krillinai.${args[0]}`,
         version: input.manifest.cliVersion ?? String(input.manifest.version),
-        proxy: input.config.proxy || process.env.HTTPS_PROXY || process.env.https_proxy || process.env.ALL_PROXY || '',
+        proxy: activeProxy,
         sourceUrl: stringOption(input.options, 'sourceUrl'),
         cwd: launcherRoot,
         runtimeBin,
@@ -647,10 +656,11 @@ function executeCli(input: {
       reportProgressLine(pendingStdoutLine, reportProgress);
       const response = parseResponse(stdout);
       if (response === undefined) {
+        const rawOutput = stderr.trim() || stdout.trim();
         reject(attachFailureDiagnostic(new KrillinCliError(
           'krillin_cli_failed',
-          redact(stderr || `KrillinAI CLI exited with code ${code ?? 'unknown'}`)
-        ), diagnostic(stderr, code)));
+          redact(rawOutput || `KrillinAI CLI exited with code ${code ?? 'unknown'}`)
+        ), diagnostic(rawOutput, code)));
         return;
       }
       if (response.ok !== true || code !== 0) {

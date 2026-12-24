@@ -1,4 +1,6 @@
-import { dirname } from 'node:path';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { parse } from '@iarna/toml';
 import { createDefaultCreatorServicesConfig } from '@opencreator/protocol';
 import { describe, expect, it } from 'vitest';
@@ -8,8 +10,10 @@ import {
   outputMappings,
   parseKrillinCliProgressFrame,
   resolveKrillinNlpPython,
-  resolveKrillinCliSource
+  resolveKrillinCliSource,
+  runKrillinCli
 } from '../../src/creator/krillin/cli-runner.js';
+import { failureDiagnosticFromError } from '../../src/telemetry/diagnostic.js';
 import { createKrillinConfigToml } from '../../src/creator/krillin/config-bridge.js';
 import { buildKrillinStageOptions, normalizeKrillinFailure } from '../../src/creator/krillin/adapter.js';
 
@@ -347,5 +351,60 @@ describe('KrillinAI CLI protocol', () => {
     expect(() => buildKrillinCliCommandArguments(undubbedStage as never, [
       { id: 'source', kind: 'source_video', path: '/job/video.mp4' }
     ], buildKrillinStageOptions(undubbedStage as never), undefined)).toThrow('Dubbing is required');
+  });
+
+  it('captures non-JSON stdout errors in KrillinCliError and failure diagnostics when stderr is empty', async () => {
+    if (process.platform === 'win32') return;
+    const root = await mkdtemp(join(tmpdir(), 'opencreator-cli-stdout-fallback-'));
+    try {
+      const resourceRoot = join(root, 'runtime');
+      const jobsRoot = join(root, 'jobs');
+      const dependencyRoot = join(root, 'deps');
+      const workdir = join(jobsRoot, 'job-1', 'subtitle');
+      await mkdir(join(resourceRoot, 'bin'), { recursive: true });
+      await mkdir(workdir, { recursive: true });
+      const cliPath = join(resourceRoot, 'bin', 'krillinai-cli');
+      await writeFile(cliPath, '#!/bin/sh\necho "fatal proxyconnect tcp: dial tcp 127.0.0.1:7897: connect: connection refused"\nexit 2\n', 'utf8');
+      await chmod(cliPath, 0o755);
+
+      const config = createDefaultCreatorServicesConfig();
+      let caught: unknown;
+      try {
+        await runKrillinCli({
+          resourceRoot,
+          jobsRoot,
+          dependencyRoot,
+          manifest: {
+            version: 1,
+            platform: process.platform,
+            arch: process.arch,
+            resources: [{ path: 'bin/krillinai-cli', sha256: 'a'.repeat(64), kind: 'executable' }]
+          },
+          stage: {
+            signal: new AbortController().signal,
+            stageRun: { id: 'stage-1', stageId: 'subtitle', progress: {} },
+            job: { id: 'job-1', templateId: 'video-translation', state: {} },
+            inputArtifacts: [],
+            workdir,
+            reportProgress() {}
+          } as never,
+          config,
+          artifacts: [],
+          source: 'https://www.youtube.com/watch?v=demo',
+          options: { originLanguage: 'en', targetLanguage: 'zh_cn' }
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(Error);
+      expect((caught as Error).message).toContain('proxyconnect tcp');
+      expect((caught as Error).message).toContain('connection refused');
+      const diagnostic = failureDiagnosticFromError(caught, 'krillinai.subtitle');
+      expect(diagnostic?.evidence).toContain('connection_refused');
+      expect(diagnostic?.evidence).toContain('proxy_failed');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
