@@ -4,6 +4,7 @@ import { userEvent } from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { PlatformConnectionState, YouTubeConnectionState } from '@opencreator/protocol';
 import { LanguageProvider } from '../../i18n/LanguageProvider.js';
+import { createPlatformConnectionsService } from '../../services/platform-connections-service.js';
 import { PlatformConnectionsSettingsView } from './PlatformConnectionsSettingsView.js';
 
 const windowsState: YouTubeConnectionState = { platform: 'youtube', status: 'disconnected', connectionMethod: 'browser-login' };
@@ -22,6 +23,7 @@ function api(initial: YouTubeConnectionState['status'] = 'disconnected') {
     importYouTube: vi.fn(async () => state),
     getDouyin: vi.fn(async () => douyin),
     connectDouyin: vi.fn(async () => douyin = { platform: 'douyin', status: 'connecting' }),
+    completeDouyinLogin: vi.fn(async () => douyin = { platform: 'douyin', status: 'connected' }),
     cancelDouyin: vi.fn(async () => douyin = { platform: 'douyin', status: 'disconnected' }),
     disconnectDouyin: vi.fn(async () => douyin = { platform: 'douyin', status: 'disconnected' }),
     importDouyin: vi.fn(async () => douyin = { platform: 'douyin', status: 'connected' }),
@@ -177,4 +179,27 @@ it('keeps file import available on Windows and disables actions when the Runtime
   expect(await row.findByRole('button', { name: '导入 Cookie 文件' })).toBeEnabled();
   view.rerender(<PlatformConnectionsSettingsView connected={false} service={service} />);
   expect(row.getByRole('button', { name: '连接' })).toBeDisabled();
+});
+
+it('shows Finish sign-in for Douyin when actionRequired is set and dispatches completeDouyinLogin', async () => {
+  const service = api(); const user = userEvent.setup();
+  const douyinLoginState: PlatformConnectionState = {
+    platform: 'douyin', status: 'connecting', connectionMethod: 'browser-login',
+    actionRequired: 'complete-login', message: '请在打开的浏览器窗口中完成抖音验证'
+  };
+  service.getDouyin.mockResolvedValue(douyinLoginState);
+  render(<PlatformConnectionsSettingsView connected service={service} />);
+  const row = within(screen.getByRole('group', { name: '抖音' }));
+  await row.findByText(douyinLoginState.message!);
+  await user.click(row.getByRole('button', { name: '完成登录' }));
+  expect(service.completeDouyinLogin).toHaveBeenCalledTimes(1);
+  expect(service.completeYouTubeLogin).not.toHaveBeenCalled();
+  expect(row.getByRole('status')).toHaveTextContent('已连接');
+});
+
+it('wires createPlatformConnectionsService.completeDouyinLogin to POST /platform-connections/douyin/complete-login', async () => {
+  const post = vi.fn(async () => ({ platform: 'douyin', status: 'connected' }));
+  const service = createPlatformConnectionsService({ get: vi.fn(), post, delete: vi.fn() } as never);
+  await service.completeDouyinLogin();
+  expect(post).toHaveBeenCalledWith('/platform-connections/douyin/complete-login');
 });

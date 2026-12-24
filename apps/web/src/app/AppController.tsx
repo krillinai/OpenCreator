@@ -4513,6 +4513,7 @@ export function AppController(props: AppControllerProps) {
         creatorService={creatorService}
         runtimeDependencies={runtimeDependencies}
         creatorServicesService={creatorServicesService}
+        platformConnectionsService={platformConnectionsService}
         gatewayState={gatewayAccountState ?? (gatewayAccountService ? null : undefined)}
         gatewayAccountService={gatewayAccountService}
         onGatewayStateChange={onGatewayStateChange}
@@ -4565,6 +4566,7 @@ export function AppController(props: AppControllerProps) {
       creatorService={creatorService}
       runtimeDependencies={runtimeDependencies}
       creatorServicesService={creatorServicesService}
+      platformConnectionsService={platformConnectionsService}
       gatewayState={gatewayAccountState ?? (gatewayAccountService ? null : undefined)}
       gatewayAccountService={gatewayAccountService}
       onGatewayStateChange={onGatewayStateChange}

@@ -59,7 +59,7 @@ function PlatformConnectionRow(props: { connected: boolean; service?: PlatformCo
   const profiles = managed ? [] : state?.profiles ?? [];
   const profileId = profiles.some(profile => profile.id === selectedProfile) ? selectedProfile
     : profiles.find(profile => profile.id === state?.profileId)?.id ?? profiles[0]?.id;
-  const awaitingLogin = youtube && connecting && !!state?.actionRequired;
+  const awaitingLogin = connecting && !!state?.actionRequired;
   const label = connected ? l('已连接', 'Connected') : connecting ? state?.message ?? (youtube
     ? l('正在读取浏览器登录态', 'Reading browser session') : l('正在读取浏览器会话', 'Reading browser session'))
     : state?.status === 'expired' ? youtube ? l('登录已过期', 'Session expired') : l('会话已过期', 'Session expired') : state?.status === 'error' ? l('连接失败', 'Connection failed')
@@ -81,7 +81,7 @@ function PlatformConnectionRow(props: { connected: boolean; service?: PlatformCo
           onChange={event => setSelectedProfile(event.target.value)}>
           {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
         </AppSelect> : null}
-        {awaitingLogin ? <button type="button" disabled={disabled} onClick={() => service && void act(service.completeYouTubeLogin)}>
+        {awaitingLogin ? <button type="button" disabled={disabled} onClick={() => service && void act(youtube ? service.completeYouTubeLogin : service.completeDouyinLogin)}>
           <CheckCircle2 size={16} />{l('完成登录', 'Finish sign-in')}</button> : null}
         {connecting ? <button type="button" disabled={disabled} onClick={() => service && void act(youtube ? service.cancelYouTube : service.cancelDouyin)}><X size={16} />{l('取消', 'Cancel')}</button>
           : <button type="button" disabled={disabled} onClick={() => service && void act(() => youtube ? service.connectYouTube(profileId) : service.connectDouyin(profileId))}>

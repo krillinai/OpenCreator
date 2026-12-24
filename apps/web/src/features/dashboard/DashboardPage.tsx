@@ -3,6 +3,7 @@ import type { CreatorJob, CreatorJson, GatewayAccountState, OpenCreatorIssue } f
 import { OfficialModelMemoryContext, OfficialServicesContext } from './official-services.js';
 import DashboardGenerationAccess from './DashboardGenerationAccess.js';
 import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
+import type { PlatformConnectionsService } from '../../services/platform-connections-service.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { createLocalizedCopy } from '../../i18n/localized-copy.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
@@ -230,6 +231,7 @@ export default function DashboardPage(props: {
   onGenerationModeChange?(mode: DashboardGenerationMode): void;
   skillLaunch?: CreatorSkillLaunch;
   creatorServicesService?: CreatorServicesSettingsService | null;
+  platformConnectionsService?: PlatformConnectionsService | null;
   gatewayState?: GatewayAccountState | null;
   gatewayAccountService?: GatewayAccountSettingsService | null;
   onGatewayStateChange?(state: GatewayAccountState): void;
@@ -605,6 +607,7 @@ export default function DashboardPage(props: {
         openSourceCover={props.creatorService?.openProjectCover}
         videoMetadataService={props.videoMetadataService}
         creatorServicesService={props.creatorServicesService}
+        platformConnectionsService={props.platformConnectionsService}
         gatewayAccountService={props.gatewayAccountService}
         onGatewayStateChange={props.onGatewayStateChange}
         backToParentOnExit={props.returnTo === 'projects'}
@@ -769,6 +772,7 @@ export default function DashboardPage(props: {
         openSourceCover={props.creatorService?.openProjectCover}
         videoMetadataService={props.videoMetadataService}
         creatorServicesService={props.creatorServicesService}
+        platformConnectionsService={props.platformConnectionsService}
         gatewayAccountService={props.gatewayAccountService}
         onGatewayStateChange={props.onGatewayStateChange}
         backToParentOnExit={props.returnTo === 'projects' || generationSessionReturnRef.current !== undefined || (generationHistoryActive && generationResultActive)}

@@ -9,6 +9,9 @@ import { CreatorSessionProvider, useCreatorSession } from './creator-session-sto
 import { readTranslationContinuation, saveTranslationContinuation } from './video-translation-continuation.js';
 import VideoTranslationWorkspace from './VideoTranslationWorkspace.js';
 import type { RuntimeDependenciesController } from '../../app/use-runtime-dependencies.js';
+import type { PlatformConnectionsService } from '../../services/platform-connections-service.js';
+import { canOfferSkipPlatformCaptions } from './TranslationFailureInlineRecovery.js';
+import { translationSetupBlockReason } from './use-translation-model.js';
 import { OfficialServicesContext } from './official-services.js';
 import DashboardGenerationAccess from './DashboardGenerationAccess.js';
 
@@ -32,7 +35,7 @@ function initialJob(state: Record<string, CreatorJson> = {}, artifacts = [subtit
 function mount(initial = initialJob(), beforeAction?: (action: string) => Promise<void>, services = configuredSpeech(), gateway?: GatewayAccountState | null,
   catalogService?: { getTextCatalog(): Promise<unknown>; getCachedTextCatalog?(): unknown; getState?(options?: { refreshModels?: boolean }): Promise<GatewayAccountState>; cancel?(): Promise<GatewayAccountState> },
   accessGate = false, language: AppLanguagePreference = 'zh-CN',
-  runtimeExtras?: { dubbing?: unknown; openArtifact?(artifactId: string): Promise<Response>; runtimeDependencies?: RuntimeDependenciesController }) {
+  runtimeExtras?: { dubbing?: unknown; openArtifact?(artifactId: string): Promise<Response>; runtimeDependencies?: RuntimeDependenciesController; platformConnectionsService?: PlatformConnectionsService | null; uploadSourceVideo?: ReturnType<typeof vi.fn> }) {
   let current = initial;
   const applyAction = vi.fn(async (_id: string, request: { action: string; input: Record<string, CreatorJson> }) => {
     await beforeAction?.(request.action);
@@ -49,7 +52,7 @@ function mount(initial = initialJob(), beforeAction?: (action: string) => Promis
   const onGatewayStateChange = vi.fn();
   let session!: ReturnType<typeof useCreatorSession>;
   function Remote() { session = useCreatorSession(); return null; }
-  const content = () => <><Remote /><VideoTranslationWorkspace embedded={accessGate} onBack={onBack} creatorServicesService={services as never} gatewayAccountService={catalogService as never} runtimeDependencies={runtimeExtras?.runtimeDependencies} /></>;
+  const content = () => <><Remote /><VideoTranslationWorkspace embedded={accessGate} onBack={onBack} creatorServicesService={services as never} platformConnectionsService={runtimeExtras?.platformConnectionsService} gatewayAccountService={catalogService as never} runtimeDependencies={runtimeExtras?.runtimeDependencies} /></>;
   const workspace = (account: GatewayAccountState | null | undefined) => <StrictMode><LanguageProvider initialPreference={language}><OfficialServicesContext.Provider value={account}><CreatorSessionProvider initialJob={initial} service={{ applyAction, runAgentTurn: vi.fn(), ...runtimeExtras } as never}>
     {accessGate ? <DashboardGenerationAccess gatewayState={account} gatewayAccountService={catalogService as never} onGatewayStateChange={onGatewayStateChange}>{content()}</DashboardGenerationAccess> : content()}
   </CreatorSessionProvider></OfficialServicesContext.Provider></LanguageProvider></StrictMode>;
@@ -240,7 +243,9 @@ describe('video translation two-step flow', () => {
     fireEvent.click(screen.getByRole('button', { name: '任务设置' }));
     const settings = within(screen.getByRole('complementary', { name: '任务设置' }));
     changeControl(settings.getByRole('combobox', { name: '翻译为' }), { target: { value: 'de' } });
-    expect(await settings.findByText('本机 Codex 尚未配置')).toBeVisible();
+    expect(await settings.findByText('尚未配置翻译模型，请登录官方服务或配置自定义模型。')).toBeVisible();
+    expect(settings.queryByText('本机 Codex 尚未配置')).toBeNull();
+    expect(settings.queryByText('Local Codex is not configured')).toBeNull();
     fireEvent.click(settings.getByRole('button', { name: '重新翻译字幕' }));
     fireEvent.click(settings.getByRole('button', { name: '确认重新翻译字幕' }));
     expect(await screen.findByRole('dialog', { name: '翻译模型设置' })).toBeVisible();
@@ -1759,6 +1764,379 @@ describe('video translation two-step flow', () => {
     expect(screen.queryByRole('button', { name: 'Retry component download' })).toBeNull();
     expect((await screen.findByRole('link', { name: 'Third-party Components' })).getAttribute('href')).toContain('tab=local-components');
     enView.unmount();
+  });
+
+  it('shows honest Windows x64 whisper.cpp sizing, triggers 1-click download, and emits asr_missing trace reason', async () => {
+    const recordTranslationSetup = vi.fn(async (_event: { sessionId: string; step: string; reason?: string; jobId?: string }) => {});
+    const services = { ...configuredSpeech(), recordTranslationSetup };
+    const downloadComponents = vi.fn(async () => {});
+    const runtimeDependencies: RuntimeDependenciesController = {
+      phase: 'idle',
+      componentsStatus: {
+        platform: 'win32',
+        arch: 'x64',
+        selectedProvider: 'whisper.cpp',
+        selectedModel: 'tiny',
+        components: [{
+          id: 'whisper.cpp',
+          name: 'whisper.cpp',
+          available: true,
+          version: null,
+          supportedVersion: '1.9.2',
+          installedAt: null,
+          path: 'C:\\deps',
+          source: 'GitHub',
+          models: [
+            { id: 'tiny', installed: false, bytes: 78 * 1024 * 1024 },
+            { id: 'large-v3-turbo', installed: false, bytes: Math.round(1.62 * 1024 ** 3) }
+          ],
+          state: 'not_installed',
+          model: 'tiny',
+          item: null,
+          downloadedBytes: 0,
+          totalBytes: null,
+          percent: null,
+          bytesPerSecond: null,
+          remainingSeconds: null,
+          error: null
+        }]
+      },
+      downloadComponents,
+      refreshComponents: vi.fn(async () => {}),
+      checkYtDlpUpdate: vi.fn(),
+      updateYtDlp: vi.fn()
+    };
+
+    const view = mount(initialJob({}, []), undefined, services, manual, catalog, true, 'zh-CN', { runtimeDependencies });
+    expect(await screen.findByText('tiny（78 MB，快速试用）')).toBeVisible();
+    expect(screen.getByText('large-v3-turbo（1.62 GB，纯 CPU 运行）')).toBeVisible();
+    await waitFor(() => expect(recordTranslationSetup).toHaveBeenCalledWith(expect.objectContaining({ step: 'blocked', reason: 'asr_missing' })));
+    fireEvent.click(screen.getByRole('button', { name: '一键下载本地语音识别' }));
+    expect(downloadComponents).toHaveBeenCalledWith('whisper.cpp');
+    view.unmount();
+
+    const enView = mount(initialJob({}, []), undefined, configuredSpeech(), manual, catalog, true, 'en-US', { runtimeDependencies });
+    expect(await screen.findByText('tiny (78 MB, quick trial)')).toBeVisible();
+    expect(screen.getByText('large-v3-turbo (1.62 GB, CPU-only)')).toBeVisible();
+    enView.unmount();
+  });
+
+  it('shows Intel macOS and Linux unsupported-architecture guidance without a doomed local download button', async () => {
+    for (const [platform, arch] of [['darwin', 'x64'], ['linux', 'x64']] as const) {
+      const downloadComponents = vi.fn(async () => {});
+      const runtimeDependencies: RuntimeDependenciesController = {
+        phase: 'idle',
+        componentsStatus: {
+          platform,
+          arch,
+          selectedProvider: 'whisper.cpp',
+          selectedModel: null,
+          components: [{
+            id: 'whisper.cpp',
+            name: 'whisper.cpp',
+            available: false,
+            version: null,
+            supportedVersion: null,
+            installedAt: null,
+            path: '/deps',
+            source: '',
+            models: [],
+            state: 'unsupported',
+            model: null,
+            item: null,
+            downloadedBytes: 0,
+            totalBytes: null,
+            percent: null,
+            bytesPerSecond: null,
+            remainingSeconds: null,
+            error: null
+          }]
+        },
+        downloadComponents,
+        refreshComponents: vi.fn(async () => {}),
+        checkYtDlpUpdate: vi.fn(),
+        updateYtDlp: vi.fn()
+      };
+
+      const view = mount(initialJob({}, []), undefined, configuredSpeech(), manual, catalog, true, 'en-US', { runtimeDependencies });
+      expect(await screen.findByText(platform === 'darwin'
+        ? /not supported on Intel macOS/i
+        : /not supported on Linux/i)).toBeVisible();
+      expect(screen.queryByRole('button', { name: /Download local ASR/i })).toBeNull();
+      expect(downloadComponents).not.toHaveBeenCalled();
+      view.unmount();
+    }
+  });
+
+  it('shows Apple Silicon WhisperKit large-v2 live download progress in TranslationSetupCard', async () => {
+    const runtimeDependencies: RuntimeDependenciesController = {
+      phase: 'idle',
+      componentsStatus: {
+        platform: 'darwin',
+        arch: 'arm64',
+        selectedProvider: 'whisperkit',
+        selectedModel: 'large-v2',
+        components: [{
+          id: 'whisperkit',
+          name: 'WhisperKit',
+          available: true,
+          version: null,
+          supportedVersion: '1.1.0',
+          installedAt: null,
+          path: '/deps',
+          source: 'Homebrew',
+          models: [{ id: 'large-v2', installed: false, bytes: 1024 ** 3 }],
+          state: 'downloading',
+          model: 'large-v2',
+          item: 'large-v2',
+          downloadedBytes: 512 * 1024 * 1024,
+          totalBytes: 1024 * 1024 * 1024,
+          percent: 50,
+          bytesPerSecond: 10 * 1024 * 1024,
+          remainingSeconds: 50,
+          error: null
+        }]
+      },
+      downloadComponents: vi.fn(async () => {}),
+      refreshComponents: vi.fn(async () => {}),
+      checkYtDlpUpdate: vi.fn(),
+      updateYtDlp: vi.fn()
+    };
+    const view = mount(initialJob({}, []), undefined, configuredSpeech(), manual, catalog, true, 'en-US', { runtimeDependencies });
+    expect(await screen.findByText('WhisperKit large-v2')).toBeVisible();
+    expect(screen.getByRole('progressbar', { name: 'Local ASR download progress' })).toHaveAttribute('value', '50');
+    view.unmount();
+  });
+
+  it('maps all structured TranslationSetupBlockReason values deterministically', () => {
+    expect(translationSetupBlockReason({ official: true, modelAction: 'select', localText: { status: 'ready' }, needsText: true, asrBlocked: false })).toBe('model_unselected');
+    expect(translationSetupBlockReason({ official: true, modelAction: 'refresh', localText: { status: 'ready' }, needsText: true, asrBlocked: false })).toBe('official_unavailable');
+    expect(translationSetupBlockReason({ official: true, modelAction: 'login', localText: { status: 'ready' }, needsText: true, asrBlocked: false })).toBe('llm_missing');
+    expect(translationSetupBlockReason({ official: false, modelAction: 'refresh', localText: { status: 'error' }, needsText: true, asrBlocked: false })).toBe('config_error');
+    expect(translationSetupBlockReason({ official: false, modelAction: 'login', localText: { status: 'missing', source: 'codex' }, needsText: true, asrBlocked: false })).toBe('codex_unconfigured');
+    expect(translationSetupBlockReason({ official: false, modelAction: 'configure', localText: { status: 'missing', source: 'custom' }, needsText: true, asrBlocked: false })).toBe('llm_missing');
+    expect(translationSetupBlockReason({ official: false, modelAction: 'ready', localText: { status: 'ready' }, needsText: true, asrBlocked: true })).toBe('asr_missing');
+    expect(translationSetupBlockReason({ official: false, modelAction: 'login', localText: { status: 'missing', source: 'codex' }, needsText: false, asrBlocked: false })).toBeUndefined();
+  });
+
+  it('does not trigger an LLM-missing blocker for non-auto same-language translation and explains no-LLM & disabled bilingual (#286)', async () => {
+    const services = configuredSpeech();
+    services.getCodexModelStatus.mockResolvedValue({ authentication: 'none', apiKeyConfigured: false, baseUrl: '', model: '' });
+    const session = mount(initialJob({ sourceLanguage: 'en', targetLanguage: 'en' }, []), undefined, services, manual, catalog, true, 'zh-CN');
+    expect(await screen.findByText(/源语言 = 目标语言 \(English\)/)).toBeVisible();
+    expect(screen.getByText(/无需翻译模型/)).toBeVisible();
+    expect(screen.getByText(/不启用双语字幕/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '登录 · 官方服务' })).toBeNull();
+    expect(screen.getByRole('button', { name: '开始翻译' })).toBeEnabled();
+    session.unmount();
+
+    const enSession = mount(initialJob({ sourceLanguage: 'en', targetLanguage: 'en' }, []), undefined, services, manual, catalog, true, 'en-US');
+    expect(await screen.findByText(/Source language = Target language \(English\)/)).toBeVisible();
+    expect(screen.getByText(/without a translation LLM/i)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Sign in · Official service' })).toBeNull();
+    enSession.unmount();
+  });
+
+  it('omits dangling baseResultVersion and inputResultVersion on legacy jobs without resultSnapshots across run-stage, commit-version, and segmented dubbing', async () => {
+    // Legacy job: has subtitle artifact with resultVersion 1, but NO resultSnapshots entry for version 1.
+    const legacy = initialJob({ workspacePhase: 'result', composeVideo: false, dubbing: false, bilingual: true });
+    delete legacy.state.resultSnapshots;
+
+    // Place 1: executeRegeneration run-stage omits BOTH baseResultVersion and inputResultVersion
+    const runSession = mount(legacy, undefined, configuredSpeech(), manual, catalog);
+    fireEvent.click(screen.getByRole('button', { name: '任务设置' }));
+    const panel = within(screen.getByRole('complementary', { name: '任务设置' }));
+    changeControl(panel.getByRole('combobox', { name: '翻译为' }), { target: { value: 'ja' } });
+    fireEvent.click(panel.getByRole('button', { name: '重新翻译字幕' }));
+    fireEvent.click(panel.getByRole('button', { name: '确认重新翻译字幕' }));
+    await waitFor(() => expect(stageCalls(runSession.applyAction)).toHaveLength(1));
+    const runInput = stageCalls(runSession.applyAction)[0]!.input;
+    expect(runInput.stageId).toBe('subtitle');
+    expect(runInput).not.toHaveProperty('baseResultVersion');
+    expect(runInput).not.toHaveProperty('inputResultVersion');
+    runSession.unmount();
+
+    // Place 3 (Carbon Execution Note #2): stageId === undefined on legacy job calls flush() instead of commit-version
+    const legacyCommit = initialJob({
+      workspacePhase: 'result', composeVideo: true, dubbing: true, bilingual: true, videoFormat: 'horizontal',
+      ttsProvider: 'openai', ttsModel: 'gpt-4o-mini-tts', voiceCode: 'alloy', voiceName: 'Alloy'
+    }, [
+      subtitle('subtitle_1', 'Hello'),
+      { id: 'voice_legacy', jobId: 'flow_job', kind: 'dubbed_audio', version: 1, status: 'completed', path: '/tmp/voice.wav',
+        scopeKey: null, inputFingerprint: null, sha256: null, sourceArtifactIds: ['subtitle_1'], createdAt: '2026-10-21T00:00:00Z',
+        metadata: { resultVersion: 1, fileName: 'voice.wav' } }
+    ]);
+    delete legacyCommit.state.resultSnapshots;
+    const commitSession = mount(legacyCommit, undefined, configuredSpeech(), manual, catalog);
+    fireEvent.click(screen.getByRole('button', { name: '字幕样式' }));
+    const commitPanel = within(screen.getByRole('complementary', { name: '字幕样式' }));
+    fireEvent.click(within(commitPanel.getByRole('group', { name: '成片字幕' })).getByRole('button', { name: '单语' }));
+    fireEvent.click(commitPanel.getByRole('tab', { name: '配音' }));
+    fireEvent.click(commitPanel.getByRole('switch', { name: '烧录字幕' }));
+    fireEvent.click(await commitPanel.findByRole('button', { name: '保存设置' }));
+    await waitFor(() => expect(commitSession.applyAction).toHaveBeenCalledWith('flow_job', expect.objectContaining({ action: 'update-settings' })));
+    const commitCalls = commitSession.applyAction.mock.calls.map(([, req]) => req).filter(req => req.action === 'commit-version');
+    expect(commitCalls).toHaveLength(0);
+    expect(stageCalls(commitSession.applyAction)).toHaveLength(0);
+    commitSession.unmount();
+
+    // Place 2: segmented dubbing onRender omits BOTH baseResultVersion and inputResultVersion on legacy job
+    const legacyDub = initialJob({
+      workspacePhase: 'result', composeVideo: true, dubbing: true, videoFormat: 'horizontal',
+      ttsProvider: 'openai', ttsModel: 'gpt-4o-mini-tts', voiceCode: 'alloy', voiceName: 'Alloy'
+    }, [
+      subtitle('subtitle_1', 'Hello'),
+      { id: 'voice_1', jobId: 'flow_job', kind: 'dubbed_audio', version: 1, status: 'completed', path: '/tmp/voice.wav',
+        scopeKey: null, inputFingerprint: null, sha256: null, sourceArtifactIds: ['subtitle_1'], createdAt: '2026-10-21T00:00:00Z',
+        metadata: { resultVersion: 1, fileName: 'voice.wav' } }
+    ]);
+    delete legacyDub.state.resultSnapshots;
+    const dubbingApi = {
+      list: vi.fn(async () => ({
+        segments: [{ id: 'seg_1', cueIndex: 1, cueIndexes: [1], startMs: 0, endMs: 1000, text: 'Hello',
+          adopted: { id: 'take_1', text: 'Hello', durationMs: 900, naturalDurationMs: 900 } }]
+      })),
+      open: vi.fn(async () => new Response(new Blob(['audio']))),
+      generate: vi.fn(),
+      decide: vi.fn(),
+      rewrite: vi.fn(),
+      undoRewrite: vi.fn()
+    };
+    const segSession = mount(legacyDub, undefined, configuredSpeech(), manual, catalog, false, 'zh-CN', { dubbing: dubbingApi });
+    fireEvent.click(await screen.findByRole('button', { name: '编辑本段配音' }));
+    const renderBtn = await screen.findByRole('button', { name: '合成配音视频' });
+    await waitFor(() => expect(renderBtn).toBeEnabled());
+    fireEvent.click(renderBtn);
+    await waitFor(() => expect(stageCalls(segSession.applyAction)).toHaveLength(1));
+    const segInput = stageCalls(segSession.applyAction)[0]!.input;
+    expect(segInput.segmentedDubbing).toBe(true);
+    expect(segInput).not.toHaveProperty('baseResultVersion');
+    expect(segInput).not.toHaveProperty('inputResultVersion');
+    segSession.unmount();
+  });
+
+  it('renders inline platform connect, Finish sign-in, .txt cookie import, and local video fallback inside the failure card', async () => {
+    const failedJob = initialJob({
+      workspacePhase: 'result', sourceType: 'url', sourceUrl: 'https://www.douyin.com/video/7400000000000000001',
+      sourceLanguage: 'zh_cn', targetLanguage: 'en', bilingual: true
+    }, []);
+    failedJob.status = 'failed';
+    failedJob.stages = [{
+      id: 'failed_douyin', jobId: failedJob.id, stageId: 'subtitle', executor: 'krillinai',
+      status: 'failed', dispatchStatus: 'finished', claimOwner: null, claimExpiresAt: null, attempt: 1,
+      idempotencyKey: null, scopeKey: null, inputFingerprint: null, progress: { phase: 'failed', workflow: true },
+      errorCode: 'platform_session_required', errorMessage: 'Douyin requires browser verification',
+      startedAt: failedJob.createdAt, finishedAt: failedJob.updatedAt
+    }];
+
+    let douyinState: { platform: 'douyin'; status: 'disconnected' | 'connecting' | 'connected'; actionRequired?: 'complete-login'; message?: string } = {
+      platform: 'douyin', status: 'disconnected'
+    };
+    const platformConnectionsService: PlatformConnectionsService = {
+      getYouTube: vi.fn(async () => ({ platform: 'youtube' as const, status: 'disconnected' as const })),
+      connectYouTube: vi.fn(async () => ({ platform: 'youtube' as const, status: 'connecting' as const })),
+      completeYouTubeLogin: vi.fn(async () => ({ platform: 'youtube' as const, status: 'connected' as const })),
+      cancelYouTube: vi.fn(async () => ({ platform: 'youtube' as const, status: 'disconnected' as const })),
+      disconnectYouTube: vi.fn(async () => ({ platform: 'youtube' as const, status: 'disconnected' as const })),
+      importYouTube: vi.fn(async () => ({ platform: 'youtube' as const, status: 'connected' as const })),
+      getDouyin: vi.fn(async () => douyinState),
+      connectDouyin: vi.fn(async () => douyinState = { platform: 'douyin', status: 'connecting', actionRequired: 'complete-login', message: '请完成验证' }),
+      completeDouyinLogin: vi.fn(async () => douyinState = { platform: 'douyin', status: 'connected' }),
+      cancelDouyin: vi.fn(async () => douyinState = { platform: 'douyin', status: 'disconnected' }),
+      disconnectDouyin: vi.fn(async () => douyinState = { platform: 'douyin', status: 'disconnected' }),
+      importDouyin: vi.fn(async () => douyinState = { platform: 'douyin', status: 'connected' })
+    };
+    const uploadSourceVideo = vi.fn(async (_id: string, { file }: { file: File }) => ({
+      job: {
+        ...failedJob, revision: failedJob.revision + 1,
+        state: { ...failedJob.state, sourceType: 'file', sourceUrl: '', sourceFileName: file.name }
+      },
+      artifact: { ...subtitle('local_vid', ''), kind: 'source_video' as const }
+    }));
+
+    const session = mount(failedJob, undefined, configuredSpeech(), manual, catalog, false, 'zh-CN', {
+      platformConnectionsService,
+      uploadSourceVideo
+    });
+    const alert = await screen.findByRole('alert');
+    fireEvent.click(within(alert).getByRole('button', { name: '连接抖音账号' }));
+    await waitFor(() => expect(platformConnectionsService.connectDouyin).toHaveBeenCalledTimes(1));
+    fireEvent.click(await within(alert).findByRole('button', { name: '完成登录' }));
+    await waitFor(() => expect(platformConnectionsService.completeDouyinLogin).toHaveBeenCalledTimes(1));
+
+    const cookieFile = new File(['# Netscape HTTP Cookie File\n'], 'douyin.txt', { type: 'text/plain' });
+    Object.defineProperty(cookieFile, 'text', { value: async () => '# Netscape HTTP Cookie File\n' });
+    fireEvent.change(within(alert).getByLabelText('导入 .txt Cookie 文件'), { target: { files: [cookieFile] } });
+    await waitFor(() => expect(platformConnectionsService.importDouyin).toHaveBeenCalledWith('# Netscape HTTP Cookie File\n'));
+
+    const localVideo = new File(['video-bytes'], 'fallback.mp4', { type: 'video/mp4' });
+    fireEvent.change(within(alert).getByLabelText('选择本地视频文件'), { target: { files: [localVideo] } });
+    await waitFor(() => expect(uploadSourceVideo).toHaveBeenCalledTimes(1));
+    expect(session.draft()).toMatchObject({ sourceType: 'file', sourceLanguage: 'zh_cn', targetLanguage: 'en', bilingual: true });
+    session.unmount();
+  });
+
+  it('enforces the 4-condition gate for Skip platform captions and reruns subtitle with preferPlatformCaptions=false', async () => {
+    const base = {
+      sourceType: 'url' as const,
+      videoUrl: 'https://www.youtube.com/watch?v=rate429',
+      errorCode: 'platform_caption_access_failed',
+      errorMessage: 'HTTP Error 429: Too Many Requests while downloading subtitles',
+      preferPlatformCaptions: true,
+      asrReady: true
+    };
+    expect(canOfferSkipPlatformCaptions(base)).toBe(true);
+    expect(canOfferSkipPlatformCaptions({ ...base, errorMessage: 'failed to parse subtitle vtt' })).toBe(true);
+    // (i) Non-YouTube URL fails
+    expect(canOfferSkipPlatformCaptions({ ...base, videoUrl: 'https://www.douyin.com/video/123456' })).toBe(false);
+    // (ii) login_required, Douyin 403/session, cookie expired, or timeout fails
+    expect(canOfferSkipPlatformCaptions({ ...base, errorCode: 'login_required' })).toBe(false);
+    expect(canOfferSkipPlatformCaptions({ ...base, errorCode: 'platform_session_required' })).toBe(false);
+    expect(canOfferSkipPlatformCaptions({ ...base, errorMessage: 'HTTP Error 403: Forbidden' })).toBe(false);
+    expect(canOfferSkipPlatformCaptions({ ...base, errorMessage: 'yt-dlp subtitle metadata: Operation timed out' })).toBe(false);
+    // (iii) preferPlatformCaptions === false fails
+    expect(canOfferSkipPlatformCaptions({ ...base, preferPlatformCaptions: false })).toBe(false);
+    // (iv) ASR not ready fails
+    expect(canOfferSkipPlatformCaptions({ ...base, asrReady: false })).toBe(false);
+
+    // End-to-end UI click test when all 4 hold
+    const failed429 = initialJob({
+      workspacePhase: 'result', sourceType: 'url', sourceUrl: 'https://www.youtube.com/watch?v=rate429',
+      preferPlatformCaptions: true
+    }, []);
+    failed429.status = 'failed';
+    failed429.stages = [{
+      id: 'failed_429', jobId: failed429.id, stageId: 'subtitle', executor: 'krillinai',
+      status: 'failed', dispatchStatus: 'finished', claimOwner: null, claimExpiresAt: null, attempt: 1,
+      idempotencyKey: null, scopeKey: null, inputFingerprint: null, progress: { phase: 'failed', workflow: true },
+      errorCode: 'platform_caption_access_failed',
+      errorMessage: 'downloadYouTubeSubtitle: HTTP Error 429: Too Many Requests',
+      startedAt: failed429.createdAt, finishedAt: failed429.updatedAt
+    }];
+    const readyDeps: RuntimeDependenciesController = {
+      phase: 'idle',
+      componentsStatus: {
+        platform: 'darwin', arch: 'arm64', selectedProvider: 'whisperkit', selectedModel: 'large-v2',
+        components: [{
+          id: 'whisperkit', name: 'WhisperKit', available: true, version: '1.1.0', supportedVersion: '1.1.0',
+          installedAt: '2026-10-21T00:00:00Z', path: '/deps', source: 'Homebrew',
+          models: [{ id: 'large-v2', installed: true, bytes: 1024 ** 3 }],
+          state: 'ready', model: 'large-v2', item: null, downloadedBytes: 0, totalBytes: null,
+          percent: null, bytesPerSecond: null, remainingSeconds: null, error: null
+        }]
+      },
+      downloadComponents: vi.fn(async () => {}),
+      refreshComponents: vi.fn(async () => {}),
+      checkYtDlpUpdate: vi.fn(),
+      updateYtDlp: vi.fn()
+    };
+    const session = mount(failed429, undefined, configuredSpeech(), manual, catalog, false, 'zh-CN', { runtimeDependencies: readyDeps });
+    const skipBtn = await screen.findByRole('button', { name: '跳过平台字幕，改用语音识别' });
+    fireEvent.click(skipBtn);
+    await waitFor(() => expect(stageCalls(session.applyAction)).toHaveLength(1));
+    expect(session.current().state.preferPlatformCaptions).toBe(false);
+    expect(stageCalls(session.applyAction)[0]!.input).toMatchObject({ stageId: 'subtitle', workflow: true });
+    session.unmount();
   });
 
 });

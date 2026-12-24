@@ -1,7 +1,9 @@
 import AppSelect from '../../components/forms/Select.js';
 import { useGenerationAccess } from './DashboardGenerationAccess.js';
-import { gatewayModelIdMatches, gatewayModelReady, gatewayModelSupports, gatewayTranslationFlashModel, needsTranslationModel, normalizeCreatorLanguage, normalizeSubtitleRenderCues } from '@opencreator/protocol';
-import { translationModelNotice, useTranslationModel, useTranslationSetupTrace } from './use-translation-model.js';
+import { gatewayModelIdMatches, gatewayModelReady, gatewayModelSupports, gatewayTranslationFlashModel, needsTranslationModel, normalizeCreatorLanguage, normalizeSubtitleRenderCues, supportedVideoSourcePlatform, type CreatorServicesConfigResponse } from '@opencreator/protocol';
+import { isCloudAsrConfigured, isLocalAsrReady, isLocalAsrUnready, translationModelNotice, translationSetupBlockReason, useTranslationModel, useTranslationSetupTrace } from './use-translation-model.js';
+import { TranslationSetupCard } from './TranslationSetupCard.js';
+import { TranslationFailureInlineRecovery, canOfferSkipPlatformCaptions, isPlatformAuthOrSessionFailure, isYouTubeCaptionRateLimitOrParseFailure } from './TranslationFailureInlineRecovery.js';
 import {
   useCallback,
   useContext,
@@ -50,6 +52,7 @@ import { useCreatorRecoveryCopy } from './creator-recovery-copy.js';
 import { translationStartupFailureMessage, translationStartupIssue } from './translation-startup-issue.js';
 import type { CreatorServicesSettingsService } from '../../services/creator-services-service.js';
 import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
+import type { PlatformConnectionsService } from '../../services/platform-connections-service.js';
 import type { VideoMetadataService } from '../../services/video-metadata-service.js';
 import { CreatorTaskProgressBar, CreatorTaskProgressNotice, useCreatorTaskProgress } from './CreatorCollaborationPanel.js';
 import { creatorStageProgressPercent, videoTranslationTranscriptionRecovery } from './creator-panel-adapters.js';
@@ -1796,6 +1799,7 @@ export default function VideoTranslationWorkspace(props: {
   openSourceCover?(jobId: string, sourceArtifactId: string): Promise<Response>;
   videoMetadataService?: VideoMetadataService;
   creatorServicesService?: CreatorServicesSettingsService | null;
+  platformConnectionsService?: PlatformConnectionsService | null;
   gatewayAccountService?: GatewayAccountSettingsService | null;
   onGatewayStateChange?(state: GatewayAccountState): void;
   runtimeDependencies?: RuntimeDependenciesController;
@@ -1936,6 +1940,7 @@ export default function VideoTranslationWorkspace(props: {
   const pendingTranslation = !creatorSession || creatorSession.job.id.startsWith('pending:');
   const [sourceLanguage, setSourceLanguage] = useState('auto');
   const [asrCapability, setAsrCapability] = useState<TranscriptionLanguageCapability>();
+  const [asrConfigResponse, setAsrConfigResponse] = useState<CreatorServicesConfigResponse>();
   const [targetLanguage, setTargetLanguage] = useState<string>(pendingTranslation ? preferredTarget : 'en');
   const chosenTargetRef = useRef(false);
   useEffect(() => {
@@ -2321,9 +2326,14 @@ export default function VideoTranslationWorkspace(props: {
     const refresh = () => {
       void Promise.all([service.getConfig(), service.getCapabilities()]).then(([response, capabilities]) => {
         if (!active) return;
+        setAsrConfigResponse(response);
         const provider = capabilities.transcription.providers.find(item => item.provider === response.config.transcription.provider);
         setAsrCapability(provider?.languageCapabilities?.[creatorTranscriptionModel(response.config)] ?? { coverage: 'unknown', supportedLanguages: [], timestamps: 'unknown', profileVersion: 'unverified-v1' });
-      }).catch(() => { if (active) setAsrCapability(undefined); });
+      }).catch(() => {
+        if (!active) return;
+        setAsrCapability(undefined);
+        setAsrConfigResponse(undefined);
+      });
     };
     refresh();
     window.addEventListener('focus', refresh);
@@ -2636,18 +2646,23 @@ export default function VideoTranslationWorkspace(props: {
     : languageLabel(sourceLanguages, sourceLanguage);
   const targetLanguageLabel = languageLabel(targetLanguages, targetLanguage);
   const languageSummary = `${sourceLanguageLabel} → ${targetLanguageLabel}`;
-  const sameLanguageNotice = sourceLanguage === targetLanguage
-    ? `${l('源语言', 'Source language')} = ${l('目标语言', 'Target language')} (${targetLanguageLabel}) · ${l('请确认是否需要更换目标语言', 'Check again')}`
+  const isSameLanguage = sourceLanguage !== 'auto'
+    && normalizeCreatorLanguage(sourceLanguage) === normalizeCreatorLanguage(targetLanguage);
+  const sameLanguageNotice = isSameLanguage
+    ? `${l('源语言', 'Source language')} = ${l('目标语言', 'Target language')} (${targetLanguageLabel}) · ${l(
+      '将直接生成同语言字幕，无需翻译模型，且不启用双语字幕（请确认是否需要更换目标语言）',
+      'Same-language subtitles run directly without a translation LLM and bilingual mode is disabled (check again if you meant another target language)'
+    )}`
     : '';
   const outputLabel = outputLabelFor({ composeVideo: composeVideo && !initialTranslation, videoFormat }, l);
   const subtitleStyleLabel = `${subtitleFontLabel(subtitleFont, l)} · ${subtitleWeightLabel(subtitleWeight, l)} · ${subtitleSizeLabel(subtitleSize, l)} · ${subtitleColor.toUpperCase()}`;
   const summaryItems = useMemo(() => [
     { label: l('翻译语言', 'Languages'), value: languageSummary },
-    { label: l('字幕', 'Subtitles'), value: bilingual ? l(`双语 · 译文在${subtitlePosition === 'top' ? '上' : '下'}`, `Bilingual · translation ${subtitlePosition === 'top' ? 'above' : 'below'}`) : l('仅译文', 'Translation only') },
+    { label: l('字幕', 'Subtitles'), value: bilingual && !isSameLanguage ? l(`双语 · 译文在${subtitlePosition === 'top' ? '上' : '下'}`, `Bilingual · translation ${subtitlePosition === 'top' ? 'above' : 'below'}`) : l('仅译文', 'Translation only') },
     ...(composeVideo && !initialTranslation ? [{ label: l('字幕样式', 'Subtitle style'), value: subtitleStyleLabel }] : []),
     ...(!initialTranslation && (composeVideo || dubbing) ? [{ label: l('配音', 'Dubbing'), value: dubbing ? (voiceName.trim() || voiceCode.trim() || l('自动匹配音色', 'Auto-match voice')) : l('关闭', 'Off') }] : []),
     { label: l('输出', 'Output'), value: outputLabel }
-  ], [bilingual, composeVideo, dubbing, initialTranslation, l, languageSummary, outputLabel, subtitlePosition, subtitleStyleLabel, voiceCode, voiceName]);
+  ], [bilingual, composeVideo, dubbing, initialTranslation, isSameLanguage, l, languageSummary, outputLabel, subtitlePosition, subtitleStyleLabel, voiceCode, voiceName]);
   const selectedResult = props.forceComposer ? undefined : resultVersions.find(version => version.value === resultVersion);
   const startupIssue = translationStartupIssue(creatorSession?.job);
   const failedWithoutResult = creatorSession !== null && (startupIssue !== undefined
@@ -2665,6 +2680,8 @@ export default function VideoTranslationWorkspace(props: {
     : `${l('开始翻译', 'Start translation')} · ${l('官方服务', 'Official service')}`;
   const backgroundPreviewStage = failedWithoutResult ? [...(creatorSession?.job.stages ?? [])].reverse().find(stage =>
     stage.stageId === 'preview-source-video' && (stage.status === 'queued' || stage.status === 'running')) : undefined;
+  const failureErrorCode = stageFailure?.errorCode ?? taskProgress?.stage?.errorCode ?? (taskProgress?.creditsInsufficient ? 'credits_insufficient' : null);
+  const failureErrorMessage = stageFailure?.errorMessage ?? taskProgress?.stage?.errorMessage ?? null;
   const failureRecovery = startupIssue ? {
     title: l('翻译未启动', 'Translation did not start', 'Översättningen startade inte'),
     reason: translationStartupFailureMessage(startupIssue, l),
@@ -2675,13 +2692,14 @@ export default function VideoTranslationWorkspace(props: {
     settingsLabel: startupIssue.publicFacts?.kind === 'connection-refused' ? recoveryCopy.checkProxy : l('检查 AI 服务', 'Check AI services', 'Kontrollera AI-tjänster'),
     settingsSection: undefined
   } : failedWithoutResult ? translationFailureRecovery(
-    stageFailure?.errorCode ?? taskProgress?.stage?.errorCode ?? (taskProgress?.creditsInsufficient ? 'credits_insufficient' : null),
-    stageFailure?.errorMessage ?? taskProgress?.stage?.errorMessage ?? null,
+    failureErrorCode,
+    failureErrorMessage,
     sourceType === 'url',
     recoveryCopy.checkProxy,
     l
   ) : undefined;
   const [componentRetryPending, setComponentRetryPending] = useState(false);
+  const [skipPlatformCaptionsPending, setSkipPlatformCaptionsPending] = useState(false);
   const retryComponentId = props.runtimeDependencies?.componentsStatus?.components.find(
     component => component.id === props.runtimeDependencies?.componentsStatus?.selectedProvider && component.available
   )?.id;
@@ -3423,7 +3441,7 @@ export default function VideoTranslationWorkspace(props: {
       && isCreditsInsufficientError(issue)
     ))
   );
-  const needsText = needsTranslationModel({ ...creatorSession?.state, sourceType }, jobArtifacts);
+  const needsText = needsTranslationModel({ ...creatorSession?.state, sourceType, sourceLanguage, targetLanguage }, jobArtifacts);
   const sourceDurationSeconds = readArtifactNumber(registeredSourceArtifact, 'duration');
   const subtitleCharCount = selectedSubtitleCues.reduce((sum, cue) => sum + cue.text.length, 0) || undefined;
   function estimateTranslationCreditsForStage(stageId: string | undefined, activeSpeechProvider: CreatorTtsProvider = ttsProvider) {
@@ -3528,9 +3546,56 @@ export default function VideoTranslationWorkspace(props: {
     ? modelAction === 'select' ? l('请选择可用的翻译模型后开始。', 'Choose an available translation model before starting.')
       : modelAction === 'refresh' ? l('暂无可用模型', 'No models available') : ''
     : translationModelNotice(localText, l);
-  const recordSetup = useTranslationSetupTrace(props.creatorServicesService, creatorSession?.job.id,
-    initialTranslation && checksText && !selectedResult && !failedWithoutResult && !activeStage && !resumableStage,
-    modelAction === 'ready' || modelAction === 'checking' ? modelAction : 'blocked');
+  const localAsrUnready = !officialTranscription.official
+    && !subtitleOnly
+    && importedSourceSubtitle === undefined
+    && importedTargetSubtitle === undefined
+    && isLocalAsrUnready(props.runtimeDependencies?.componentsStatus);
+  const localAsrReady = isLocalAsrReady(props.runtimeDependencies?.componentsStatus);
+  const asrReady = (officialTranscription.official && officialTranscription.ready)
+    || localAsrReady
+    || isCloudAsrConfigured(asrConfigResponse);
+  const textSetupBlocked = checksText && modelAction !== 'ready' && modelAction !== 'checking';
+  const setupTraceStatus = checkingModel
+    ? 'checking'
+    : (textSetupBlocked || localAsrUnready)
+      ? 'blocked'
+      : 'ready';
+  const setupBlockReason = translationSetupBlockReason({
+    official: officialText.official,
+    modelAction,
+    localText,
+    needsText: checksText,
+    asrBlocked: localAsrUnready
+  });
+  const recordSetup = useTranslationSetupTrace(
+    props.creatorServicesService,
+    creatorSession?.job.id,
+    initialTranslation && (checksText || localAsrUnready) && !selectedResult && !failedWithoutResult && !activeStage && !resumableStage,
+    setupTraceStatus,
+    setupBlockReason
+  );
+  const showSetupCard = !failedWithoutResult && (
+    (textSetupBlocked && (modelAction === 'login' || modelAction === 'configure'))
+    || (localAsrUnready && modelAction !== 'checking' && modelAction !== 'refresh' && modelAction !== 'select')
+  );
+  const submitModelLabel = showSetupCard && modelAction === 'login' ? undefined : modelLabel;
+  const urlPlatform = sourceType === 'url' ? supportedVideoSourcePlatform(videoUrl) : null;
+  const inlinePlatformConnection: 'youtube' | 'douyin' | null = urlPlatform === 'youtube'
+    ? 'youtube'
+    : urlPlatform === 'douyin'
+      ? 'douyin'
+      : null;
+  const showInlinePlatformAuthRecovery = failedWithoutResult && !startupIssue && sourceType === 'url'
+    && isPlatformAuthOrSessionFailure(failureErrorCode, failureErrorMessage);
+  const showSkipPlatformCaptions = failedWithoutResult && !startupIssue && canOfferSkipPlatformCaptions({
+    sourceType,
+    videoUrl,
+    errorCode: failureErrorCode,
+    errorMessage: failureErrorMessage,
+    preferPlatformCaptions,
+    asrReady
+  });
   async function resolveModelAction() {
     if (modelAction === 'login') requireGenerationAccess();
     if (modelAction === 'configure') openLocalModelSettings();
@@ -3836,6 +3901,67 @@ export default function VideoTranslationWorkspace(props: {
     openWizardStep(1);
   }
 
+  async function switchFailedSourceToLocalVideo(file: File) {
+    if (sourceUploadInFlight.current || submitting || activeStage !== undefined) return;
+    setVideoFile(file);
+    setVideoFileName(file.name);
+    setVideoFileSize(file.size);
+    setVideoFileLastModified(file.lastModified);
+    setSourceOrientation('landscape');
+    setVideoUrl('');
+    setSourceType('file');
+    setAttemptedContinue(false);
+    setResultNotice('');
+    creatorSession?.updateDraft({
+      sourceType: 'file',
+      sourceUrl: '',
+      sourceFileName: file.name,
+      sourceFileSize: file.size,
+      sourceFileLastModified: file.lastModified
+    }, { semantic: true });
+    if (creatorSession !== null) {
+      sourceUploadInFlight.current = true;
+      setSourceUploadPending(true);
+      try {
+        await creatorSession.uploadSourceVideo(file);
+      } catch (cause) {
+        setResultNotice(creatorErrorMessage(cause, l));
+      } finally {
+        sourceUploadInFlight.current = false;
+        setSourceUploadPending(false);
+      }
+    }
+  }
+
+  async function handleSkipPlatformCaptionsAndRetry() {
+    if (creatorSession === null || submitting || skipPlatformCaptionsPending) return;
+    if (!await checkTranslationStart('subtitle')) return;
+    setSkipPlatformCaptionsPending(true);
+    setResultNotice('');
+    try {
+      setPreferPlatformCaptions(false);
+      creatorSession.updateDraft({ preferPlatformCaptions: false }, { semantic: true });
+      await creatorSession.flush();
+      await creatorSession.applyAction({
+        action: 'run-stage',
+        input: {
+          stageId: 'subtitle',
+          workflow: true
+        }
+      });
+      props.onBack();
+    } catch (cause) {
+      setResultNotice(creatorErrorMessage(cause, l));
+    } finally {
+      setSkipPlatformCaptionsPending(false);
+    }
+  }
+
+  function hasResultSnapshot(version: number | undefined): boolean {
+    return version !== undefined
+      && readCreatorResultSnapshots(creatorSession?.state.resultSnapshots).some(snapshot => snapshot.version === version);
+  }
+
   async function executeRegeneration(stageId: TranslationStageId | undefined, speech?: Pick<TranslationSettingsSnapshot, 'ttsProvider' | 'ttsModel' | 'voiceCode' | 'voiceName'>, confirmation?: { takeIds?: string[] }) {
     if (
       creatorSession === null
@@ -3854,7 +3980,13 @@ export default function VideoTranslationWorkspace(props: {
       if (subtitleDirtyByVariant[variant]) await persistSubtitleVariant(variant, selectedBaseVersion);
     }
 
+    const selectedHasSnapshot = hasResultSnapshot(selectedBaseVersion);
+
     if (stageId === undefined) {
+      if (!selectedHasSnapshot) {
+        await creatorSession.flush();
+        return selectedBaseVersion;
+      }
       const committedJob = await creatorSession.applyAction({
         action: 'commit-version',
         input: { baseResultVersion: selectedBaseVersion }
@@ -3862,7 +3994,7 @@ export default function VideoTranslationWorkspace(props: {
       return readPositiveResultVersion(committedJob.state.resultVersion);
     }
 
-    const inputResultVersion = (sourceChanged || transcriptionModelChanged) && stageId === 'subtitle'
+    const inputResultVersion = !selectedHasSnapshot || ((sourceChanged || transcriptionModelChanged) && stageId === 'subtitle')
       ? undefined
       : selectedBaseVersion;
     const stageJob = await creatorSession.applyAction({
@@ -3872,7 +4004,7 @@ export default function VideoTranslationWorkspace(props: {
         workflow: true,
         ...(confirming ? { compositionConfirmed: true } : {}),
         ...(confirmation?.takeIds ? { segmentedDubbing: true, dubbingTakeIds: confirmation.takeIds } : {}),
-        baseResultVersion: selectedBaseVersion,
+        ...(selectedHasSnapshot ? { baseResultVersion: selectedBaseVersion } : {}),
         ...(inputResultVersion === undefined ? {} : { inputResultVersion })
       }
     });
@@ -4467,14 +4599,17 @@ export default function VideoTranslationWorkspace(props: {
   const subtitleLayoutControls = (
     <>
       <Switch
-        checked={bilingual}
+        checked={bilingual && !isSameLanguage}
+        disabled={isSameLanguage}
         label={l('双语字幕', 'Bilingual subtitles')}
-        description={l('同时保留原文和译文', 'Keep both the original and translated text')}
+        description={isSameLanguage
+          ? l('同语言字幕模式下已自动禁用双语字幕', 'Automatically disabled in same-language subtitle mode')
+          : l('同时保留原文和译文', 'Keep both the original and translated text')}
         onChange={value => {
           setBilingual(value);
         }}
       />
-      {bilingual ? (
+      {bilingual && !isSameLanguage ? (
         <div className="video-translation-inline-setting">
           <span>{l('译文位置', 'Translation position')}</span>
           <div role="group" aria-label={l('译文位置', 'Translation position')}>
@@ -4498,7 +4633,19 @@ export default function VideoTranslationWorkspace(props: {
   const modelActionDisabled = !!modelLabel && (modelAction === 'checking'
     || (modelAction === 'refresh' && (officialText.official
       ? !props.gatewayAccountService || !props.onGatewayStateChange : !props.creatorServicesService)));
-  const serviceGuide = modelLabel && modelAction !== 'checking' ? (
+  const serviceGuide = showSetupCard ? (
+    <TranslationSetupCard
+      canOfferLogin={canOfferLogin || (officialText.official && officialText.authState !== 'signed_in')}
+      loginLabel={loginLabel}
+      onSignIn={() => requireGenerationAccess()}
+      canConfigureCustomModel={!officialText.official && Boolean(props.creatorServicesService)}
+      onOpenCustomModelSettings={openLocalModelSettings}
+      modelNotice={modelAction === 'configure' ? modelNotice : undefined}
+      runtimeDependencies={props.runtimeDependencies}
+      localAsrUnready={localAsrUnready}
+      onBeforeNavigateToSettings={preserveComponentNavigationDraft}
+    />
+  ) : modelLabel && modelAction !== 'checking' ? (
     <div className="translation-service-guide">
       <span role="status">{modelAction === 'login'
         ? l('登录即可使用官方翻译模型，无需填写 API Key。', 'Sign in to OpenCreator to start creating with official models.')
@@ -4981,8 +5128,8 @@ export default function VideoTranslationWorkspace(props: {
                   disabled={submitting || sourceUploadPending || activeGenerationStage !== undefined}
                   summary={[
                     languageSummary,
-                    bilingual ? l('双语', 'Bilingual') : l('仅译文', 'Translation only'),
-                    bilingual
+                    bilingual && !isSameLanguage ? l('双语', 'Bilingual') : l('仅译文', 'Translation only'),
+                    bilingual && !isSameLanguage
                       ? subtitlePosition === 'top' ? l('译文在上', 'Translated above') : l('译文在下', 'Translated below')
                       : l('单语字幕', 'Single-language subtitles'),
                     preferPlatformCaptions
@@ -5020,9 +5167,9 @@ export default function VideoTranslationWorkspace(props: {
                 </DashboardVideoTranslationSettings>
                 <div className="image-generation-submit-row">
                   <button className="creator-tool-primary" type="submit" disabled={modelActionDisabled || (failedWithoutResult ? retryDisabled : submitting)}>
-                    {modelLabel && modelAction === 'login' ? <LogIn size={16} /> : modelLabel && modelAction === 'configure'
+                    {submitModelLabel && modelAction === 'login' ? <LogIn size={16} /> : submitModelLabel && modelAction === 'configure'
                       ? <SlidersHorizontal size={16} /> : failedWithoutResult ? <RefreshCw size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
-                    {modelLabel ?? (failedWithoutResult
+                    {submitModelLabel ?? (failedWithoutResult
                       ? submitting || taskProgress?.retryPending ? l('正在重试…', 'Retrying…')
                         : officialStartLabel ?? (startupIssue ? l('重试翻译', 'Retry translation', 'Försök översätta igen') : taskProgress?.retryLabel ?? recoveryCopy.retryStage)
                       : submitting
@@ -5062,9 +5209,25 @@ export default function VideoTranslationWorkspace(props: {
             pending: componentRetryPending || componentDownloadBusy,
             onClick: handleRetryComponentDownload
           }
-          : undefined,
+          : showSkipPlatformCaptions
+            ? {
+              label: l('跳过平台字幕，改用语音识别', 'Skip platform captions, use speech recognition'),
+              pendingLabel: l('正在改用语音识别…', 'Switching to speech recognition…'),
+              pending: skipPlatformCaptionsPending,
+              disabled: submitting || Boolean(taskProgress?.retryPending),
+              onClick: handleSkipPlatformCaptionsAndRetry
+            }
+            : undefined,
         settingsLink: failureSettingsHref && failureRecovery.settingsLabel
-          ? { href: failureSettingsHref, label: failureRecovery.settingsLabel } : undefined
+          ? { href: failureSettingsHref, label: failureRecovery.settingsLabel } : undefined,
+        actions: showInlinePlatformAuthRecovery ? (
+          <TranslationFailureInlineRecovery
+            platform={inlinePlatformConnection}
+            service={props.platformConnectionsService}
+            disabled={submitting || sourceUploadPending}
+            onSelectLocalVideo={switchFailedSourceToLocalVideo}
+          />
+        ) : undefined
       } : undefined}
       taskSummary={<CreatorTaskSummary
         sourceIcon={subtitleOnly ? Captions : FileVideo}
@@ -5253,14 +5416,14 @@ export default function VideoTranslationWorkspace(props: {
                     setComposeVideo(true);
                     return;
                   }
+                  const renderHasSnapshot = hasResultSnapshot(resultVersion);
                   await creatorSession.applyAction({
                     action: 'run-stage',
                     input: {
                       stageId: videoFormat === 'vertical' ? 'render-vertical' : 'render-horizontal',
                       workflow: true,
                       segmentedDubbing: true,
-                      baseResultVersion: resultVersion,
-                      inputResultVersion: resultVersion
+                      ...(renderHasSnapshot ? { baseResultVersion: resultVersion, inputResultVersion: resultVersion } : {})
                     }
                   });
                 }
@@ -5519,7 +5682,7 @@ export default function VideoTranslationWorkspace(props: {
             </button>
           ) : (
             <button className="video-translation-primary-action" type="button" disabled={modelActionDisabled || submitting || sourceUploadPending} onClick={() => void submit()}>
-              {modelLabel ?? (submitting
+              {submitModelLabel ?? (submitting
                 ? submissionPhase === 'uploading'
                   ? l('正在上传...', 'Uploading...')
                   : l('正在启动...', 'Starting...')
@@ -5576,7 +5739,7 @@ export default function VideoTranslationWorkspace(props: {
                     : l('终止任务', 'Stop task')
                   : resumableStage !== undefined
                     ? l('继续任务', 'Resume task')
-                    : modelLabel ?? officialStartLabel ?? l('开始翻译', 'Start translation'),
+                    : submitModelLabel ?? officialStartLabel ?? l('开始翻译', 'Start translation'),
                 kind: 'action',
                 disabled: taskControlPending !== undefined || activeStage?.progress.cancelRequested === true || (!activeStage && !resumableStage && modelActionDisabled),
                 onAction: () => activeStage !== undefined
@@ -5892,6 +6055,10 @@ function stageErrorMessage(code: string | null, message: string | null, l: Local
     'The video platform requires sign-in verification or fresh cookies. Check Platform connections and retry.',
     'Videoplattformen kräver inloggningsverifiering eller giltiga kakor. Kontrollera plattformsanslutningar och försök igen.'
   );
+  if (isYouTubeCaptionRateLimitOrParseFailure(code, message)) return l(
+    '平台字幕请求受限或解析失败，可跳过平台字幕改用语音识别。',
+    'Platform captions were rate-limited or failed to parse. Skip platform captions to use speech recognition instead.'
+  );
   const configurationCode = normalizeStageConfigurationError(code, message);
   if (configurationCode !== null) return creatorErrorMessage({ code: configurationCode }, l);
   if (code === 'dependency_not_packaged') {
@@ -5985,6 +6152,19 @@ function translationFailureRecovery(code: string | null, message: string | null,
     reason: l('视频平台未接受当前浏览器会话，或要求完成网页验证。', 'The video platform rejected the browser session or requires website verification.', 'Videoplattformen avvisade webbläsarsessionen eller kräver webbverifiering.'),
     nextStep: l('检查视频平台的网页验证与平台连接，然后返回此任务重试。', 'Check website verification and the platform connection, then return and retry.', 'Kontrollera webbverifieringen och plattformsanslutningen, återgå sedan och försök igen.'),
     settingsTab: 'platform-connections', settingsLabel: l('检查平台连接', 'Check platform connections', 'Kontrollera plattformsanslutningar')
+  };
+  if (isYouTubeCaptionRateLimitOrParseFailure(code, message)) return {
+    title: l('平台字幕读取受限', 'Platform captions unavailable', 'Plattformens undertexter är inte tillgängliga'),
+    reason: l(
+      '平台字幕请求被限流（429）或字幕解析失败，暂无法直接读取平台字幕。',
+      'Platform captions were rate-limited (429) or failed to parse.',
+      'Plattformens undertexter begränsades (429) eller kunde inte tolkas.'
+    ),
+    nextStep: l(
+      '如果已配置语音识别，可直接跳过平台字幕改用语音识别；也可稍后重试。',
+      'Skip platform captions to use speech recognition if ASR is ready, or retry later.',
+      'Hoppa över plattformens undertexter och använd taligenkänning om ASR är redo, eller försök igen senare.'
+    )
   };
   if (code === 'yt_dlp_update_recommended') return {
     title: l('视频解析失败', 'Video extraction failed', 'Videoextraheringen misslyckades'),

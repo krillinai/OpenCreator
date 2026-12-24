@@ -89,6 +89,9 @@ test('failed video translation opens recovery in the actual workbench', async ({
   await page.route('**/codex/provider', route => route.fulfill({ json: {
     authentication: 'api_key', baseUrl: 'https://model.example.test/v1', model: 'test-model', apiKeyConfigured: true
   } }));
+  await page.route('**/creator-services/model/codex/status', route => route.fulfill({ json: {
+    authentication: 'api_key', baseUrl: 'https://model.example.test/v1', model: 'test-model', apiKeyConfigured: true
+  } }));
   await page.goto(`${runtime.origin}/#/workbench?tool=video-translation&jobId=${job.id}&returnTo=projects`);
   await page.reload();
 
