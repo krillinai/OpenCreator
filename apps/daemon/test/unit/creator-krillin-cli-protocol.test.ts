@@ -407,4 +407,86 @@ describe('KrillinAI CLI protocol', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it('writes resolved system or env proxy into .krillin-cli/config/config.toml when config.proxy is empty', async () => {
+    if (process.platform === 'win32') return;
+    const root = await mkdtemp(join(tmpdir(), 'opencreator-cli-proxy-toml-'));
+    try {
+      const resourceRoot = join(root, 'runtime');
+      const jobsRoot = join(root, 'jobs');
+      const dependencyRoot = join(root, 'deps');
+      const workdir = join(jobsRoot, 'job-proxy', 'subtitle');
+      const capturedToml = join(root, 'captured-config.toml');
+      await mkdir(join(resourceRoot, 'bin'), { recursive: true });
+      await mkdir(workdir, { recursive: true });
+      const cliPath = join(resourceRoot, 'bin', 'krillinai-cli');
+      await writeFile(
+        cliPath,
+        `#!/bin/sh\ncp config/config.toml "${capturedToml}"\nprintf '{"ok":true,"stage":"subtitle","outputs":{}}\\n'\n`,
+        'utf8'
+      );
+      await chmod(cliPath, 0o755);
+
+      const config = createDefaultCreatorServicesConfig();
+      config.proxy = '';
+      await runKrillinCli({
+        resourceRoot,
+        jobsRoot,
+        dependencyRoot,
+        manifest: {
+          version: 1,
+          platform: process.platform,
+          arch: process.arch,
+          resources: [{ path: 'bin/krillinai-cli', sha256: 'a'.repeat(64), kind: 'executable' }]
+        },
+        stage: {
+          signal: new AbortController().signal,
+          stageRun: { id: 'stage-proxy', stageId: 'subtitle', progress: {} },
+          job: { id: 'job-proxy', templateId: 'video-translation', state: {} },
+          inputArtifacts: [],
+          workdir,
+          reportProgress() {}
+        } as never,
+        config,
+        artifacts: [],
+        source: 'https://www.youtube.com/watch?v=demo',
+        options: { originLanguage: 'en', targetLanguage: 'zh_cn' },
+        env: {},
+        resolveSystemProxy: async () => 'http://127.0.0.1:7897'
+      });
+
+      const { readFile } = await import('node:fs/promises');
+      const tomlText = await readFile(capturedToml, 'utf8');
+      expect(tomlText).toContain('proxy = "http://127.0.0.1:7897"');
+
+      await runKrillinCli({
+        resourceRoot,
+        jobsRoot,
+        dependencyRoot,
+        manifest: {
+          version: 1,
+          platform: process.platform,
+          arch: process.arch,
+          resources: [{ path: 'bin/krillinai-cli', sha256: 'a'.repeat(64), kind: 'executable' }]
+        },
+        stage: {
+          signal: new AbortController().signal,
+          stageRun: { id: 'stage-proxy-env', stageId: 'subtitle', progress: {} },
+          job: { id: 'job-proxy', templateId: 'video-translation', state: {} },
+          inputArtifacts: [],
+          workdir,
+          reportProgress() {}
+        } as never,
+        config,
+        artifacts: [],
+        source: 'https://www.youtube.com/watch?v=demo',
+        options: { originLanguage: 'en', targetLanguage: 'zh_cn' },
+        env: { HTTPS_PROXY: 'http://127.0.0.1:10809' },
+        resolveSystemProxy: async () => 'http://127.0.0.1:7897'
+      });
+      expect(await readFile(capturedToml, 'utf8')).toContain('proxy = "http://127.0.0.1:10809"');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

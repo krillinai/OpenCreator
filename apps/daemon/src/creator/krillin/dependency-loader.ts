@@ -759,7 +759,7 @@ type DownloadProxyMode =
   | { kind: 'proxy'; proxy: string }
   | { kind: 'direct' };
 
-class CommandExecutionError extends Error {
+export class CommandExecutionError extends Error {
   constructor(
     readonly command: string,
     readonly exitCode: number | null,
@@ -771,10 +771,10 @@ class CommandExecutionError extends Error {
   }
 }
 
-function isCurlProxyConnectionFailure(error: unknown): boolean {
+export function isCurlProxyConnectionFailure(error: unknown): boolean {
   if (!(error instanceof CommandExecutionError) || error.command !== 'curl') return false;
   const stderr = error.stderr;
-  if (/407|proxy authentication|certificate|x509|ssl|tls/i.test(stderr)) return false;
+  if (/403|forbidden|407|proxy authentication|certificate|x509|ssl|tls/i.test(stderr)) return false;
   if (error.exitCode === 5 || error.exitCode === 7 || error.exitCode === 97) return true;
   return /could not connect to proxy|failed to connect to.*proxy|proxy connect aborted|unable to connect to proxy|couldn't resolve proxy/i.test(stderr);
 }
@@ -845,6 +845,7 @@ export async function configuredOrDownloadedFile(input: {
       const tokenResponse = await runCommand('curl', tokenArgs, {
         cwd: dirname(input.path),
         signal: input.signal,
+        env,
         captureStdout: true
       });
       const token = (JSON.parse(tokenResponse.stdout) as { token?: unknown }).token;
@@ -883,7 +884,7 @@ export async function configuredOrDownloadedFile(input: {
     input.onProgress?.({ state: 'downloading', item: input.name, downloadedBytes: 0 });
     const timer = setInterval(() => { void report().catch(() => {}); }, 500);
     try {
-      await runCommand('curl', args, { cwd: dirname(input.path), signal: input.signal, onStderr(text) { if (/retry/i.test(text)) retrying = true; } });
+      await runCommand('curl', args, { cwd: dirname(input.path), signal: input.signal, env, onStderr(text) { if (/retry/i.test(text)) retrying = true; } });
     } catch (error) {
       await cleanTemporaryFiles();
       throw error;
@@ -965,6 +966,7 @@ function runCommand(
   input: {
     cwd: string;
     signal: AbortSignal;
+    env?: NodeJS.ProcessEnv;
     captureStdout?: boolean;
     onStderr?(text: string): void;
   }
@@ -972,7 +974,7 @@ function runCommand(
   return new Promise((resolvePromise, reject) => {
     const child = spawnCreatorProcess(command, args, {
       cwd: input.cwd,
-      env: dependencyEnvironment(process.env),
+      env: dependencyEnvironment(input.env ?? process.env),
       stdio: ['ignore', 'pipe', 'pipe']
     }, input.signal);
     let stdout = '';

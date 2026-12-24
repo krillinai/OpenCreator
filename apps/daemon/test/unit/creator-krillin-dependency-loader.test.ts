@@ -7,8 +7,10 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  CommandExecutionError,
   configuredOrDownloadedFile,
   createKrillinDependencyLoader,
+  isCurlProxyConnectionFailure,
   parseWhisperCppMirrorUrls,
   promoteDependencyPath,
   resolveWhisperCppExecutableUrls,
@@ -357,6 +359,38 @@ describe('KrillinAI on-demand dependency loader', () => {
         signal: new AbortController().signal
       })).rejects.toThrow();
       expect(serverHits).toBe(0);
+
+      // Local proxy returning 403 Forbidden policy error must never trigger direct --noproxy fallback
+      const policyProxy = createServer((_request, response) => {
+        response.writeHead(403, 'Forbidden');
+        response.end('Proxy policy forbidden');
+      });
+      await new Promise<void>(resolve => policyProxy.listen(0, '127.0.0.1', resolve));
+      const policyProxyAddress = policyProxy.address();
+      if (policyProxyAddress === null || typeof policyProxyAddress === 'string') {
+        throw new Error('Expected TCP address');
+      }
+      try {
+        await expect(configuredOrDownloadedFile({
+          configured: undefined,
+          name: 'policy 403 proxy test',
+          url: `http://127.0.0.1:${address.port}/model.bin`,
+          sha256: expectedSha256,
+          path: join(root, 'policy-403-model.bin'),
+          proxy: `http://127.0.0.1:${policyProxyAddress.port}`,
+          signal: new AbortController().signal
+        })).rejects.toThrow();
+        expect(serverHits).toBe(0);
+      } finally {
+        await new Promise<void>(resolve => policyProxy.close(() => resolve()));
+      }
+
+      expect(isCurlProxyConnectionFailure(
+        new CommandExecutionError('curl', 56, 'curl: (56) Received HTTP code 403 from proxy after CONNECT', '403')
+      )).toBe(false);
+      expect(isCurlProxyConnectionFailure(
+        new CommandExecutionError('curl', 97, 'curl: (97) Proxy CONNECT forbidden', 'forbidden')
+      )).toBe(false);
     } finally {
       await new Promise<void>(resolve => server.close(() => resolve()));
       await rm(root, { recursive: true, force: true });

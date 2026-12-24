@@ -181,6 +181,8 @@ type RunKrillinCliInput = {
   options: Record<string, unknown>;
   ytDlpRuntime?: YtDlpRuntime;
   llmOverride?: { baseUrl: string; apiKey: string; model: string };
+  env?: NodeJS.ProcessEnv;
+  resolveSystemProxy?: () => Promise<string | undefined>;
 };
 
 export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinResultArtifact[]> {
@@ -208,7 +210,20 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
       : undefined,
     ytDlpRuntime: input.ytDlpRuntime
   });
-  const cliConfig = stageConfig(input.config, krillinCliStageId(input.stage.stageRun.stageId), input.options);
+  const proxyEnv = input.env ?? process.env;
+  const envProxy = proxyEnv.HTTPS_PROXY?.trim()
+    || proxyEnv.https_proxy?.trim()
+    || proxyEnv.ALL_PROXY?.trim()
+    || '';
+  const activeProxy = input.config.proxy.trim()
+    || envProxy
+    || (await (input.resolveSystemProxy ?? resolveSystemProxy)())?.trim()
+    || '';
+  const cliConfig = stageConfig(
+    activeProxy === input.config.proxy ? input.config : { ...input.config, proxy: activeProxy },
+    krillinCliStageId(input.stage.stageRun.stageId),
+    input.options
+  );
   const officialBinding = gatewayCreatorBinding(input.config);
   const dubbingCacheDir = dubbingSegmentCacheDir({
     stage: input.stage, config: cliConfig, options: input.options, artifacts: input.artifacts, binding: officialBinding
@@ -317,14 +332,6 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
   try {
     let response: KrillinCliResponse;
     try {
-      const envProxy = process.env.HTTPS_PROXY?.trim()
-        || process.env.https_proxy?.trim()
-        || process.env.ALL_PROXY?.trim()
-        || '';
-      const activeProxy = input.config.proxy.trim()
-        || envProxy
-        || (await resolveSystemProxy())
-        || '';
       response = await executeCli({
         executable: resolveInside(input.resourceRoot, cli.path),
         args,
