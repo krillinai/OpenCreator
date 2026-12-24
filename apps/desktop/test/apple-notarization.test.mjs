@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { runStapler, submitAndWaitForNotarization } from '../scripts/apple-notarization.mjs';
+import {
+  isTransientNotarySubmitError,
+  runStapler,
+  submitAndWaitForNotarization
+} from '../scripts/apple-notarization.mjs';
 
 describe('Apple notarization tickets', () => {
   const connectionLost = {
@@ -101,5 +105,61 @@ describe('Apple notarization polling', () => {
     )).rejects.toThrow(
       /Archive contains critical validation errors[\s\S]*ffmpeg[\s\S]*not signed/
     );
+  });
+
+  it.each([
+    'abortedUpload: S3 transfer interrupted',
+    'connectTimeout while uploading archive',
+    'Error Domain=NSURLErrorDomain Code=-1001 "The request timed out."',
+    'HTTP 503 Service Unavailable'
+  ])('retries a transient submit error (%s) and succeeds', async message => {
+    const delay = vi.fn();
+    const runJson = vi.fn()
+      .mockImplementationOnce(() => { throw new Error(message); })
+      .mockImplementationOnce(() => ({ id: 'retry-submission-id' }))
+      .mockImplementationOnce(() => ({ status: 'Accepted' }));
+
+    expect(isTransientNotarySubmitError(new Error(message))).toBe(true);
+    await expect(submitAndWaitForNotarization(
+      '/tmp/OpenCreator.zip',
+      ['--keychain-profile', 'test'],
+      { delay, logger: vi.fn(), runJson }
+    )).resolves.toEqual({ id: 'retry-submission-id', status: 'Accepted' });
+    expect(runJson.mock.calls.filter(([args]) => args[0] === 'submit')).toHaveLength(2);
+    expect(delay).toHaveBeenCalledExactlyOnceWith(15_000);
+  });
+
+  it('exhausts bounded submit retries and throws the final transient error', async () => {
+    const delay = vi.fn();
+    const runJson = vi.fn(() => {
+      throw new Error('HTTP 504 Gateway Timeout during abortedUpload');
+    });
+
+    await expect(submitAndWaitForNotarization(
+      '/tmp/OpenCreator.zip',
+      [],
+      { delay, logger: vi.fn(), runJson }
+    )).rejects.toThrow(/504 Gateway Timeout/);
+    expect(runJson).toHaveBeenCalledTimes(3);
+    expect(delay.mock.calls).toEqual([[15_000], [45_000]]);
+  });
+
+  it.each([
+    'Error: Invalid credentials for Apple ID',
+    'Archive contains critical validation errors',
+    'Rejected signature on OpenCreator.app',
+    'Error Domain=NSURLErrorDomain Code=-1202 "Certificate is untrusted."'
+  ])('fails immediately on permanent submit error (%s) without retrying', async message => {
+    const delay = vi.fn();
+    const runJson = vi.fn(() => { throw new Error(message); });
+
+    expect(isTransientNotarySubmitError(new Error(message))).toBe(false);
+    await expect(submitAndWaitForNotarization(
+      '/tmp/OpenCreator.zip',
+      [],
+      { delay, logger: vi.fn(), runJson }
+    )).rejects.toThrow(message);
+    expect(runJson).toHaveBeenCalledOnce();
+    expect(delay).not.toHaveBeenCalled();
   });
 });

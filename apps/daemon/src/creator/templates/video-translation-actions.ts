@@ -1,4 +1,6 @@
 import {
+  needsTranslationModel,
+  translationModelIssues,
   videoSourceIdentity,
   parseBilibiliVideoSource,
   supportedVideoSourcePlatform,
@@ -44,15 +46,11 @@ export function createVideoTranslationWorkflow(input: {
     if (stageId === 'subtitle') {
       validateSource(job);
       await validateBilibiliSource(job, input.videoMetadataService);
-      if (job.state.sourceType !== 'subtitle' && job.artifacts.some(artifact => artifact.id === job.state.importedTargetSubtitleId && artifact.kind === 'target_subtitle' && artifact.status === 'completed')) return;
+      if (!needsTranslationModel(job.state, job.artifacts)) return;
       const config = await (input.readConfigForJob?.(job.id) ?? input.configStore.read());
       if (
         config.llm.source === 'custom'
-        && (
-          !config.llm.baseUrl.trim()
-          || !config.llm.model.trim()
-          || !config.llm.apiKey.trim()
-        )
+        && translationModelIssues(config.llm, !!config.llm.apiKey.trim()).length > 0
       ) {
         setConfigurationNeeded(input.creator, job.id, {
           code: 'creator_llm_config_missing',

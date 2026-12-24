@@ -105,10 +105,25 @@ describe('creator video executor', () => {
         throw new VideoGenerationError('VIDEO_GENERATION_UPSTREAM_ERROR', 'Rejected', 502, { kind: 'http-rejected', httpStatus: status });
       }) });
       const executor = createVideoExecutor({ ledger, service, probeVideo: vi.fn() });
-      await expect(executor.run(stage)).rejects.toMatchObject({ code: 'creator_video_upstream_error' });
+      const expectedCode = status === 402 ? 'credits_insufficient' : 'creator_video_upstream_error';
+      await expect(executor.run(stage)).rejects.toMatchObject({ code: expectedCode });
       expect(repository.getJob(job.id)!.providerRequests).toMatchObject([{ status: 'failed' }]);
       expect(ledger.unresolvedForStage({ jobId: job.id, stageId: 'generate' })).toEqual([]);
     } finally { db.close(); }
+  });
+  it('maps HTTP 402 during refresh to credits_insufficient without retrying', async () => {
+    const refresh = vi.fn(async () => {
+      throw new VideoGenerationError('credits_insufficient', 'Not enough credits', 402, {
+        kind: 'http-rejected', provider: 'opencreator-gateway-video', httpStatus: 402, upstreamCode: 'credits_insufficient'
+      });
+    });
+    const executor = createVideoExecutor({
+      service: videoService({ create: vi.fn(async () => videoResult({ status: 'queued' })), refresh }),
+      sleep: async () => undefined,
+      probeVideo: vi.fn()
+    });
+    await expect(executor.run(stageInput({}, []))).rejects.toMatchObject({ code: 'credits_insufficient' });
+    expect(refresh).toHaveBeenCalledOnce();
   });
   it('finalizes only the legacy price-version 409 as a rejected submission', async () => {
     tempDir = await mkdtemp(join(tmpdir(), 'creator-video-price-rejection-'));
@@ -415,6 +430,27 @@ describe('creator video executor', () => {
 
     expect(service.create).not.toHaveBeenCalled();
     expect(service.get).toHaveBeenCalledWith(inProgress.id);
+  });
+
+  it('does not classify third-party BYOK HTTP 402 responses as OpenCreator credits_insufficient', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'creator-video-byok-402-'));
+    const byokProviders = ['seedance', 'kling', 'veo'] as const;
+    for (const provider of byokProviders) {
+      const service = videoService({
+        create: vi.fn(async () => {
+          throw new VideoGenerationError(
+            'VIDEO_GENERATION_UPSTREAM_ERROR',
+            'Provider billing quota exceeded',
+            402,
+            { kind: 'http-rejected', provider, httpStatus: 402, upstreamCode: 'credits_insufficient' }
+          );
+        })
+      });
+      const executor = createVideoExecutor({ service, probeVideo: vi.fn() });
+      await expect(executor.run(stageInput({ provider }, []))).rejects.toMatchObject({
+        code: 'creator_video_upstream_error'
+      });
+    }
   });
 
   it('retries a transient provider status error without failing the stage', async () => {

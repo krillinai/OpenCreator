@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"krillin-ai/internal/types"
+	openaitts "krillin-ai/pkg/openai"
 	"krillin-ai/pkg/util"
 	"math"
 	"os"
@@ -14,6 +15,27 @@ import (
 	"strings"
 	"sync"
 )
+
+// BlockedOverrunError reports segments that still exceed the hard speed ceiling after adaptation.
+type BlockedOverrunError struct {
+	OverrunCount  int
+	HardSpeedMax  float64
+	FailedIndexes []int
+	Message       string
+}
+
+func (e *BlockedOverrunError) Error() string {
+	if e == nil {
+		return ""
+	}
+	return e.Message
+}
+
+func (e *BlockedOverrunError) TTSProvider() string     { return "dubbing" }
+func (e *BlockedOverrunError) TTSHTTPStatus() int      { return 0 }
+func (e *BlockedOverrunError) TTSUpstreamCode() string { return "tts_timing_overrun" }
+func (e *BlockedOverrunError) TTSRequestID() string    { return "" }
+func (e *BlockedOverrunError) TTSRetryable() bool      { return false }
 
 type Result struct {
 	Plan   []PlanItem
@@ -195,6 +217,11 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 		return Result{}, err
 	}
 	plan = AllocateSafeBorrowing(plan, tailLimit)
+	plan, err = r.AdaptCompressOnly(ctx, plan, optimizer, segmentsDir, false)
+	if err != nil {
+		return Result{}, err
+	}
+	plan = AllocateSafeBorrowing(plan, tailLimit)
 	for _, item := range plan {
 		origWin := math.Max(0.05, item.OriginalEnd-item.OriginalStart)
 		borrWin := borrowedWindowDuration(item)
@@ -203,6 +230,11 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 		}
 	}
 	plan, err = r.mergeStubbornSegments(ctx, plan, nil, optimizer, segmentsDir, repairProgress.mark)
+	if err != nil {
+		return Result{}, err
+	}
+	plan = AllocateSafeBorrowing(plan, tailLimit)
+	plan, err = r.AdaptCompressOnly(ctx, plan, optimizer, segmentsDir, true)
 	if err != nil {
 		return Result{}, err
 	}
@@ -269,8 +301,13 @@ func (r *Runner) Run(ctx context.Context) (Result, error) {
 				Video:  "",
 			}, nil
 		}
-		return Result{}, fmt.Errorf("dubbing blocked due to %d segment(s) exceeding %.2fx hard speed ceiling: %s",
-			report.OverrunCount, hardSpeedMaxDefault, strings.Join(report.Warnings, "; "))
+		return Result{}, &BlockedOverrunError{
+			OverrunCount:  report.OverrunCount,
+			HardSpeedMax:  hardSpeedMaxDefault,
+			FailedIndexes: append([]int(nil), report.FailedIndexes...),
+			Message: fmt.Sprintf("dubbing blocked due to %d segment(s) exceeding %.2fx hard speed ceiling: %s",
+				report.OverrunCount, hardSpeedMaxDefault, strings.Join(report.Warnings, "; ")),
+		}
 	}
 
 	r.reportPhase("assembling_voice")
@@ -442,6 +479,9 @@ func (r *Runner) rewriteOverlongSegments(ctx context.Context, plan []PlanItem, e
 			item.RewriteAttempts = plan[index].RewriteAttempts
 			result := collected[index]
 			if result.err != nil {
+				if openaitts.IsFatalBillingError(result.err) {
+					return nil, result.err
+				}
 				continue
 			}
 			rewritten := strings.TrimSpace(result.rewritten)

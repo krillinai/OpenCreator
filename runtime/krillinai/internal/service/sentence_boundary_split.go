@@ -167,6 +167,9 @@ func (t *Translator) splitLongSentenceForBudget(ctx context.Context, text string
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			if isFatalTranslationError(err) {
+				return nil, err
+			}
 			log.GetLogger().Warn("LLM boundary split request failed; falling back to rule split", zap.Error(err))
 			llmDisabled = true
 			continue

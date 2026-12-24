@@ -40,6 +40,17 @@
   line-height: 1.65;
 }
 
+.dashboard-generation-access-dialog > header p.dashboard-generation-access-trial {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border-hairline));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .dashboard-generation-access-close {
   position: absolute;
   top: 16px;

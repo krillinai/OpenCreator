@@ -81,21 +81,6 @@ import { createWechatArticleExecutor } from '../creator/article/executor.js';
 import { createArticleImageGenerator } from '../creator/article/image-generator.js';
 import { createArticleSourceExtractor } from '../creator/article/source-extractor.js';
 import { createWechatArticleModel } from '../creator/article/model.js';
-import {
-  migrateStickmanVisualAssetState,
-  purgeLegacyStickmanJobs
-} from '../creator/stickman/legacy-migration.js';
-import { createStickmanContentExecutor } from '../creator/stickman/content-executor.js';
-import { createStickmanCodexJsonCompletion } from '../creator/stickman/codex-json-completion.js';
-import { createStickmanAudioExecutor } from '../creator/stickman/audio-executor.js';
-import { createStickmanImageExecutor } from '../creator/stickman/image-executor.js';
-import { createStickmanVisualAssetRegistry } from '../creator/stickman/visual-assets.js';
-import { createStickmanValidationExecutor } from '../creator/stickman/validation-executor.js';
-import { createStickmanTimelineExecutor } from '../creator/stickman/timeline-executor.js';
-import { createStickmanRemotionExecutor } from '../creator/stickman/remotion-executor.js';
-import { createRemotionComponentManager } from '../creator/stickman/remotion-component.js';
-import { createStickmanMediaValidationExecutor } from '../creator/stickman/media-validation-executor.js';
-import { createStickmanDeliveryExecutor } from '../creator/stickman/delivery-executor.js';
 import { CreatorProviderRequestLedger, hasPendingPaidCreatorRequests } from '../creator/provider-requests.js';
 import { createCreatorProjectCoverService } from '../creator/project-cover.js';
 import { createVideoGenerationService } from '../video-generation/service.js';
@@ -130,10 +115,6 @@ import {
   createAutoClipWorkflow,
   type AutoClipWorkflow
 } from '../creator/templates/auto-clip-actions.js';
-import {
-  createStickmanVideoWorkflow,
-  type StickmanVideoWorkflow
-} from '../creator/templates/stickman-video-actions.js';
 import {
   registerCreatorMcpRoute,
   registerAgentScheduleMcpRoute
@@ -479,16 +460,12 @@ export async function buildServer(input: BuildServerInput) {
     | undefined;
   let appServerRuntimeManager: AppServerRuntimeManager | undefined;
   let creatorAppServerRuntimeManager: AppServerRuntimeManager | undefined;
-  let stickmanContentRuntimeManager = input.creatorExecutors === undefined
-    ? createAppServerRuntimeManager({ codexBin, codexHome })
-    : undefined;
   const invalidatePersistentRuntime = (reason: string): Promise<void> => {
     const work = Promise.all([
       appServerRuntimeManager?.invalidate(reason)
         ?? persistentAppServerExecutor?.invalidate(reason)
         ?? Promise.resolve(),
-      creatorAppServerRuntimeManager?.invalidate(reason) ?? Promise.resolve(),
-      stickmanContentRuntimeManager?.invalidate(reason) ?? Promise.resolve()
+      creatorAppServerRuntimeManager?.invalidate(reason) ?? Promise.resolve()
     ]).then(() => undefined);
     void work.catch(error => {
       console.warn(
@@ -543,8 +520,6 @@ export async function buildServer(input: BuildServerInput) {
   });
   const creatorEvents = createCreatorEventHub();
   const creatorJobsRoot = join(creatorDir, 'jobs');
-  await purgeLegacyStickmanJobs({ db, jobsRoot: creatorJobsRoot });
-  migrateStickmanVisualAssetState({ db });
   let gatewayCreatorSource: ReturnType<typeof createGatewayCreatorSource> | undefined;
   const creatorRepository = createCreatorRepository(db, { serviceBinding: templateId => gatewayCreatorSource?.snapshot(templateId, true) ?? { source: 'manual' } });
   const creatorIssueService = createCreatorIssueService(creatorRepository, {
@@ -587,7 +562,7 @@ export async function buildServer(input: BuildServerInput) {
     modelAccess: createOfficialModelAccess({
       dataDir, fetcher: createOfficialFetch({ readProxy: readCommonProxy }), readProxy: readCommonProxy
     }),
-    hasActiveTasks: () => [appServerRuntimeManager, creatorAppServerRuntimeManager, stickmanContentRuntimeManager]
+    hasActiveTasks: () => [appServerRuntimeManager, creatorAppServerRuntimeManager]
       .some(manager => manager?.listScopes().some(scope => scope.active || scope.pending > 0))
       || creatorRepository.listJobs().some(job => job.status === 'running' || job.stages.some(stage => stage.status === 'queued')) || gatewayCreatorSource?.isBusy() === true,
     hasPendingTasks: () => hasPendingPaidCreatorRequests(creatorRepository.listJobs()),
@@ -632,7 +607,7 @@ export async function buildServer(input: BuildServerInput) {
       const prepared = await officialBindings.prepare();
       const probe = createCodexAppServerHost({ codexBin, codexHome: home, cwd: dataDir, profile: 'default', baseEnvironment: prepared.env, spawnTimeoutMs: 15_000 });
       try { await probe.ready; } finally { await probe.close('gateway-activation-probe'); }
-      for (const name of ['general', 'creator', 'stickman']) {
+      for (const name of ['general', 'creator']) {
         officialManagers.set(name, createAppServerRuntimeManager({
           codexBin, codexHome: home, processInjector: officialInjectors[name],
           createHost(host) { return createCodexAppServerHost({ ...host, codexHome: home, baseEnvironment: prepared.env }); }
@@ -801,13 +776,12 @@ export async function buildServer(input: BuildServerInput) {
       storedCreatorServicesConfigStore,
       localCodexTextModelDefaults
     );
-  gatewayCreatorSource = createGatewayCreatorSource({ account: gatewayAccount, manual: manualCreatorServicesConfigStore, getLocalOrigin: getAgentToolBaseUrl, readJobBinding: creatorRepository.getServiceBinding, finalizeJobBinding: creatorRepository.finalizeServiceBinding, readJobState: id => creatorRepository.getJob(id)?.state, readJobTemplateId: id => creatorRepository.getJob(id)?.templateId, readStageRun: creatorRepository.getStageRun, ledger: creatorProviderRequestLedger, directRequestsRoot: join(dataDir, 'gateway', 'requests'), telemetry: creatorTelemetry });
+  gatewayCreatorSource = createGatewayCreatorSource({ account: gatewayAccount, manual: manualCreatorServicesConfigStore, getLocalOrigin: getAgentToolBaseUrl, fetcher: createOfficialFetch({ readProxy: readCommonProxy }), readJobBinding: creatorRepository.getServiceBinding, finalizeJobBinding: creatorRepository.finalizeServiceBinding, readJobState: id => creatorRepository.getJob(id)?.state, readJobTemplateId: id => creatorRepository.getJob(id)?.templateId, readStageRun: creatorRepository.getStageRun, ledger: creatorProviderRequestLedger, directRequestsRoot: join(dataDir, 'gateway', 'requests'), telemetry: creatorTelemetry });
   const creatorServicesConfigStore = gatewayCreatorSource.store;
   // Validation must resolve the same frozen binding and task model choices as execution.
   const readCreatorConfigForJob = (jobId: string) => gatewayCreatorSource!.runForJob(
     jobId, `preflight:${jobId}`, () => creatorServicesConfigStore.read()
   );
-  if (stickmanContentRuntimeManager) stickmanContentRuntimeManager = createRuntimeSource(stickmanContentRuntimeManager, gatewayAccount.peekState, () => officialManagers.get('stickman'));
   let getCreatorYtDlpRuntime: ((sourceUrl?: string) => ReturnType<typeof resolveYtDlpRuntime>) | undefined;
   const youtubeConnection = new PlatformConnectionService({
     root: join(dataDir, 'platform-connections', 'youtube'),
@@ -889,76 +863,7 @@ export async function buildServer(input: BuildServerInput) {
     configStore: creatorServicesConfigStore,
     codexNative: codexImageRuntime
   });
-  const packagedRemotionReleasePath = resolve(
-    dirname(fileURLToPath(import.meta.url)),
-    '../../runtime/remotion-component.json'
-  );
-  const stickmanRuntimeRoot = process.env.OPENCREATOR_STICKMAN_RUNTIME_ROOT
-    ?? join(dataDir, 'creator-runtime', 'stickman');
-  const developmentRemotionReleasePath = resolve(dirname(fileURLToPath(import.meta.url)), '../../../desktop/.pack/components/remotion-component.json');
-  const remotionReleasePath = process.env.OPENCREATOR_REMOTION_COMPONENT_MANIFEST
-    ?? (existsSync(packagedRemotionReleasePath) ? packagedRemotionReleasePath : developmentRemotionReleasePath);
-  const remotionComponent = createRemotionComponentManager({
-    root: stickmanRuntimeRoot,
-    releasePath: remotionReleasePath,
-    archivePath: process.env.OPENCREATOR_REMOTION_COMPONENT_ARCHIVE,
-    developmentArchiveRoot: !existsSync(packagedRemotionReleasePath) && process.env.OPENCREATOR_RUNTIME_CHANNEL === 'development' ? dirname(remotionReleasePath) : undefined,
-    readProxy: async () => (await creatorServicesConfigStore.read()).proxy.trim()
-  });
-  const packagedStickmanAssetsRoot = process.env.OPENCREATOR_STICKMAN_ASSETS_ROOT
-    ?? resolve(dirname(fileURLToPath(import.meta.url)), '../../runtime/stickman-assets');
-  const packagedStickmanCatalog = join(packagedStickmanAssetsRoot, 'visual-assets', 'catalog.json');
-  const developmentStickmanCatalog = resolve(
-    dirname(fileURLToPath(import.meta.url)),
-    '../../../../resources/stickman/visual-assets/catalog.json'
-  );
-  const developmentStickmanVisualAssetRoot = resolve(
-    dirname(fileURLToPath(import.meta.url)),
-    '../../../web/public/dashboard'
-  );
-  const stickmanVisualAssetOptions = existsSync(packagedStickmanCatalog)
-    ? {
-        root: packagedStickmanAssetsRoot,
-        catalogPath: packagedStickmanCatalog
-      }
-    : existsSync(developmentStickmanCatalog)
-      ? {
-          root: developmentStickmanVisualAssetRoot,
-          catalogPath: developmentStickmanCatalog
-        }
-      : undefined;
-  const stickmanVisualAssets = stickmanVisualAssetOptions !== undefined
-    ? createStickmanVisualAssetRegistry(stickmanVisualAssetOptions)
-    : undefined;
-  const creatorTesseractPath = [
-    process.env.OPENCREATOR_TESSERACT_PATH,
-    process.platform === 'win32' ? 'C:\\Program Files\\Tesseract-OCR\\tesseract.exe' : undefined,
-    process.platform === 'win32' ? 'C:\\Program Files (x86)\\Tesseract-OCR\\tesseract.exe' : undefined
-  ].find(candidate => candidate !== undefined && existsSync(candidate));
   const creatorExecutors: CreatorExecutor[] = input.creatorExecutors ?? [];
-  if (input.creatorExecutors === undefined) {
-    if (stickmanVisualAssets !== undefined) {
-      creatorExecutors.push(createStickmanContentExecutor({
-        configStore: creatorServicesConfigStore,
-        codexCompleteJson: createStickmanCodexJsonCompletion({
-          runtimeManager: stickmanContentRuntimeManager!
-        }),
-        visualAssets: stickmanVisualAssets
-      }));
-      creatorExecutors.push(createStickmanImageExecutor({
-        configStore: creatorServicesConfigStore,
-        ledger: creatorProviderRequestLedger,
-        codexNative: codexImageRuntime,
-        ...(creatorTesseractPath === undefined ? {} : { tesseractPath: creatorTesseractPath })
-      }));
-    }
-    creatorExecutors.push(
-      createStickmanValidationExecutor({
-        ...(creatorTesseractPath === undefined ? {} : { tesseractPath: creatorTesseractPath })
-      }),
-      createStickmanTimelineExecutor()
-    );
-  }
   let creatorFfmpegPath: string | undefined;
   let dubbingSegments: DubbingSegments | undefined;
   let creatorFfprobePath: string | undefined;
@@ -1084,29 +989,6 @@ export async function buildServer(input: BuildServerInput) {
         ffprobePath: creatorFfprobePath
       }));
     }
-    if (input.creatorExecutors === undefined && creatorFfprobePath) {
-      creatorExecutors.push(createStickmanAudioExecutor({
-        configStore: creatorServicesConfigStore,
-        ttsService: krillinTtsService,
-        ledger: creatorProviderRequestLedger,
-        ffprobePath: creatorFfprobePath
-      }));
-      creatorExecutors.push(createStickmanRemotionExecutor({
-        ffprobePath: creatorFfprobePath,
-        runtimeRoot: stickmanRuntimeRoot,
-        ensureRuntime: stage => remotionComponent.ensure(stage)
-      }));
-      if (creatorFfmpegPath) {
-        creatorExecutors.push(createStickmanMediaValidationExecutor({
-          ffprobePath: creatorFfprobePath,
-          ffmpegPath: creatorFfmpegPath
-        }));
-      }
-      creatorExecutors.push(createStickmanDeliveryExecutor({
-        ffprobePath: creatorFfprobePath,
-        ffmpegPath: creatorFfmpegPath
-      }));
-    }
   } catch (error) {
     console.warn(`Creator optional runtime executors are unavailable: ${formatError(error)}`);
   }
@@ -1164,8 +1046,6 @@ export async function buildServer(input: BuildServerInput) {
     jobsRoot: creatorJobsRoot,
     ffmpegPath: creatorFfmpegPath,
     ffprobePath: creatorFfprobePath,
-    stickmanRuntimeRoot,
-    remotionComponent,
     ...(getYtDlpRuntime === undefined ? {} : { getYtDlpRuntime }),
     runtimeVerificationCachePath: krillinVerificationCachePath,
     ensureRuntimeReady: () => ensureKrillinRuntimeReady(),
@@ -1216,7 +1096,6 @@ export async function buildServer(input: BuildServerInput) {
   });
   let coverWorkflow: CoverWorkflow | undefined;
   let videoTranslationWorkflow: VideoTranslationWorkflow | undefined;
-  let stickmanVideoWorkflow: StickmanVideoWorkflow | undefined;
   let autoClipWorkflow: AutoClipWorkflow | undefined;
   const creatorStageRunner = input.creatorService === undefined
     ? createCreatorStageRunner({
@@ -1275,11 +1154,6 @@ export async function buildServer(input: BuildServerInput) {
               console.warn(`Video translation source download failed to start: ${formatError(error)}`);
             });
           }
-          if (['failed', 'canceled', 'interrupted'].includes(stage.status)) {
-            void stickmanVideoWorkflow?.handleStageChanged(stage).catch(error => {
-              console.warn(`Stickman video workflow reconciliation failed: ${formatError(error)}`);
-            });
-          }
         },
         onStageSucceeded(stage) {
           const completedJob = creatorService.getJob(stage.jobId);
@@ -1300,9 +1174,6 @@ export async function buildServer(input: BuildServerInput) {
           });
           void videoTranslationWorkflow?.handleStageChanged(stage).catch(error => {
             console.warn(`Video translation workflow continuation failed: ${formatError(error)}`);
-          });
-          void stickmanVideoWorkflow?.handleStageChanged(stage).catch(error => {
-            console.warn(`Stickman video workflow continuation failed: ${formatError(error)}`);
           });
           void autoClipWorkflow?.handleStageChanged(stage).catch(error => {
             console.warn(`Video clip workflow continuation failed: ${formatError(error)}`);
@@ -1357,12 +1228,6 @@ export async function buildServer(input: BuildServerInput) {
         kind: 'snapshot_changed',
         payload: { revision: result.job.revision }
       });
-      void stickmanVideoWorkflow?.handleAction(
-        result.job,
-        result.commandReceipt.command
-      ).catch(error => {
-        console.warn(`Stickman video action continuation failed: ${formatError(error)}`);
-      });
     }
   });
   videoTranslationWorkflow = creatorStageRunner === undefined
@@ -1381,16 +1246,6 @@ export async function buildServer(input: BuildServerInput) {
         dispatcher: creatorCommandDispatcher,
         configStore: creatorServicesConfigStore,
         readConfigForJob: readCreatorConfigForJob
-      });
-  stickmanVideoWorkflow = creatorStageRunner === undefined
-    ? undefined
-    : createStickmanVideoWorkflow({
-        creator: creatorService,
-        dispatcher: creatorCommandDispatcher,
-        configStore: creatorServicesConfigStore,
-        readConfigForJob: readCreatorConfigForJob,
-        repository: creatorRepository,
-        providerLedger: creatorProviderRequestLedger
       });
   autoClipWorkflow = creatorStageRunner === undefined
     ? undefined
@@ -1598,9 +1453,6 @@ export async function buildServer(input: BuildServerInput) {
       void videoTranslationWorkflow?.recover().catch(error => {
         console.warn(`Video translation workflow recovery failed: ${formatError(error)}`);
       });
-      void stickmanVideoWorkflow?.recover().catch(error => {
-        console.warn(`Stickman video workflow recovery failed: ${formatError(error)}`);
-      });
       void autoClipWorkflow?.recover().catch(error => {
         console.warn(`Video clip workflow recovery failed: ${formatError(error)}`);
       });
@@ -1645,7 +1497,6 @@ export async function buildServer(input: BuildServerInput) {
     await capture(() => runManager.close());
     await capture(() => appServerRuntimeManager?.close());
     await capture(() => creatorAppServerRuntimeManager?.close());
-    await capture(() => stickmanContentRuntimeManager?.close());
     await capture(() => krillinCodexLlmGateway.close());
     await capture(() => codexSessionProvider.close());
     await capture(() => codexModelCatalog.close());
@@ -1754,7 +1605,6 @@ export async function buildServer(input: BuildServerInput) {
     async () => {
       await videoTranslationWorkflow?.resumeConfiguredJobs();
       await coverWorkflow?.resumeConfiguredJobs();
-      await stickmanVideoWorkflow?.resumeConfiguredJobs();
     },
     readCodexImageStatus,
     async () => gatewayAccount.peekState().source === 'gateway'
@@ -1768,7 +1618,6 @@ export async function buildServer(input: BuildServerInput) {
   await registerSmartDubbingRoutes(server, smartDubbingService);
   await registerCreatorRuntimeRoutes(server, creatorYtDlpUpdateManager, {
     loader: krillinDependencyLoader,
-    remotion: remotionComponent,
     readConfig: () => creatorServicesConfigStore.read()
   });
   await registerImageGenerationRoutes(server, imageGenerationService);
@@ -1823,8 +1672,6 @@ export async function buildServer(input: BuildServerInput) {
         }
       };
     },
-    stickmanVideoWorkflow,
-    stickmanVisualAssets,
     projectCoverService: creatorProjectCoverService,
     referenceImageUploadService: creatorReferenceImageUploadService,
     sourceUploadService: creatorSourceUploadService,

@@ -6,10 +6,15 @@ const dashboardCss = readFileSync(
   'utf8'
 ).replaceAll('\r\n', '\n');
 
-function cssBlocks(selector: string): string[] {
+const officialServicesCss = readFileSync(
+  'src/features/dashboard/official-services.css',
+  'utf8'
+).replaceAll('\r\n', '\n');
+
+function cssBlocks(selector: string, source: string = dashboardCss): string[] {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return Array.from(
-    dashboardCss.matchAll(new RegExp(
+    source.matchAll(new RegExp(
       `(?:^|[}\\n])\\s*${escapedSelector}\\s*\\{(?<body>[^}]*)\\}`,
       'g'
     )),
@@ -76,15 +81,11 @@ describe('dashboard CSS contracts', () => {
 
   it('separates Creator form groups and top-aligns fields beside taller previews', () => {
     const formRow = cssBlocks('.creator-tool-form-row');
-    const characterPicker = cssBlocks('.stickman-character-picker');
 
     expect(formRow).toHaveLength(1);
     expect(formRow[0]).toContain('align-items: start;');
     expect(formRow[0]).toContain('gap: 16px;');
     expect(formRow[0]).toContain('margin-top: 16px;');
-    expect(characterPicker).toHaveLength(1);
-    expect(characterPicker[0]).toContain('margin-top: 16px;');
-    expect(cssBlocks('.stickman-voice-settings + .stickman-tts-configuration')[0]).toContain('margin-top: 16px;');
     expect(cssBlocks('.creator-tool-field')[0]).toContain('gap: 8px;');
     expect(cssBlocks('.video-translation-select-wrap :is(select, .app-select-trigger)')[0]).toContain('padding-block: 0;');
     expect(cssBlocks('.video-translation-select-wrap :is(select, .app-select-trigger)')[0]).toContain('padding-inline: 12px 40px;');
@@ -283,37 +284,6 @@ describe('dashboard CSS contracts', () => {
     expect(resultPane[0]).toContain('min-height: 0;');
   });
 
-  it('keeps storyboard navigation fixed while only the shot list scrolls', () => {
-    const storyboardStep = cssBlocks('.stickman-storyboard-step');
-    const storyboardPanel = cssBlocks('.stickman-storyboard-review');
-    const storyboardEditor = cssBlocks('.stickman-storyboard-review .stickman-storyboard-editor');
-
-    expect(storyboardStep).toHaveLength(1);
-    expect(storyboardStep[0]).toContain('grid-template-rows: minmax(0, 1fr) auto;');
-    expect(storyboardPanel).toHaveLength(1);
-    expect(storyboardPanel[0]).toContain('overflow: hidden;');
-    expect(storyboardEditor).toHaveLength(1);
-    expect(storyboardEditor[0]).toContain('overflow-y: auto;');
-    expect(storyboardEditor[0]).toContain('scrollbar-gutter: stable;');
-  });
-
-  it('keeps script generation content meaningful inside the fixed editor layout', () => {
-    const scriptStep = cssBlocks('.stickman-script-step');
-    const scriptPanel = cssBlocks('.stickman-script-panel');
-    const scriptEditor = cssBlocks('.stickman-script-editor');
-    const skeletonBox = cssBlocks('.stickman-script-skeleton-box');
-
-    expect(scriptStep).toHaveLength(1);
-    expect(scriptStep[0]).toContain('grid-template-rows: minmax(0, 1fr) auto;');
-    expect(scriptPanel).toHaveLength(1);
-    expect(scriptPanel[0]).toContain('grid-template-rows: auto minmax(0, 1fr);');
-    expect(scriptPanel[0]).toContain('overflow: hidden;');
-    expect(scriptEditor).toHaveLength(1);
-    expect(scriptEditor[0]).toContain('overflow-y: auto;');
-    expect(skeletonBox).toHaveLength(1);
-    expect(skeletonBox[0]).toContain('background: var(--conversation-bg);');
-  });
-
   it('visually preserves creator steps that remain reachable after navigating back', () => {
     const reachableConnector = cssBlocks(
       '.video-translation-steps li[data-next-reachable="true"]::after'
@@ -326,5 +296,16 @@ describe('dashboard CSS contracts', () => {
     expect(reachableConnector[0]).toContain('background: var(--accent);');
     expect(visitedStep).toHaveLength(1);
     expect(visitedStep[0]).toContain('color: var(--text);');
+  });
+
+  it('stacks the active Edge TTS card vertically so narrow drawers never clip voice IDs', () => {
+    const card = cssBlocks('.video-translation-edge-tts-active', officialServicesCss);
+    const voice = cssBlocks('.video-translation-edge-tts-active-value small', officialServicesCss);
+
+    expect(card).toHaveLength(1);
+    expect(card[0]).toContain('flex-direction: column;');
+    expect(card[0]).toContain('min-width: 0;');
+    expect(voice).toHaveLength(1);
+    expect(voice[0]).toContain('overflow-wrap: anywhere;');
   });
 });

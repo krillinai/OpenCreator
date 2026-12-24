@@ -2,9 +2,12 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"krillin-ai/internal/pipeline"
 	subtitlestyle "krillin-ai/internal/subtitle_style"
+	"krillin-ai/internal/types"
 	"os"
 	"path/filepath"
 	"strings"
@@ -542,5 +545,116 @@ func TestParseRenderNoSubtitle(t *testing.T) {
 		"--preview-height", "360",
 	}); err == nil {
 		t.Fatal("Parse() accepted --no-subtitle combined with preview dimensions")
+	}
+}
+
+func TestSpeechFailurePropagatesTTSDiagnosticError(t *testing.T) {
+	validReqID := "ocreq_" + strings.Repeat("a", 48)
+
+	t.Run("non_retryable_403", func(t *testing.T) {
+		err := fmt.Errorf("wrap: %w", &types.SpeechError{
+			Provider:     "edge-tts",
+			HTTPStatus:   403,
+			UpstreamCode: "edge_tts_http_403",
+			RequestID:    "unsafe-req-id",
+			Message:      "HTTP 403 Forbidden",
+			Retryable:    false,
+		})
+		resp := speechFailure("edge-tts", "/tmp/out.wav", "speech_synthesis_failed", err)
+		if resp.OK || resp.Stage != pipeline.StageSpeech || resp.Error == nil {
+			t.Fatalf("unexpected response shell: %+v", resp)
+		}
+		if resp.Error.Retryable {
+			t.Fatalf("Retryable = true, want false")
+		}
+		if resp.Error.Kind != pipeline.ErrorKindInternal {
+			t.Fatalf("Kind = %q, want %q", resp.Error.Kind, pipeline.ErrorKindInternal)
+		}
+		if exitCode := pipeline.ExitCodeForError(resp.Error); exitCode != 1 {
+			t.Fatalf("ExitCodeForError = %d, want 1", exitCode)
+		}
+		if resp.Error.Provider != "edge-tts" || resp.Error.HTTPStatus != 403 || resp.Error.UpstreamCode != "edge_tts_http_403" || resp.Error.RequestID != "" {
+			t.Fatalf("unexpected diagnostics: %+v", resp.Error)
+		}
+		raw, marshalErr := json.Marshal(resp)
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		jsonStr := string(raw)
+		for _, want := range []string{
+			`"retryable":false`,
+			`"kind":"internal"`,
+			`"provider":"edge-tts"`,
+			`"http_status":403`,
+			`"upstream_code":"edge_tts_http_403"`,
+		} {
+			if !strings.Contains(jsonStr, want) {
+				t.Fatalf("JSON %s missing %s", jsonStr, want)
+			}
+		}
+		if strings.Contains(jsonStr, "unsafe-req-id") {
+			t.Fatalf("JSON should strip unsafe request_id: %s", jsonStr)
+		}
+	})
+
+	t.Run("retryable_429", func(t *testing.T) {
+		err := &types.SpeechError{
+			Provider:     "edge-tts",
+			HTTPStatus:   429,
+			UpstreamCode: "edge_tts_rate_limited",
+			RequestID:    validReqID,
+			Message:      "HTTP 429 Too Many Requests",
+			Retryable:    true,
+		}
+		resp := speechFailure("edge-tts", "/tmp/out.wav", "speech_synthesis_failed", err)
+		if resp.Error == nil || !resp.Error.Retryable || resp.Error.Kind != pipeline.ErrorKindRetryable {
+			t.Fatalf("unexpected error: %+v", resp.Error)
+		}
+		if exitCode := pipeline.ExitCodeForError(resp.Error); exitCode != 2 {
+			t.Fatalf("ExitCodeForError = %d, want 2", exitCode)
+		}
+		if resp.Error.Provider != "edge-tts" || resp.Error.HTTPStatus != 429 || resp.Error.UpstreamCode != "edge_tts_rate_limited" || resp.Error.RequestID != validReqID {
+			t.Fatalf("unexpected diagnostics: %+v", resp.Error)
+		}
+	})
+
+	t.Run("non_retryable_402_usage", func(t *testing.T) {
+		err := &types.SpeechError{
+			Provider:     "openai",
+			HTTPStatus:   402,
+			UpstreamCode: "credits_insufficient",
+			Message:      "Insufficient credits",
+			Retryable:    false,
+		}
+		resp := speechFailure("openai", "/tmp/out.wav", "speech_synthesis_failed", err)
+		if resp.Error == nil || resp.Error.Retryable || resp.Error.Kind != pipeline.ErrorKindUsage {
+			t.Fatalf("unexpected error: %+v", resp.Error)
+		}
+	})
+
+	t.Run("non_retryable_binary_missing_dependency", func(t *testing.T) {
+		err := &types.SpeechError{
+			Provider:     "edge-tts",
+			UpstreamCode: "edge_tts_binary_missing",
+			Message:      "missing binary",
+			Retryable:    false,
+		}
+		resp := speechFailure("edge-tts", "/tmp/out.wav", "speech_synthesis_failed", err)
+		if resp.Error == nil || resp.Error.Retryable || resp.Error.Kind != pipeline.ErrorKindDependency {
+			t.Fatalf("unexpected error: %+v", resp.Error)
+		}
+	})
+}
+
+func TestParseSpeechCheckDeps(t *testing.T) {
+	cmd, err := Parse([]string{"speech", "--provider", "edge-tts", "--check-deps"})
+	if err != nil {
+		t.Fatalf("Parse() error = %v", err)
+	}
+	if cmd.Name != "speech" || !cmd.Speech.CheckDeps || cmd.Speech.Provider != "edge-tts" {
+		t.Fatalf("unexpected command: %+v", cmd)
+	}
+	if _, err := Parse([]string{"speech", "--provider", "edge-tts", "--check-deps", "--speed", "3"}); err == nil {
+		t.Fatal("expected invalid --speed error with --check-deps")
 	}
 }

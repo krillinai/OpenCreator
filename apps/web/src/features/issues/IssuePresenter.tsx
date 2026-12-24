@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CheckCircle2,
   CircleDot,
+  CreditCard,
   LocateFixed,
   MessageSquareText,
   RotateCw,
@@ -12,7 +13,8 @@ import {
 } from 'lucide-react';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
-import { issueDiagnosticText, presentIssue } from './issue-catalog.js';
+import { isCreditsInsufficientError, issueDiagnosticText, presentIssue } from './issue-catalog.js';
+import { buyCreditsCtaLabel, useBillingRecharge } from '../account/billing-recharge.js';
 import { useLocalizedCopy, type LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
 import { OriginalErrorDetails } from './OriginalErrorDetails.js';
 import { registerPageIssueActions } from './page-issue-action-hub.js';
@@ -48,6 +50,7 @@ export function IssuePresenter(props: {
     description={copy.description}
     compact={props.compact}
     detail={issueDiagnosticText(props.issue, language)}
+    creditsInsufficient={isCreditsInsufficientError(props.issue)}
     actions={<IssueActionButtons issue={props.issue} actions={props.actions} />}
     dismiss={props.onDismiss !== undefined ? (
         <button
@@ -69,6 +72,7 @@ export type IssueNoticeProps = {
   nextStep?: string;
   detail?: string;
   compact?: boolean;
+  creditsInsufficient?: boolean;
   settingsLink?: { href: string; label: string };
   actions?: ReactNode;
 };
@@ -79,7 +83,10 @@ export function IssueNotice({ status = 'open', ...props }: IssueNoticeProps & {
   statusLabel?: string;
   dismiss?: ReactNode;
 }) {
+  const localize = useLocalizedCopy();
+  const recharge = useBillingRecharge();
   const StatusIcon = status === 'resolved' ? CheckCircle2 : status === 'resolving' ? CircleDot : AlertCircle;
+  const showRecharge = props.creditsInsufficient === true && status === 'open';
   return (
     <section
       className={`issue-presenter issue-presenter-${status}${props.compact ? ' issue-presenter-compact' : ''}`}
@@ -95,10 +102,21 @@ export function IssueNotice({ status = 'open', ...props }: IssueNoticeProps & {
         {props.description ? <p>{props.description}</p> : null}
         {props.nextStep ? <p>{props.nextStep}</p> : null}
         <OriginalErrorDetails detail={props.detail} />
-        {props.settingsLink ? <div className="issue-presenter-actions">
-          <a href={props.settingsLink.href}>
+        {showRecharge || props.settingsLink ? <div className="issue-presenter-actions">
+          {showRecharge ? (
+            <button
+              type="button"
+              className="issue-presenter-recharge-action"
+              disabled={recharge.opening}
+              onClick={() => void recharge.openRecharge()}
+            >
+              <CreditCard size={14} aria-hidden="true" />
+              {buyCreditsCtaLabel(localize)}
+            </button>
+          ) : null}
+          {props.settingsLink ? <a href={props.settingsLink.href}>
             {props.settingsLink.label}<ArrowRight size={14} aria-hidden="true" />
-          </a>
+          </a> : null}
         </div> : null}
         {props.actions}
       </div>

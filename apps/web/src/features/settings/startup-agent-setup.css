@@ -34,6 +34,17 @@
 
 .startup-agent-setup__eyebrow { color: var(--accent-strong); font-size: 13px; font-weight: 700; }
 .startup-agent-setup__card h1 { margin: 0; font-size: 27px; text-align: center; }
+.startup-agent-setup__card .startup-agent-setup__trial-credits {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
 .startup-agent-setup__card > .opencreator-mark { justify-self: center; color: var(--accent-strong); }
 .startup-agent-setup__entry { display: grid; gap: 12px; margin: 16px 0; }
 .startup-agent-setup__entry button, .startup-agent-setup__back { display: flex; align-items: center; justify-content: center; gap: 10px; }

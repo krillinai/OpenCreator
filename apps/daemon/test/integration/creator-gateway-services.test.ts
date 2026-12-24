@@ -338,7 +338,7 @@ it.each([
   ['video-generation', 'GET', `requests/ocreq_${'a'.repeat(48)}/result`, 'result_read', 502],
   ['transcription', 'POST', 'audio/transcriptions', 'audio/transcriptions', 502],
   ['smart-dubbing', 'POST', 'audio/speech', 'audio/speech', 502],
-  ['stickman-video', 'POST', 'audio/speech', 'audio/speech', 502]
+  ['unsupported-template', 'POST', 'audio/speech', 'audio/speech', 502]
 ] as const)('tags %s %s %s only when scoped to a supported task', async (feature, method, resource, operation, status) => {
   const model = { id: 'fixture-text', modality: 'text' as const, capabilities: ['responses'] };
   const account = { id: 'a', email: 'fixture@example.test', verified: true };
@@ -363,7 +363,7 @@ it.each([
   });
   expect(fetcher).toHaveBeenCalledOnce();
   const callId = new Headers(fetcher.mock.lastCall?.[1]?.headers).get('X-OC-Call-ID');
-  if (feature === 'stickman-video') {
+  if (feature === 'unsupported-template') {
     expect(callId).toBeNull();
     expect(trace).not.toHaveBeenCalled();
   } else {
@@ -435,6 +435,33 @@ it('keeps the signed-in gateway Veo model and its catalog parameters independent
   ]);
   expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({ model, size: '1024x1024', duration: 5 });
   expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe('Bearer gateway-token');
+});
+
+it('keeps the final video preparation failure without resubmitting or fetching a result', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oc-gateway-video-preparation-'));
+  close.push(() => rm(root, { recursive: true, force: true }));
+  const requestId = `ocreq_${'d'.repeat(48)}`;
+  const headers = { 'X-Request-ID': requestId };
+  const fetcher = vi.fn<typeof fetch>(async url => String(url).endsWith('/video/jobs')
+    ? Response.json({ requestId, state: 'submitting', phase: 'preparing', billingState: 'reserved' }, { status: 202, headers })
+    : Response.json({ requestId, state: 'failed', phase: 'finished', billingState: 'released',
+      errorCode: 'video_preparation_failed' }, { headers }));
+  const binding = { accountId: 'a', bindingVersion: 'a:1', baseUrl: 'https://gateway.example/v1', apiKey: 'local-token',
+    models: { video: 'gateway-video' }, catalog: [{ id: 'gateway-video', modality: 'video' as const,
+      capabilities: [], sizes: ['1280x720'], durations: [5] }] };
+  const service = createVideoGenerationService({ dataDir: root,
+    configStore: { read: async () => createDefaultCreatorServicesConfig(), write: async c => c,
+      reset: async () => createDefaultCreatorServicesConfig() }, fetchImpl: fetcher,
+    gatewaySource: { binding: async () => binding } });
+  const pending = await service.create({ prompt: 'test', provider: 'seedance', size: '1280x720', duration: 5 });
+  expect(pending).toMatchObject({ status: 'queued', phase: 'preparing' });
+  const failed = await service.refresh(pending.id);
+  expect(failed).toMatchObject({ status: 'failed', error: 'Could not prepare the video references. Reserved credits have been released.',
+    publicFacts: { provider: 'opencreator-gateway-video', upstreamCode: 'video_preparation_failed', requestId } });
+  await expect(service.refresh(pending.id)).resolves.toEqual(failed);
+  expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
+    `${binding.baseUrl}/video/jobs`, `${binding.baseUrl}/requests/${requestId}`
+  ]);
 });
 
 it('keeps a rejected official video task reason without another submission', async () => {

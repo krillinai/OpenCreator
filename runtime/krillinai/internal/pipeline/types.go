@@ -49,6 +49,7 @@ type Error struct {
 	Code          string                 `json:"code"`
 	Message       string                 `json:"message"`
 	Retryable     bool                   `json:"retryable"`
+	Provider      string                 `json:"provider,omitempty"`
 	HTTPStatus    int                    `json:"http_status,omitempty"`
 	UpstreamCode  string                 `json:"upstream_code,omitempty"`
 	RequestID     string                 `json:"request_id,omitempty"`

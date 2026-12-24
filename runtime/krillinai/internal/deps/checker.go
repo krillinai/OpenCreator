@@ -6,6 +6,7 @@ import (
 	"krillin-ai/config"
 	"krillin-ai/internal/resourcepath"
 	"krillin-ai/internal/storage"
+	"krillin-ai/internal/types"
 	"krillin-ai/log"
 	"krillin-ai/pkg/util"
 	"os"
@@ -26,6 +27,21 @@ func CheckDependency() error {
 		return err
 	}
 	return CheckTTSDependency()
+}
+
+func CheckFFmpegDependency() error {
+	if resourcepath.Offline() {
+		var err error
+		if storage.FfmpegPath, err = packagedExecutable("ffmpeg"); err != nil {
+			return err
+		}
+		return nil
+	}
+	if err := checkAndDownloadFfmpeg(); err != nil {
+		log.GetLogger().Error("ffmpeg环境准备失败", zap.Error(err))
+		return err
+	}
+	return nil
 }
 
 func CheckCoreDependencies() error {
@@ -104,12 +120,17 @@ func CheckTranscriptionDependency() error {
 	return nil
 }
 
+func CheckEdgeTTSDependency() error {
+	if err := checkEdgeTts(); err != nil {
+		log.GetLogger().Error("edge-tts环境准备失败", zap.Error(err))
+		return err
+	}
+	return nil
+}
+
 func CheckTTSDependency() error {
 	if config.Conf.Tts.Provider == "edge-tts" {
-		if err := checkEdgeTts(); err != nil {
-			log.GetLogger().Error("edge-tts环境准备失败", zap.Error(err))
-			return err
-		}
+		return CheckEdgeTTSDependency()
 	}
 	return nil
 }
@@ -790,62 +811,35 @@ func checkModel(whisperType string) error {
 }
 
 func checkEdgeTts() error {
-	// 检查edge-tts是否已经安装
-	_, err := exec.LookPath("edge-tts")
-	if err == nil {
-		log.GetLogger().Info("已找到edge-tts")
-		storage.EdgeTtsPath = "edge-tts"
-		return nil
+	if envCmd := strings.TrimSpace(os.Getenv("OPENCREATOR_EDGE_TTS_COMMAND")); envCmd != "" {
+		if info, err := os.Stat(envCmd); err == nil && info.Mode().IsRegular() {
+			storage.EdgeTtsPath = envCmd
+			log.GetLogger().Info("已找到edge-tts", zap.String("path", envCmd))
+			return nil
+		}
+		if resolved, err := exec.LookPath(envCmd); err == nil {
+			storage.EdgeTtsPath = resolved
+			log.GetLogger().Info("已找到edge-tts", zap.String("path", resolved))
+			return nil
+		}
+		return &types.SpeechError{
+			Provider:     "edge-tts",
+			UpstreamCode: "edge_tts_binary_missing",
+			Message:      fmt.Sprintf("configured edge-tts executable is unavailable: %s", envCmd),
+			Retryable:    false,
+		}
 	}
 
-	EdgeTtsBinFilePath := "./bin/edge-tts"
-	if runtime.GOOS == "windows" {
-		EdgeTtsBinFilePath += ".exe"
-	}
-	// 先前下载过的
-	if _, err = os.Stat(EdgeTtsBinFilePath); err == nil {
-		log.GetLogger().Info("已找到edge-tts")
-		storage.EdgeTtsPath = EdgeTtsBinFilePath
-		return nil
-	}
-	log.GetLogger().Info("没有找到edge-tts，即将开始自动安装")
-	// 确保./bin目录存在
-	err = os.MkdirAll("./bin", 0755)
-	if err != nil {
-		log.GetLogger().Error("创建./bin目录失败", zap.Error(err))
+	if _, hasRoot, _ := resourcepath.Root(); hasRoot {
+		if path, err := packagedExecutable("edge-tts"); err == nil {
+			storage.EdgeTtsPath = path
+			log.GetLogger().Info("已找到打包的edge-tts", zap.String("path", path))
+			return nil
+		}
 	}
 
-	var downloadUrl string
-	if runtime.GOOS == "windows" {
-		downloadUrl = "https://github.com/puji4810/edge-tts-pkg/releases/download/v0.0.1/edge-tts-windows.exe"
-	} else if runtime.GOOS == "linux" {
-		if runtime.GOARCH == "amd64" {
-			downloadUrl = "https://github.com/puji4810/edge-tts-pkg/releases/download/v0.0.1/edge-tts-linux-amd64"
-		} else if runtime.GOARCH == "arm64" {
-			downloadUrl = "https://github.com/puji4810/edge-tts-pkg/releases/download/v0.0.1/edge-tts-linux-arm64"
-		} else {
-			log.GetLogger().Error("不支持你当前的操作系统", zap.String("当前系统", runtime.GOOS))
-			return fmt.Errorf("unsupported OS: %s", runtime.GOOS)
-		}
-	} else if runtime.GOOS == "darwin" {
-		if runtime.GOARCH == "amd64" {
-			downloadUrl = "https://github.com/puji4810/edge-tts-pkg/releases/download/v0.0.1/edge-tts-macos-intel"
-		} else if runtime.GOARCH == "arm64" {
-			downloadUrl = "https://github.com/puji4810/edge-tts-pkg/releases/download/v0.0.1/edge-tts-macos-apple"
-		} else {
-			log.GetLogger().Error("不支持你当前的操作系统", zap.String("当前系统", runtime.GOOS))
-			return fmt.Errorf("unsupported OS: %s", runtime.GOOS)
-		}
-	} else {
-		log.GetLogger().Error("不支持你当前的操作系统", zap.String("当前系统", runtime.GOOS))
-		return fmt.Errorf("unsupported OS: %s", runtime.GOOS)
-	}
-	err = util.DownloadFile(downloadUrl, EdgeTtsBinFilePath, config.Conf.App.Proxy)
-	if err != nil {
-		log.GetLogger().Error("下载edge-tts失败", zap.Error(err))
-		return err
-	}
-	storage.EdgeTtsPath = EdgeTtsBinFilePath
-	log.GetLogger().Info("edge-tts安装完成", zap.String("路径", EdgeTtsBinFilePath))
+	// Default to the built-in Go-native Edge-TTS client (no external binary or runtime download).
+	storage.EdgeTtsPath = ""
+	log.GetLogger().Info("使用内置Go原生edge-tts客户端")
 	return nil
 }

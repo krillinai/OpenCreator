@@ -1,22 +1,23 @@
 import { GatewayError } from './client.js';
 import { createHash } from 'node:crypto';
 
-const deliveryHosts = new Set(['assets.88api.ai', 'cg-comfyui-prod.tos-cn-beijing.volces.com', 'store.vod-qcloud.com',
+const uploadHosts = new Set(['assets.88api.ai', 'assets.88api.net']);
+const deliveryHosts = new Set([...uploadHosts, 'cg-comfyui-prod.tos-cn-beijing.volces.com', 'store.vod-qcloud.com',
   'ark-acg-cn-beijing.tos-cn-beijing.volces.com', 'ark-acg-beijing.tos-cn-beijing.volces.com']);
 export const chatAnywhereMediaHosts = new Set(['api.chatanywhere.tech', 'api.chatanywhere.org', 'oaidalleapiprodscus.blob.core.windows.net']);
 
-function mediaURL(address: string, upload = false, hosts = deliveryHosts) {
+function mediaURL(address: string, hosts: ReadonlySet<string>) {
   let url: URL;
   try { url = new URL(address); } catch { throw new GatewayError('invalid_gateway_response'); }
-  if (url.protocol !== 'https:' || !(upload ? url.hostname === 'assets.88api.ai' : hosts.has(url.hostname))
-    || (url.port && url.port !== '443') || url.username || url.password) throw new GatewayError('unsupported_media_origin');
+  if (url.protocol !== 'https:' || !hosts.has(url.hostname)
+    || (url.port && url.port !== '443') || url.username || url.password || url.hash) throw new GatewayError('unsupported_media_origin');
   return url;
 }
 
 export async function downloadSupplierMedia(fetcher: typeof fetch, address: string, signal: AbortSignal, maxBytes = 64 * 1024 * 1024, hosts = deliveryHosts): Promise<Response> {
-  let url = mediaURL(address, false, hosts);
+  let url = mediaURL(address, hosts);
   for (let redirects = 0; redirects <= 4; redirects++) {
-    mediaURL(url.href, false, hosts);
+    mediaURL(url.href, hosts);
     const response = await fetcher(url.href, { method: 'GET', redirect: 'manual', signal, headers: {} });
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers.get('location'); await response.body?.cancel();
@@ -48,7 +49,7 @@ export async function uploadSupplierMedia(bytes: Buffer, mime: string, fetcher: 
   authorize: (body: Record<string, unknown>) => Promise<Response>, signal: AbortSignal): Promise<string> {
   if (!bytes.length || bytes.length > 100_000_000 || !/^(image|audio|video)\/[a-z0-9.+-]+$/i.test(mime)) throw new GatewayError('capability_unsupported', 400);
   const permit = await (await authorize({ size: bytes.length, mime_type: mime, sha256: createHash('sha256').update(bytes).digest('base64url') })).json();
-  const target = mediaURL(permit.upload_url, true); const result = mediaURL(permit.url, true);
+  const target = mediaURL(permit.upload_url, uploadHosts); const result = mediaURL(permit.url, uploadHosts);
   const headers = new Headers(permit.headers);
   if (permit.method !== 'PUT' || headers.get('content-type') !== mime || !headers.get('x-media-upload-token')
     || [...headers.keys()].some(name => !['content-type', 'x-media-upload-token'].includes(name))) throw new GatewayError('invalid_gateway_response');

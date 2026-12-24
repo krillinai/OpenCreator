@@ -8,7 +8,7 @@ import type {
   RuntimeErrorCode
 } from '@opencreator/protocol';
 import { gatewayDefaultVoiceId, volcengineTtsUsesApiKey } from '@opencreator/protocol';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import type { CreatorServicesConfigStore } from '../../creator-services/config-store.js';
@@ -97,7 +97,7 @@ export type KrillinTtsSynthesisRequest = {
 export type KrillinTtsSynthesisResult = {
   content: Buffer;
   mime: 'audio/mpeg' | 'audio/wav';
-  provider: Exclude<CreatorTtsProvider, 'edge-tts'>;
+  provider: CreatorTtsProvider;
   model: string;
   voiceId: string;
   format: 'mp3' | 'wav';
@@ -216,16 +216,76 @@ export function createKrillinTtsService(input: {
     }
     const configured = await input.configStore.read();
     const gateway = gatewayCreatorBinding(configured);
+    const wantsEdgeTts = request.provider === 'edge-tts'
+      || (request.provider === undefined && !gateway && configured.tts.provider === 'edge-tts');
+    if (wantsEdgeTts) {
+      const voiceId = request.voiceId?.trim() || 'zh-CN-XiaoxiaoNeural';
+      const format = request.format ?? 'wav';
+      const speed = request.speed ?? 1;
+      if (!Number.isFinite(speed) || speed < 0.5 || speed > 2) {
+        throw new KrillinTtsServiceError(
+          'VALIDATION_FAILED',
+          'Speech speed must be between 0.5 and 2',
+          400
+        );
+      }
+      const edgeConfig = structuredClone(configured);
+      edgeConfig.tts.provider = 'edge-tts';
+      const launcherRoot = await createLauncherRoot(input.workRoot);
+      try {
+        const textFile = join(launcherRoot, 'speech-input.txt');
+        const outputFile = join(launcherRoot, `speech-output.${format}`);
+        await writeFile(textFile, text, { mode: 0o600 });
+        const response = await executeUtility({
+          config: edgeConfig,
+          args: [
+            'speech',
+            '--provider', 'edge-tts',
+            '--voice', voiceId,
+            '--text-file', textFile,
+            '--output', outputFile,
+            '--format', format,
+            '--speed', String(speed)
+          ],
+          launcherRoot,
+          ...(request.signal === undefined ? {} : { signal: request.signal })
+        });
+        ensureSuccessfulResponse(response);
+        const resolvedOutput = response.outputs?.tts_audio?.trim()
+          ? resolveInside(launcherRoot, response.outputs.tts_audio)
+          : outputFile;
+        const content = await readFile(resolvedOutput);
+        if (content.length === 0 || content.length > MAX_OUTPUT_BYTES) {
+          throw new KrillinTtsServiceError(
+            'creator_tts_upstream_error',
+            'KrillinAI returned an invalid audio file',
+            502
+          );
+        }
+        const actualFormat = detectAudioFormat(content, format);
+        return {
+          content,
+          provider: 'edge-tts',
+          model: '',
+          voiceId,
+          format: actualFormat,
+          mime: actualFormat === 'mp3' ? 'audio/mpeg' : 'audio/wav'
+        };
+      } catch (error) {
+        if (error instanceof KrillinTtsServiceError) throw error;
+        throw new KrillinTtsServiceError(
+          'creator_tts_upstream_error',
+          'KrillinAI speech synthesis failed',
+          502,
+          publicFactsFromFailure(error, 'edge-tts')
+        );
+      } finally {
+        await rm(launcherRoot, { recursive: true, force: true });
+      }
+    }
     const selected = gateway?.catalog?.find(candidate => candidate.modality === 'speech' && candidate.id === (request.model || gateway.models.speech));
     if (gateway && request.model && request.model !== gateway.models.speech && (gateway.stageRunId || !selected)) throw new KrillinTtsServiceError('VALIDATION_FAILED', 'Select an official speech model for this task', 400);
-    const provider = gateway ? 'openai' : request.provider ?? configured.tts.provider;
-    if (provider === 'edge-tts') {
-      throw new KrillinTtsServiceError(
-        'unsupported_capability',
-        'KrillinAI speech utility does not support edge-tts',
-        409
-      );
-    }
+    const provider: Exclude<CreatorTtsProvider, 'edge-tts'> = gateway ? 'openai' : (request.provider ?? configured.tts.provider) as Exclude<CreatorTtsProvider, 'edge-tts'>;
     const prepared = prepareConfig(configured, provider, request.model);
     ensureCredentials(prepared.config, provider);
     const defaultVoice = gateway && (selected?.capabilities.includes('default_voice') ?? gateway.capabilities?.speech?.includes('default_voice'));
@@ -301,7 +361,7 @@ export function createKrillinTtsService(input: {
     async preview(request: CreatorTtsPreviewRequest) {
       const stored = await input.officialPreview?.(request);
       if (stored) return stored;
-      if (gatewayCreatorBinding(await input.configStore.read())) {
+      if (request.provider !== 'edge-tts' && gatewayCreatorBinding(await input.configStore.read())) {
         throw new KrillinTtsServiceError('creator_tts_upstream_error', 'This voice sample is temporarily unavailable', 503);
       }
       return synthesize({
@@ -773,7 +833,8 @@ async function executePackagedKrillinUtility(input: ExecuteUtilityInput & {
         env: {
           ...process.env,
           OPENCREATOR_KRILLINAI_CLI: '1',
-          KRILLINAI_RESOURCE_ROOT: resolve(input.resourceRoot)
+          KRILLINAI_RESOURCE_ROOT: resolve(input.resourceRoot),
+          KRILLINAI_OFFLINE_DEPENDENCIES: '1'
         },
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe']

@@ -4,6 +4,15 @@ import type { AppLanguage } from './language.js';
 import { openCreatorLanguages } from '@opencreator/protocol';
 
 describe('additional language catalogs', () => {
+  it('localizes video preparation failures in every additional language', () => {
+    const message = 'Could not prepare the video references. Reserved credits have been released.';
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const translated = translateEnglishCopy(language as AppLanguage, message);
+      expect(translated, language).toBe(catalog?.[message]);
+      expect(translated, language).not.toBe(message);
+    }
+  });
+
   it('localizes clip review scores, ordering and evidence navigation in every additional language', () => {
     for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
       const locale = language as AppLanguage;
@@ -181,6 +190,25 @@ describe('additional language catalogs', () => {
       expect(interpolated).toBe(catalog![withIdTemplate]!.replace('{{0}}', 'ocreq_pending'));
       expect(interpolated).toContain('ocreq_pending');
       expect(interpolated).not.toContain('could not confirm');
+    }
+  });
+
+  it('localizes v3.3.8 credit CTA, resume, TTS warning, and onboarding trial credits in every additional language', () => {
+    const messages = [
+      'Buy credits ($5 / ¥39)',
+      'Sign in to get 100 free credits (no API key needed)',
+      'Resume from checkpoint',
+      'Not enough credits to start',
+      'Use official speech model'
+    ];
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const locale = language as AppLanguage;
+      for (const message of messages) {
+        expect(Object.hasOwn(catalog!, message), `${language}: ${message}`).toBe(true);
+        expect(translateEnglishCopy(locale, message), `${language}: ${message}`).not.toBe(message);
+      }
+      expect(translateEnglishCopy(locale, 'Switch to free Edge TTS (vi-VN-HoaiMyNeural)'))
+        .toBe(catalog!['Switch to free Edge TTS ({{0}})']!.replace('{{0}}', 'vi-VN-HoaiMyNeural'));
     }
   });
 });

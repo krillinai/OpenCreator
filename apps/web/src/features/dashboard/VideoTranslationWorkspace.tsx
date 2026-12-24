@@ -1,6 +1,7 @@
 import AppSelect from '../../components/forms/Select.js';
 import { useGenerationAccess } from './DashboardGenerationAccess.js';
-import { gatewayModelIdMatches, gatewayModelReady, gatewayModelSupports, gatewayTranslationFlashModel, normalizeSubtitleRenderCues } from '@opencreator/protocol';
+import { gatewayModelIdMatches, gatewayModelReady, gatewayModelSupports, gatewayTranslationFlashModel, needsTranslationModel, normalizeCreatorLanguage, normalizeSubtitleRenderCues } from '@opencreator/protocol';
+import { translationModelNotice, useTranslationModel, useTranslationSetupTrace } from './use-translation-model.js';
 import {
   useCallback,
   useContext,
@@ -26,6 +27,7 @@ import {
   History,
   Languages,
   Link2,
+  LogIn,
   Mic2,
   Pencil,
   Plus,
@@ -51,7 +53,9 @@ import type { GatewayAccountSettingsService } from '../../services/gateway-accou
 import type { VideoMetadataService } from '../../services/video-metadata-service.js';
 import { CreatorTaskProgressBar, CreatorTaskProgressNotice, useCreatorTaskProgress } from './CreatorCollaborationPanel.js';
 import { creatorStageProgressPercent, videoTranslationTranscriptionRecovery } from './creator-panel-adapters.js';
-import { isYtDlpCaptionConnectionRefused, isYtDlpCaptionExtractorFailure, isYtDlpCaptionTimeout, isYtDlpPlatformLoginRequired } from '../issues/issue-catalog.js';
+import { isCreditsInsufficientError, isYtDlpCaptionConnectionRefused, isYtDlpCaptionExtractorFailure, isYtDlpCaptionTimeout, isYtDlpPlatformLoginRequired } from '../issues/issue-catalog.js';
+import { OfficialCreditGuardBanner, estimateOfficialTranslationUnits, useOfficialCreditGuard } from './official-credit-guard.js';
+import { NATIVE_EDGE_TTS_VOICE_BY_LANGUAGE, assessTtsLanguageCompatibility, defaultEdgeTtsVoiceForLanguage } from './tts-language-compatibility.js';
 import { clearTranslationContinuation, readTranslationContinuation, saveTranslationContinuation, ttsServiceConfigured, type TranslationEditorContext } from './video-translation-continuation.js';
 import VideoTranslationAgentPanel from './VideoTranslationAgentPanel.js';
 import CreatorToolShell from './CreatorToolShell.js';
@@ -1807,9 +1811,9 @@ export default function VideoTranslationWorkspace(props: {
   const officialText = useOfficialServices('text');
   const gatewayAccount = useContext(OfficialServicesContext);
   const officialSpeech = useOfficialServices('speech');
-  const [textConfig, setTextConfig] = useState<CreatorServicesConfig['llm']>();
-  const [textCredentialConfigured, setTextCredentialConfigured] = useState(false);
-  const [codexTextReady, setCodexTextReady] = useState(false);
+  const { check: localText, refresh: refreshLocalTextModel } = useTranslationModel(props.creatorServicesService, officialText.official);
+  const textSelector = useRef<HTMLDivElement>(null);
+  const [refreshingOfficial, setRefreshingOfficial] = useState(false);
   const [publicTextCatalog, setPublicTextCatalog] = useState<GatewayModelCatalog | undefined>(() => props.gatewayAccountService?.getCachedTextCatalog?.());
   const textCatalogRequest = useRef(0);
   const textCatalogWork = useRef<{ service: GatewayAccountSettingsService; promise: Promise<GatewayModelCatalog> }>();
@@ -1817,12 +1821,11 @@ export default function VideoTranslationWorkspace(props: {
   const pendingTextValidation = useRef<string>();
   const [textModelNotice, setTextModelNotice] = useState('');
   const [localModelSettingsOpen, setLocalModelSettingsOpen] = useState(false);
-  const localTextReady = (textConfig?.source === 'codex' && codexTextReady) || (textConfig?.source === 'custom'
-    && !!textConfig.model.trim() && !!textConfig.baseUrl.trim() && textCredentialConfigured);
+  const localTextReady = localText.status === 'ready';
   const localTextModel: GatewayModel = {
     id: localTranslationModelId, modality: 'text', capabilities: [], vendor: l('本地模型', 'Local model'),
-    name: textConfig?.source === 'codex' ? l('本机 Codex', 'Local Codex runtime')
-      : textConfig?.model.trim() || l('自定义模型服务', 'Custom model service'),
+    name: localText.source === 'codex' ? l('本机 Codex', 'Local Codex runtime')
+      : localText.model || l('自定义模型服务', 'Custom model service'),
     status: localTextReady ? 'ready' : 'temporarily_unavailable'
   };
   const publicTextModels = publicTextCatalog?.models.filter(model => gatewayModelSupports(model, 'text')) ?? [];
@@ -1848,22 +1851,12 @@ export default function VideoTranslationWorkspace(props: {
   useEffect(() => {
     return () => { textCatalogRequest.current++; };
   }, [props.gatewayAccountService]);
-  const refreshLocalTextModel = useCallback(async () => {
-    const service = props.creatorServicesService;
-    if (!service) return;
-    try {
-      const response = await service.getConfig();
-      setTextConfig(response.config.llm);
-      setTextCredentialConfigured(response.configuredCredentials?.includes('llm.apiKey') ?? !!response.config.llm.apiKey);
-      if (response.config.llm.source === 'codex') {
-        const provider = await service.getCodexModelStatus?.();
-        setCodexTextReady(provider?.authentication === 'chatgpt' || provider?.apiKeyConfigured === true);
-      } else setCodexTextReady(false);
-    } catch { setCodexTextReady(false); }
-  }, [props.creatorServicesService]);
-  useEffect(() => {
-    if (!officialText.official) void refreshLocalTextModel();
-  }, [officialText.official, refreshLocalTextModel]);
+  function openLocalModelSettings() {
+    setPendingTextModelId(undefined);
+    pendingTextValidation.current = undefined;
+    setTextModelNotice('');
+    setLocalModelSettingsOpen(true);
+  }
   useEffect(() => {
     if (!pendingTextModelId || officialText.authState !== 'signed_in' || officialText.activationState !== 'ready'
       || pendingTextValidation.current === pendingTextModelId || !props.gatewayAccountService) return;
@@ -1888,15 +1881,23 @@ export default function VideoTranslationWorkspace(props: {
         setTextModelNotice(l('模型列表加载失败，请重试。', 'Could not load the model list. Try again.'));
       }
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      if (pendingTextValidation.current === pendingTextModelId) pendingTextValidation.current = undefined;
+    };
   }, [pendingTextModelId, officialText.authState, officialText.activationState, props.gatewayAccountService, props.onGatewayStateChange, creatorSession?.job.id]);
   function selectTextCatalogModel(id: string) {
     if (id === localTranslationModelId) {
-      if (!localTextReady) setLocalModelSettingsOpen(true);
+      if (!localTextReady) openLocalModelSettings();
       else { setPendingTextModelId(undefined); pendingTextValidation.current = undefined; }
       return;
     }
-    if (officialText.official) { officialText.selectModel(id); setTextModelNotice(''); return; }
+    if (officialText.official) {
+      setPendingTextModelId(undefined);
+      officialText.selectModel(id);
+      setTextModelNotice('');
+      return;
+    }
     if (!publicTextModels.some(model => gatewayModelIdMatches(model.id, id) && gatewayModelReady(model))) return;
     setPendingTextModelId(id);
     creatorSession?.updateDraft({ __creatorUserSelected: true }, { semantic: true });
@@ -1946,7 +1947,36 @@ export default function VideoTranslationWorkspace(props: {
   function chooseTargetLanguage(language: string) {
     chosenTargetRef.current = true;
     setTargetLanguage(language);
-    creatorSession?.updateDraft({ targetLanguage: language });
+    if (ttsProvider === 'edge-tts') {
+      const normalized = normalizeCreatorLanguage(language).toLowerCase();
+      const mappedLowResourceVoice = NATIVE_EDGE_TTS_VOICE_BY_LANGUAGE[normalized];
+      if (!mappedLowResourceVoice && officialSpeech.official) {
+        switchToOfficialSpeechModel({ targetLanguage: language });
+      } else {
+        const nextVoice = mappedLowResourceVoice ?? defaultEdgeTtsVoiceForLanguage(language);
+        const draftPatch: Record<string, CreatorJson> = {
+          targetLanguage: language,
+          voiceCode: nextVoice,
+          voiceName: nextVoice
+        };
+        setVoiceCode(nextVoice);
+        setVoiceName(nextVoice);
+        speechDraftRef.current = {
+          ...speechDraftRef.current,
+          voiceCode: nextVoice,
+          voiceName: nextVoice
+        };
+        const prevSelection = speechVoiceSelectionRef.current;
+        if (typeof prevSelection === 'object' && prevSelection !== null && !Array.isArray(prevSelection)) {
+          const selection = { ...prevSelection, voiceCode: nextVoice, voiceName: nextVoice };
+          speechVoiceSelectionRef.current = selection;
+          draftPatch.ttsVoiceSelection = selection;
+        }
+        creatorSession?.updateDraft(draftPatch);
+      }
+    } else {
+      creatorSession?.updateDraft({ targetLanguage: language });
+    }
     const accountId = gatewayAccount?.authState === 'signed_in' ? gatewayAccount.account?.id ?? null : null;
     if (!props.gatewayAccountService?.rememberTranslationTarget) return;
     if (gatewayAccount) props.onGatewayStateChange?.({ ...gatewayAccount, translationTargetLanguage: language });
@@ -1992,6 +2022,8 @@ export default function VideoTranslationWorkspace(props: {
   const [voiceName, setVoiceName] = useState('');
   const speechDraftRef = useRef({ ttsProvider, ttsModel, voiceCode, voiceName });
   speechDraftRef.current = { ttsProvider, ttsModel, voiceCode, voiceName };
+  const lastOfficialSpeechModelRef = useRef<string | undefined>();
+  const pendingCreditActionRef = useRef<(() => void) | undefined>();
   const [composeVideoRequested, setComposeVideo] = useState(props.initialComposeVideo ?? false);
   const composeVideo = !subtitleOnly && composeVideoRequested;
   const dubbing = !subtitleOnly && dubbingRequested;
@@ -2518,6 +2550,8 @@ export default function VideoTranslationWorkspace(props: {
     && sourceArtifactMatchesFile(registeredSourceArtifact, videoFile);
   const importedSourceSubtitle = creatorSession?.job.artifacts.find(artifact => artifact.id === creatorSession.state.importedSourceSubtitleId
     && artifact.kind === 'source_subtitle' && artifact.status === 'completed');
+  const importedTargetSubtitle = creatorSession?.job.artifacts.find(artifact => artifact.id === creatorSession.state.importedTargetSubtitleId
+    && artifact.kind === 'target_subtitle' && artifact.status === 'completed');
   const hasSource = subtitleOnly ? importedSourceSubtitle !== undefined : sourceType === 'url'
     ? isValidVideoUrl(videoUrl)
     : videoFile !== null || registeredSourceArtifact !== undefined;
@@ -2535,6 +2569,7 @@ export default function VideoTranslationWorkspace(props: {
     : undefined;
   const taskProgress = useCreatorTaskProgress({
     starting: submitting || outputRequest !== undefined,
+    beforeRetry: checkTranslationStart,
     onCompleted: (version, key, stageId) => {
       if (version !== undefined && stageId.startsWith('render-')) {
         setResultVersion(version);
@@ -2640,7 +2675,7 @@ export default function VideoTranslationWorkspace(props: {
     settingsLabel: startupIssue.publicFacts?.kind === 'connection-refused' ? recoveryCopy.checkProxy : l('检查 AI 服务', 'Check AI services', 'Kontrollera AI-tjänster'),
     settingsSection: undefined
   } : failedWithoutResult ? translationFailureRecovery(
-    stageFailure?.errorCode ?? taskProgress?.stage?.errorCode ?? null,
+    stageFailure?.errorCode ?? taskProgress?.stage?.errorCode ?? (taskProgress?.creditsInsufficient ? 'credits_insufficient' : null),
     stageFailure?.errorMessage ?? taskProgress?.stage?.errorMessage ?? null,
     sourceType === 'url',
     recoveryCopy.checkProxy,
@@ -2839,9 +2874,17 @@ export default function VideoTranslationWorkspace(props: {
         }
         return;
       }
+      const modelId = officialSpeech.model?.id;
+      const keepEdgeTts = (
+        speechDraftRef.current.ttsProvider === 'edge-tts'
+        || (lastOfficialSpeechModelRef.current === undefined
+          && (creatorSession?.state.ttsProvider === 'edge-tts' || selectedResultSettings?.ttsProvider === 'edge-tts'))
+      ) && (lastOfficialSpeechModelRef.current === undefined || lastOfficialSpeechModelRef.current === modelId);
+      lastOfficialSpeechModelRef.current = modelId;
+      if (keepEdgeTts) return;
       const voices = officialSpeech.model?.voices ?? [];
       const voice = voices.includes(speechDraftRef.current.voiceCode) ? speechDraftRef.current.voiceCode : voices[0] ?? '';
-      applySpeechSettings({ ttsProvider: 'openai', ttsModel: officialSpeech.model?.id ?? '', voiceCode: voice, voiceName: voice });
+      applySpeechSettings({ ttsProvider: 'openai', ttsModel: modelId ?? '', voiceCode: voice, voiceName: voice });
       return;
     }
     const service = props.creatorServicesService;
@@ -3351,6 +3394,155 @@ export default function VideoTranslationWorkspace(props: {
         type: compositionReview ? 'video' : outputRequestType
       })
     : undefined;
+  const isTranslationCreditsError = Boolean(
+    stageFailure?.errorCode === 'credits_insufficient'
+    || taskProgress?.creditsInsufficient
+    || isCreditsInsufficientError(creatorSession?.error)
+    || (creatorSession?.job.issues ?? []).some(issue => (
+      issue.status !== 'resolved'
+      && (issue.stageRunId === (stageFailure?.id ?? taskProgress?.stage?.id))
+      && isCreditsInsufficientError(issue)
+    ))
+  );
+  const needsText = needsTranslationModel({ ...creatorSession?.state, sourceType }, jobArtifacts);
+  const sourceDurationSeconds = readArtifactNumber(registeredSourceArtifact, 'duration');
+  const subtitleCharCount = selectedSubtitleCues.reduce((sum, cue) => sum + cue.text.length, 0) || undefined;
+  function estimateTranslationCreditsForStage(stageId: string | undefined, activeSpeechProvider: CreatorTtsProvider = ttsProvider) {
+    return estimateOfficialTranslationUnits({
+      stageId,
+      usingOfficialText: officialText.official && needsText,
+      textModel: officialText.model,
+      usingOfficialTranscription: officialTranscription.official,
+      transcriptionModel: officialTranscription.model,
+      usingOfficialSpeech: officialSpeech.official && activeSpeechProvider !== 'edge-tts',
+      speechModel: officialSpeech.model,
+      preferPlatformCaptions,
+      sourceType,
+      hasImportedSubtitle: importedSourceSubtitle !== undefined || importedTargetSubtitle !== undefined,
+      durationSeconds: sourceDurationSeconds,
+      subtitleCharCount
+    });
+  }
+  const creditGuard = useOfficialCreditGuard({
+    enabled: (
+      (officialText.official && needsText)
+      || officialTranscription.official
+      || (officialSpeech.official && dubbing && ttsProvider !== 'edge-tts')
+    ) && gatewayAccount?.authState === 'signed_in',
+    accountId: gatewayAccount?.authState === 'signed_in' ? gatewayAccount.account?.id : undefined,
+    gatewayAccountService: props.gatewayAccountService,
+    estimatedUnits: estimateTranslationCreditsForStage(plannedStage ?? 'subtitle'),
+    hasCreditsError: isTranslationCreditsError
+  });
+  function handleCreditResume() {
+    creditGuard.clearPreflightBlock();
+    if (isTranslationCreditsError && taskProgress && taskProgress.stage?.status === 'failed') {
+      void taskProgress.retry();
+      return;
+    }
+    const pending = pendingCreditActionRef.current;
+    pendingCreditActionRef.current = undefined;
+    if (pending) pending();
+    else void submit();
+  }
+  function switchToRecommendedEdgeTts(recommendedVoice: string) {
+    quickEnabledDubbingRef.current = false;
+    const speech: TranslationSpeechSettings = {
+      ttsProvider: 'edge-tts',
+      ttsModel: '',
+      voiceCode: recommendedVoice,
+      voiceName: recommendedVoice
+    };
+    const selection = { resultVersion, ...speech };
+    speechVoiceSelectionRef.current = selection;
+    if (speechSelectionRef.current) speechSelectionRef.current.followSettings = false;
+    lastOfficialSpeechModelRef.current = officialSpeech.model?.id;
+    applySpeechSettings(speech);
+    creatorSession?.updateDraft({ ...speech, ttsVoiceSelection: selection }, { semantic: true });
+    creditGuard.clearPreflightBlock();
+  }
+  function switchToOfficialSpeechModel(extraDraft?: Record<string, CreatorJson>) {
+    const voices = officialSpeech.model?.voices ?? [];
+    const voice = voices[0] ?? '';
+    const speech: TranslationSpeechSettings = {
+      ttsProvider: 'openai',
+      ttsModel: officialSpeech.model?.id ?? '',
+      voiceCode: voice,
+      voiceName: voice
+    };
+    const selection = { resultVersion, ...speech };
+    speechVoiceSelectionRef.current = selection;
+    lastOfficialSpeechModelRef.current = officialSpeech.model?.id;
+    applySpeechSettings(speech);
+    creatorSession?.updateDraft({ ...speech, ttsVoiceSelection: selection, ...extraDraft }, { semantic: true });
+    creditGuard.clearPreflightBlock();
+  }
+  const effectiveSpeechModel = ttsProvider === 'openai'
+    ? (ttsModel || (officialSpeech.official ? officialSpeech.model?.id ?? '' : ''))
+    : ttsModel;
+  const ttsCompatibilityWarning = dubbing
+    ? assessTtsLanguageCompatibility({ ttsProvider, ttsModel: effectiveSpeechModel, targetLanguage })
+    : undefined;
+  const retryExisting = failedWithoutResult && !startupIssue && officialStartAccountId === undefined;
+  const checksText = needsText && (retryExisting ? taskProgress?.stage?.stageId === 'subtitle'
+    : selectedResult === undefined || plannedStage === 'subtitle');
+  const canOfferLogin = gatewayAccount?.authState === 'signed_out' && !!props.gatewayAccountService
+    && !selectedResult && (!failedWithoutResult || !!startupIssue || blockedBeforeSubtitle);
+  const checkingModel = refreshingOfficial || gatewayAccount === null || gatewayAccount?.authState === 'authorizing'
+    || (officialText.official
+      ? officialText.activationState === 'loading' || (!!pendingTextModelId && officialText.activationState === 'ready')
+      : localText.status === 'checking');
+  const modelAction = checkingModel ? 'checking'
+    : officialText.official ? officialText.ready ? 'ready'
+      : officialText.authState !== 'signed_in' ? 'login' : officialText.selectable ? 'select' : 'refresh'
+    : pendingTextModelId && canOfferLogin ? 'login'
+    : localTextReady ? 'ready'
+    : localText.status === 'error' ? 'refresh'
+    : canOfferLogin && (localText.source === 'codex' || localText.unconfigured) ? 'login' : 'configure';
+  const loginLabel = `${l('登录', 'Sign in')} · ${l('官方服务', 'Official service')}`;
+  const configureLabel = l('完善模型配置', 'Model settings');
+  const modelLabel = !checksText || modelAction === 'ready' ? undefined : {
+    checking: l('正在检查…', 'Checking'), login: loginLabel, configure: configureLabel,
+    select: l('选择翻译模型', 'Select model'), refresh: l('重试', 'Retry')
+  }[modelAction];
+  const modelNotice = officialText.official
+    ? modelAction === 'select' ? l('请选择可用的翻译模型后开始。', 'Choose an available translation model before starting.')
+      : modelAction === 'refresh' ? l('暂无可用模型', 'No models available') : ''
+    : translationModelNotice(localText, l);
+  const recordSetup = useTranslationSetupTrace(props.creatorServicesService, creatorSession?.job.id,
+    initialTranslation && checksText && !selectedResult && !failedWithoutResult && !activeStage && !resumableStage,
+    modelAction === 'ready' || modelAction === 'checking' ? modelAction : 'blocked');
+  async function resolveModelAction() {
+    if (modelAction === 'login') requireGenerationAccess();
+    if (modelAction === 'configure') openLocalModelSettings();
+    if (modelAction === 'select') {
+      const selector = textSelector.current?.querySelector<HTMLInputElement>('[role=combobox]');
+      if (selector) selector.focus();
+      else { setCurrentStep(1); setResultNotice(modelNotice ?? ''); }
+    }
+    if (modelAction !== 'refresh') return;
+    if (!officialText.official) { await refreshLocalTextModel(); return; }
+    if (!props.gatewayAccountService || !props.onGatewayStateChange) return;
+    setRefreshingOfficial(true);
+    try {
+      props.onGatewayStateChange(await props.gatewayAccountService.getState({ refreshModels: true }));
+      setTextModelNotice('');
+    } catch { setTextModelNotice(l('模型列表加载失败，请重试。', 'Could not load the model list. Try again.')); }
+    finally { setRefreshingOfficial(false); }
+  }
+  async function checkTranslationStart(stageId: string | undefined) {
+    if (stageId !== 'subtitle' || !needsText) return true;
+    if (modelAction === 'checking' && !officialText.official && gatewayAccount?.authState !== 'authorizing') {
+      return requireGenerationAccess(true) && refreshLocalTextModel(true);
+    }
+    if (modelAction !== 'ready') {
+      await resolveModelAction();
+      return false;
+    }
+    if (!requireGenerationAccess(!officialText.official)) return false;
+    if (officialText.official) return true;
+    return refreshLocalTextModel(true);
+  }
   const currentVideoReady = finalVideoEntries.length > 0 && finalVideoEntries.every(({ artifact }) => (
     artifact.status === 'completed' && !staleArtifactKinds.has(artifact.kind)
   ));
@@ -3670,7 +3862,7 @@ export default function VideoTranslationWorkspace(props: {
 
   async function submit() {
     if (subtitleImportPending || submitting || sourceUploadInFlight.current) return;
-    if (!requireGenerationAccess(!officialText.official && !pendingTextModelId)) return;
+    if (modelLabel) { await resolveModelAction(); return; }
     if (importedSourceSubtitle && sourceLanguage === 'auto') {
       setCurrentStep(1);
       setResultNotice(l('未能可靠识别字幕语言，请手动选择源语言。', 'The subtitle language could not be reliably detected. Select the source language.'));
@@ -3714,6 +3906,14 @@ export default function VideoTranslationWorkspace(props: {
             subtitleModelChanged
           )
         : 'subtitle';
+      if (!await checkTranslationStart(stageId)) return;
+      if (isRegeneration || (officialText.official && needsText) || officialTranscription.official || (officialSpeech.official && dubbing && ttsProvider !== 'edge-tts')) {
+        const creditCheck = await creditGuard.checkBeforeSubmit(estimateTranslationCreditsForStage(stageId));
+        if (!creditCheck.allowed) {
+          pendingCreditActionRef.current = () => { void submit(); };
+          return;
+        }
+      }
       if (sourceType === 'file' && videoFile !== null && !selectedFileRegistered) {
         setResultNotice(l('正在上传本地视频...', 'Uploading the local video...'));
         await creatorSession.uploadSourceVideo(videoFile);
@@ -3728,12 +3928,13 @@ export default function VideoTranslationWorkspace(props: {
         creatorSession.updateDraft({ composeVideo: startComposeVideo, dubbing: startDubbing, skipVideoDownload, compositionReview: !subtitleOnly });
         setComposeVideo(props.initialComposeVideo ?? false);
         setDubbing(props.initialDubbing ?? false);
-        await creatorSession.applyAction({
+        const launched = await creatorSession.applyAction({
           action: 'run-stage',
           input: { stageId: 'subtitle', workflow: true,
             ...(officialStartAccountId === undefined ? {} : { officialAccountId: officialStartAccountId }) },
           ...(startupIssue ? { repairIssueId: startupIssue.id } : {})
         }, { serverPreflight: true });
+        if (checksText && !failedWithoutResult) recordSetup('submitted', launched.id);
       }
       setWorkspacePhase('result');
       setResultTab('subtitles');
@@ -3832,6 +4033,10 @@ export default function VideoTranslationWorkspace(props: {
     creatorSession.clearError();
     setResultNotice(l('正在继续任务...', 'Resuming the task...'));
     try {
+      if (!await checkTranslationStart(resumableStage.stageId)) {
+        setResultNotice(modelNotice ?? '');
+        return;
+      }
       await creatorSession.resumeJob();
       setResultNotice(l(
         `任务已继续，正在从“${translationStageLabel(resumableStage.stageId, l)}”重新开始`,
@@ -4013,6 +4218,11 @@ export default function VideoTranslationWorkspace(props: {
         subtitleNeedsRegeneration, subtitleModelChanged, staleArtifactKinds,
         reusableDubbedAudio, reusableDubbedVideo, compositionReview, type
       });
+      if (!await checkTranslationStart(stageId)) {
+        setResultProposal(undefined);
+        setResultNotice(modelNotice ?? '');
+        return;
+      }
       if (stageId === 'tts' && !officialSpeech.official) {
         const service = props.creatorServicesService;
         ++speechConfigRequestRef.current;
@@ -4032,6 +4242,14 @@ export default function VideoTranslationWorkspace(props: {
         }
       }
       if (stageId === 'tts') applySpeechSettings(speech);
+      const creditCheck = await creditGuard.checkBeforeSubmit(
+        estimateTranslationCreditsForStage(stageId, stageId === 'tts' ? speech.ttsProvider : ttsProvider)
+      );
+      if (!creditCheck.allowed) {
+        pendingCreditActionRef.current = () => { void confirmRegeneration(proposal); };
+        setResultProposal(undefined);
+        return;
+      }
       setConfigurationRequired(undefined);
       await executeRegeneration(stageId, speech, isVideoCompositionStage(stageId) ? {} : undefined);
       setSubtitleImmersive(true);
@@ -4249,10 +4467,34 @@ export default function VideoTranslationWorkspace(props: {
     </>
   );
 
-  const translationModelControl = officialText.official ? <div className="video-translation-model-setting">
+  const localModelSettings = !officialText.official && props.creatorServicesService ? <DashboardTranslationModelSettings
+    service={props.creatorServicesService}
+    disabled={submitting || activeGenerationStage !== undefined}
+    compact
+    initialField={localText.fields?.[0]}
+    requestedOpen={localModelSettingsOpen}
+    onRequestedOpenChange={setLocalModelSettingsOpen}
+    onClose={() => void refreshLocalTextModel()}
+  /> : null;
+  const modelActionDisabled = !!modelLabel && (modelAction === 'checking'
+    || (modelAction === 'refresh' && (officialText.official
+      ? !props.gatewayAccountService || !props.onGatewayStateChange : !props.creatorServicesService)));
+  const serviceGuide = modelLabel && modelAction !== 'checking' ? (
+    <div className="translation-service-guide">
+      <span role="status">{modelAction === 'login'
+        ? l('登录即可使用官方翻译模型，无需填写 API Key。', 'Sign in to OpenCreator to start creating with official models.')
+        : modelNotice}</span>
+      {canOfferLogin && !officialText.official && (modelAction === 'login'
+        ? props.creatorServicesService && <button type="button" onClick={openLocalModelSettings}>
+          <SlidersHorizontal size={14} />{l('使用自己的模型', 'Custom model service')}
+        </button>
+        : <button type="button" onClick={() => requireGenerationAccess()}><LogIn size={14} />{loginLabel}</button>)}
+    </div>
+  ) : null;
+  const translationModelControl = officialText.official ? <div className="video-translation-model-setting" ref={textSelector}>
     <OfficialModelField label={l('翻译模型', 'Translation model')} service={officialText} disabled={submitting || activeGenerationStage !== undefined} />
     {!officialText.ready ? <p role="status">{l('请选择可用的翻译模型后开始。', 'Choose an available translation model before starting.')}</p> : null}
-  </div> : null;
+  </div> : workspacePhase === 'result' && checksText && modelNotice ? <div className="video-translation-model-setting" role="status">{modelNotice}</div> : null;
   const transcriptionModelControl = !subtitleOnly && officialTranscription.official ? <div className="video-translation-model-setting">
     <OfficialModelField label={l('语音识别模型', 'Transcription model')} service={officialTranscription} disabled={submitting || activeGenerationStage !== undefined} />
   </div> : null;
@@ -4463,32 +4705,72 @@ export default function VideoTranslationWorkspace(props: {
       </div>
       {dubbing ? (
         <div className="video-translation-option-content video-translation-dubbing-row">
-          {officialSpeech.official ? <OfficialModelField label={l('语音合成模型', 'Speech model')} service={officialSpeech} /> : <div className="video-translation-voice-source">
+          {officialSpeech.official && ttsProvider !== 'edge-tts' ? <OfficialModelField label={l('语音合成模型', 'Speech model')} service={officialSpeech} />
+            : officialSpeech.official && ttsProvider === 'edge-tts' ? (
+              <div className="video-translation-edge-tts-active">
+                <div className="video-translation-edge-tts-active-meta">
+                  <span>{l('语音服务', 'Speech service')}</span>
+                  <div className="video-translation-edge-tts-active-value">
+                    <strong>Edge TTS</strong>
+                    <small>{voiceCode || defaultEdgeTtsVoiceForLanguage(targetLanguage)}</small>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={speechSyncing || submitting || activeGenerationStage !== undefined}
+                  onClick={() => switchToOfficialSpeechModel()}
+                >
+                  {l('改用官方语音模型', 'Use official speech model', 'Använd officiell röstmodell')}
+                </button>
+              </div>
+            ) : <div className="video-translation-voice-source">
             <span>{l('语音服务', 'Speech service')}</span>
             <div>
               <strong>{ttsProviderLabel(ttsProvider, l)}</strong>
               <small>{ttsModel || l('本地语音服务', 'Local speech service')}</small>
             </div>
           </div>}
-          <TtsVoicePicker
-            id="video-translation-voice"
-            catalogKey={officialSpeech.official ? JSON.stringify([officialSpeech.model?.voices, officialSpeech.model?.voiceProfiles]) : undefined}
-            provider={ttsProvider}
-            model={ttsModel}
-            value={voiceCode}
-            service={props.creatorServicesService ?? null}
-            label={l('配音音色', 'Dubbing voice')}
-            disabled={speechSyncing || submitting || activeGenerationStage !== undefined}
-            onChange={(voiceId, voice) => {
-              quickEnabledDubbingRef.current = false;
-              const speech = { ...speechDraftRef.current, voiceCode: voiceId, voiceName: voice?.name ?? voiceId };
-              const selection = { resultVersion, ...speech };
-              speechVoiceSelectionRef.current = selection;
-              creatorSession?.updateDraft({ ...speech, ttsVoiceSelection: selection });
-              applySpeechSettings(speech);
-            }}
-            onVoiceResolved={voice => setVoiceName(voice.name)}
-          />
+          {!(officialSpeech.official && ttsProvider === 'edge-tts') ? (
+            <TtsVoicePicker
+              id="video-translation-voice"
+              catalogKey={officialSpeech.official ? JSON.stringify([officialSpeech.model?.voices, officialSpeech.model?.voiceProfiles]) : undefined}
+              provider={ttsProvider}
+              model={ttsModel}
+              value={voiceCode}
+              service={props.creatorServicesService ?? null}
+              label={l('配音音色', 'Dubbing voice')}
+              disabled={speechSyncing || submitting || activeGenerationStage !== undefined}
+              onChange={(voiceId, voice) => {
+                quickEnabledDubbingRef.current = false;
+                const speech = { ...speechDraftRef.current, voiceCode: voiceId, voiceName: voice?.name ?? voiceId };
+                const selection = { resultVersion, ...speech };
+                speechVoiceSelectionRef.current = selection;
+                creatorSession?.updateDraft({ ...speech, ttsVoiceSelection: selection });
+                applySpeechSettings(speech);
+              }}
+              onVoiceResolved={voice => setVoiceName(voice.name)}
+            />
+          ) : null}
+          {ttsCompatibilityWarning ? (
+            <div className="video-translation-tts-compat-warning" role="status">
+              <p>{l(
+                `当前语音模型（${ttsCompatibilityWarning.modelId}）对 ${targetLanguageLabel} 发音质量不稳定，可能出现乱码或误读。建议切换为免费原生 Edge TTS。`,
+                `The selected speech model (${ttsCompatibilityWarning.modelId}) may produce inaccurate or garbled audio for ${targetLanguageLabel}. Switch to free native Edge TTS instead.`,
+                `Den valda röstmodellen (${ttsCompatibilityWarning.modelId}) kan ge opålitligt ljud för ${targetLanguageLabel}. Byt till gratis inbyggd Edge TTS i stället.`
+              )}</p>
+              <button
+                type="button"
+                disabled={speechSyncing || submitting || activeGenerationStage !== undefined}
+                onClick={() => switchToRecommendedEdgeTts(ttsCompatibilityWarning.recommendedVoice)}
+              >
+                {l(
+                  `一键切换免费 Edge TTS（${ttsCompatibilityWarning.recommendedVoice}）`,
+                  `Switch to free Edge TTS (${ttsCompatibilityWarning.recommendedVoice})`,
+                  `Byt till gratis Edge TTS (${ttsCompatibilityWarning.recommendedVoice})`
+                )}
+              </button>
+            </div>
+          ) : null}
           {!officialSpeech.official && props.creatorServicesService ? (
             <div className="video-translation-voice-config-actions">
               <span>{speechSelectionRef.current?.followSettings
@@ -4544,7 +4826,9 @@ export default function VideoTranslationWorkspace(props: {
         <div className="creator-tool-stack image-generation-studio">
           <form className="image-generation-composer dashboard-translation-composer" aria-label={l('视频翻译', 'Video Translation')} onSubmit={event => {
             event.preventDefault();
-            if (failedWithoutResult && !startupIssue && officialStartAccountId === undefined) {
+            if (submitting || modelActionDisabled) return;
+            if (modelLabel) { void resolveModelAction(); return; }
+            if (retryExisting) {
               if (taskProgress && !retryDisabled) void taskProgress.retry().then(started => { if (started) props.onBack(); });
             } else void submit();
           }}>
@@ -4657,8 +4941,9 @@ export default function VideoTranslationWorkspace(props: {
                   ) : null}
                 </div>
               </div>
+              {serviceGuide}
               <div className="image-generation-action-bar dashboard-translation-action-bar">
-                <div className="image-generation-model-row dashboard-translation-model">
+                <div className="image-generation-model-row dashboard-translation-model" ref={textSelector}>
                   <OfficialModelSelect
                     label={l('翻译模型', 'Translation model')}
                     models={textCatalogModels}
@@ -4666,18 +4951,11 @@ export default function VideoTranslationWorkspace(props: {
                     layout="grouped"
                     loginRequiredModelIds={textLoginRequiredModelIds}
                     disabled={submitting || activeGenerationStage !== undefined || (officialText.official && !officialText.selectable)}
-                    configureModel={{ id: localTranslationModelId, title: l('打开文本模型设置', 'Open text model settings'), onConfigure: () => setLocalModelSettingsOpen(true) }}
+                    configureModel={{ id: localTranslationModelId, title: l('打开文本模型设置', 'Open text model settings'), onConfigure: openLocalModelSettings }}
                     onOpen={!officialText.official ? loadPublicTextCatalog : undefined}
                     onChange={selectTextCatalogModel}
                   />
-                  {!officialText.official ? <DashboardTranslationModelSettings
-                      service={props.creatorServicesService}
-                      disabled={submitting || activeGenerationStage !== undefined}
-                      compact
-                      requestedOpen={localModelSettingsOpen}
-                      onRequestedOpenChange={setLocalModelSettingsOpen}
-                      onClose={() => void refreshLocalTextModel()}
-                    /> : null}
+                  {localModelSettings}
                   {textModelNotice ? <p className="dashboard-translation-model-notice" role="status" aria-label={l('翻译模型', 'Translation model')}>{textModelNotice}</p> : null}
                 </div>
                 <DashboardVideoTranslationSettings
@@ -4722,20 +5000,26 @@ export default function VideoTranslationWorkspace(props: {
                   ) : null}
                 </DashboardVideoTranslationSettings>
                 <div className="image-generation-submit-row">
-                  <button className="creator-tool-primary" type="submit" disabled={failedWithoutResult ? retryDisabled : submitting}>
-                    {failedWithoutResult ? <RefreshCw size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
-                    {failedWithoutResult
+                  <button className="creator-tool-primary" type="submit" disabled={modelActionDisabled || (failedWithoutResult ? retryDisabled : submitting)}>
+                    {modelLabel && modelAction === 'login' ? <LogIn size={16} /> : modelLabel && modelAction === 'configure'
+                      ? <SlidersHorizontal size={16} /> : failedWithoutResult ? <RefreshCw size={16} aria-hidden="true" /> : <Sparkles size={16} aria-hidden="true" />}
+                    {modelLabel ?? (failedWithoutResult
                       ? submitting || taskProgress?.retryPending ? l('正在重试…', 'Retrying…')
                         : officialStartLabel ?? (startupIssue ? l('重试翻译', 'Retry translation', 'Försök översätta igen') : taskProgress?.retryLabel ?? recoveryCopy.retryStage)
                       : submitting
                         ? submissionPhase === 'uploading' ? l('正在上传...', 'Uploading...') : l('正在启动...', 'Starting...')
-                        : officialStartLabel ?? l('开始翻译', 'Translate')}
+                        : officialStartLabel ?? l('开始翻译', 'Translate'))}
                   </button>
                 </div>
                 {failedWithoutResult && taskProgress?.controlError ? <p className="video-translation-failure-error" role="alert">{taskProgress.controlError}</p> : null}
               </div>
             </fieldset>
           </form>
+          <OfficialCreditGuardBanner
+            guard={creditGuard}
+            resumeDisabled={submitting || taskProgress?.retryPending}
+            onResume={handleCreditResume}
+          />
           {failedWithoutResult && backgroundPreviewStage ? <CreatorTaskProgressNotice stage={backgroundPreviewStage} /> : null}
         </div>
     );
@@ -4750,6 +5034,7 @@ export default function VideoTranslationWorkspace(props: {
         title: failureRecovery.title,
         description: failureRecovery.reason,
         nextStep: failureRecovery.nextStep,
+        creditsInsufficient: 'creditsInsufficient' in failureRecovery && failureRecovery.creditsInsufficient === true && !creditGuard.replenished,
         settingsLink: failureSettingsHref && failureRecovery.settingsLabel
           ? { href: failureSettingsHref, label: failureRecovery.settingsLabel } : undefined
       } : undefined}
@@ -4789,6 +5074,7 @@ export default function VideoTranslationWorkspace(props: {
             aria-label={l('视频翻译操作区', 'Video translation workspace')}
           >
         <header className="video-translation-header">
+          {localModelSettings}
           <button type="button" onClick={() => void leaveWorkspace()} aria-label={l('返回', 'Back')}>
             <ArrowLeft size={18} strokeWidth={1.8} aria-hidden="true" />
           </button>
@@ -4845,6 +5131,13 @@ export default function VideoTranslationWorkspace(props: {
         ) : null}
 
         <div className="video-translation-wizard-body" key={`${workspacePhase}-${currentStep}`}>
+          {workspacePhase === 'result' ? (
+            <OfficialCreditGuardBanner
+              guard={creditGuard}
+              resumeDisabled={submitting || taskProgress?.retryPending}
+              onResume={handleCreditResume}
+            />
+          ) : null}
           {workspacePhase === 'result' ? (
             <VideoTranslationResultWorkspace
               workbench
@@ -5164,6 +5457,12 @@ export default function VideoTranslationWorkspace(props: {
 
         {workspacePhase === 'configure' ? (
         <div className="video-translation-actions-stack">
+        <OfficialCreditGuardBanner
+          guard={creditGuard}
+          resumeDisabled={submitting || taskProgress?.retryPending}
+          onResume={handleCreditResume}
+        />
+        {activeStage === undefined && currentStep === steps.length - 1 && modelAction !== 'select' && serviceGuide}
         {activeStage === undefined && resumableStage === undefined ? (
         <footer className="video-translation-wizard-actions">
           {currentStep > 0 ? (
@@ -5191,14 +5490,14 @@ export default function VideoTranslationWorkspace(props: {
               <ArrowRight size={16} strokeWidth={1.8} aria-hidden="true" />
             </button>
           ) : (
-            <button className="video-translation-primary-action" type="button" disabled={submitting || sourceUploadPending} onClick={() => void submit()}>
-              {submitting
+            <button className="video-translation-primary-action" type="button" disabled={modelActionDisabled || submitting || sourceUploadPending} onClick={() => void submit()}>
+              {modelLabel ?? (submitting
                 ? submissionPhase === 'uploading'
                   ? l('正在上传...', 'Uploading...')
                   : l('正在启动...', 'Starting...')
                 : draftBaseVersion === undefined
                   ? officialStartLabel ?? l('开始翻译', 'Start translation')
-                  : `${l('生成', 'Generate')} V${nextVersion}`}
+                  : `${l('生成', 'Generate')} V${nextVersion}`)}
               <Sparkles size={16} strokeWidth={1.8} aria-hidden="true" />
             </button>
           )}
@@ -5249,9 +5548,9 @@ export default function VideoTranslationWorkspace(props: {
                     : l('终止任务', 'Stop task')
                   : resumableStage !== undefined
                     ? l('继续任务', 'Resume task')
-                    : officialStartLabel ?? l('开始翻译', 'Start translation'),
+                    : modelLabel ?? officialStartLabel ?? l('开始翻译', 'Start translation'),
                 kind: 'action',
-                disabled: taskControlPending !== undefined || activeStage?.progress.cancelRequested === true,
+                disabled: taskControlPending !== undefined || activeStage?.progress.cancelRequested === true || (!activeStage && !resumableStage && modelActionDisabled),
                 onAction: () => activeStage !== undefined
                   ? requestCancelTask()
                   : resumableStage !== undefined
@@ -5538,6 +5837,11 @@ function stageResumeDescription(
 }
 
 function stageErrorMessage(code: string | null, message: string | null, l: LocalizeCopy): string {
+  if (code === 'credits_insufficient') return l(
+    '积分不足，任务已暂停，充值后可从断点继续。',
+    'Not enough credits. The task paused and can resume from the last checkpoint after topping up.',
+    'Otillräckligt med krediter. Uppgiften pausades och kan fortsätta efter påfyllning.'
+  );
   const transcription = videoTranslationTranscriptionRecovery(code, l);
   if (transcription) return transcription.reason;
   if (isYtDlpCaptionTimeout(code, message)) return l(
@@ -5572,10 +5876,17 @@ function translationFailureRecovery(code: string | null, message: string | null,
   title: string;
   reason: string;
   nextStep: string;
+  creditsInsufficient?: boolean;
   settingsTab?: 'general' | 'platform-connections' | 'local-components' | 'ai-services';
   settingsSection?: 'text' | 'transcription' | 'tts';
   settingsLabel?: string;
 } {
+  if (code === 'credits_insufficient') return {
+    title: l('积分不足', 'Not enough credits', 'Otillräckligt med krediter'),
+    reason: l('当前账户积分不足，任务已在当前阶段暂停，已完成的前置产物会保留。', 'Your credit balance is too low. Completed upstream outputs are preserved.', 'Ditt kreditsaldo är för lågt. Slutförda steg bevaras.'),
+    nextStep: l('充值后即可从当前断点继续，无需重跑已完成阶段。', 'Top up credits to resume from the last checkpoint without rerunning finished stages.', 'Fyll på krediter för att fortsätta från kontrollpunkten utan att köra om färdiga steg.'),
+    creditsInsufficient: true
+  };
   const transcription = videoTranslationTranscriptionRecovery(code, l);
   if (transcription) return transcription;
   if (code === 'creator_artifact_path_escape' && !urlSource) return {

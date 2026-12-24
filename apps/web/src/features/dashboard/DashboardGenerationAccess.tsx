@@ -75,6 +75,9 @@ export default function DashboardGenerationAccess(props: {
             </button>
             <header>
               <h2>{l('登录后继续创作', 'Sign in to continue creating')}</h2>
+              <p className="dashboard-generation-access-trial">
+                {l('登录即领 100 免费积分（免配 API Key）', 'Sign in to get 100 free credits (no API key needed)', 'Logga in och få 100 gratis krediter (ingen API-nyckel krävs)')}
+              </p>
               <p>{props.gatewayState?.source === 'manual'
                 ? l('当前使用本地模型服务。登录并连接 OpenCreator 官方模型后即可继续创作。', 'You are using local model services. Sign in and connect to OpenCreator official models to continue creating.')
                 : l('登录 OpenCreator 后，即可使用官方模型开始创作。', 'Sign in to OpenCreator to start creating with official models.')}</p>

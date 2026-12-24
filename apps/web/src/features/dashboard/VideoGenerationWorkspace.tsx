@@ -33,11 +33,13 @@ import {
   WandSparkles,
   X
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocalizedCopy, type LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
-import { mediaContentSafetyReason, officialGatewayWorkspaceError, publicErrorReason } from '../issues/issue-catalog.js';
+import { isCreditsInsufficientError, mediaContentSafetyReason, officialGatewayWorkspaceError, publicErrorReason } from '../issues/issue-catalog.js';
 import OfficialModelSelect, { compareGatewayModelsByName } from '../../components/forms/OfficialModelSelect.js';
-import { useOfficialServices } from './official-services.js';
+import { OfficialServicesContext, useOfficialServices } from './official-services.js';
+import { OfficialCreditGuardBanner, estimateOfficialVideoUnits, useOfficialCreditGuard } from './official-credit-guard.js';
+import { reconcileVideoGenerationSettings } from './video-generation-reconcile.js';
 import { readVideoReferences, videoReferenceIssue } from './OfficialVideoReferences.js';
 import type { CreatorServicesSettingsService } from '../../services/creator-services-service.js';
 import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
@@ -112,6 +114,7 @@ export default function VideoGenerationWorkspace(props: {
   const l = useLocalizedCopy();
   const requireGenerationAccess = useGenerationAccess();
   const session = useOptionalCreatorSession();
+  const gatewayAccount = useContext(OfficialServicesContext);
   const official = useOfficialServices('video', true, models => session?.job.stages.length === 0 && session.job.artifacts.length === 0
     ? preferredSeedanceVideoModel(models) : undefined);
   const mediaPreviewContextRef = useRef({ session, localize: l });
@@ -164,14 +167,15 @@ export default function VideoGenerationWorkspace(props: {
     }
   }, [shouldDefaultOfficial, selectedSource, defaultOfficialModel?.id, official.ready, session?.job.id]);
   const [model, setModel] = useState(() => readModel(session?.state.model, initialProvider));
-  const [size, setSize] = useState<VideoGenerationSize>(() => readSize(session?.state.size, usingOfficial));
+  const [size, setSize] = useState<VideoGenerationSize>(() => readSize(session?.state.size, true));
   const [duration, setDuration] = useState<VideoGenerationDuration>(() => (
-    readDuration(session?.state.duration, readProvider(session?.state.provider), usingOfficial)
+    readDuration(session?.state.duration, readProvider(session?.state.provider), true)
   ));
   const resultVersion = session?.job.state.resultVersion;
   const [videoUrl, setVideoUrl] = useState('');
   const [previewFailed, setPreviewFailed] = useState(false);
   const [error, setError] = useState('');
+  const [submissionErrorIsCredits, setSubmissionErrorIsCredits] = useState(false);
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const videoReferences = readVideoReferences(session?.state.videoReferences);
@@ -279,6 +283,23 @@ export default function VideoGenerationWorkspace(props: {
     : session?.error === null || session?.error === undefined
       ? ''
       : formatVideoError(session.error, l, selectedModelLabel, provider);
+  const stageOrSessionCreditsError = usingOfficial && (
+    latestStage?.status === 'failed'
+      ? isCreditsInsufficientError({ code: latestStage.errorCode, publicFacts: latestStageIssue?.publicFacts })
+      : isCreditsInsufficientError(session?.error)
+  );
+  const hasVideoCreditsError = usingOfficial && (submissionErrorIsCredits || (!needsRecovery && stageOrSessionCreditsError));
+  const estimatedVideoUnits = useMemo(
+    () => (usingOfficial ? estimateOfficialVideoUnits(official.model, size, duration) : undefined),
+    [usingOfficial, official.model, size, duration]
+  );
+  const creditGuard = useOfficialCreditGuard({
+    enabled: usingOfficial && official.authState === 'signed_in',
+    accountId: gatewayAccount?.authState === 'signed_in' ? gatewayAccount.account?.id : undefined,
+    gatewayAccountService: props.gatewayAccountService,
+    estimatedUnits: estimatedVideoUnits,
+    hasCreditsError: hasVideoCreditsError
+  });
   const previewError = previewFailed ? l(
     '视频预览加载失败，可以稍后重试或直接下载',
     'The video preview failed to load. Retry later or download the file.'
@@ -410,10 +431,66 @@ export default function VideoGenerationWorkspace(props: {
     return () => { active = false; };
   }, [pendingModelId, official.authState, official.activationState, props.gatewayAccountService, props.onGatewayStateChange, session?.job.id]);
 
+  const hasLegacyReferenceArtifact = (session?.job.artifacts ?? []).some(
+    artifact => artifact.id === session?.state.referenceImageArtifactId && artifact.kind === 'reference_image'
+  );
+  const persistedGenerateAudio = typeof session?.state.generateAudio === 'boolean'
+    ? session.state.generateAudio
+    : session?.state.generateAudio === null
+      ? null
+      : undefined;
   useEffect(() => {
-    if (!unsupportedLocalOmniRatio && availableSizes.length && !availableSizes.some(item => item.value === size)) setSize(availableSizes[0]!.value);
-    if (durations.length && !durations.includes(duration)) setDuration(durations[0]!);
-  }, [usingOfficial, activeModel, size, duration, unsupportedLocalOmniRatio, availableSizes.map(item => item.value).join(','), durations.join(',')]);
+    const reconciled = reconcileVideoGenerationSettings({
+      usingOfficial,
+      provider,
+      officialModel: usingOfficial ? official.model : undefined,
+      size,
+      duration,
+      hasLegacyReferenceImage: !!referenceImageFile || hasLegacyReferenceArtifact,
+      videoReferences,
+      generateAudio: persistedGenerateAudio,
+      preserveLegacyLocalVeoSquare: true
+    });
+    const stateSizeDiffers = session?.state.size !== undefined && session.state.size !== reconciled.size;
+    const stateDurationDiffers = session?.state.duration !== undefined && session.state.duration !== reconciled.duration;
+    if (!reconciled.adjusted && !stateSizeDiffers && !stateDurationDiffers) return;
+    if (reconciled.size !== size) setSize(reconciled.size);
+    if (reconciled.duration !== duration) setDuration(reconciled.duration);
+    if (reconciled.clearReferenceImage) {
+      setReferenceImageFile(undefined);
+      setReferenceImageUrl('');
+    }
+    const patch: Record<string, CreatorJson> = {};
+    if (reconciled.size !== size || stateSizeDiffers) {
+      patch.size = reconciled.size;
+    }
+    if (reconciled.duration !== duration || stateDurationDiffers) {
+      patch.duration = reconciled.duration;
+    }
+    if (reconciled.clearReferenceImage) patch.referenceImageArtifactId = null;
+    if (reconciled.adjustedFields.includes('references')) patch.videoReferences = reconciled.videoReferences;
+    if (reconciled.adjustedFields.includes('generateAudio')) patch.generateAudio = reconciled.generateAudio;
+    if (Object.keys(patch).length > 0) {
+      session?.updateDraft(patch, {
+        persist: session.job.id.startsWith('pending:') ? false : undefined,
+        userEdited: false
+      });
+    }
+  }, [
+    usingOfficial,
+    provider,
+    official.model?.id,
+    activeModel,
+    size,
+    duration,
+    session?.state.size,
+    session?.state.duration,
+    referenceImageFile,
+    hasLegacyReferenceArtifact,
+    persistedGenerateAudio,
+    session?.job.id,
+    videoReferences.map(ref => `${ref.role}:${ref.assetId}`).join(',')
+  ]);
 
   useEffect(() => {
     const { session, localize } = mediaPreviewContextRef.current;
@@ -506,32 +583,103 @@ export default function VideoGenerationWorkspace(props: {
   function updateProvider(nextProvider: VideoGenerationProvider) {
     if (usingOfficial) return;
     settingsRevision.current += 1;
-    const nextDurations = providerDurations[nextProvider];
-    const nextDuration = nextDurations.includes(duration) ? duration : nextDurations[0]!;
+    const reconciled = reconcileVideoGenerationSettings({
+      usingOfficial: false,
+      provider: nextProvider,
+      size,
+      duration,
+      hasLegacyReferenceImage: !!referenceImageFile || hasLegacyReferenceArtifact,
+      videoReferences,
+      generateAudio: persistedGenerateAudio,
+      preserveLegacyLocalVeoSquare: false
+    });
     const nextModel = modelDefaults[nextProvider] || defaultVideoGenerationModels[nextProvider];
     setProvider(nextProvider);
     setModel(nextModel);
-    setDuration(nextDuration);
+    setSize(reconciled.size);
+    setDuration(reconciled.duration);
     session?.updateDraft({
       provider: nextProvider,
       model: nextModel,
-      duration: nextDuration
+      size: reconciled.size,
+      duration: reconciled.duration,
+      videoReferences: [],
+      generateAudio: null
     });
+    creditGuard.clearPreflightBlock();
+    setSubmissionErrorIsCredits(false);
     setError('');
+    if (reconciled.adjusted) {
+      setNotice(l('已根据所选服务自动调整画幅、时长或参考素材。', 'Adjusted format, duration, or references to match the selected provider.', 'Format, längd eller referenser har anpassats efter den valda tjänsten.'));
+    }
   }
 
   function selectCatalogModel(id: string) {
+    creditGuard.clearPreflightBlock();
+    setSubmissionErrorIsCredits(false);
+    setError('');
     if (id === localVideoModelId) {
       setPendingModelId(undefined);
       pendingValidation.current = undefined;
+      const reconciled = reconcileVideoGenerationSettings({
+        usingOfficial: false,
+        provider,
+        size,
+        duration,
+        hasLegacyReferenceImage: !!referenceImageFile || hasLegacyReferenceArtifact,
+        videoReferences,
+        generateAudio: persistedGenerateAudio,
+        preserveLegacyLocalVeoSquare: false
+      });
       setSelectedSource('manual');
-      session?.updateDraft({ videoServiceSource: 'manual', pendingVideoModelId: null, __creatorUserSelected: true }, { semantic: true });
+      setSize(reconciled.size);
+      setDuration(reconciled.duration);
+      session?.updateDraft({
+        videoServiceSource: 'manual',
+        pendingVideoModelId: null,
+        size: reconciled.size,
+        duration: reconciled.duration,
+        videoReferences: [],
+        generateAudio: null,
+        __creatorUserSelected: true
+      }, { semantic: true });
+      if (reconciled.adjusted) {
+        setNotice(l('已根据本地服务自动调整画幅、时长或参考素材。', 'Adjusted format, duration, or references to match the local service.', 'Format, längd eller referenser har anpassats efter den lokala tjänsten.'));
+      }
       return;
     }
     if (official.official) {
+      const targetModel = official.models.find(candidate => gatewayModelIdMatches(candidate.id, id));
       official.selectModel(id);
       setSelectedSource('gateway');
-      session?.updateDraft({ videoServiceSource: 'gateway' }, { semantic: true });
+      const reconciled = reconcileVideoGenerationSettings({
+        usingOfficial: true,
+        provider,
+        officialModel: targetModel,
+        size,
+        duration,
+        hasLegacyReferenceImage: !!referenceImageFile || hasLegacyReferenceArtifact,
+        videoReferences,
+        generateAudio: persistedGenerateAudio,
+        preserveLegacyLocalVeoSquare: false
+      });
+      setSize(reconciled.size);
+      setDuration(reconciled.duration);
+      if (reconciled.clearReferenceImage) {
+        setReferenceImageFile(undefined);
+        setReferenceImageUrl('');
+      }
+      session?.updateDraft({
+        videoServiceSource: 'gateway',
+        size: reconciled.size,
+        duration: reconciled.duration,
+        videoReferences: reconciled.videoReferences,
+        generateAudio: reconciled.generateAudio,
+        ...(reconciled.clearReferenceImage ? { referenceImageArtifactId: null } : {})
+      }, { semantic: true });
+      if (reconciled.adjusted) {
+        setNotice(l('已根据所选模型自动调整画幅、时长或参考素材。', 'Adjusted format, duration, or references to match the selected model.', 'Format, längd eller referenser har anpassats efter den valda modellen.'));
+      }
       return;
     }
     if (!publicModels.some(item => gatewayModelIdMatches(item.id, id) && gatewayModelReady(item))) return;
@@ -544,6 +692,8 @@ export default function VideoGenerationWorkspace(props: {
   function updateSize(nextSize: VideoGenerationSize) {
     setSize(nextSize);
     session?.updateDraft({ size: nextSize });
+    creditGuard.clearPreflightBlock();
+    setSubmissionErrorIsCredits(false);
     setError('');
   }
 
@@ -551,6 +701,8 @@ export default function VideoGenerationWorkspace(props: {
     settingsRevision.current += 1;
     setDuration(nextDuration);
     session?.updateDraft({ duration: nextDuration });
+    creditGuard.clearPreflightBlock();
+    setSubmissionErrorIsCredits(false);
     setError('');
   }
 
@@ -616,31 +768,57 @@ export default function VideoGenerationWorkspace(props: {
       setError(l('当前模型不支持参考图', 'The selected model does not support reference images'));
       return;
     }
+    const reconciled = reconcileVideoGenerationSettings({
+      usingOfficial,
+      provider,
+      officialModel: usingOfficial ? official.model : undefined,
+      size,
+      duration,
+      hasLegacyReferenceImage: !!referenceImageFile || hasLegacyReferenceArtifact,
+      videoReferences,
+      generateAudio: persistedGenerateAudio,
+      preserveLegacyLocalVeoSquare: false
+    });
     const referenceIssue = usingOfficial
-      ? videoReferenceIssue(official.model, selectedVideoReferences, !!(referenceImageFile || activeReferenceArtifact))
+      ? videoReferenceIssue(official.model, reconciled.videoReferences, !reconciled.clearReferenceImage && !!(referenceImageFile || activeReferenceArtifact))
       : undefined;
     if (referenceIssue) {
       setError(referenceIssue === 'frames' ? l('请先添加首帧', 'Add a first frame before a last frame') : referenceIssue === 'mixed' ? l('首尾帧不能与参考素材同时使用', 'First and last frames cannot be combined with reference media') : referenceIssue === 'audio' ? l('参考音频需要搭配参考图片', 'Reference audio requires reference images') : l('参考素材超出当前模型支持范围，请移除多余素材', 'Reference media exceeds the selected model limits. Remove unsupported references.'));
       return;
     }
     setError('');
+    setSubmissionErrorIsCredits(false);
     setNotice('');
     setSubmitting(true);
     try {
+      if (usingOfficial && !recoverLegacyPriceRejection) {
+        const creditCheck = await creditGuard.checkBeforeSubmit(
+          estimateOfficialVideoUnits(official.model, reconciled.size, reconciled.duration)
+        );
+        if (!creditCheck.allowed) return;
+      }
+      if (reconciled.size !== size) setSize(reconciled.size);
+      if (reconciled.duration !== duration) setDuration(reconciled.duration);
+      if (reconciled.clearReferenceImage) {
+        setReferenceImageFile(undefined);
+        setReferenceImageUrl('');
+      }
       session.updateDraft({
         prompt: prompt.trim(),
         videoServiceSource: selectedSource,
         provider: usingOfficial ? 'seedance' : provider,
         model: activeModel,
-        size,
-        duration,
-        videoReferences: usingOfficial ? selectedVideoReferences : [],
-        ...(usingOfficial ? { generateAudio: official.model?.videoOptions?.generateAudio ? session.state.generateAudio ?? true : null } : {}),
+        size: reconciled.size,
+        duration: reconciled.duration,
+        videoReferences: usingOfficial ? reconciled.videoReferences : [],
+        generateAudio: usingOfficial ? reconciled.generateAudio : null,
+        ...(reconciled.clearReferenceImage ? { referenceImageArtifactId: null } : {}),
         ...(usingOfficial ? official.draftPatch : {})
       }, { semantic: true });
       await session.flush();
       if (
-        referenceImageFile !== undefined
+        !reconciled.clearReferenceImage
+        && referenceImageFile !== undefined
         && !artifactMatchesFile(activeReferenceArtifact, referenceImageFile)
       ) {
         setNotice(l('正在上传参考图...', 'Uploading the reference image...'));
@@ -666,6 +844,7 @@ export default function VideoGenerationWorkspace(props: {
       ));
       if (submittedStage?.status !== 'failed' && submittedStage?.status !== 'interrupted') props.onGenerated?.();
     } catch (caught) {
+      setSubmissionErrorIsCredits(isCreditsInsufficientError(caught as { code?: string | null; publicFacts?: PublicErrorFacts }));
       setError(formatVideoError(caught, l, selectedModelLabel, provider));
     } finally {
       setSubmitting(false);
@@ -898,7 +1077,8 @@ export default function VideoGenerationWorkspace(props: {
       currentIssue={visibleError || undefined}
       workspaceIssue={!error && visibleError && visibleError !== previewError ? {
         title: `${l('视频生成', 'Video generation')} · ${l('失败', 'Failed')}`,
-        description: visibleError
+        description: visibleError,
+        creditsInsufficient: hasVideoCreditsError && !creditGuard.replenished
       } : undefined}
       onCancelTask={generating ? () => void cancelTask() : undefined}
       taskControlPending={taskControlPending}
@@ -1091,8 +1271,19 @@ export default function VideoGenerationWorkspace(props: {
             ) : null}
           </section>
         ) : null}
+        <OfficialCreditGuardBanner
+          guard={creditGuard}
+          resumeDisabled={busy || taskControlPending !== undefined}
+          onResume={() => {
+            creditGuard.clearPreflightBlock();
+            setSubmissionErrorIsCredits(false);
+            setError('');
+            void generate(priceChangedRequest);
+          }}
+        />
         {error ? <IssueNotice title={`${l('视频生成', 'Video generation')} · ${l('失败', 'Failed')}`}
           description={error}
+          creditsInsufficient={submissionErrorIsCredits && !creditGuard.replenished}
           settingsLink={settingsDeepLink ? { href: settingsDeepLink, label: l('打开 AI 服务设置', 'Open AI service settings') } : undefined}
         /> : null}
         {notice ? <p className="creator-tool-notice" role="status">{notice}</p> : null}
@@ -1396,6 +1587,13 @@ function formatVideoError(
     : error instanceof Error
       ? error.message
       : '';
+  if (code === 'credits_insufficient') {
+    return l(
+      '积分不足，请充值后重试',
+      'Insufficient credits. Add credits and try again.',
+      'Krediterna räcker inte. Fyll på och försök igen.'
+    );
+  }
   if (code === 'creator_video_config_missing' || code === 'VIDEO_GENERATION_CONFIG_REQUIRED') {
     return l(
       '请先在设置的 AI 服务中配置视频生成服务',

@@ -94,3 +94,46 @@ func TestSynthesizeHTTPDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+func TestTtsClientSupportsConcurrentRequests(t *testing.T) {
+	client := NewTtsClient("http://127.0.0.1", "k", "grok-tts", "")
+	if !client.SupportsConcurrentRequests() {
+		t.Fatal("SupportsConcurrentRequests() = false, want true")
+	}
+}
+
+func TestSpeechHTTPErrorImplementsTTSDiagnosticError(t *testing.T) {
+	err := &SpeechHTTPError{
+		StatusCode:   http.StatusPaymentRequired,
+		UpstreamCode: "credits_insufficient",
+		RequestID:    "ocreq_" + strings.Repeat("c", 48),
+		Message:      "HTTP 402",
+	}
+	var diag types.TTSDiagnosticError
+	if !errors.As(err, &diag) {
+		t.Fatal("SpeechHTTPError does not implement TTSDiagnosticError")
+	}
+	if diag.TTSProvider() != "openai" || diag.TTSHTTPStatus() != 402 || diag.TTSUpstreamCode() != "credits_insufficient" || diag.TTSRequestID() != err.RequestID || diag.TTSRetryable() {
+		t.Fatalf("unexpected diagnostics: provider=%q status=%d upstream=%q req=%q retryable=%v",
+			diag.TTSProvider(), diag.TTSHTTPStatus(), diag.TTSUpstreamCode(), diag.TTSRequestID(), diag.TTSRetryable())
+	}
+}
+
+func TestSynthesizeClassifiesMissingKeyAndEmptyAudio(t *testing.T) {
+	client := NewTtsClient("http://127.0.0.1", "", "gpt-4o-mini-tts", "")
+	err := client.Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", OutputFile: filepath.Join(t.TempDir(), "out.wav")})
+	var diag types.TTSDiagnosticError
+	if !errors.As(err, &diag) || diag.TTSProvider() != "openai" || diag.TTSUpstreamCode() != "tts_api_key_missing" || diag.TTSRetryable() {
+		t.Fatalf("missing key error = %+v", err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	client = NewTtsClient(server.URL, "k", "gpt-4o-mini-tts", "")
+	err = client.Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", OutputFile: filepath.Join(t.TempDir(), "out.wav")})
+	if !errors.As(err, &diag) || diag.TTSProvider() != "openai" || diag.TTSUpstreamCode() != "tts_empty_audio" || !diag.TTSRetryable() {
+		t.Fatalf("empty audio error = %+v", err)
+	}
+}

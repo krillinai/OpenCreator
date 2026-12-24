@@ -1,12 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { createLocalizedCopy } from '../../i18n/localized-copy.js';
-import { buildIssueAgentPrompt, issueConversationText, issueDiagnosticText, officialGatewayWorkspaceError, presentIssue, publicErrorReason, ytDlpRecoveryTarget } from './issue-catalog.js';
+import { buildIssueAgentPrompt, isCreditsInsufficientError, issueConversationText, issueDiagnosticText, officialGatewayWorkspaceError, presentIssue, publicErrorReason, ytDlpRecoveryTarget } from './issue-catalog.js';
 import { normalizePageIssue } from './page-issue-state.js';
 
 const raw = '后台原文：操作无法完成';
 const issue = normalizePageIssue('runtime', 'creator.prepare', new Error(raw), raw);
 
 describe('localized issue copy', () => {
+  it.each([
+    ['zh-CN', '视频参考素材准备失败，预留积分已释放。'],
+    ['en-US', 'Could not prepare the video references. Reserved credits have been released.'],
+    ['sv-SE', 'Det gick inte att förbereda videons referensmaterial. De reserverade krediterna har frigjorts.'],
+    ['ja-JP', '動画の参照素材を準備できませんでした。確保していたクレジットは解放されました。']
+  ] as const)('explains video preparation failure and released credits in %s', (language, expected) => {
+    const facts = { kind: 'provider-failed' as const, provider: 'opencreator-gateway-video', upstreamCode: 'video_preparation_failed' };
+    expect(officialGatewayWorkspaceError(facts, createLocalizedCopy(language))).toBe(expected);
+    expect(publicErrorReason(facts, language)).toBe(expected);
+    expect(officialGatewayWorkspaceError({ ...facts, provider: 'opencreator-gateway-image' }, createLocalizedCopy(language))).toBeUndefined();
+  });
+
   it.each(['zh-CN', 'en-US', 'sv-SE'] as const)('routes confirmed yt-dlp network and extractor failures without guessing from unrelated provider errors in %s', language => {
     const network = { ...issue, code: 'network_unavailable', source: 'stage' as const,
       publicFacts: { kind: 'connection-refused' as const, provider: 'yt-dlp' } };
@@ -434,5 +446,34 @@ describe('localized issue copy', () => {
     expect(result).toContain('ocreq_pending_123');
     expect(result).not.toContain('Confirmed information');
     if (language !== 'zh-CN') expect(result).not.toMatch(/\p{Script=Han}/u);
+  });
+
+  it('excludes third-party BYOK providers from OpenCreator credits_insufficient classification', () => {
+    for (const provider of ['seedance', 'kling', 'veo', 'aliyun', 'minimax', 'volcengine'] as const) {
+      expect(isCreditsInsufficientError({
+        code: 'creator_video_upstream_error',
+        publicFacts: { kind: 'http-rejected', provider, httpStatus: 402, upstreamCode: 'credits_insufficient' }
+      })).toBe(false);
+    }
+    expect(isCreditsInsufficientError({
+      code: 'credits_insufficient',
+      publicFacts: { kind: 'http-rejected', provider: 'opencreator-gateway-video', httpStatus: 402, upstreamCode: 'credits_insufficient' }
+    })).toBe(true);
+    expect(isCreditsInsufficientError({ code: 'credits_insufficient' })).toBe(true);
+  });
+
+  it('surfaces client transport cause codes on official gateway 503 instead of masking as a server outage', () => {
+    const facts = {
+      kind: 'timeout' as const,
+      provider: 'opencreator-gateway-video',
+      httpStatus: 503,
+      upstreamCode: 'UND_ERR_CONNECT_TIMEOUT',
+      upstreamMessage: 'Official service request could not be completed (UND_ERR_CONNECT_TIMEOUT)'
+    };
+    const reason = publicErrorReason(facts, 'en-US');
+    expect(reason).toContain('The request timed out');
+    expect(reason).toContain('UND_ERR_CONNECT_TIMEOUT');
+    expect(reason).not.toContain('The service returned a server error');
+    expect(officialGatewayWorkspaceError(facts, createLocalizedCopy('en-US'))).toContain('timed out');
   });
 });

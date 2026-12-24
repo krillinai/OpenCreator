@@ -43,6 +43,8 @@
 .creator-task-progress-bar-percent > small { display: block; font-size: 10px; font-weight: 400; color: var(--muted); white-space: normal; overflow-wrap: anywhere; }
 .creator-task-progress-bar-actions { display: flex; align-items: center; gap: 8px; padding-inline-start: 12px; border-inline-start: 1px solid var(--border); }
 .creator-task-progress-bar-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 3px; padding: 5px 3px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 11px; white-space: nowrap; }
+.creator-task-progress-bar-actions .creator-task-progress-bar-recharge { padding: 5px 9px; border: 1px solid var(--accent); border-radius: 5px; background: var(--accent); color: var(--on-accent, #fff); font-weight: 600; }
+.creator-task-progress-bar-actions .creator-task-progress-bar-recharge:not(:disabled):hover { color: var(--on-accent, #fff); opacity: 0.92; }
 .creator-task-progress-bar-actions button:disabled { cursor: default; opacity: 0.75; }
 .creator-task-progress-bar-actions button:not(:disabled), .creator-task-progress-bar-menu summary { cursor: pointer; }
 .creator-task-progress-bar-actions button:not(:disabled):hover { color: var(--accent); }

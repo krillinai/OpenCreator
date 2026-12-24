@@ -1,7 +1,7 @@
 import { request as httpsRequest } from 'node:https';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { safePublicRequestId, sanitizePublicErrorFacts, type PublicErrorFacts } from '@opencreator/protocol';
-import { publicFactsFromHttpResponse } from '../creator/public-error-facts.js';
+import { publicFactsFromHttpResponse, transportErrorKind } from '../creator/public-error-facts.js';
 
 export async function fetchCreatorService(input: {
   endpoint: URL;
@@ -119,16 +119,21 @@ export function creatorServiceFailureFacts(
   const root = isRecord(payload) ? payload : {};
   const data = isRecord(root.data) ? root.data : {};
   const detail = isRecord(root.error) ? root.error : isRecord(data.error) ? data.error : isRecord(root.data) ? data : root;
+  const transportKind = typeof detail.transportCode === 'string'
+    ? transportErrorKind(detail.transportCode)
+    : undefined;
   const code = detail.upstreamCode ?? detail.code ?? detail.error_code ?? detail.type
     ?? (options.httpStatus === undefined ? undefined : root.code ?? root.error_code);
   const message = detail.task_status_msg ?? detail.message ?? detail.error_msg ?? detail.msg
     ?? root.message ?? root.error_msg ?? (typeof root.error === 'string' ? root.error : undefined);
   const requestId = [detail.request_id, detail.requestId, root.request_id, root.requestId, options.requestId]
     .map(safePublicRequestId).find(candidate => candidate !== undefined);
+  const baseFacts = options.httpStatus === undefined
+    ? { kind: 'provider-failed' as const, ...(provider === undefined ? {} : { provider }) }
+    : publicFactsFromHttpResponse(options.httpStatus, provider);
   return sanitizePublicErrorFacts({
-    ...(options.httpStatus === undefined
-      ? { kind: 'provider-failed' as const, ...(provider === undefined ? {} : { provider }) }
-      : publicFactsFromHttpResponse(options.httpStatus, provider)),
+    ...baseFacts,
+    ...(transportKind === undefined ? {} : { kind: transportKind }),
     upstreamCode: typeof code === 'number' && Number.isSafeInteger(code) ? String(code)
       : typeof code === 'string' ? code : undefined,
     upstreamMessage: typeof message === 'string' ? message : undefined,

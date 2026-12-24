@@ -142,7 +142,7 @@ jobs:
     needs: verify
     timeout-minutes: 90
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix: ${{ fromJSON(needs.verify.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     environment: release
@@ -228,10 +228,6 @@ jobs:
           path: |
             .runtime/vendor/creator-runtime/${{ matrix.platform }}-${{ matrix.arch }}
           key: creator-runtime-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('apps/desktop/scripts/install-creator-runtime-dependencies.mjs', 'apps/desktop/scripts/creator-runtime-releases.mjs', 'apps/desktop/scripts/prepare-creator-runtime.mjs') }}
-      - uses: actions/cache@v4
-        with:
-          path: .runtime/vendor/stickman-runtime/${{ matrix.platform }}-${{ matrix.arch }}
-          key: stickman-browser-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('apps/desktop/scripts/prepare-stickman-runtime.mjs') }}
       - uses: actions/cache@v4
         with:
           path: |

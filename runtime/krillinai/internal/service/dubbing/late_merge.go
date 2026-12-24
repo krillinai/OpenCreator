@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"krillin-ai/internal/types"
+	openaitts "krillin-ai/pkg/openai"
 	"math"
 	"os"
 	"path/filepath"
@@ -106,6 +107,9 @@ func (r *Runner) mergeStubbornSegments(ctx context.Context, plan []PlanItem, est
 			left, right := plan[choice.left], plan[choice.right]
 			merge, err := optimizer.ShouldMergeForTiming(ctx, left, right)
 			if err != nil || !merge {
+				if err != nil && openaitts.IsFatalBillingError(err) {
+					return nil, err
+				}
 				if ctxErr := ctx.Err(); ctxErr != nil {
 					return nil, ctxErr
 				}
@@ -129,6 +133,9 @@ func (r *Runner) mergeStubbornSegments(ctx context.Context, plan []PlanItem, est
 			candidatePath := filepath.Join(candidateDir, "raw", fmt.Sprintf("%d.wav", combined.Index))
 			if err := generateRawSegment(ctx, r.deps.TTS, &combined, r.deps.Voice, candidateDir, r.deps.FFmpeg, r.deps.Duration, r.cache); err != nil {
 				_ = os.Remove(candidatePath)
+				if openaitts.IsFatalBillingError(err) {
+					return nil, err
+				}
 				if ctxErr := ctx.Err(); ctxErr != nil {
 					return nil, ctxErr
 				}

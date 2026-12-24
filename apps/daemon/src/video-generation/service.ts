@@ -76,6 +76,7 @@ export class VideoGenerationError extends Error {
       | 'VALIDATION_FAILED'
       | 'VIDEO_GENERATION_CONFIG_REQUIRED'
       | 'VIDEO_GENERATION_UPSTREAM_ERROR'
+      | 'credits_insufficient'
       | 'VIDEO_GENERATION_RESULT_NOT_FOUND'
       | 'VIDEO_GENERATION_NOT_READY'
       | 'VIDEO_GENERATION_STORAGE_FAILED'>,
@@ -132,7 +133,7 @@ export function createVideoGenerationService(input: {
     });
     if (!response.ok) {
       const failure = await creatorServiceErrorInfo(response, 'Official video', 'opencreator-gateway-video');
-      throw new VideoGenerationError('VIDEO_GENERATION_UPSTREAM_ERROR', failure.message, response.status, failure.publicFacts);
+      throw videoGenerationHttpError(response.status, failure.message, failure.publicFacts);
     }
     return response;
   }
@@ -165,9 +166,14 @@ export function createVideoGenerationService(input: {
     }
     const progressKnown = typeof payload.progress === 'number' && Number.isFinite(payload.progress) && payload.progress >= 0 && payload.progress <= 100;
     const phase = completed || payload.phase === 'downloading' ? 'downloading' : payload.state === 'outcome_unknown' ? 'reconciling' : payload.status === 'queued' ? 'queued' : payload.phase === 'preparing' ? 'preparing' : 'generating';
+    const failureMessage = payload.errorCode === 'video_preparation_failed'
+      ? 'Could not prepare the video references. Reserved credits have been released.'
+      : payload.errorCode === 'video_reconciliation_expired'
+        ? 'The video task could not be confirmed; reserved credits have been released'
+        : 'The official video service could not complete this task';
     stored.result = { ...stored.result, status: failed ? 'failed' : phase === 'queued' || phase === 'preparing' ? 'queued' : 'in_progress',
       phase, progress: completed ? 90 : progressKnown ? Math.min(payload.progress!, 90) : 0, progressKnown: completed || progressKnown,
-      ...(failed ? { error: payload.errorCode === 'video_reconciliation_expired' ? 'The video task could not be confirmed; reserved credits have been released' : 'The official video service could not complete this task',
+      ...(failed ? { error: failureMessage,
         publicFacts: failureFacts ?? { kind: 'provider-failed', provider: 'opencreator-gateway-video',
           ...(payload.errorCode ? { upstreamCode: payload.errorCode } : {}), requestId: stored.upstreamId } } : {}), updatedAt: now().toISOString() };
     await writeStored(stored);
@@ -265,7 +271,7 @@ export function createVideoGenerationService(input: {
         headers: { Authorization: `Bearer ${gateway.apiKey}`, 'Content-Type': mime }, body: new Uint8Array(content) });
       if (!response.ok) {
         const failure = await creatorServiceErrorInfo(response, 'Official video upload', 'opencreator-gateway-video');
-        throw new VideoGenerationError('VIDEO_GENERATION_UPSTREAM_ERROR', failure.message, response.status, failure.publicFacts);
+        throw videoGenerationHttpError(response.status, failure.message, failure.publicFacts);
       }
       const result = await response.json() as { assetId?: string; expiresAt?: string };
       if (!result.assetId || !/^ocasset_[a-f0-9]{48}$/.test(result.assetId) || !result.expiresAt || !Number.isFinite(Date.parse(result.expiresAt))) throw new VideoGenerationError('VIDEO_GENERATION_UPSTREAM_ERROR', 'Invalid video upload receipt', 502);
@@ -965,6 +971,21 @@ function isVideoGenerationResult(value: unknown, official = false): value is Vid
     && (value.progressKnown === undefined || typeof value.progressKnown === 'boolean')
     && typeof value.createdAt === 'string'
     && typeof value.updatedAt === 'string';
+}
+
+function isCreditsInsufficientFailure(status: number, facts?: PublicErrorFacts): boolean {
+  return status === 402 || facts?.httpStatus === 402 || facts?.upstreamCode === 'credits_insufficient';
+}
+
+function videoGenerationHttpError(status: number, message: string, publicFacts: PublicErrorFacts): VideoGenerationError {
+  if (isCreditsInsufficientFailure(status, publicFacts)) {
+    return new VideoGenerationError('credits_insufficient', message, 402, {
+      ...publicFacts,
+      httpStatus: publicFacts.httpStatus ?? 402,
+      upstreamCode: publicFacts.upstreamCode ?? 'credits_insufficient'
+    });
+  }
+  return new VideoGenerationError('VIDEO_GENERATION_UPSTREAM_ERROR', message, status, publicFacts);
 }
 
 function isNotFoundError(error: unknown): boolean {

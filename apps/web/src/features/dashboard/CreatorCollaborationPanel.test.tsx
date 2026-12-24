@@ -414,9 +414,9 @@ describe('CreatorCollaborationPanel', () => {
       'creator-launch',
       'creator-launch.create-job',
       new Error('internal detail'),
-      '当前无法创建火柴人视频任务。'
+      '当前无法创建视频生成任务。'
     );
-    const pendingJob = { ...videoGenerationJob(), id: 'pending:project_1:stickman-video', templateId: 'stickman-video', stages: [], activities: [], issues: [] };
+    const pendingJob = { ...videoGenerationJob(), id: 'pending:project_1:video-generation', templateId: 'video-generation', stages: [], activities: [], issues: [] };
     const ensureJob = vi.fn();
     const onAskPendingIssue = vi.fn();
     const { container } = render(
@@ -429,8 +429,8 @@ describe('CreatorCollaborationPanel', () => {
           service={{ applyAction: vi.fn(), runAgentTurn: vi.fn() } as never}
         >
           <CreatorCollaborationPanel
-            adapter={creatorPanelAdapterFor('stickman-video')}
-            stepLabel="火柴人视频"
+            adapter={creatorPanelAdapterFor('video-generation')}
+            stepLabel="视频生成"
             contextSummary="创作任务"
           />
         </CreatorSessionProvider>
@@ -438,7 +438,7 @@ describe('CreatorCollaborationPanel', () => {
     );
 
     expect(container.querySelectorAll('[data-issue-id]')).toHaveLength(1);
-    expect(screen.getByText(/当前无法创建火柴人视频任务/)).toBeInTheDocument();
+    expect(screen.getByText(/当前无法创建视频生成任务/)).toBeInTheDocument();
     expect(screen.queryByText(/诊断编号/)).not.toBeInTheDocument();
     expect(container.querySelector('.issue-presenter')).not.toBeInTheDocument();
 

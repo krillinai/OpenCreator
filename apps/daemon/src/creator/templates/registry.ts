@@ -14,7 +14,6 @@ import {
 } from './image-generation.js';
 import { createVideoGenerationTemplate } from './video-generation.js';
 import { createAutoClipTemplate, createAutoClipTemplateV2, createLegacyAutoClipTemplate } from './auto-clip.js';
-import { createStickmanVideoTemplate } from './stickman-video.js';
 import { createSmartDubbingTemplate } from './smart-dubbing.js';
 import { createTranscriptionTemplate } from './transcription.js';
 import { createXiaohongshuPostTemplate } from './xiaohongshu-post.js';
@@ -34,7 +33,6 @@ export {
   createImageGenerationTemplate,
   createLegacyImageGenerationTemplate,
   createVideoGenerationTemplate,
-  createStickmanVideoTemplate,
   createSmartDubbingTemplate,
   createTranscriptionTemplate,
   createXiaohongshuPostTemplate,
@@ -64,8 +62,7 @@ export function createDefaultCreatorTemplateRegistry(): CreatorTemplateRegistry 
     createWechatArticleTemplate(),
     createLegacyAutoClipTemplate(),
     createAutoClipTemplateV2(),
-    createAutoClipTemplate(),
-    createStickmanVideoTemplate()
+    createAutoClipTemplate()
   ]);
 }
 

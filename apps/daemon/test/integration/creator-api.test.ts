@@ -37,6 +37,18 @@ afterEach(async () => {
 });
 
 describe('creator api', () => {
+  it('accepts only fixed translation setup steps and links submissions to real translation jobs', async () => {
+    await setupServer();
+    const sessionId = '6df6b339-c470-4430-a90c-193e8999a136';
+    const post = (body: object) => request('POST', '/creator/translation-setup', { sessionId, ...body });
+    expect((await post({ step: 'entered' })).statusCode).toBe(200);
+    expect((await post({ step: 'blocked', url: 'private' })).statusCode).toBe(400);
+    expect((await post({ step: 'unknown' })).statusCode).toBe(400);
+    expect((await post({ step: 'submitted', jobId: 'missing' })).statusCode).toBe(400);
+    const created = await request('POST', '/creator/jobs', { projectId: 'project_setup', templateId: 'video-translation', state: {} });
+    expect((await post({ step: 'submitted', jobId: created.json().job.id })).statusCode).toBe(200);
+  });
+
   it('detects imported source subtitle language and persists it without changing the target', async () => {
     await setupServer();
     const created = await request('POST', '/creator/jobs', { projectId: 'project_detect_srt', templateId: 'video-translation', state: {
@@ -163,30 +175,6 @@ describe('creator api', () => {
     expect(calls).toEqual(['subtitle', 'tts', 'render-horizontal', 'render-vertical']);
     const old = await request('GET', `/creator/jobs/${job.id}/artifacts/${artifact.id}/content`);
     expect(old.statusCode).toBe(200);
-  });
-  it('serves built-in stickman visual asset previews in development', async () => {
-    tempDir = mkdtempSync(join(tmpdir(), 'creator-api-'));
-    server = await buildServer({
-      token: 'secret',
-      dataDir: tempDir,
-      codexHome: join(tempDir, 'codex-home')
-    });
-
-    const catalog = await request(
-      'GET',
-      '/creator/visual-assets?templateId=stickman-video'
-    );
-    expect(catalog.statusCode).toBe(200);
-    expect(catalog.json().assets).toHaveLength(14);
-
-    const preview = await server.inject({
-      method: 'GET',
-      url: '/creator/visual-assets/stickman.character.student/revisions/1/preview',
-      headers: { authorization: 'Bearer secret' }
-    });
-    expect(preview.statusCode).toBe(200);
-    expect(preview.headers['content-type']).toContain('image/png');
-    expect(preview.rawPayload.byteLength).toBeGreaterThan(1_000);
   });
 
   it('uploads a persistent inline image for a WeChat article', async () => {

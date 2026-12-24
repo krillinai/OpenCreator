@@ -5,6 +5,7 @@ import type {
   CreatorServicesConfig,
   CreatorServicesCredentialField,
   CreatorServicesConfigResponse,
+  TranslationSetupEvent,
   CreatorTtsPreviewRequest,
   CreatorTtsProvider,
   CreatorTtsVoicesResponse
@@ -20,7 +21,8 @@ export type NetworkTestResult =
   | { status: 'upstream_unreachable' }
   | { status: 'reachable'; httpStatus: number };
 
-export type CreatorServicesSettingsService = Omit<ReturnType<typeof createCreatorServicesService>, 'getCodexImageStatus' | 'getCodexModelStatus' | 'getNetwork' | 'saveNetwork' | 'testNetwork' | 'getLocalVideoConfig' | 'saveLocalVideoConfig'> & {
+export type CreatorServicesSettingsService = Omit<ReturnType<typeof createCreatorServicesService>, 'recordTranslationSetup' | 'getCodexImageStatus' | 'getCodexModelStatus' | 'getNetwork' | 'saveNetwork' | 'testNetwork' | 'getLocalVideoConfig' | 'saveLocalVideoConfig'> & {
+  recordTranslationSetup?(event: TranslationSetupEvent): Promise<void>;
   getCodexImageStatus?: () => Promise<CodexImageStatus>;
   getCodexModelStatus?: () => Promise<CodexProviderConfig>;
   getNetwork?: () => Promise<{ proxy: string }>;
@@ -32,6 +34,9 @@ export type CreatorServicesSettingsService = Omit<ReturnType<typeof createCreato
 
 export function createCreatorServicesService(client: ClientLike) {
   return {
+    async recordTranslationSetup(event: TranslationSetupEvent): Promise<void> {
+      await client.post('/creator/translation-setup', event);
+    },
     getNetwork(): Promise<{ proxy: string }> { return client.get('/creator-services/network'); },
     saveNetwork(network: { proxy: string }): Promise<{ proxy: string }> { return client.patch('/creator-services/network', network); },
     testNetwork(network: { proxy: string }): Promise<NetworkTestResult> { return client.post('/creator-services/network/test', network); },

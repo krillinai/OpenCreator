@@ -21,18 +21,6 @@ export function findPythonRuntimeMarker(roots, asarEntries = []) {
   return undefined;
 }
 
-export function verifyStickmanBuildBinding(buildManifest, runtime, runtimeManifest, manifestSha256) {
-  if (
-    buildManifest.stickmanRuntimeHash !== runtime.hash
-    || buildManifest.stickmanRuntimeFileCount !== runtime.fileCount
-    || buildManifest.stickmanRuntimeManifestSha256 !== manifestSha256
-    || buildManifest.remotionVersion !== runtimeManifest.remotionVersion
-    || buildManifest.chromiumVersion !== runtimeManifest.chromiumVersion
-  ) {
-    throw new Error('Desktop build manifest is not bound to the exact Stickman Runtime');
-  }
-}
-
 function scanRoot(root) {
   const stack = [root];
   while (stack.length > 0) {

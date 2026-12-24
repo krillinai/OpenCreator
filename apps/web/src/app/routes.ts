@@ -29,7 +29,7 @@ export type AppRoute =
       view: 'settings';
       tab?: SettingsRouteTab;
       section?: AiServicesSection;
-      component?: 'whisperkit' | 'whisper.cpp' | 'faster-whisper' | 'remotion';
+      component?: 'whisperkit' | 'whisper.cpp' | 'faster-whisper';
       from?: 'video-translation';
       returnPath?: string;
     }
@@ -62,7 +62,6 @@ export function parseRoute(hash: string): AppRoute {
     const jobId = params.get('jobId');
     const returnTo = params.get('returnTo');
     if (tool === null || !isCreatorWorkspace(tool)) return { view: 'workbench' };
-    if (tool === 'stickman-video' && !jobId?.trim()) return { view: 'workbench' };
     return {
       view: 'workbench',
       tool,
@@ -113,7 +112,7 @@ export function parseRoute(hash: string): AppRoute {
           ? { tab: 'ai-services' as const }
           : {}),
       ...(section === undefined ? {} : { section }),
-      ...(component === 'whisperkit' || component === 'whisper.cpp' || component === 'faster-whisper' || component === 'remotion' ? { component } : {}),
+      ...(component === 'whisperkit' || component === 'whisper.cpp' || component === 'faster-whisper' ? { component } : {}),
       ...(params.get('from') === 'video-translation' ? { from: 'video-translation' as const } : {}),
       ...(returnPath && /^#\/(?:workbench|dashboard)(?:\?|$)/.test(returnPath) && returnPath.length < 2000 ? { returnPath } : {})
     };

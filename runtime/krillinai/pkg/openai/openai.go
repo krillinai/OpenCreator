@@ -8,10 +8,164 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 	"go.uber.org/zap"
 	"krillin-ai/config"
+	"krillin-ai/internal/types"
 	"krillin-ai/log"
+	"net/http"
 	"regexp"
 	"strings"
 )
+
+// ChatCompletionError carries HTTP status, upstream code, and gateway request ID for LLM errors.
+type ChatCompletionError struct {
+	Code         string
+	Message      string
+	Cause        error
+	HTTPStatus   int
+	UpstreamCode string
+	RequestID    string
+}
+
+func (e *ChatCompletionError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if e.Message != "" {
+		return e.Message
+	}
+	if e.Cause != nil {
+		return e.Cause.Error()
+	}
+	return e.Code
+}
+
+func (e *ChatCompletionError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Cause
+}
+
+func (e *ChatCompletionError) Retryable() bool {
+	if e == nil {
+		return false
+	}
+	return types.IsRetryableHTTPStatus(e.HTTPStatus)
+}
+
+func apiErrorCode(apiErr *openai.APIError) string {
+	if apiErr == nil {
+		return ""
+	}
+	if code, ok := apiErr.Code.(string); ok {
+		if safe := types.SafeDiagnosticCode(code); safe != "" {
+			return safe
+		}
+	}
+	return types.SafeDiagnosticCode(apiErr.Type)
+}
+
+func isCreditsInsufficientCode(code string) bool {
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "credits_insufficient", "insufficient_credits", "audio_credits_insufficient":
+		return true
+	default:
+		return false
+	}
+}
+
+func isCreditsInsufficientOrDefault402(code, message string) bool {
+	if isCreditsInsufficientCode(code) {
+		return true
+	}
+	return strings.TrimSpace(code) == "" && !strings.Contains(strings.ToLower(message), "model_test_budget_exceeded")
+}
+
+// IsCreditsInsufficient reports whether err represents an insufficient-credits HTTP 402 failure.
+func IsCreditsInsufficient(err error) bool {
+	if err == nil {
+		return false
+	}
+	var ce *ChatCompletionError
+	if errors.As(err, &ce) {
+		if ce.Code == "credits_insufficient" {
+			return true
+		}
+		if ce.HTTPStatus == http.StatusPaymentRequired && isCreditsInsufficientCode(ce.UpstreamCode) {
+			return true
+		}
+	}
+	var speechErr *SpeechHTTPError
+	if errors.As(err, &speechErr) {
+		if speechErr.StatusCode == http.StatusPaymentRequired &&
+			isCreditsInsufficientOrDefault402(speechErr.UpstreamCode, speechErr.Message) {
+			return true
+		}
+	}
+	var apiErr *openai.APIError
+	if errors.As(err, &apiErr) {
+		if apiErr.HTTPStatusCode == http.StatusPaymentRequired &&
+			isCreditsInsufficientOrDefault402(apiErrorCode(apiErr), apiErr.Message) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsFatalBillingError reports whether err is a non-retryable HTTP 402 billing failure.
+func IsFatalBillingError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if IsCreditsInsufficient(err) {
+		return true
+	}
+	var ce *ChatCompletionError
+	if errors.As(err, &ce) && ce.HTTPStatus == http.StatusPaymentRequired {
+		return true
+	}
+	var speechErr *SpeechHTTPError
+	if errors.As(err, &speechErr) && speechErr.StatusCode == http.StatusPaymentRequired {
+		return true
+	}
+	var apiErr *openai.APIError
+	if errors.As(err, &apiErr) && apiErr.HTTPStatusCode == http.StatusPaymentRequired {
+		return true
+	}
+	return false
+}
+
+// ExtractChatCompletionError unwraps a ChatCompletionError or synthesizes one from *openai.APIError.
+func ExtractChatCompletionError(err error) (*ChatCompletionError, bool) {
+	if err == nil {
+		return nil, false
+	}
+	var ce *ChatCompletionError
+	if errors.As(err, &ce) {
+		return ce, true
+	}
+	var apiErr *openai.APIError
+	if errors.As(err, &apiErr) {
+		upstream := apiErrorCode(apiErr)
+		code := "llm_api_error"
+		message := apiErr.Error()
+		if apiErr.HTTPStatusCode == http.StatusPaymentRequired &&
+			isCreditsInsufficientOrDefault402(upstream, apiErr.Message) {
+			code = "credits_insufficient"
+			message = "Insufficient credits"
+			if upstream == "" {
+				upstream = "credits_insufficient"
+			}
+		}
+		return &ChatCompletionError{
+			Code:         code,
+			Message:      message,
+			Cause:        err,
+			HTTPStatus:   apiErr.HTTPStatusCode,
+			UpstreamCode: upstream,
+		}, true
+	}
+	return nil, false
+}
 
 var deepSeekV41FlashModelPattern = regexp.MustCompile(`^(?:[^/]+/)?deepseek-v4(?:[.-]1)-flash(?:-[0-9]+)?$`)
 var deepSeekV4ProModelPattern = regexp.MustCompile(`^(?:[^/]+/)?deepseek-v4-pro$`)
@@ -41,6 +195,8 @@ func (c *Client) chatCompletionContextWithSystemAndMaxTokens(ctx context.Context
 		ctx, cancel = context.WithTimeout(ctx, c.requestTimeout)
 		defer cancel()
 	}
+	reqID := &responseRequestID{}
+	ctx = context.WithValue(ctx, responseRequestIDKey{}, reqID)
 	var responseFormat *openai.ChatCompletionResponseFormat
 
 	req := openai.ChatCompletionRequest{
@@ -67,8 +223,8 @@ func (c *Client) chatCompletionContextWithSystemAndMaxTokens(ctx context.Context
 
 	response, err := c.client.CreateChatCompletion(ctx, req)
 	if err != nil {
-		log.GetLogger().Error("openai chat completion failed", zap.Error(err))
-		return "", normalizeChatCompletionError(err)
+		log.GetLogger().Error("openai chat completion failed", zap.Error(err), zap.String("request_id", reqID.value))
+		return "", normalizeChatCompletionError(err, reqID.value)
 	}
 	log.GetLogger().Info("openai chat completion received", zap.String("id", response.ID), zap.String("model", response.Model), zap.Any("usage", response.Usage))
 	if len(response.Choices) > 0 && response.Choices[0].FinishReason == openai.FinishReasonLength {
@@ -90,12 +246,34 @@ func disablesReasoning(modelNames ...string) bool {
 	return false
 }
 
-func normalizeChatCompletionError(err error) error {
+func normalizeChatCompletionError(err error, requestID string) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Errorf("llm_translation_timeout: %w", err)
 	}
 	if errors.Is(err, context.Canceled) {
 		return fmt.Errorf("llm_translation_canceled: %w", err)
+	}
+	var apiErr *openai.APIError
+	if errors.As(err, &apiErr) {
+		upstream := apiErrorCode(apiErr)
+		code := "llm_api_error"
+		message := err.Error()
+		if apiErr.HTTPStatusCode == http.StatusPaymentRequired &&
+			isCreditsInsufficientOrDefault402(upstream, apiErr.Message) {
+			code = "credits_insufficient"
+			message = "Insufficient credits"
+			if upstream == "" {
+				upstream = "credits_insufficient"
+			}
+		}
+		return &ChatCompletionError{
+			Code:         code,
+			Message:      message,
+			Cause:        err,
+			HTTPStatus:   apiErr.HTTPStatusCode,
+			UpstreamCode: upstream,
+			RequestID:    types.SafeGatewayRequestID(requestID),
+		}
 	}
 	return err
 }

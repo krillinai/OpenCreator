@@ -25,37 +25,10 @@ function controllerFixture(patch: Partial<CreatorLocalComponent> = {}, provider 
 }
 
 const managedComponents = [
-  { id: 'whisperkit', name: 'WhisperKit', version: '1.1.0', previousVersion: '1.0.0' },
-  { id: 'remotion', name: 'Remotion', version: '4.0.473', previousVersion: '4.0.472' }
+  { id: 'whisperkit', name: 'WhisperKit', version: '1.1.0', previousVersion: '1.0.0' }
 ] as const;
 
 describe('local transcription component management', () => {
-  it('offers independent Remotion installation without transcription model fields', async () => {
-    const controller = controllerFixture({}, 'openai');
-    controller.componentsStatus!.components = [{ ...componentFixture(), id: 'remotion', name: 'Remotion', model: null, models: [], supportedVersion: '4.0.473' }];
-    render(<LanguageProvider><LocalTranscriptionComponents controller={controller} componentId="remotion" /></LanguageProvider>);
-    expect(screen.getByRole('heading', { name: 'Remotion' })).toBeVisible();
-    expect(screen.getByText('用于火柴人动画本地渲染。')).toBeVisible();
-    expect(screen.getByText(/仅在执行渲染时按需下载/)).not.toBeVisible();
-    fireEvent.click(screen.getByText('组件详情'));
-    expect(screen.getByText(/仅在执行渲染时按需下载/)).toBeVisible();
-    expect(screen.queryByText('当前模型')).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '调整转录设置' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '下载组件' }));
-    expect(controller.downloadComponents).toHaveBeenCalledWith('remotion');
-    await waitFor(() => expect(screen.getByRole('button', { name: '下载组件' })).toBeEnabled());
-  });
-
-  it('keeps Remotion progress visible and does not describe it as transcription', () => {
-    const controller = controllerFixture({}, 'openai');
-    controller.componentsStatus!.components = [{ ...componentFixture({ state: 'downloading', percent: 50, downloadedBytes: 1024 ** 2, totalBytes: 2 * 1024 ** 2 }), id: 'remotion', name: 'Remotion', model: null, models: [] }];
-    render(<LanguageProvider><LocalTranscriptionComponents controller={controller} /></LanguageProvider>);
-    expect(screen.getByText('正在下载 Remotion 渲染组件')).toBeVisible();
-    expect(screen.getByRole('progressbar')).toHaveAttribute('value', '50');
-    expect(screen.queryByText(/当前尚未开始转录/)).not.toBeInTheDocument();
-    expect(controller.downloadComponents).not.toHaveBeenCalled();
-  });
-
   it.each(['downloading', 'verifying', 'extracting'] as const)('switches %s progress copy without restarting component preparation', state => {
     const rawMessage = '后台原文：正在校验转录模型';
     const controller = controllerFixture({ state, percent: 50, downloadedBytes: 1024 ** 3, totalBytes: 2 * 1024 ** 3, message: rawMessage });
