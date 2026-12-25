@@ -628,9 +628,12 @@ function TextModelSettings(props: SettingsGroupProps & {
             apiKey: props.apiKey,
             model: props.model
           }}
-          modelPlaceholder="gpt-5.6-sol"
+          modelPlaceholder="gpt-6.3-astra"
           modelSuggestions={props.providerId === 'openai' && props.runtimeModelIds.length > 0
-            ? props.runtimeModelIds
+            ? [...new Set([
+                ...(creatorProviderCatalogById.llm.openai?.models.map(model => model.id) ?? []),
+                ...props.runtimeModelIds
+              ])]
             : creatorProviderCatalogById.llm[props.providerId]?.models.map(model => model.id)}
           errors={props.fieldErrors}
           onChange={props.onProviderChange}

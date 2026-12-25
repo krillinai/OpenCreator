@@ -165,7 +165,11 @@ describe('StartupAgentSetup', () => {
     const providerSelect = await screen.findByRole('combobox', { name: '供应商' });
     expect(providerSelect).toHaveValue('openai');
     expect(screen.getByLabelText('Base URL')).toHaveValue('https://api.openai.com/v1');
-    expect(screen.getByLabelText('模型名称')).toHaveValue('gpt-5.6-sol');
+    expect(screen.getByLabelText('模型名称')).toHaveValue('gpt-6.3-astra');
+    await user.click(screen.getByRole('combobox', { name: '模型名称推荐选项' }));
+    expect(screen.getByRole('option', { name: 'gpt-6.3-astra' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'gpt-5.6-sol' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     await selectOption(providerSelect, 'minimax');
     expect(screen.queryByRole('button', { name: '使用 ChatGPT 登录' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '使用本机 Codex，继续' })).not.toBeInTheDocument();
@@ -219,8 +223,29 @@ describe('StartupAgentSetup', () => {
     await user.clear(screen.getByLabelText('Base URL'));
     await user.type(screen.getByLabelText('API Key'), 'secret');
     await user.click(screen.getByRole('button', { name: '保存并开始使用' }));
-    expect(service.updateCodexProvider).toHaveBeenCalledWith({ baseUrl: '', model: 'gpt-5.6-sol', apiKey: 'secret' });
+    expect(service.updateCodexProvider).toHaveBeenCalledWith({ baseUrl: '', model: 'gpt-6.3-astra', apiKey: 'secret' });
     await waitFor(() => expect(onReady).toHaveBeenCalledOnce());
+  });
+
+  it('preserves a legacy gpt-5.6-sol model loaded from an existing config', async () => {
+    const service = createService();
+    const provider: CodexProviderConfig = {
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-5.6-sol',
+      apiKeyConfigured: true,
+      authentication: 'api_key'
+    };
+    const snapshot = { readiness: readiness('signed_out', 'degraded'), provider };
+    const { onReady } = mount(service, snapshot);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '本地模式' }));
+    expect(screen.getByText(/API Key 已配置 · gpt-5\.6-sol/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '自定义模型服务' }));
+    expect(screen.getByRole('combobox', { name: '供应商' })).toHaveValue('openai');
+    expect(screen.getByLabelText('模型名称')).toHaveValue('gpt-5.6-sol');
+    await user.click(screen.getByRole('button', { name: '保存并开始使用' }));
+    expect(onReady).toHaveBeenCalledWith(snapshot);
+    expect(service.updateCodexProvider).not.toHaveBeenCalled();
   });
 
   it('retries initial detection after a transient error', async () => {

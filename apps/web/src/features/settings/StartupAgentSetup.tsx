@@ -219,7 +219,7 @@ export function StartupAgentSetup(props: {
             <label>{l('模型名称', 'Model name')}
               <SuggestedInput required aria-label={l('模型名称', 'Model name')} value={model}
                 suggestions={creatorProviderCatalogById.llm[providerId]?.models.map(option => option.id) ?? []}
-                onChange={setModel} placeholder="gpt-5.6-sol" />
+                onChange={setModel} placeholder="gpt-6.3-astra" />
             </label>
             <label>Base URL
               <input required={providerId !== 'openai'} type="url" value={baseUrl} onChange={event => setBaseUrl(event.target.value)} placeholder="https://api.openai.com/v1" />

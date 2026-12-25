@@ -302,13 +302,13 @@ describe('CreatorServicesSettingsView', () => {
     expect(await screen.findByText('文本任务需要 API Key')).toBeInTheDocument();
   });
 
-  it('defaults OpenAI to GPT-5.6 and keeps it in the Runtime model list', async () => {
+  it('defaults OpenAI to GPT-6.3 Astra and keeps legacy and Runtime models in the dropdown', async () => {
     const user = userEvent.setup();
     render(
       <CreatorServicesSettingsView
         connected
         service={createService()}
-        modelService={createModelService({ runtimeModels: ['gpt-5.6-sol', 'gpt-5.5'] })}
+        modelService={createModelService({ runtimeModels: ['gpt-6.3-astra', 'gpt-5.5'] })}
       />
     );
 
@@ -316,8 +316,10 @@ describe('CreatorServicesSettingsView', () => {
     await selectOption(screen.getByLabelText('供应商'), 'openai');
 
     expect(screen.getByLabelText('Base URL')).toHaveValue('https://api.openai.com/v1');
-    expect(screen.getByLabelText('模型')).toHaveValue('gpt-5.6-sol');
+    expect(screen.getByLabelText('模型')).toHaveValue('gpt-6.3-astra');
     await user.click(screen.getByRole('combobox', { name: '模型' }));
+    expect(screen.getByRole('option', { name: 'gpt-6.3-astra' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'gpt-5.6-sol' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'gpt-5.5' })).toBeInTheDocument();
   });
 
@@ -335,7 +337,7 @@ describe('CreatorServicesSettingsView', () => {
     await selectOption(screen.getByLabelText('供应商'), 'deepseek');
     await selectOption(screen.getByLabelText('模型'), '__custom__');
 
-    const customModel = screen.getByPlaceholderText('gpt-5.6-sol');
+    const customModel = screen.getByPlaceholderText('gpt-6.3-astra');
     await user.clear(customModel);
     await user.type(customModel, 'my-custom-model');
     expect(customModel).toHaveValue('my-custom-model');
