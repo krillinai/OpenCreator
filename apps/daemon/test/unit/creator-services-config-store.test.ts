@@ -331,6 +331,27 @@ describe('CreatorServicesConfigStore', () => {
       .toBe('');
   });
 
+  it('retains a blank ImagineArt API key only for the same endpoint', () => {
+    const current = createDefaultCreatorServicesConfig();
+    current.image.imagineart.apiKey = 'imagineart-secret';
+
+    const presented = presentCreatorServicesConfig(current);
+    expect(presented.configuredCredentials).toContain('image.imagineart.apiKey');
+    expect(presented.config.image.imagineart.apiKey).toBe('');
+    expect(retainCreatorServicesCredentials(presented.config, current).image.imagineart.apiKey)
+      .toBe('imagineart-secret');
+
+    const sameEndpoint = structuredClone(presented.config);
+    sameEndpoint.image.imagineart.baseUrl = `${current.image.imagineart.baseUrl}/`;
+    expect(retainCreatorServicesCredentials(sameEndpoint, current).image.imagineart.apiKey)
+      .toBe('imagineart-secret');
+
+    const changedEndpoint = structuredClone(presented.config);
+    changedEndpoint.image.imagineart.baseUrl = 'https://another-image.example/v1';
+    expect(retainCreatorServicesCredentials(changedEndpoint, current).image.imagineart.apiKey)
+      .toBe('');
+  });
+
   it('migrates legacy tts.volcengine.apiKey into accessToken', () => {
     const current = createDefaultCreatorServicesConfig();
     const parsed = parseCreatorServicesConfig({

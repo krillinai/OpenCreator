@@ -458,6 +458,79 @@ describe('image generation API', () => {
     expect((fetchImpl.mock.calls[0]?.[1]?.headers as Record<string, string>).Authorization).toMatch(/^Bearer /);
   });
 
+  it('submits, polls, and downloads a completed ImagineArt image generation', async () => {
+    const config = createDefaultCreatorServicesConfig();
+    config.image.imagineart.apiKey = 'imagineart-test';
+    config.image.imagineart.baseUrl = 'https://imagineart.example.test/v1';
+    const image = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('imagineart')]);
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) => {
+      const target = String(url);
+      if (target === 'https://cdn.example.test/imagineart.png') {
+        return new Response(image, { status: 200, headers: { 'Content-Type': 'image/png' } });
+      }
+      if (target.endsWith('/generations/gen_123/status')) {
+        return Response.json({ data: { id: 'gen_123', status: 'completed', images: [{ url: 'https://cdn.example.test/imagineart.png' }] } });
+      }
+      return Response.json({ data: { id: 'gen_123', status: 'processing' } });
+    });
+    await registerImageGenerationRoutes(server, createImageGenerationService({
+      dataDir,
+      configStore: createConfigStore(config),
+      fetchImpl: fetchImpl as typeof fetch,
+      createId: () => 'imagineart_result_1'
+    }));
+
+    const generated = await server.inject({
+      method: 'POST',
+      url: '/image-generation/results',
+      payload: { prompt: 'A product photo on a studio backdrop', provider: 'imagineart', size: '1536x1024', quality: 'medium', count: 1 }
+    });
+
+    expect(generated.statusCode).toBe(201);
+    expect(generated.json().result).toMatchObject({ provider: 'imagineart', model: 'imagineart-2.0' });
+    expect(String(fetchImpl.mock.calls[0]?.[0])).toBe('https://imagineart.example.test/v1/image/generate');
+    expect((fetchImpl.mock.calls[0]?.[1]?.headers as Record<string, string>).Authorization).toBe('Bearer imagineart-test');
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({
+      model: 'imagineart-2.0',
+      input: { prompt: 'A product photo on a studio backdrop', aspect_ratio: '3:2' }
+    });
+  });
+
+  it('stops polling the rest of an ImagineArt batch after one generation fails', async () => {
+    const config = createDefaultCreatorServicesConfig();
+    config.image.imagineart.apiKey = 'imagineart-test';
+    config.image.imagineart.baseUrl = 'https://imagineart.example.test/v1';
+    let submissions = 0;
+    const signals: AbortSignal[] = [];
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.signal) signals.push(init.signal);
+      if (String(url).includes('/status')) {
+        return Response.json({ data: { id: 'gen_slow', status: 'processing' } });
+      }
+      submissions += 1;
+      return submissions === 1
+        ? Response.json({ data: { id: 'gen_failed', status: 'failed' } })
+        : Response.json({ data: { id: 'gen_slow', status: 'processing' } });
+    });
+
+    vi.useFakeTimers();
+    try {
+      await expect(generateImageContents(
+        { prompt: 'A product photo', provider: 'imagineart', size: '1024x1024', quality: 'medium', count: 2 },
+        config,
+        { fetchImpl: fetchImpl as typeof fetch }
+      )).rejects.toThrow('ImagineArt image generation failed');
+      await vi.advanceTimersByTimeAsync(10_000);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(submissions).toBe(2);
+    expect(signals).toHaveLength(2);
+    expect(signals[1]?.aborted).toBe(true);
+    expect(fetchImpl.mock.calls.some(([url]) => String(url).includes('/status'))).toBe(false);
+  });
+
   it('validates requests and requires image service configuration', async () => {
     const config = createDefaultCreatorServicesConfig();
     await registerImageGenerationRoutes(server, createImageGenerationService({

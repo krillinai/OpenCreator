@@ -1,8 +1,9 @@
 import { changeControl } from '../../test/select-option.js';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { normalizePageIssue } from '../issues/page-issue-state.js';
-import type {
-  CreatorArtifact,
+import {
+  createDefaultCreatorServicesConfig,
+  type CreatorArtifact,
   CreatorJob,
   CreatorJson,
   CreatorServicesConfig,
@@ -2006,12 +2007,8 @@ function createVideoConfig() {
       }
     },
     image: {
-      provider: 'openai' as const,
-      openai: { baseUrl: '', apiKey: '', model: '' },
-      jimeng: { baseUrl: '', apiKey: '', model: '' },
-      kling: { baseUrl: '', accessKey: '', secretKey: '', model: '' },
-      gemini: { baseUrl: '', apiKey: '', model: '' },
-      codexNative: {}
+      ...createDefaultCreatorServicesConfig().image,
+      provider: 'openai' as const
     },
     video: {
       provider: 'seedance' as const,

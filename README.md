@@ -111,7 +111,7 @@ Available models depend on your OpenCreator account access, local Codex setup, o
 | Video | **Video Generation** | Text-to-video and image-to-video generation with Seedance, Kling, or Veo from prompts and reference media; preview, regenerate, and download each version. |
 | Video | **Video Clips** | AI highlight detection and auto-clipping to turn long-form videos into shareable short clips. |
 | Video / Audio | **Transcription** | Video and audio speech-to-text transcription with clean text and downloadable SRT subtitle export. |
-| Image | **Image Generation** | Text-to-image and image-to-image/reference generation with GPT Image, Seedream, Kling Image, or Gemini; configure aspect ratio, resolution, and count. |
+| Image | **Image Generation** | Text-to-image and image-to-image/reference generation with GPT Image, Seedream, Kling Image, Gemini, or ImagineArt; configure aspect ratio, resolution, and count. |
 | Image | **Cover Generator** | Video thumbnail and cover generation from style presets or custom prompts with multilingual title controls. |
 | Audio | **Text to Speech** | AI voiceovers with selectable voices, pacing, and emotion controls, including zero-key native Edge TTS. |
 | Text | **Short Video Script** | Shoot-ready segmented scripts tailored to platform, audience, duration, and tone; edit, copy, or download. |

@@ -181,11 +181,12 @@ export type CreatorServicesConfig = {
     volcengine: VolcengineTtsConfig;
   };
   image: {
-    provider: 'openai' | 'jimeng' | 'kling' | 'gemini' | 'codex-native';
+    provider: 'openai' | 'jimeng' | 'kling' | 'gemini' | 'imagineart' | 'codex-native';
     openai: OpenAiCompatibleConfig;
     jimeng: OpenAiCompatibleConfig;
     kling: KlingAiConfig;
     gemini: OpenAiCompatibleConfig;
+    imagineart: OpenAiCompatibleConfig;
     codexNative: Record<never, never>;
   };
   video: {
@@ -310,6 +311,7 @@ export type CreatorServicesCredentialField =
   | 'image.kling.accessKey'
   | 'image.kling.secretKey'
   | 'image.gemini.apiKey'
+  | 'image.imagineart.apiKey'
   | 'video.seedance.apiKey'
   | 'video.kling.accessKey'
   | 'video.kling.secretKey'
@@ -417,6 +419,11 @@ export function createDefaultCreatorServicesConfig(): CreatorServicesConfig {
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
         apiKey: '',
         model: 'gemini-2.5-flash-image'
+      },
+      imagineart: {
+        baseUrl: 'https://api.imagine.art/v1',
+        apiKey: '',
+        model: 'imagineart-2.0'
       },
       codexNative: {}
     },

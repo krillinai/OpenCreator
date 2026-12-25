@@ -86,7 +86,8 @@ const providers: Array<{ value: ImageGenerationProvider; zh: string; en: string 
   { value: 'openai', zh: 'GPT Image', en: 'GPT Image' },
   { value: 'jimeng', zh: '即梦', en: 'Jimeng' },
   { value: 'kling', zh: '可灵', en: 'Kling' },
-  { value: 'gemini', zh: 'Gemini', en: 'Gemini' }
+  { value: 'gemini', zh: 'Gemini', en: 'Gemini' },
+  { value: 'imagineart', zh: 'ImagineArt', en: 'ImagineArt' }
 ];
 const defaultImageConfig = createDefaultCreatorServicesConfig().image;
 
@@ -1077,7 +1078,7 @@ function readArtifactString(
 }
 
 function readProvider(value: CreatorJson | undefined): ImageGenerationProvider {
-  return value === 'jimeng' || value === 'kling' || value === 'gemini' || value === 'codex-native'
+  return value === 'jimeng' || value === 'kling' || value === 'gemini' || value === 'imagineart' || value === 'codex-native'
     ? value
     : 'openai';
 }

@@ -171,6 +171,9 @@ export async function generateImageContents(
     if (request.provider === 'kling') {
       return await generateKlingImages(request, config, controller.signal, options.fetchImpl);
     }
+    if (request.provider === 'imagineart') {
+      return await generateImagineArtImages(request, config, controller.signal, options.fetchImpl);
+    }
     return await generateOpenAiImages(
       request,
       config,
@@ -558,6 +561,124 @@ async function generateKlingImages(
   return { model, contents };
 }
 
+async function generateImagineArtImages(
+  request: CreateImageGenerationRequest,
+  config: CreatorServicesConfig,
+  signal: AbortSignal,
+  fetchImpl?: typeof fetch
+) {
+  const provider = config.image.imagineart;
+  if (!provider.apiKey.trim()) missingConfig('imagineart');
+  const prompt = request.prompt.trim();
+  if (prompt.length > 2_000) {
+    throw new ImageGenerationProviderError(
+      'unsupported_capability',
+      'The imagineart image provider supports prompts of at most 2000 characters'
+    );
+  }
+  const model = provider.model.trim() || 'imagineart-2.0';
+  const parameters = manualImageParameters(request, 'imagineart', model);
+  const headers = { Authorization: `Bearer ${provider.apiKey}`, 'Content-Type': 'application/json' };
+  const generateOne = async (batchSignal: AbortSignal): Promise<GeneratedImageContent> => {
+    const endpoint = creatorProviderEndpoint(
+      provider.baseUrl,
+      'https://api.imagine.art/v1',
+      'image/generate'
+    );
+    const response = await fetchCreatorService({
+      endpoint,
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        input: {
+          prompt,
+          ...(parameters.aspectRatio ? { aspect_ratio: parameters.aspectRatio } : {})
+        }
+      }),
+      proxy: config.proxy.trim(),
+      signal: batchSignal,
+      maxResponseBytes: MAX_RESPONSE_BYTES,
+      fetchImpl
+    });
+    if (!response.ok) {
+      const failure = await creatorServiceErrorInfo(response, 'ImagineArt image', request.provider);
+      throw new ImageGenerationProviderError('upstream_error', failure.message, failure.publicFacts);
+    }
+    let payload = await response.json() as unknown;
+    const generationId = readNestedString(payload, ['data', 'id']);
+    if (!generationId) {
+      throw new ImageGenerationProviderError('upstream_error', 'ImagineArt returned an invalid image generation');
+    }
+    for (;;) {
+      const status = readNestedString(payload, ['data', 'status']);
+      if (status === 'completed') break;
+      if (status === 'failed') {
+        throw new ImageGenerationProviderError('upstream_error', 'ImagineArt image generation failed');
+      }
+      await waitForRetry(batchSignal);
+      batchSignal.throwIfAborted();
+      const statusResponse = await fetchCreatorService({
+        endpoint: creatorProviderEndpoint(
+          provider.baseUrl,
+          'https://api.imagine.art/v1',
+          `generations/${encodeURIComponent(generationId)}/status`
+        ),
+        method: 'GET',
+        headers: { Authorization: `Bearer ${provider.apiKey}` },
+        proxy: config.proxy.trim(),
+        signal: batchSignal,
+        maxResponseBytes: MAX_RESPONSE_BYTES,
+        fetchImpl
+      });
+      if (!statusResponse.ok) {
+        const failure = await creatorServiceErrorInfo(statusResponse, 'ImagineArt image', request.provider);
+        throw new ImageGenerationProviderError('upstream_error', failure.message, failure.publicFacts);
+      }
+      payload = await statusResponse.json() as unknown;
+    }
+    const items = readNestedArray(payload, ['data', 'images']);
+    if (!items?.length) {
+      throw new ImageGenerationProviderError('upstream_error', 'ImagineArt returned no generated images');
+    }
+    const contents = await readGeneratedImages({ data: items }, {
+      apiKey: provider.apiKey,
+      authOrigin: endpoint.origin,
+      proxy: config.proxy.trim(),
+      signal: batchSignal,
+      fetchImpl
+    });
+    return contents[0]!;
+  };
+  const batch = new AbortController();
+  const abortBatch = () => batch.abort(signal.reason);
+  if (signal.aborted) abortBatch();
+  else signal.addEventListener('abort', abortBatch, { once: true });
+  let firstError: unknown;
+  let hasFirstError = false;
+  try {
+    const contents = await Promise.all(
+      Array.from({ length: request.count }, async () => {
+        try {
+          return await generateOne(batch.signal);
+        } catch (error) {
+          if (!hasFirstError) {
+            hasFirstError = true;
+            firstError = error;
+            batch.abort(error);
+          }
+          throw error;
+        }
+      })
+    );
+    return { model, contents };
+  } catch (error) {
+    throw hasFirstError ? firstError : error;
+  } finally {
+    signal.removeEventListener('abort', abortBatch);
+  }
+}
+
 function missingConfig(provider: CreateImageGenerationRequest['provider']): never {
   throw new ImageGenerationProviderError(
     'config_missing',
@@ -578,7 +699,7 @@ function manualImageParameters(request: CreateImageGenerationRequest, provider: 
   const quality = select(request.modelQuality, options.qualities, request.quality);
   return {
     aspectRatio, resolution, quality,
-    size: aspectRatio && provider !== 'gemini' && provider !== 'kling'
+    size: aspectRatio && provider !== 'gemini' && provider !== 'kling' && provider !== 'imagineart'
       && (provider !== 'openai' || request.aspectRatio || request.resolution)
       ? imageModelPixelSize(provider, aspectRatio, resolution) : request.size
   };
