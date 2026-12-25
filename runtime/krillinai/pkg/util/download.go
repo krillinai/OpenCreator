@@ -63,13 +63,9 @@ func DownloadFile(urlStr, filepath, proxyAddr string) error {
 	if err != nil {
 		return err
 	}
-	defer out.Close()
 
 	if os.Getenv("OPENCREATOR_KRILLINAI_CLI") == "1" {
 		_, err = io.Copy(out, resp.Body)
-		if err != nil {
-			return err
-		}
 	} else {
 		size := resp.ContentLength
 		fmt.Printf("文件大小: %.2f MB\n", float64(size)/1024/1024)
@@ -81,10 +77,18 @@ func DownloadFile(urlStr, filepath, proxyAddr string) error {
 		reader := io.TeeReader(resp.Body, progress)
 
 		_, err = io.Copy(out, reader)
-		if err != nil {
-			return err
+		if err == nil {
+			fmt.Printf("\n") // 进度信息结束，换新行
 		}
-		fmt.Printf("\n") // 进度信息结束，换新行
+	}
+	closeErr := out.Close()
+	if err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		// 不留下半截文件，否则后续 os.Stat 检查会误以为已下载
+		_ = os.Remove(filepath)
+		return err
 	}
 
 	log.GetLogger().Info("文件下载完成", zap.String("路径", filepath))
