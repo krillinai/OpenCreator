@@ -74,6 +74,31 @@ describe('image generation API', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['prompt blocked', { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }, 'Gemini blocked the prompt (PROHIBITED_CONTENT)'],
+    ['image safety finish', { candidates: [{ finishReason: 'IMAGE_SAFETY', content: { parts: [{ text: 'I cannot create that image.' }] } }] }, 'Gemini blocked the image (IMAGE_SAFETY): I cannot create that image.'],
+    ['prohibited image finish', {
+      candidates: [{
+        finishReason: 'IMAGE_PROHIBITED_CONTENT',
+        content: { parts: [{ text: 'I cannot create that image.' }] }
+      }]
+    }, 'Gemini blocked the image (IMAGE_PROHIBITED_CONTENT): I cannot create that image.']
+  ])('surfaces Gemini safety blocks instead of a generic no-image error (%s)', async (_name, payload, message) => {
+    const config = createDefaultCreatorServicesConfig();
+    config.image.gemini.apiKey = 'test-key';
+    const fetchImpl = vi.fn(async () => Response.json(payload));
+    await expect(generateImageContents({ prompt: 'A city', provider: 'gemini', size: '1024x1024', quality: 'medium', count: 1 }, config, { fetchImpl }))
+      .rejects.toThrow(message);
+  });
+
+  it('reports a Gemini token limit as a no-image response', async () => {
+    const config = createDefaultCreatorServicesConfig();
+    config.image.gemini.apiKey = 'test-key';
+    const fetchImpl = vi.fn(async () => Response.json({ candidates: [{ finishReason: 'MAX_TOKENS' }] }));
+    await expect(generateImageContents({ prompt: 'A city', provider: 'gemini', size: '1024x1024', quality: 'medium', count: 1 }, config, { fetchImpl }))
+      .rejects.toThrow('Gemini returned no image data (MAX_TOKENS)');
+  });
+
   it('generates and serves native ChatGPT artifacts through the existing image API without HTTP fallback', async () => {
     const home = join(dataDir, 'codex');
     await mkdir(home);
