@@ -1449,9 +1449,8 @@ function videoSizeOption(value: string): typeof sizes[number] {
   const [resolution, ratio] = value.split('@');
   const match = /^(\d+)x(\d+)$/.exec(value);
   const width = Number(match?.[1]), height = Number(match?.[2]);
-  const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
-  const divisor = gcd(width, height);
-  return { value: value as VideoGenerationSize, zh: resolution!, en: resolution!, ratio: ratio ?? (divisor ? `${width / divisor}:${height / divisor}` : '') };
+  const ratioLabel = ratio ?? (width > 0 && height > 0 ? formatAspectRatio(width, height) : '');
+  return { value: value as VideoGenerationSize, zh: resolution!, en: resolution!, ratio: ratioLabel };
 }
 
 function videoSizeDisplay(value: string): string { return value.replace('@', ' · '); }
@@ -1519,9 +1518,34 @@ function readArtifactNumber(
     : undefined;
 }
 
-function formatAspectRatio(width: number, height: number): string {
-  const divisor = greatestCommonDivisor(width, height);
-  return `${Math.round(width / divisor)}:${Math.round(height / divisor)}`;
+const canonicalAspectRatios: ReadonlyArray<readonly [label: string, value: number]> = [
+  ['16:9', 16 / 9],
+  ['9:16', 9 / 16],
+  ['4:3', 4 / 3],
+  ['3:4', 3 / 4],
+  ['1:1', 1],
+  ['3:2', 3 / 2],
+  ['2:3', 2 / 3],
+  ['21:9', 21 / 9]
+];
+const canonicalAspectRatioTolerance = 0.02;
+
+export function formatAspectRatio(width: number, height: number): string {
+  const safeWidth = Math.max(1, Math.round(width));
+  const safeHeight = Math.max(1, Math.round(height));
+  const actual = safeWidth / safeHeight;
+  let bestLabel: string | undefined;
+  let bestError = Number.POSITIVE_INFINITY;
+  for (const [label, canonical] of canonicalAspectRatios) {
+    const relativeError = Math.abs(actual - canonical) / canonical;
+    if (relativeError <= canonicalAspectRatioTolerance && relativeError < bestError) {
+      bestError = relativeError;
+      bestLabel = label;
+    }
+  }
+  if (bestLabel !== undefined) return bestLabel;
+  const divisor = greatestCommonDivisor(safeWidth, safeHeight);
+  return `${Math.round(safeWidth / divisor)}:${Math.round(safeHeight / divisor)}`;
 }
 
 function greatestCommonDivisor(left: number, right: number): number {

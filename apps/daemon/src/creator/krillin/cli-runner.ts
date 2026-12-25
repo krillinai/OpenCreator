@@ -94,7 +94,16 @@ function kindFromStructuredDiagnostic(
 ): PublicErrorFacts['kind'] | undefined {
   const fromCode = publicErrorKindForCode(code);
   if (fromCode !== undefined) return fromCode;
+  if (code === 'llm_translation_timeout') return 'timeout';
+  if (
+    diagnostic?.upstream_code === 'timeout'
+    || diagnostic?.upstream_code === 'network_timeout'
+    || diagnostic?.upstream_code === 'edge_tts_timeout'
+  ) {
+    return 'timeout';
+  }
   if (diagnostic?.http_status !== undefined) {
+    if (diagnostic.http_status === 408 || diagnostic.http_status === 504 || diagnostic.http_status === 524) return 'timeout';
     if (diagnostic.http_status === 429) return 'rate-limited';
     if (diagnostic.http_status === 401 || diagnostic.http_status === 403) return 'unauthorized';
     if (diagnostic.http_status >= 500) return 'unavailable';

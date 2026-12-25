@@ -28,6 +28,9 @@ func (t *Translator) withTranslationRecovery(workdir string, task *types.Subtitl
 		copy.onRecovery = func(message string) {
 			task.ReportTranslationRecovery(message)
 		}
+		copy.onTranslationOutcome = func(translated, untranslated int, upstreamErr error) {
+			task.RecordTranslationOutcome(translated, untranslated, upstreamErr)
+		}
 	}
 	return &copy
 }

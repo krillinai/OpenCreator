@@ -8,6 +8,7 @@ import type {
 
 const MIN_MEANINGFUL_CHARACTERS = 8;
 const MIN_CHINESE_RATIO = 0.2;
+const UNTRANSLATED_PLACEHOLDER_PREFIX = /^\s*\[(?:待翻译|待翻譯|Untranslated|未翻訳)\]\s*/;
 
 export class CreatorOutputValidationError extends Error {
   constructor(
@@ -77,7 +78,10 @@ export const validateTranslationOutputLanguage: CreatorStageOutputValidator = as
   let targetText: string;
   try {
     const cues = await validateSrtFile(target.path, { allowOverlaps: true });
-    targetText = cues.map(cue => cue.text).join('\n');
+    const translatedCues = cues.filter(cue => !UNTRANSLATED_PLACEHOLDER_PREFIX.test(cue.text));
+    targetText = translatedCues.length > 0
+      ? translatedCues.map(cue => cue.text).join('\n')
+      : cues.map(cue => cue.text.replace(UNTRANSLATED_PLACEHOLDER_PREFIX, '')).join('\n');
   } catch {
     return [{
       code: 'creator_translation_output_invalid',

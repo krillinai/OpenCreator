@@ -5,13 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"krillin-ai/config"
 	"krillin-ai/internal/service"
 	subtitlestyle "krillin-ai/internal/subtitle_style"
 	"krillin-ai/internal/types"
+	"krillin-ai/log"
 	pkgimage "krillin-ai/pkg/image"
 	openaitts "krillin-ai/pkg/openai"
 	"krillin-ai/pkg/util"
 	"krillin-ai/pkg/whisper"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -847,6 +851,156 @@ func TestGenerateSubtitlesClassifiesCreditsInsufficientAcrossAllPaths(t *testing
 		})
 		if err == nil || resp.Error == nil || resp.Error.Code != "credits_insufficient" || resp.Error.Kind != ErrorKindUsage || resp.Error.Retryable || resp.Error.Provider != "openai" || resp.Error.HTTPStatus != 402 || resp.Error.UpstreamCode != "credits_insufficient" || resp.Error.RequestID != reqID {
 			t.Fatalf("audio_transcription error = %+v, err=%v", resp.Error, err)
+		}
+	})
+}
+
+func TestGenerateSubtitlesSurfacesUpstreamTranslation524InsteadOfPlaceholders(t *testing.T) {
+	log.InitLogger()
+	previous := config.Conf
+	t.Cleanup(func() { config.Conf = previous })
+	config.Conf = config.Config{}
+	config.Conf.App.TranslateParallelNum = 1
+	config.Conf.App.TranslateMaxAttempts = 1
+	config.Conf.App.MaxSentenceLength = 60
+	config.Conf.Llm.Model = "glm-5.3-flash"
+	reqID := "ocreq_" + strings.Repeat("e", 48)
+
+	t.Run("http_524_request_outcome_unknown_fails_stage", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Request-ID", reqID)
+			w.WriteHeader(524)
+			_, _ = w.Write([]byte(`{"error":{"code":"request_outcome_unknown","message":"upstream origin timed out"}}`))
+		}))
+		defer server.Close()
+		config.Conf.Llm.BaseUrl = server.URL + "/v1"
+
+		dir := t.TempDir()
+		srtPath := filepath.Join(dir, "input.srt")
+		if err := os.WriteFile(srtPath, []byte("1\n00:00:00,000 --> 00:00:02,000\nHello world from the live test.\n\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		svc := service.NewService()
+		resp, err := GenerateSubtitles(context.Background(), NewServiceAdapter(svc), SubtitleRequest{
+			TaskID:     "sub-524",
+			Workdir:    dir,
+			InputSRT:   srtPath,
+			OriginLang: "en",
+			TargetLang: "zh_cn",
+		})
+		if err == nil || resp.OK || resp.Error == nil {
+			t.Fatalf("expected failure on upstream 524, got ok=%v resp=%+v err=%v", resp.OK, resp, err)
+		}
+		if resp.Error.Code != "llm_translation_timeout" || resp.Error.HTTPStatus != 524 || resp.Error.UpstreamCode != "request_outcome_unknown" || resp.Error.Provider != "openai" || resp.Error.RequestID != reqID {
+			t.Fatalf("unexpected error payload: %+v", resp.Error)
+		}
+	})
+
+	t.Run("http_409_request_outcome_unknown_fails_stage", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Request-ID", reqID)
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":{"code":"request_outcome_unknown","message":"upstream outcome unknown"}}`))
+		}))
+		defer server.Close()
+		config.Conf.Llm.BaseUrl = server.URL + "/v1"
+
+		dir := t.TempDir()
+		srtPath := filepath.Join(dir, "input.srt")
+		if err := os.WriteFile(srtPath, []byte("1\n00:00:00,000 --> 00:00:02,000\nHello world from the live test.\n\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		svc := service.NewService()
+		resp, err := GenerateSubtitles(context.Background(), NewServiceAdapter(svc), SubtitleRequest{
+			TaskID:     "sub-409",
+			Workdir:    dir,
+			InputSRT:   srtPath,
+			OriginLang: "en",
+			TargetLang: "zh_cn",
+		})
+		if err == nil || resp.OK || resp.Error == nil {
+			t.Fatalf("expected failure on upstream 409 request_outcome_unknown, got ok=%v resp=%+v err=%v", resp.OK, resp, err)
+		}
+		if resp.Error.Code != "llm_api_error" || resp.Error.HTTPStatus != http.StatusConflict || resp.Error.UpstreamCode != "request_outcome_unknown" || resp.Error.Provider != "openai" || !resp.Error.Retryable || resp.Error.RequestID != reqID {
+			t.Fatalf("unexpected error payload: %+v", resp.Error)
+		}
+	})
+
+	t.Run("partial_success_with_524_preserves_translated_sentences", func(t *testing.T) {
+		previousBatch := config.Conf.App.VttBatchSize
+		t.Cleanup(func() { config.Conf.App.VttBatchSize = previousBatch })
+		config.Conf.App.VttBatchSize = 1
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Messages []struct {
+					Content string `json:"content"`
+				} `json:"messages"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			promptText := req.Messages[len(req.Messages)-1].Content
+			if strings.Contains(promptText, `"text":"Second line fails."`) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(524)
+				_, _ = w.Write([]byte(`{"error":{"code":"request_outcome_unknown","message":"upstream origin timed out"}}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"ok-partial","choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"{\"sentences\":[{\"sentence_id\":\"1\",\"segments\":[{\"source\":\"First line succeeds.\",\"target\":\"第一句翻译成功。\"}]}]}"}}]}`))
+		}))
+		defer server.Close()
+		config.Conf.Llm.BaseUrl = server.URL + "/v1"
+
+		dir := t.TempDir()
+		srtPath := filepath.Join(dir, "input.srt")
+		if err := os.WriteFile(srtPath, []byte("1\n00:00:00,000 --> 00:00:02,000\nFirst line succeeds.\n\n2\n00:00:02,000 --> 00:00:04,000\nSecond line fails.\n\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		svc := service.NewService()
+		resp, err := GenerateSubtitles(context.Background(), NewServiceAdapter(svc), SubtitleRequest{
+			TaskID:     "sub-partial-524",
+			Workdir:    dir,
+			InputSRT:   srtPath,
+			OriginLang: "en",
+			TargetLang: "zh_cn",
+		})
+		if err != nil || !resp.OK {
+			t.Fatalf("expected partial success to preserve completed sentence, got ok=%v err=%v resp=%+v", resp.OK, err, resp)
+		}
+		targetData, readErr := os.ReadFile(resp.Outputs.TargetSRT)
+		if readErr != nil || !strings.Contains(string(targetData), "第一句翻译成功。") || !strings.Contains(string(targetData), "[待翻译] Second line fails.") {
+			t.Fatalf("unexpected partial target srt: %q err=%v", string(targetData), readErr)
+		}
+	})
+
+	t.Run("http_200_untranslated_text_remains_output_for_language_validator", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"ok-200","choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"{\"sentences\":[{\"sentence_id\":\"1\",\"segments\":[{\"source\":\"Hello world from the live test.\",\"target\":\"Hello world from the live test.\"}]}]}"}}]}`))
+		}))
+		defer server.Close()
+		config.Conf.Llm.BaseUrl = server.URL + "/v1"
+
+		dir := t.TempDir()
+		srtPath := filepath.Join(dir, "input.srt")
+		if err := os.WriteFile(srtPath, []byte("1\n00:00:00,000 --> 00:00:02,000\nHello world from the live test.\n\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		svc := service.NewService()
+		resp, err := GenerateSubtitles(context.Background(), NewServiceAdapter(svc), SubtitleRequest{
+			TaskID:     "sub-200-untranslated",
+			Workdir:    dir,
+			InputSRT:   srtPath,
+			OriginLang: "en",
+			TargetLang: "zh_cn",
+		})
+		if err != nil || !resp.OK {
+			t.Fatalf("expected HTTP 200 untranslated response to be handed to language validator, got ok=%v err=%v resp=%+v", resp.OK, err, resp)
+		}
+		targetData, readErr := os.ReadFile(resp.Outputs.TargetSRT)
+		if readErr != nil || !strings.Contains(string(targetData), "[待翻译] Hello world from the live test.") {
+			t.Fatalf("unexpected target srt: %q err=%v", string(targetData), readErr)
 		}
 	})
 }

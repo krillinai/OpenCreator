@@ -10,6 +10,7 @@ import (
 	"krillin-ai/config"
 	"krillin-ai/internal/types"
 	"krillin-ai/log"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -49,7 +50,55 @@ func (e *ChatCompletionError) Retryable() bool {
 	if e == nil {
 		return false
 	}
-	return types.IsRetryableHTTPStatus(e.HTTPStatus)
+	return types.IsRetryableHTTPStatus(e.HTTPStatus) || e.UpstreamCode == "timeout" || e.UpstreamCode == "network_timeout"
+}
+
+func isTimeoutHTTPStatus(status int) bool {
+	return status == http.StatusRequestTimeout || status == http.StatusGatewayTimeout || status == 524
+}
+
+func buildAPIErrorCompletion(err error, apiErr *openai.APIError, requestID string) *ChatCompletionError {
+	upstream := apiErrorCode(apiErr)
+	code := "llm_api_error"
+	message := err.Error()
+	if apiErr.HTTPStatusCode == http.StatusPaymentRequired &&
+		isCreditsInsufficientOrDefault402(upstream, apiErr.Message) {
+		code = "credits_insufficient"
+		message = "Insufficient credits"
+		if upstream == "" {
+			upstream = "credits_insufficient"
+		}
+	} else if isTimeoutHTTPStatus(apiErr.HTTPStatusCode) {
+		code = "llm_translation_timeout"
+		if upstream == "" {
+			upstream = "timeout"
+		}
+	}
+	return &ChatCompletionError{
+		Code:         code,
+		Message:      message,
+		Cause:        err,
+		HTTPStatus:   apiErr.HTTPStatusCode,
+		UpstreamCode: upstream,
+		RequestID:    types.SafeGatewayRequestID(requestID),
+	}
+}
+
+func buildRequestErrorCompletion(err error, reqErr *openai.RequestError, requestID string) *ChatCompletionError {
+	code := "llm_api_error"
+	upstream := ""
+	if isTimeoutHTTPStatus(reqErr.HTTPStatusCode) {
+		code = "llm_translation_timeout"
+		upstream = "timeout"
+	}
+	return &ChatCompletionError{
+		Code:         code,
+		Message:      err.Error(),
+		Cause:        err,
+		HTTPStatus:   reqErr.HTTPStatusCode,
+		UpstreamCode: upstream,
+		RequestID:    types.SafeGatewayRequestID(requestID),
+	}
 }
 
 func apiErrorCode(apiErr *openai.APIError) string {
@@ -134,7 +183,7 @@ func IsFatalBillingError(err error) bool {
 	return false
 }
 
-// ExtractChatCompletionError unwraps a ChatCompletionError or synthesizes one from *openai.APIError.
+// ExtractChatCompletionError unwraps a ChatCompletionError or synthesizes one from *openai.APIError, *openai.RequestError, or timeout errors.
 func ExtractChatCompletionError(err error) (*ChatCompletionError, bool) {
 	if err == nil {
 		return nil, false
@@ -143,25 +192,29 @@ func ExtractChatCompletionError(err error) (*ChatCompletionError, bool) {
 	if errors.As(err, &ce) {
 		return ce, true
 	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &ChatCompletionError{
+			Code:         "llm_translation_timeout",
+			Message:      err.Error(),
+			Cause:        err,
+			UpstreamCode: "timeout",
+		}, true
+	}
 	var apiErr *openai.APIError
 	if errors.As(err, &apiErr) {
-		upstream := apiErrorCode(apiErr)
-		code := "llm_api_error"
-		message := apiErr.Error()
-		if apiErr.HTTPStatusCode == http.StatusPaymentRequired &&
-			isCreditsInsufficientOrDefault402(upstream, apiErr.Message) {
-			code = "credits_insufficient"
-			message = "Insufficient credits"
-			if upstream == "" {
-				upstream = "credits_insufficient"
-			}
-		}
+		return buildAPIErrorCompletion(err, apiErr, ""), true
+	}
+	var reqErr *openai.RequestError
+	if errors.As(err, &reqErr) {
+		return buildRequestErrorCompletion(err, reqErr, ""), true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
 		return &ChatCompletionError{
-			Code:         code,
-			Message:      message,
+			Code:         "llm_translation_timeout",
+			Message:      err.Error(),
 			Cause:        err,
-			HTTPStatus:   apiErr.HTTPStatusCode,
-			UpstreamCode: upstream,
+			UpstreamCode: "network_timeout",
 		}, true
 	}
 	return nil, false
@@ -248,30 +301,32 @@ func disablesReasoning(modelNames ...string) bool {
 
 func normalizeChatCompletionError(err error, requestID string) error {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("llm_translation_timeout: %w", err)
+		return &ChatCompletionError{
+			Code:         "llm_translation_timeout",
+			Message:      fmt.Sprintf("llm_translation_timeout: %v", err),
+			Cause:        err,
+			UpstreamCode: "timeout",
+			RequestID:    types.SafeGatewayRequestID(requestID),
+		}
 	}
 	if errors.Is(err, context.Canceled) {
 		return fmt.Errorf("llm_translation_canceled: %w", err)
 	}
 	var apiErr *openai.APIError
 	if errors.As(err, &apiErr) {
-		upstream := apiErrorCode(apiErr)
-		code := "llm_api_error"
-		message := err.Error()
-		if apiErr.HTTPStatusCode == http.StatusPaymentRequired &&
-			isCreditsInsufficientOrDefault402(upstream, apiErr.Message) {
-			code = "credits_insufficient"
-			message = "Insufficient credits"
-			if upstream == "" {
-				upstream = "credits_insufficient"
-			}
-		}
+		return buildAPIErrorCompletion(err, apiErr, requestID)
+	}
+	var reqErr *openai.RequestError
+	if errors.As(err, &reqErr) {
+		return buildRequestErrorCompletion(err, reqErr, requestID)
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
 		return &ChatCompletionError{
-			Code:         code,
-			Message:      message,
+			Code:         "llm_translation_timeout",
+			Message:      fmt.Sprintf("llm_translation_timeout: %v", err),
 			Cause:        err,
-			HTTPStatus:   apiErr.HTTPStatusCode,
-			UpstreamCode: upstream,
+			UpstreamCode: "network_timeout",
 			RequestID:    types.SafeGatewayRequestID(requestID),
 		}
 	}

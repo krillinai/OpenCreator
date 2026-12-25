@@ -161,4 +161,39 @@ describe('KrillinAI error mapping', () => {
       upstreamCode: 'tts_timing_overrun'
     });
   });
+
+  it('classifies LLM HTTP 524 and request_outcome_unknown timeouts as timeout facts', () => {
+    const requestId = `ocreq_${'e'.repeat(48)}`;
+    const cf524 = new KrillinCliError(
+      'llm_translation_timeout',
+      'upstream origin timed out',
+      'retryable',
+      true,
+      undefined,
+      { provider: 'openai', http_status: 524, upstream_code: 'request_outcome_unknown', request_id: requestId }
+    );
+    expect(cf524.publicFacts).toMatchObject({
+      kind: 'timeout',
+      provider: 'openai',
+      httpStatus: 524,
+      upstreamCode: 'request_outcome_unknown',
+      requestId
+    });
+    expect(normalizeKrillinFailure(cf524).code).toBe('llm_translation_timeout');
+
+    const gateway524 = new KrillinCliError(
+      'llm_api_error',
+      'error, status code: 524',
+      'retryable',
+      true,
+      undefined,
+      { provider: 'openai', http_status: 524, upstream_code: 'timeout' }
+    );
+    expect(gateway524.publicFacts).toMatchObject({
+      kind: 'timeout',
+      provider: 'openai',
+      httpStatus: 524,
+      upstreamCode: 'timeout'
+    });
+  });
 });

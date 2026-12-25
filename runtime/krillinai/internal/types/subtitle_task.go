@@ -1,6 +1,9 @@
 package types
 
-import subtitlestyle "krillin-ai/internal/subtitle_style"
+import (
+	subtitlestyle "krillin-ai/internal/subtitle_style"
+	"sync"
+)
 
 // var SplitTextPrompt = `你是一个英语处理专家，擅长翻译成%s和处理英文文本，根据句意和标点对句子进行拆分。
 
@@ -409,6 +412,32 @@ type SubtitleTask struct {
 	progressReporter            func(uint8)
 	translationProgressReporter func(completed, total int)
 	detailedProgressReporter    func(TaskProgress)
+	translationMu               sync.Mutex
+	translationTranslated       int
+	translationUntranslated     int
+	translationUpstreamErr      error
+}
+
+func (t *SubtitleTask) RecordTranslationOutcome(translated, untranslated int, upstreamErr error) {
+	if t == nil {
+		return
+	}
+	t.translationMu.Lock()
+	defer t.translationMu.Unlock()
+	t.translationTranslated += translated
+	t.translationUntranslated += untranslated
+	if upstreamErr != nil && t.translationUpstreamErr == nil {
+		t.translationUpstreamErr = upstreamErr
+	}
+}
+
+func (t *SubtitleTask) TranslationOutcome() (translated, untranslated int, upstreamErr error) {
+	if t == nil {
+		return 0, 0, nil
+	}
+	t.translationMu.Lock()
+	defer t.translationMu.Unlock()
+	return t.translationTranslated, t.translationUntranslated, t.translationUpstreamErr
 }
 
 func (t *SubtitleTask) SetProgressReporter(reporter func(uint8)) {

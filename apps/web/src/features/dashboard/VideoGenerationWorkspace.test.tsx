@@ -15,7 +15,7 @@ import type { ReactNode } from 'react';
 import { LanguageProvider } from '../../i18n/LanguageProvider.js';
 import { LanguageSwitchControls } from '../../test/LanguageSwitchControls.js';
 import DashboardGenerationAccess from './DashboardGenerationAccess.js';
-import VideoGenerationWorkspace from './VideoGenerationWorkspace.js';
+import VideoGenerationWorkspace, { formatAspectRatio } from './VideoGenerationWorkspace.js';
 import { CreatorSessionProvider, useCreatorSession } from './creator-session-store.js';
 import { OfficialServicesContext } from './official-services.js';
 import { BillingRechargeProvider } from '../account/billing-recharge.js';
@@ -148,6 +148,68 @@ describe('VideoGenerationWorkspace', () => {
     fireEvent.click(await screen.findByRole('option', { name: 'Gateway Motion' }));
     expect(await screen.findByRole('dialog', { name: '登录后继续创作' })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '提示词' })).toHaveValue('A city at dusk');
+  });
+
+  it('snaps near-standard encoded video dimensions to canonical aspect ratios and preserves non-standard ratios', () => {
+    expect(formatAspectRatio(848, 480)).toBe('16:9');
+    expect(formatAspectRatio(480, 848)).toBe('9:16');
+    expect(formatAspectRatio(854, 480)).toBe('16:9');
+    expect(formatAspectRatio(480, 854)).toBe('9:16');
+    expect(formatAspectRatio(1366, 768)).toBe('16:9');
+    expect(formatAspectRatio(768, 1366)).toBe('9:16');
+    expect(formatAspectRatio(1024, 1024)).toBe('1:1');
+    expect(formatAspectRatio(2560, 1080)).toBe('21:9');
+    expect(formatAspectRatio(500, 300)).toBe('5:3');
+  });
+
+  it.each([
+    [848, 480, '16:9', '横屏'],
+    [480, 848, '9:16', '竖屏'],
+    [854, 480, '16:9', '横屏'],
+    [1366, 768, '16:9', '横屏'],
+    [1024, 1024, '1:1', '方形'],
+    [500, 300, '5:3', '横屏']
+  ] as const)('displays canonical aspect ratio for encoded %ix%i video output (%s)', async (width, height, expectedRatio, expectedOrientation) => {
+    const artifact: CreatorArtifact = {
+      ...videoArtifact(1),
+      metadata: {
+        ...videoArtifact(1).metadata,
+        model: 'xai/grok-imagine-video',
+        videoSize: '480p@16:9',
+        width,
+        height,
+        duration: 1
+      }
+    };
+    const snapshot = resultSnapshot(1, artifact) as Record<string, CreatorJson>;
+    const job = creatorJob({
+      status: 'completed',
+      artifacts: [artifact],
+      state: {
+        prompt: 'A quiet harbor at sunrise',
+        videoServiceSource: 'gateway',
+        officialModels: { video: 'xai/grok-imagine-video' },
+        size: '480p@16:9',
+        duration: 1,
+        selectedResultVersion: 1,
+        resultSnapshots: [{
+          ...snapshot,
+          state: {
+            prompt: 'A quiet harbor at sunrise',
+            videoServiceSource: 'gateway',
+            officialModels: { video: 'xai/grok-imagine-video' },
+            size: '480p@16:9',
+            duration: 1
+          }
+        }]
+      }
+    });
+    renderWorkspace(job);
+    expect(screen.getByText(new RegExp(`${expectedOrientation}\\s*·\\s*${expectedRatio}`))).toBeInTheDocument();
+    expect(screen.getByText(`${width}x${height}`)).toBeInTheDocument();
+    if (width === 848 && height === 480) {
+      expect(screen.queryByText(/53:30/)).not.toBeInTheDocument();
+    }
   });
 
   it('links an unconfigured local video option to video service settings', async () => {

@@ -26,6 +26,8 @@ type Translator struct {
 	onRecovery                func(string)
 	recoveryDelay             time.Duration
 	onRateLimit               func()
+	onRequestError            func(error)
+	onTranslationOutcome      func(translated, untranslated int, upstreamErr error)
 }
 
 func NewTranslator() *Translator {

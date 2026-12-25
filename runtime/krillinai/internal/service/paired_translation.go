@@ -9,6 +9,7 @@ import (
 	"krillin-ai/config"
 	"krillin-ai/internal/service/dubbing"
 	"krillin-ai/internal/types"
+	openaitts "krillin-ai/pkg/openai"
 	"krillin-ai/pkg/util"
 	"sort"
 	"strconv"
@@ -433,10 +434,27 @@ func (t *Translator) translatePairedSentencesWithTimings(ctx context.Context, te
 	}
 	var deferred []pairedTranslationInput
 	var rateLimited atomic.Bool
+	var lastRequestErr error
 	workerTranslator := *t
 	workerTranslator.onRateLimit = func() {
 		if rateLimited.CompareAndSwap(false, true) {
 			t.translationNotice("翻译服务暂时限流，后续请求已降低为串行处理")
+		}
+	}
+	workerTranslator.onRequestError = func(err error) {
+		if err == nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if lastRequestErr == nil {
+			lastRequestErr = err
+			return
+		}
+		if _, hasStructured := openaitts.ExtractChatCompletionError(lastRequestErr); !hasStructured {
+			if _, incomingStructured := openaitts.ExtractChatCompletionError(err); incomingStructured {
+				lastRequestErr = err
+			}
 		}
 	}
 	parallel := translationParallelism()
@@ -507,8 +525,17 @@ func (t *Translator) translatePairedSentencesWithTimings(ctx context.Context, te
 		return nil, err
 	}
 	result := make([]pairedSentence, len(texts))
+	translatedCount, untranslatedCount := 0, 0
 	for i := range result {
 		result[i] = resolved[strconv.Itoa(i+1)]
+		if result[i].Untranslated {
+			untranslatedCount++
+		} else {
+			translatedCount++
+		}
+	}
+	if t.onTranslationOutcome != nil {
+		t.onTranslationOutcome(translatedCount, untranslatedCount, lastRequestErr)
 	}
 	result, err = t.naturalizePairedSentences(ctx, result, originLang, targetLang, limit, checkpoint.save, terms...)
 	if err != nil {

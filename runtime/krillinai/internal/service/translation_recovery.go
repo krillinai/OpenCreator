@@ -207,7 +207,17 @@ func waitTranslationRetry(ctx context.Context, delay time.Duration) error {
 	}
 }
 
+func (t *Translator) recordRequestError(err error) {
+	if err != nil && t.onRequestError != nil {
+		t.onRequestError(err)
+	}
+}
+
 func translationRequestStatus(err error) int {
+	var chatError *openaitts.ChatCompletionError
+	if errors.As(err, &chatError) && chatError.HTTPStatus > 0 {
+		return chatError.HTTPStatus
+	}
 	var apiError *openaiapi.APIError
 	var requestError *openaiapi.RequestError
 	if errors.As(err, &apiError) {
@@ -367,6 +377,7 @@ func (t *Translator) translatePairedBatch(ctx context.Context, input pairedTrans
 			if isFatalTranslationError(err) {
 				return remaining, err
 			}
+			t.recordRequestError(err)
 			// 请求预算耗尽也不丢失其他句；已有译文直接交付，未译句明确降级。
 			next := remaining
 			next.Sentences = nil
@@ -427,6 +438,9 @@ func (t *Translator) translatePairedBatch(ctx context.Context, input pairedTrans
 				repaired, repairErr := t.repairMissingPairedTargets(ctx, remaining, source, item, requests, originLang, targetLang)
 				if repairErr != nil && isFatalTranslationError(repairErr) {
 					return remaining, repairErr
+				}
+				if repairErr != nil && !translationOutputError(repairErr) {
+					t.recordRequestError(repairErr)
 				}
 				if repairErr == nil {
 					item = repaired
@@ -534,6 +548,7 @@ func (t *Translator) translatePairedBatch(ctx context.Context, input pairedTrans
 			if isFatalTranslationError(err) {
 				return remaining, err
 			}
+			t.recordRequestError(err)
 			ok = false
 		}
 		if ok {

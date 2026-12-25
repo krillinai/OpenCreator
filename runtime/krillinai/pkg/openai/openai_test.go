@@ -323,3 +323,69 @@ func TestChatCompletion402ModelTestBudgetIsFatalButNotCreditsInsufficient(t *tes
 		t.Fatalf("HTTP 402 should still be fatal billing error: %v", err)
 	}
 }
+
+func TestChatCompletionClassifies524AndTimeoutForDiagnostics(t *testing.T) {
+	setTestModel(t)
+	requestID := "ocreq_" + strings.Repeat("d", 48)
+
+	t.Run("json_524_request_outcome_unknown", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Request-ID", requestID)
+			w.WriteHeader(524)
+			_, _ = w.Write([]byte(`{"error":{"code":"request_outcome_unknown","message":"upstream origin timed out"}}`))
+		}))
+		defer server.Close()
+
+		_, err := newClient(server.URL, "test-key", "", time.Second).ChatCompletion("translate")
+		ce, ok := ExtractChatCompletionError(err)
+		if !ok {
+			t.Fatalf("ExtractChatCompletionError(%v) = false, want true", err)
+		}
+		if ce.Code != "llm_translation_timeout" || ce.HTTPStatus != 524 || ce.UpstreamCode != "request_outcome_unknown" || ce.RequestID != requestID || !ce.Retryable() {
+			t.Fatalf("unexpected ChatCompletionError: %+v", ce)
+		}
+	})
+
+	t.Run("html_524_cloudflare_timeout", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			w.Header().Set("X-Request-ID", requestID)
+			w.WriteHeader(524)
+			_, _ = w.Write([]byte(`<html><title>524: A timeout occurred</title></html>`))
+		}))
+		defer server.Close()
+
+		_, err := newClient(server.URL, "test-key", "", time.Second).ChatCompletion("translate")
+		ce, ok := ExtractChatCompletionError(err)
+		if !ok {
+			t.Fatalf("ExtractChatCompletionError(%v) = false, want true", err)
+		}
+		if ce.Code != "llm_translation_timeout" || ce.HTTPStatus != 524 || ce.UpstreamCode != "timeout" || ce.RequestID != requestID || !ce.Retryable() {
+			t.Fatalf("unexpected ChatCompletionError: %+v", ce)
+		}
+	})
+
+	t.Run("client_deadline_exceeded", func(t *testing.T) {
+		release := make(chan struct{})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+			case <-release:
+			}
+		}))
+		t.Cleanup(func() {
+			close(release)
+			server.Close()
+		})
+
+		_, err := newClient(server.URL, "test-key", "", 30*time.Millisecond).ChatCompletion("translate")
+		ce, ok := ExtractChatCompletionError(err)
+		if !ok {
+			t.Fatalf("ExtractChatCompletionError(%v) = false, want true", err)
+		}
+		if ce.Code != "llm_translation_timeout" || ce.UpstreamCode != "timeout" || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("unexpected ChatCompletionError: %+v", ce)
+		}
+	})
+}
