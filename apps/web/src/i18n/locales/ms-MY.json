@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}Tiada sebab yang lebih khusus disahkan.",
   "{{model}} does not support image input": "{{model}} tidak menyokong input imej",
   "{{model}}, unavailable": "{{model}}, tidak tersedia",
-  "{{name}}, view connector": "{{name}}, lihat penyambung"
+  "{{name}}, view connector": "{{name}}, lihat penyambung",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Log masuk dalam 1 langkah untuk 100 kredit percuma (Google / GitHub — sedia terus digunakan)",
+  "Bring your own API key or local offline mode (Advanced)": "Gunakan kunci API anda sendiri atau mod luar talian setempat (Lanjutan)"
 }

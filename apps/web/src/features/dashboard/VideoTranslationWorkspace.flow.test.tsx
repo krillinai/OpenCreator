@@ -81,11 +81,11 @@ describe('video translation two-step flow', () => {
   const catalog = { getTextCatalog: async () => ({ models: [] }) };
 
   it.each([
-    ['zh-CN', '登录 · 官方服务', '开始翻译 · 官方服务'],
-    ['en-US', 'Sign in · Official service', 'Start translation · Official service'],
-    ['fr-FR', 'Se connecter · Service officiel', 'Commencer la traduction · Service officiel']
+    ['zh-CN', '1 步登录，免费领 100 积分（Google / GitHub 免配置直跑）', '开始翻译 · 官方服务'],
+    ['en-US', 'Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)', 'Start translation · Official service'],
+    ['fr-FR', 'Connectez-vous en 1 étape pour 100 crédits gratuits (Google / GitHub — prêt à l’emploi)', 'Commencer la traduction · Service officiel']
   ] as const)('tracks one setup through login and waits for explicit confirmation (%s)', async (language, login, start) => {
-    const recordTranslationSetup = vi.fn(async (_event: { sessionId: string; step: string; jobId?: string }) => {});
+    const recordTranslationSetup = vi.fn(async (_event: { sessionId: string; step: string; action?: string; jobId?: string }) => {});
     const services = { ...configuredSpeech(), recordTranslationSetup };
     services.getCodexModelStatus.mockResolvedValue({ authentication: 'none', apiKeyConfigured: false, baseUrl: '', model: '' });
     const session = mount(initialJob({}, []), undefined, services, manual, catalog, true, language);
@@ -95,9 +95,10 @@ describe('video translation two-step flow', () => {
       models: [{ id: 'vendor/text', modality: 'text', capabilities: ['chat', 'responses'] }] });
     expect(stageCalls(session.applyAction)).toHaveLength(0);
     fireEvent.click(await screen.findByRole('button', { name: start }));
-    await waitFor(() => expect(recordTranslationSetup).toHaveBeenCalledTimes(4));
+    await waitFor(() => expect(recordTranslationSetup).toHaveBeenCalledTimes(5));
     const events = recordTranslationSetup.mock.calls.map(([event]) => event);
-    expect(events.map(event => event.step)).toEqual(['entered', 'blocked', 'configured', 'submitted']);
+    expect(events.map(event => event.step)).toEqual(['entered', 'blocked', 'cta_clicked', 'configured', 'submitted']);
+    expect(events[2]?.action).toBe('signin_clicked');
     expect(new Set(events.map(event => event.sessionId)).size).toBe(1);
     expect(events.at(-1)?.jobId).toBe('flow_job');
     expect(JSON.stringify(events)).not.toMatch(/youtube|example.test|apiKey/i);
@@ -138,6 +139,7 @@ describe('video translation two-step flow', () => {
     expect(screen.getByRole('dialog', { name: '登录后继续创作' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '关闭登录窗口' }));
     expect(session.draft()).toMatchObject({ sourceUrl: 'https://www.youtube.com/watch?v=flow-test', targetLanguage: 'zh_cn' });
+    fireEvent.click(screen.getByRole('button', { name: '自带 API Key 或本地离线模式（高级）' }));
     fireEvent.click(screen.getByRole('button', { name: '使用自己的模型' }));
     expect(await screen.findByRole('dialog', { name: '翻译模型设置' })).toBeVisible();
     expect(stageCalls(session.applyAction)).toHaveLength(0);
@@ -179,6 +181,9 @@ describe('video translation two-step flow', () => {
     });
     const session = mount(initialJob({}, []), undefined, { ...services, saveConfig } as typeof services, manual, catalog, true);
     if (authentication === 'chatgpt') await screen.findByRole('button', { name: '开始翻译' });
+    if (authentication === 'none') {
+      fireEvent.click(await screen.findByRole('button', { name: '自带 API Key 或本地离线模式（高级）' }));
+    }
     fireEvent.click(await screen.findByRole('button', { name: authentication === 'none' ? '使用自己的模型' : '设置翻译模型' }));
     const dialog = within(await screen.findByRole('dialog', { name: '翻译模型设置' }));
     fireEvent.click(await dialog.findByRole('button', { name: '自定义模型服务' }));
@@ -1906,6 +1911,145 @@ describe('video translation two-step flow', () => {
     expect(await screen.findByText('WhisperKit large-v2')).toBeVisible();
     expect(screen.getByRole('progressbar', { name: 'Local ASR download progress' })).toHaveAttribute('value', '50');
     view.unmount();
+  });
+
+  it('collapses secondary BYOK/local drawer by default under codex_unconfigured, auto-expands when !canOfferLogin, and tracks cta_clicked actions once per session', async () => {
+    const recordTranslationSetup = vi.fn(async (_event: { sessionId: string; step: string; reason?: string; action?: string; jobId?: string }) => {});
+    const services = { ...configuredSpeech(), recordTranslationSetup };
+    services.getCodexModelStatus.mockResolvedValue({ authentication: 'none', apiKeyConfigured: false, baseUrl: '', model: '' });
+    const downloadComponents = vi.fn(async () => {});
+    const runtimeDependencies: RuntimeDependenciesController = {
+      phase: 'idle',
+      componentsStatus: {
+        platform: 'win32',
+        arch: 'x64',
+        selectedProvider: 'whisper.cpp',
+        selectedModel: 'tiny',
+        components: [{
+          id: 'whisper.cpp',
+          name: 'whisper.cpp',
+          available: true,
+          version: null,
+          supportedVersion: '1.9.2',
+          installedAt: null,
+          path: 'C:\\deps',
+          source: 'GitHub',
+          models: [{ id: 'tiny', installed: false, bytes: 78 * 1024 * 1024 }],
+          state: 'not_installed',
+          model: 'tiny',
+          item: null,
+          downloadedBytes: 0,
+          totalBytes: null,
+          percent: null,
+          bytesPerSecond: null,
+          remainingSeconds: null,
+          error: null
+        }]
+      },
+      downloadComponents,
+      refreshComponents: vi.fn(async () => {}),
+      checkYtDlpUpdate: vi.fn(),
+      updateYtDlp: vi.fn()
+    };
+
+    const view = mount(initialJob({}, []), undefined, services, manual, catalog, true, 'zh-CN', { runtimeDependencies });
+    const primaryCta = await screen.findByRole('button', { name: '1 步登录，免费领 100 积分（Google / GitHub 免配置直跑）' });
+    expect(primaryCta).toBeVisible();
+    const drawerToggle = screen.getByRole('button', { name: '自带 API Key 或本地离线模式（高级）' });
+    expect(drawerToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: '使用自己的模型' })).toBeNull();
+
+    fireEvent.click(primaryCta);
+    fireEvent.click(screen.getByRole('button', { name: '关闭登录窗口' }));
+    fireEvent.click(primaryCta);
+    fireEvent.click(screen.getByRole('button', { name: '关闭登录窗口' }));
+
+    fireEvent.click(drawerToggle);
+    expect(drawerToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: '使用自己的模型' })).toBeVisible();
+    fireEvent.click(drawerToggle);
+    fireEvent.click(drawerToggle);
+
+    fireEvent.click(screen.getByRole('button', { name: '一键下载本地语音识别' }));
+    fireEvent.click(screen.getByRole('link', { name: '语音识别设置' }));
+
+    await waitFor(() => {
+      const ctaEvents = recordTranslationSetup.mock.calls
+        .map(([event]) => event)
+        .filter(event => event.step === 'cta_clicked');
+      expect(ctaEvents.map(event => event.action)).toEqual([
+        'signin_clicked',
+        'custom_expanded',
+        'local_asr_download_clicked',
+        'settings_clicked'
+      ]);
+      expect(new Set(ctaEvents.map(event => event.sessionId)).size).toBe(1);
+    });
+    view.unmount();
+
+    // Auto-expand secondary drawer when !canOfferLogin (e.g. custom model missing credentials with no gatewayAccountService / configure mode)
+    const customMissing = configuredSpeech();
+    const customConfig = await customMissing.getConfig();
+    customConfig.config.llm = { ...customConfig.config.llm, source: 'custom', baseUrl: 'https://example.test/v1', model: 'local-text', apiKey: '' };
+    customMissing.getConfig.mockResolvedValue({ ...customConfig, configuredCredentials: [] });
+    const configureView = mount(initialJob({}, []), undefined, customMissing, manual, undefined, true, 'en-US');
+    expect(await screen.findByRole('button', { name: 'Custom model service' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Sign in in 1 step/i })).toBeNull();
+    configureView.unmount();
+  });
+
+  it('keeps URL/file/language inputs enabled under textSetupBlocked and preserves filled URL & languages across Portal login without stale navigation draft', async () => {
+    const services = configuredSpeech();
+    services.getCodexModelStatus.mockResolvedValue({ authentication: 'none', apiKeyConfigured: false, baseUrl: '', model: '' });
+    const session = mount(initialJob({ sourceUrl: '', sourceLanguage: 'auto', targetLanguage: 'en' }, []), undefined, services, manual, catalog, true, 'en-US');
+
+    const primaryCta = await screen.findByRole('button', { name: 'Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)' });
+    expect(primaryCta).toBeVisible();
+
+    const urlInput = screen.getByRole('textbox', { name: 'Video link' });
+    const fileInput = screen.getByLabelText('Upload video, audio, or SRT subtitles');
+    expect(urlInput).toBeEnabled();
+    expect(fileInput).toBeEnabled();
+
+    fireEvent.change(urlInput, { target: { value: 'https://www.youtube.com/watch?v=portal-keep-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Translation settings' }));
+    const sourceSelect = screen.getByRole('combobox', { name: 'Source language' });
+    const targetSelect = screen.getByRole('combobox', { name: 'Translate to' });
+    expect(sourceSelect).toBeEnabled();
+    expect(targetSelect).toBeEnabled();
+    changeControl(sourceSelect, { target: { value: 'ja' } });
+    changeControl(targetSelect, { target: { value: 'zh_cn' } });
+
+    fireEvent.click(primaryCta);
+    expect(screen.getByRole('dialog', { name: 'Sign in to continue creating' })).toBeVisible();
+
+    // Portal login transitions signed_out -> authorizing -> signed_in without unmounting workspace
+    session.updateGateway({ ...manual, source: 'gateway', authState: 'authorizing', activationState: 'loading' });
+    session.updateGateway({
+      ...manual,
+      source: 'gateway',
+      authState: 'signed_in',
+      activationState: 'ready',
+      translationTargetLanguage: 'fr',
+      account: { id: 'account_1', email: 'test@example.test', verified: true },
+      bindingVersion: '1',
+      models: [{ id: 'vendor/text', modality: 'text', capabilities: ['chat', 'responses'] }]
+    });
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Sign in in 1 step/i })).toBeNull());
+    expect(screen.getByRole('textbox', { name: 'Video link' })).toHaveValue('https://www.youtube.com/watch?v=portal-keep-123');
+    expect(screen.getByRole('combobox', { name: 'Source language' })).toHaveValue('ja');
+    expect(screen.getByRole('combobox', { name: 'Translate to' })).toHaveValue('zh_cn');
+    expect(stageCalls(session.applyAction)).toHaveLength(0);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Start translation · Official service' }));
+    await waitFor(() => expect(stageCalls(session.applyAction)).toHaveLength(1));
+    expect(session.draft()).toMatchObject({
+      sourceUrl: 'https://www.youtube.com/watch?v=portal-keep-123',
+      sourceLanguage: 'ja',
+      targetLanguage: 'zh_cn'
+    });
+    session.unmount();
   });
 
   it('maps all structured TranslationSetupBlockReason values deterministically', () => {

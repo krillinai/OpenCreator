@@ -211,4 +211,20 @@ describe('additional language catalogs', () => {
         .toBe(catalog!['Switch to free Edge TTS ({{0}})']!.replace('{{0}}', 'vi-VN-HoaiMyNeural'));
     }
   });
+
+  it('localizes Batch 1 TranslationSetupCard primary CTA and secondary drawer across all 41 additional locales', () => {
+    const messages = [
+      'Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)',
+      'Bring your own API key or local offline mode (Advanced)'
+    ];
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const locale = language as AppLanguage;
+      for (const message of messages) {
+        expect(Object.hasOwn(catalog!, message), `${language}: ${message}`).toBe(true);
+        expect(catalog![message]?.trim().length, `${language}: ${message}`).toBeGreaterThan(0);
+        expect(translateEnglishCopy(locale, message), `${language}: ${message}`).toBe(catalog![message]);
+        expect(translateEnglishCopy(locale, message), `${language}: ${message}`).not.toBe(message);
+      }
+    }
+  });
 });

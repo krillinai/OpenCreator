@@ -13,6 +13,54 @@
   color: var(--text-muted, var(--muted));
 }
 
+.translation-setup-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.translation-setup-secondary-drawer {
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.translation-setup-drawer-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted, var(--muted));
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+.translation-setup-drawer-toggle:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface-subtle, var(--surface)) 80%, transparent);
+}
+
+.translation-setup-drawer-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.translation-setup-drawer-body {
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+
 .translation-setup-choices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));

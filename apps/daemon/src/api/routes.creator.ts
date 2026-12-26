@@ -21,6 +21,7 @@ import {
   isCreateCreatorJobRequest,
   isOpenCreatorIssue,
   translationSetupBlockReasons,
+  translationSetupCardActions,
   translationSetupSteps
 } from '@opencreator/protocol';
 import { createHash } from 'node:crypto';
@@ -508,18 +509,22 @@ export async function registerCreatorRoutes(
     const jobId = body?.jobId;
     const rawReason = body?.reason;
     const reason = translationSetupBlockReasons.find(value => value === rawReason);
+    const rawAction = body?.action;
+    const action = translationSetupCardActions.find(value => value === rawAction);
     if (typeof sessionId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sessionId)
-      || !step || Object.keys(body ?? {}).some(key => !['sessionId', 'step', 'jobId', 'reason'].includes(key))
+      || !step || Object.keys(body ?? {}).some(key => !['sessionId', 'step', 'jobId', 'reason', 'action'].includes(key))
       || (step === 'submitted' ? typeof jobId !== 'string' || service.getJob(jobId)?.templateId !== 'video-translation'
         : jobId !== undefined)
-      || (rawReason !== undefined && (step !== 'blocked' || reason === undefined))) {
+      || (rawReason !== undefined && (step !== 'blocked' || reason === undefined))
+      || (step === 'cta_clicked' ? action === undefined : rawAction !== undefined)) {
       return reply.code(400).send({ code: 'invalid_translation_setup' });
     }
     options.telemetry?.translationSetup({
       sessionId,
       step,
       ...(typeof jobId === 'string' ? { jobId } : {}),
-      ...(reason !== undefined ? { reason } : {})
+      ...(reason !== undefined ? { reason } : {}),
+      ...(action !== undefined ? { action } : {})
     });
     return { ok: true };
   });

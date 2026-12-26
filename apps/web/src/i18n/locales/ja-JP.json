@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}これ以上の具体的な原因は確認されていません。",
   "{{model}} does not support image input": "{{model}} は画像入力をサポートしていません",
   "{{model}}, unavailable": "{{model}}、利用不可",
-  "{{name}}, view connector": "{{name}}、ビューコネクタ"
+  "{{name}}, view connector": "{{name}}、ビューコネクタ",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "1ステップでログインして100無料クレジットを獲得（Google / GitHub・設定不要ですぐ利用可能）",
+  "Bring your own API key or local offline mode (Advanced)": "独自のAPIキーまたはローカルオフラインモードを使用（詳細設定）"
 }

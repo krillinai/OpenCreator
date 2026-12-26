@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}} لم يتم تأكيد أي سبب محدد.",
   "{{model}} does not support image input": "{{model}} لا يدعم إدخال الصور",
   "{{model}}, unavailable": "{{model}}، غير متوفر",
-  "{{name}}, view connector": "{{name}}، عرض الموصل"
+  "{{name}}, view connector": "{{name}}، عرض الموصل",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "سجّل الدخول في خطوة واحدة للحصول على 100 رصيد مجاني (Google / GitHub — جاهز للتشغيل)",
+  "Bring your own API key or local offline mode (Advanced)": "استخدم مفتاح API الخاص بك أو الوضع المحلي دون اتصال (متقدم)"
 }

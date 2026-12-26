@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}} Konkrétabb okot nem erősítettek meg.",
   "{{model}} does not support image input": "A {{model}} nem támogatja a képbevitelt",
   "{{model}}, unavailable": "{{model}}, nem elérhető",
-  "{{name}}, view connector": "{{name}}, nézet csatlakozó"
+  "{{name}}, view connector": "{{name}}, nézet csatlakozó",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Jelentkezzen be 1 lépésben 100 ingyenes kreditért (Google / GitHub — azonnal használható)",
+  "Bring your own API key or local offline mode (Advanced)": "Saját API-kulcs vagy helyi offline mód használata (Haladó)"
 }

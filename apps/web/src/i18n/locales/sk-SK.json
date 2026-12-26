@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}Žiadna špecifickejšia príčina nebola potvrdená.",
   "{{model}} does not support image input": "{{model}} nepodporuje vstup obrazu",
   "{{model}}, unavailable": "{{model}}, nedostupné",
-  "{{name}}, view connector": "{{name}}, pohľadový konektor"
+  "{{name}}, view connector": "{{name}}, pohľadový konektor",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Prihláste sa v 1 kroku a získajte 100 kreditov zadarmo (Google / GitHub — hneď pripravené)",
+  "Bring your own API key or local offline mode (Advanced)": "Použite vlastný API kľúč alebo lokálny offline režim (Pokročilé)"
 }

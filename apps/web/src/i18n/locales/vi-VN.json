@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}Không xác định được nguyên nhân cụ thể hơn.",
   "{{model}} does not support image input": "{{model}} không hỗ trợ đầu vào hình ảnh",
   "{{model}}, unavailable": "{{model}}, không khả dụng",
-  "{{name}}, view connector": "{{name}}, xem trình kết nối"
+  "{{name}}, view connector": "{{name}}, xem trình kết nối",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Đăng nhập trong 1 bước để nhận 100 tín dụng miễn phí (Google / GitHub — sẵn sàng chạy ngay)",
+  "Bring your own API key or local offline mode (Advanced)": "Dùng khóa API riêng hoặc chế độ ngoại tuyến cục bộ (Nâng cao)"
 }

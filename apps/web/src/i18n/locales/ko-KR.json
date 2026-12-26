@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}더 이상 구체적인 원인이 확인되지 않았습니다.",
   "{{model}} does not support image input": "{{model}}은(는) 이미지 입력을 지원하지 않습니다.",
   "{{model}}, unavailable": "{{model}}, 사용할 수 없음",
-  "{{name}}, view connector": "{{name}}, 커넥터 보기"
+  "{{name}}, view connector": "{{name}}, 커넥터 보기",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "1단계 로그인으로 100 무료 크레딧 받기 (Google / GitHub — 설정 없이 바로 실행)",
+  "Bring your own API key or local offline mode (Advanced)": "직접 API 키 입력 또는 로컬 오프라인 모드 사용 (고급)"
 }

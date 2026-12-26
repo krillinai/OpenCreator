@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}} మరింత నిర్దిష్ట కారణం నిర్ధారించబడలేదు.",
   "{{model}} does not support image input": "{{model}} చిత్రం ఇన్‌పుట్‌కు మద్దతు ఇవ్వదు",
   "{{model}}, unavailable": "{{model}}, అందుబాటులో లేదు",
-  "{{name}}, view connector": "{{name}}, వీక్షణ కనెక్టర్"
+  "{{name}}, view connector": "{{name}}, వీక్షణ కనెక్టర్",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "100 ఉచిత క్రెడిట్ల కోసం 1 దశలో సైన్ ఇన్ చేయండి (Google / GitHub — వెంటనే సిద్ధం)",
+  "Bring your own API key or local offline mode (Advanced)": "మీ స్వంత API కీ లేదా లోకల్ ఆఫ్‌లైన్ మోడ్‌ను ఉపయోగించండి (అధునాతనం)"
 }

@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}Ingen mer spesifikk årsak ble bekreftet.",
   "{{model}} does not support image input": "{{model}} støtter ikke bildeinndata",
   "{{model}}, unavailable": "{{model}}, utilgjengelig",
-  "{{name}}, view connector": "{{name}}, visningskontakt"
+  "{{name}}, view connector": "{{name}}, visningskontakt",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Logg inn i 1 trinn for 100 gratis kreditter (Google / GitHub — klar til bruk)",
+  "Bring your own API key or local offline mode (Advanced)": "Bruk din egen API-nøkkel eller lokal frakoblet modus (Avansert)"
 }

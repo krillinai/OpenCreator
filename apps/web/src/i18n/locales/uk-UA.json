@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}Більш конкретних причин не підтверджено.",
   "{{model}} does not support image input": "{{model}} не підтримує введення зображення",
   "{{model}}, unavailable": "{{model}}, недоступно",
-  "{{name}}, view connector": "{{name}}, з’єднувач перегляду"
+  "{{name}}, view connector": "{{name}}, з’єднувач перегляду",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Увійдіть за 1 крок і отримайте 100 безкоштовних кредитів (Google / GitHub — готово до роботи)",
+  "Bring your own API key or local offline mode (Advanced)": "Використати власний API-ключ або локальний офлайн-режим (Розширені)"
 }

@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}No se confirmó ninguna causa más específica.",
   "{{model}} does not support image input": "{{model}} no admite la entrada de imágenes",
   "{{model}}, unavailable": "{{model}}, no disponible",
-  "{{name}}, view connector": "{{name}}, ver conector"
+  "{{name}}, view connector": "{{name}}, ver conector",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Inicia sesión en 1 paso para obtener 100 créditos gratis (Google / GitHub — listo para usar)",
+  "Bring your own API key or local offline mode (Advanced)": "Usa tu propia clave API o el modo local sin conexión (Avanzado)"
 }

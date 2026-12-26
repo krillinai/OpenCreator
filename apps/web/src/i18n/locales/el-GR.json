@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}} Δεν επιβεβαιώθηκε πιο συγκεκριμένη αιτία.",
   "{{model}} does not support image input": "Το {{model}} δεν υποστηρίζει εισαγωγή εικόνας",
   "{{model}}, unavailable": "{{model}}, μη διαθέσιμο",
-  "{{name}}, view connector": "{{name}}, υποδοχή προβολής"
+  "{{name}}, view connector": "{{name}}, υποδοχή προβολής",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Συνδεθείτε σε 1 βήμα για 100 δωρεάν μονάδες (Google / GitHub — έτοιμο για χρήση)",
+  "Bring your own API key or local offline mode (Advanced)": "Χρησιμοποιήστε δικό σας κλειδί API ή τοπική λειτουργία εκτός σύνδεσης (Για προχωρημένους)"
 }

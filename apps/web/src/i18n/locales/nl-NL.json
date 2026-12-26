@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}Er is geen specifiekere oorzaak bevestigd.",
   "{{model}} does not support image input": "{{model}} ondersteunt geen beeldinvoer",
   "{{model}}, unavailable": "{{model}}, niet beschikbaar",
-  "{{name}}, view connector": "{{name}}, connector bekijken"
+  "{{name}}, view connector": "{{name}}, connector bekijken",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Log in 1 stap in voor 100 gratis credits (Google / GitHub — direct klaar voor gebruik)",
+  "Bring your own API key or local offline mode (Advanced)": "Gebruik je eigen API-sleutel of lokale offline modus (Geavanceerd)"
 }

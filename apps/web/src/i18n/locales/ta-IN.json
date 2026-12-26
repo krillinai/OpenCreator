@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}} மேலும் குறிப்பிட்ட காரணம் எதுவும் உறுதிப்படுத்தப்படவில்லை.",
   "{{model}} does not support image input": "{{model}} பட உள்ளீட்டை ஆதரிக்காது",
   "{{model}}, unavailable": "{{model}}, கிடைக்கவில்லை",
-  "{{name}}, view connector": "{{name}}, காட்சி இணைப்பு"
+  "{{name}}, view connector": "{{name}}, காட்சி இணைப்பு",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "100 இலவச கிரெடிட்களுக்கு 1 படியில் உள்நுழையவும் (Google / GitHub — உடனே தயார்)",
+  "Bring your own API key or local offline mode (Advanced)": "உங்கள் சொந்த API விசை அல்லது உள்ளூர் ஆஃப்லைன் பயன்முறையைப் பயன்படுத்தவும் (மேம்பட்டது)"
 }

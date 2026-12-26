@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}ไม่มีการยืนยันสาเหตุที่แน่ชัดอีกต่อไป",
   "{{model}} does not support image input": "{{model}} ไม่รองรับการป้อนรูปภาพ",
   "{{model}}, unavailable": "{{model}} ไม่พร้อมใช้งาน",
-  "{{name}}, view connector": "{{name}} ตัวเชื่อมต่อมุมมอง"
+  "{{name}}, view connector": "{{name}} ตัวเชื่อมต่อมุมมอง",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "ลงชื่อเข้าใช้ใน 1 ขั้นตอนเพื่อรับ 100 เครดิตฟรี (Google / GitHub — พร้อมใช้งานทันที)",
+  "Bring your own API key or local offline mode (Advanced)": "ใช้คีย์ API ของคุณเองหรือโหมดออฟไลน์ในเครื่อง (ขั้นสูง)"
 }

@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}未能確認更具體的原因。",
   "{{model}} does not support image input": "{{model}} 不支援圖片輸入",
   "{{model}}, unavailable": "{{model}}，無法使用",
-  "{{name}}, view connector": "{{name}}，查看連接器"
+  "{{name}}, view connector": "{{name}}，查看連接器",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "1 步登入，免費領 100 積分（Google / GitHub 免設定直跑）",
+  "Bring your own API key or local offline mode (Advanced)": "自備 API Key 或本機離線模式（進階）"
 }

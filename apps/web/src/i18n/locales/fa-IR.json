@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}هیچ دلیل خاصی تایید نشده است.",
   "{{model}} does not support image input": "{{model}} از ورودی تصویر پشتیبانی نمی کند",
   "{{model}}, unavailable": "{{model}}، در دسترس نیست",
-  "{{name}}, view connector": "{{name}}، مشاهده کانکتور"
+  "{{name}}, view connector": "{{name}}، مشاهده کانکتور",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "در ۱ مرحله وارد شوید و ۱۰۰ اعتبار رایگان بگیرید (Google / GitHub — آماده اجرا)",
+  "Bring your own API key or local offline mode (Advanced)": "استفاده از کلید API شخصی یا حالت آفلاین محلی (پیشرفته)"
 }

@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}Nu a fost confirmată nicio cauză mai specifică.",
   "{{model}} does not support image input": "{{model}} nu acceptă introducerea imaginilor",
   "{{model}}, unavailable": "{{model}}, indisponibil",
-  "{{name}}, view connector": "{{name}}, vizualizare conector"
+  "{{name}}, view connector": "{{name}}, vizualizare conector",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Conectează-te într-un singur pas pentru 100 de credite gratuite (Google / GitHub — gata de utilizare)",
+  "Bring your own API key or local offline mode (Advanced)": "Folosește propria cheie API sau modul local offline (Avansat)"
 }

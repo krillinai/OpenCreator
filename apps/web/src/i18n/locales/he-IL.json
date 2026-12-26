@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}} לא אושרה סיבה ספציפית יותר.",
   "{{model}} does not support image input": "{{model}} אינו תומך בקלט תמונה",
   "{{model}}, unavailable": "{{model}}, לא זמין",
-  "{{name}}, view connector": "{{name}}, מחבר תצוגה"
+  "{{name}}, view connector": "{{name}}, מחבר תצוגה",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "התחברו בצעד אחד לקבלת 100 קרדיטים חינם (Google / GitHub — מוכן להרצה)",
+  "Bring your own API key or local offline mode (Advanced)": "השתמשו במפתח API משלכם או במצב מקומי לא מקוון (מתקדם)"
 }

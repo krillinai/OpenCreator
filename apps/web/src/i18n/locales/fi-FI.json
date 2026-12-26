@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}} Tarkempaa syytä ei vahvistettu.",
   "{{model}} does not support image input": "{{model}} ei tue kuvan syöttöä",
   "{{model}}, unavailable": "{{model}}, ei saatavilla",
-  "{{name}}, view connector": "{{name}}, näkymän liitin"
+  "{{name}}, view connector": "{{name}}, näkymän liitin",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Kirjaudu 1 vaiheessa ja saat 100 ilmaista krediittiä (Google / GitHub — heti käyttövalmis)",
+  "Bring your own API key or local offline mode (Advanced)": "Käytä omaa API-avainta tai paikallista offline-tilaa (Lisäasetukset)"
 }

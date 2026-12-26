@@ -5,6 +5,7 @@ import {
   type CreatorServicesConfigResponse,
   type OpenAiCompatibleConfig,
   type TranslationSetupBlockReason,
+  type TranslationSetupCardAction,
   type TranslationSetupEvent
 } from '@opencreator/protocol';
 import type { CreatorServicesSettingsService } from '../../services/creator-services-service.js';
@@ -143,7 +144,12 @@ export function useTranslationSetupTrace(
   status: 'checking' | 'blocked' | 'ready',
   reason?: TranslationSetupBlockReason
 ) {
-  const current = useRef<{ id: string; jobId: string; sent: Set<TranslationSetupEvent['step']> }>();
+  const current = useRef<{
+    id: string;
+    jobId: string;
+    sent: Set<TranslationSetupEvent['step']>;
+    sentActions: Set<TranslationSetupCardAction>;
+  }>();
   const record = useCallback((
     step: TranslationSetupEvent['step'],
     submittedJob?: string,
@@ -159,15 +165,25 @@ export function useTranslationSetupTrace(
       ...(step === 'blocked' && blockReason ? { reason: blockReason } : {})
     }).catch(() => undefined);
   }, [service]);
+  const recordAction = useCallback((action: TranslationSetupCardAction) => {
+    const session = current.current;
+    if (!service?.recordTranslationSetup || !session || session.sentActions.has(action)) return;
+    session.sentActions.add(action);
+    void service.recordTranslationSetup({
+      sessionId: session.id,
+      step: 'cta_clicked',
+      action
+    }).catch(() => undefined);
+  }, [service]);
   useEffect(() => {
     if (!enabled || !jobId || !service?.recordTranslationSetup || !globalThis.crypto?.randomUUID) return;
     const session = current.current;
     if (!session || (session.jobId !== jobId && (!session.jobId.startsWith('pending:') || jobId.startsWith('pending:')))) {
-      current.current = { id: crypto.randomUUID(), jobId, sent: new Set() };
+      current.current = { id: crypto.randomUUID(), jobId, sent: new Set(), sentActions: new Set() };
     } else session.jobId = jobId;
     record('entered');
     if (status === 'blocked') record('blocked', undefined, reason);
     if (status === 'ready' && current.current?.sent.has('blocked')) record('configured');
   }, [enabled, jobId, status, reason, record, service]);
-  return record;
+  return { record, recordAction };
 }

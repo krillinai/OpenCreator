@@ -3568,7 +3568,7 @@ export default function VideoTranslationWorkspace(props: {
     needsText: checksText,
     asrBlocked: localAsrUnready
   });
-  const recordSetup = useTranslationSetupTrace(
+  const { record: recordSetup, recordAction: recordSetupAction } = useTranslationSetupTrace(
     props.creatorServicesService,
     creatorSession?.job.id,
     initialTranslation && (checksText || localAsrUnready) && !selectedResult && !failedWithoutResult && !activeStage && !resumableStage,
@@ -4643,6 +4643,8 @@ export default function VideoTranslationWorkspace(props: {
       modelNotice={modelAction === 'configure' ? modelNotice : undefined}
       runtimeDependencies={props.runtimeDependencies}
       localAsrUnready={localAsrUnready}
+      defaultExpandSecondary={!textSetupBlocked && localAsrUnready}
+      onAction={recordSetupAction}
       onBeforeNavigateToSettings={preserveComponentNavigationDraft}
     />
   ) : modelLabel && modelAction !== 'checking' ? (

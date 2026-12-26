@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}Wala nang mas tiyak na dahilan ang nakumpirma.",
   "{{model}} does not support image input": "Hindi sinusuportahan ng {{model}} ang pag-input ng larawan",
   "{{model}}, unavailable": "{{model}}, hindi magagamit",
-  "{{name}}, view connector": "{{name}}, tingnan ang connector"
+  "{{name}}, view connector": "{{name}}, tingnan ang connector",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Mag-sign in sa 1 hakbang para sa 100 libreng credit (Google / GitHub — handa nang gamitin)",
+  "Bring your own API key or local offline mode (Advanced)": "Gumamit ng sariling API key o lokal na offline mode (Advanced)"
 }

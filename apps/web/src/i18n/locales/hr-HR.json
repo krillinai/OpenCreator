@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}Nije potvrđen nijedan konkretniji uzrok.",
   "{{model}} does not support image input": "{{model}} ne podržava unos slike",
   "{{model}}, unavailable": "{{model}}, nedostupan",
-  "{{name}}, view connector": "{{name}}, pogled konektor"
+  "{{name}}, view connector": "{{name}}, pogled konektor",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Prijavite se u 1 koraku za 100 besplatnih kredita (Google / GitHub — spremno za rad)",
+  "Bring your own API key or local offline mode (Advanced)": "Koristite vlastiti API ključ ili lokalni izvanmrežni način rada (Napredno)"
 }

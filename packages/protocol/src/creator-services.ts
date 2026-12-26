@@ -11,7 +11,14 @@ export type OpenAiCompatibleConfig = {
   model: string;
 };
 
-export const translationSetupSteps = ['entered', 'blocked', 'configured', 'submitted'] as const;
+export const translationSetupSteps = ['entered', 'blocked', 'configured', 'submitted', 'cta_clicked'] as const;
+export const translationSetupCardActions = [
+  'signin_clicked',
+  'custom_expanded',
+  'local_asr_download_clicked',
+  'settings_clicked'
+] as const;
+export type TranslationSetupCardAction = (typeof translationSetupCardActions)[number];
 export const translationSetupBlockReasons = [
   'llm_missing',
   'asr_missing',
@@ -26,6 +33,7 @@ export type TranslationSetupEvent = {
   step: typeof translationSetupSteps[number];
   jobId?: string;
   reason?: TranslationSetupBlockReason;
+  action?: TranslationSetupCardAction;
 };
 
 export function translationModelIssues(config: Pick<OpenAiCompatibleConfig, 'baseUrl' | 'model'>, hasCredential: boolean) {

@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}Daha belirli bir neden doğrulanamadı.",
   "{{model}} does not support image input": "{{model}} görsel girdisini desteklemiyor",
   "{{model}}, unavailable": "{{model}}, kullanılamıyor",
-  "{{name}}, view connector": "{{name}}, bağlayıcıyı görüntüle"
+  "{{name}}, view connector": "{{name}}, bağlayıcıyı görüntüle",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "100 ücretsiz kredi için 1 adımda giriş yapın (Google / GitHub — hemen kullanıma hazır)",
+  "Bring your own API key or local offline mode (Advanced)": "Kendi API anahtarınızı veya yerel çevrimdışı modu kullanın (Gelişmiş)"
 }

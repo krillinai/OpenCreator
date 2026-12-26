@@ -3420,5 +3420,7 @@
   "{{0}}No more specific cause was confirmed.": "{{0}}कोई और विशिष्ट कारण की पुष्टि नहीं की गई।",
   "{{model}} does not support image input": "{{model}} छवि इनपुट का समर्थन नहीं करता",
   "{{model}}, unavailable": "{{model}}, अनुपलब्ध",
-  "{{name}}, view connector": "{{name}}, कनेक्टर देखें"
+  "{{name}}, view connector": "{{name}}, कनेक्टर देखें",
+  "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "100 मुफ्त क्रेडिट के लिए 1 चरण में साइन इन करें (Google / GitHub — तुरंत शुरू करें)",
+  "Bring your own API key or local offline mode (Advanced)": "अपनी स्वयं की API कुंजी या लोकल ऑफ़लाइन मोड उपयोग करें (उन्नत)"
 }

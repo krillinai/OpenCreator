@@ -55,6 +55,15 @@ describe('creator api', () => {
     const created = await request('POST', '/creator/jobs', { projectId: 'project_setup', templateId: 'video-translation', state: {} });
     expect((await post({ step: 'submitted', jobId: created.json().job.id, reason: 'llm_missing' })).statusCode).toBe(400);
     expect((await post({ step: 'submitted', jobId: created.json().job.id })).statusCode).toBe(200);
+    expect((await post({ step: 'cta_clicked', action: 'signin_clicked' })).statusCode).toBe(200);
+    expect((await post({ step: 'cta_clicked', action: 'custom_expanded' })).statusCode).toBe(200);
+    expect((await post({ step: 'cta_clicked', action: 'local_asr_download_clicked' })).statusCode).toBe(200);
+    expect((await post({ step: 'cta_clicked', action: 'settings_clicked' })).statusCode).toBe(200);
+    expect((await post({ step: 'cta_clicked' })).statusCode).toBe(400);
+    expect((await post({ step: 'cta_clicked', action: 'invalid_action' })).statusCode).toBe(400);
+    expect((await post({ step: 'cta_clicked', action: 'signin_clicked', reason: 'llm_missing' })).statusCode).toBe(400);
+    expect((await post({ step: 'entered', action: 'signin_clicked' })).statusCode).toBe(400);
+    expect((await post({ step: 'blocked', reason: 'codex_unconfigured', action: 'signin_clicked' })).statusCode).toBe(400);
   });
 
   it('detects imported source subtitle language and persists it without changing the target', async () => {

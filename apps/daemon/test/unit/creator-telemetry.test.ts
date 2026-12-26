@@ -204,6 +204,26 @@ describe('creator telemetry outbox', () => {
     expect(traces[2]).not.toHaveProperty('failure');
   });
 
+  it('uses distinct deduplication event_ids and sets stage_id for each cta_clicked action within one session', async () => {
+    const enqueueTrace = vi.fn<ReturnType<typeof createCreatorTelemetryOutbox>['enqueueTrace']>(async () => {});
+    const sink = createCreatorTelemetrySink({
+      outbox: { enqueueTrace, clear: vi.fn() } as unknown as ReturnType<typeof createCreatorTelemetryOutbox>,
+      readAccount: () => account
+    });
+    const sessionId = '6df6b339-c470-4430-a90c-193e8999a136';
+    sink.translationSetup({ sessionId, step: 'cta_clicked', action: 'signin_clicked' });
+    sink.translationSetup({ sessionId, step: 'cta_clicked', action: 'custom_expanded' });
+    sink.translationSetup({ sessionId, step: 'cta_clicked', action: 'signin_clicked' });
+    sink.translationSetup({ sessionId, step: 'entered', action: 'signin_clicked' });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const traces = enqueueTrace.mock.calls[0]![0];
+    expect(traces[0]).toMatchObject({ event_type: 'translation_setup', code: 'cta_clicked', stage_id: 'signin_clicked' });
+    expect(traces[1]).toMatchObject({ event_type: 'translation_setup', code: 'cta_clicked', stage_id: 'custom_expanded' });
+    expect(traces[0]!.event_id).not.toBe(traces[1]!.event_id);
+    expect(traces[0]!.event_id).toBe(traces[2]!.event_id);
+    expect(traces[3]).not.toHaveProperty('stage_id');
+  });
+
   it('reports only a source category for video translation launches', async () => {
     const enqueueTrace = vi.fn<ReturnType<typeof createCreatorTelemetryOutbox>['enqueueTrace']>(async () => {});
     const sink = createCreatorTelemetrySink({ outbox: { enqueueTrace } as unknown as ReturnType<typeof createCreatorTelemetryOutbox>, readAccount: () => account });
