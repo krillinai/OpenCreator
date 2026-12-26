@@ -73,6 +73,7 @@ export function createCreatorTelemetryEvent(input: {
   issue?: OpenCreatorIssue;
   diagnostic?: FailureDiagnostic;
   failureFacts?: PublicErrorFacts;
+  appVersion?: string;
   idFactory?(): string;
 }): CreatorTelemetryEvent {
   const event: CreatorTelemetryEvent = {
@@ -86,7 +87,8 @@ export function createCreatorTelemetryEvent(input: {
     ...(input.outcome === undefined ? {} : { outcome: input.outcome }),
     auth_state: input.account.authState,
     recharge_state: input.account.rechargeState,
-    account_state_observed_at: input.account.accountStateObservedAt
+    account_state_observed_at: input.account.accountStateObservedAt,
+    ...(input.appVersion?.trim() ? { app_version: input.appVersion.trim() } : {})
   };
   if (input.eventType === 'task_finished') {
     const durationMs = stageDurationMs(input.stage);

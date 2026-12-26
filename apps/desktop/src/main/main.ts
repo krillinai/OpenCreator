@@ -150,6 +150,7 @@ async function launchDesktop(): Promise<void> {
     logger,
     daemonEntryPath,
     appHome: paths.root,
+    appVersion: app.getVersion(),
     dataDir,
     codexRuntimeRoot,
     creatorRuntimeRoot,

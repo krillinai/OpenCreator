@@ -16,6 +16,7 @@ export type CreatorTaskTrace = {
   occurred_at: string;
   task_id: string;
   feature: string;
+  app_version?: string;
   auth_state?: 'signed_in' | 'signed_out';
   account_id?: string;
   payment_state?: 'recharged' | 'not_recharged' | 'pending';

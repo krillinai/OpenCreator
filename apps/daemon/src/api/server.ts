@@ -625,6 +625,7 @@ export async function buildServer(input: BuildServerInput) {
   const creatorTelemetry = createCreatorTelemetrySink({
     outbox: creatorTelemetryOutbox,
     enabled: process.env.OPENCREATOR_TELEMETRY_ENABLED !== '0',
+    appVersion: process.env.OPENCREATOR_APP_VERSION?.trim() || undefined,
     readStartAccount() {
       const authState = telemetryAuthState();
       const accountId = authState === 'signed_in' ? gatewayAccount.peekState().account?.id : undefined;

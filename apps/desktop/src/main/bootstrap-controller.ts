@@ -47,6 +47,7 @@ export class BootstrapController extends EventEmitter<BootstrapControllerEvents>
     logger: DesktopLogger;
     daemonEntryPath: string;
     appHome: string;
+    appVersion?: string;
     dataDir: string;
     codexRuntimeRoot: string;
     creatorRuntimeRoot: string;
@@ -393,6 +394,7 @@ export class BootstrapController extends EventEmitter<BootstrapControllerEvents>
       env: environment.env,
       telemetryEnabled: this.input.settings.read().telemetryEnabled,
       appHome: this.input.appHome,
+      ...(this.input.appVersion === undefined ? {} : { appVersion: this.input.appVersion }),
       codexBin: environment.codexBin,
       codexHome: environment.codexHome,
       codexVersion: environment.version,

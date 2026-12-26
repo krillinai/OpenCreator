@@ -13,6 +13,7 @@ import { createImageGenerationTemplate } from '../../src/creator/templates/image
 import { createVideoDownloadTemplate } from '../../src/creator/templates/video-download.js';
 import { createCoverTemplate } from '../../src/creator/templates/cover.js';
 import { createSmartDubbingTemplate } from '../../src/creator/templates/smart-dubbing.js';
+import { createAutoClipTemplate } from '../../src/creator/templates/auto-clip.js';
 import { createVideoTranslationTemplate } from '../../src/creator/templates/video-translation.js';
 import { createKrillinCreatorServicesCapabilities } from '../../src/creator/krillin/capabilities.js';
 import { createGatewayCreatorSource } from '../../src/gateway/creator-service-source.js';
@@ -592,6 +593,44 @@ describe('creator preflight', () => {
     expect(result.ready).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'llm', executionMode: 'local' })
     ]));
+  });
+
+  it('blocks auto-clip v3 preflight on missing ASR and LLM for local/non-YouTube inputs, defaults sourceLanguage to auto, and preserves YouTube platform caption exemption', async () => {
+    root = await mkdtemp(join(tmpdir(), 'creator-preflight-autoclip-'));
+    const config = createDefaultCreatorServicesConfig();
+    const stage = createAutoClipTemplate().stages.find(candidate => candidate.id === 'clip')!;
+    const preflight = createCreatorPreflight({
+      configStore: { read: async () => config },
+      readCapabilities: () => createKrillinCreatorServicesCapabilities('win32', 'x64'),
+      resourceRoot: join(root, 'runtime'),
+      jobsRoot: join(root, 'jobs'),
+      executorIds: ['krillinai'],
+      validateRuntimeAssets: false
+    });
+
+    // Local video missing both LLM and ASR -> blocked on llm & transcription, no transcription-language-unknown warning
+    const localBlocked = await preflight.check(fakeJob('auto-clip', {
+      sourceType: 'file',
+      sourceArtifactId: null
+    }), stage);
+    expect(localBlocked.blocked.map(item => item.id)).toEqual(expect.arrayContaining(['llm', 'transcription']));
+    expect(localBlocked.warning.map(item => item.id)).not.toContain('transcription-language-unknown');
+
+    // Non-YouTube URL missing ASR -> blocked on transcription
+    const bilibiliBlocked = await preflight.check(fakeJob('auto-clip', {
+      sourceType: 'url',
+      sourceUrl: 'https://www.bilibili.com/video/BV18E421w7bf'
+    }), stage);
+    expect(bilibiliBlocked.blocked.map(item => item.id)).toContain('transcription');
+
+    // Public YouTube URL preserves canTryPlatformCaptions exemption (not blocked on transcription, still checks llm)
+    const youtubeExempt = await preflight.check(fakeJob('auto-clip', {
+      sourceType: 'url',
+      sourceUrl: 'https://www.youtube.com/watch?v=demo123'
+    }), stage);
+    expect(youtubeExempt.blocked.map(item => item.id)).toContain('llm');
+    expect(youtubeExempt.blocked.map(item => item.id)).not.toContain('transcription');
+    expect(youtubeExempt.blocked.map(item => item.id)).not.toContain('transcription-config');
   });
 
   it('resolves historical stale inputs the same way as StageRunner', async () => {

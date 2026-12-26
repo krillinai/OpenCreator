@@ -321,7 +321,7 @@ describe('desktop telemetry', () => {
       '2026-09-07'
     ]);
     expect(JSON.parse(telemetryMemory.read())).toEqual({
-      days: [{ date: '2026-09-07', launchCount: 2, activeMinutes: 5 }]
+      days: [{ date: '2026-09-07', launchCount: 2, activeMinutes: 5, appVersion: '3.0.1' }]
     });
   });
 
@@ -354,7 +354,7 @@ describe('desktop telemetry', () => {
 
       expect(requests).toHaveLength(0);
       expect(JSON.parse(telemetryMemory.read())).toEqual({
-        days: [{ date: '2026-09-07', launchCount: 1, activeMinutes: 1 }]
+        days: [{ date: '2026-09-07', launchCount: 1, activeMinutes: 1, appVersion: '3.0.1' }]
       });
     } finally {
       vi.useRealTimers();
@@ -393,7 +393,7 @@ describe('desktop telemetry', () => {
       await vi.advanceTimersByTimeAsync(20);
       expect(fetchImpl).not.toHaveBeenCalled();
       expect(JSON.parse(telemetryMemory.read())).toEqual({
-        days: [{ date: '2026-09-07', launchCount: 1, activeMinutes: 3 }]
+        days: [{ date: '2026-09-07', launchCount: 1, activeMinutes: 3, appVersion: '3.0.1' }]
       });
     } finally {
       controller.dispose();
@@ -750,5 +750,67 @@ describe('desktop telemetry', () => {
     }
     expect(delivered).toHaveLength(1);
     expect(acknowledged).toBe(1);
+  });
+
+  it('preserves historical day.appVersion, refreshes same-day appVersion on active increments, and preserves daemon event app_version', async () => {
+    const storage = memoryPersistence();
+    storage.persistence.writeAtomic('/virtual/telemetry.json', JSON.stringify({
+      days: [
+        { date: '2026-12-25', launchCount: 2, activeMinutes: 15, appVersion: '3.3.8' },
+        { date: '2026-12-26', launchCount: 1, activeMinutes: 3, appVersion: '3.3.8' }
+      ]
+    }));
+    const usageBodies: Array<Record<string, unknown>> = [];
+    const eventBodies: Array<Record<string, unknown>> = [];
+    const oldEvent = { ...daemonEvent(), app_version: '3.3.8' };
+    const { app_version: _omitted, ...baseDaemonEvent } = daemonEvent();
+    const missingVersionEvent = { ...baseDaemonEvent, event_id: '821526e6-e9a7-4c91-8ec4-72e869673599' };
+    let eventsPulled = false;
+
+    const controller = startDesktopTelemetry({
+      path: '/virtual/telemetry.json',
+      settings: memorySettings(),
+      logger: logger(),
+      appVersion: '3.3.10',
+      isOfficialBuild: false,
+      endpointOverride: 'http://127.0.0.1:8790/api/v1/public/desktop-usage',
+      getDaemonConnection: () => ({ address: 'http://127.0.0.1:31234', token: 'local-token' }),
+      isWindowActive: () => false,
+      now: () => new Date('2026-12-26T06:00:00.000Z'),
+      persistence: storage.persistence as TelemetryPersistence,
+      fetchImpl: async (url, init) => {
+        const target = String(url);
+        if (target === 'http://127.0.0.1:8790/api/v1/public/desktop-usage') {
+          usageBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          return Response.json({ error: 0 });
+        }
+        if (target.includes('/telemetry/events?')) {
+          const out = eventsPulled ? [] : [oldEvent, missingVersionEvent];
+          eventsPulled = true;
+          return Response.json({ events: out });
+        }
+        if (target.endsWith('/desktop-usage/events')) {
+          eventBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          return Response.json({ error: 0 });
+        }
+        if (target.endsWith('/telemetry/events/ack')) {
+          return Response.json({ acknowledged: 2 });
+        }
+        return Response.json({});
+      }
+    });
+
+    await controller.reportNow();
+    controller.dispose();
+
+    const hist = usageBodies.find(body => body.usage_date === '2026-12-25');
+    const today = usageBodies.find(body => body.usage_date === '2026-12-26');
+    expect(hist?.app_version).toBe('3.3.8');
+    expect(today?.app_version).toBe('3.3.10');
+
+    expect(eventBodies).toHaveLength(1);
+    const events = eventBodies[0]!.events as Array<{ event_id: string; app_version: string }>;
+    expect(events.find(item => item.event_id === oldEvent.event_id)?.app_version).toBe('3.3.8');
+    expect(events.find(item => item.event_id === missingVersionEvent.event_id)?.app_version).toBe('3.3.10');
   });
 });

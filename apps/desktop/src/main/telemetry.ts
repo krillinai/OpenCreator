@@ -15,6 +15,7 @@ type TelemetryDay = {
   date: string;
   launchCount: number;
   activeMinutes: number;
+  appVersion?: string;
   seenSignedIn?: true;
   seenSignedOut?: true;
 };
@@ -81,7 +82,7 @@ export function startDesktopTelemetry(input: {
   const recordLaunch = () => {
     if (launchRecorded || !input.settings.read().telemetryEnabled) return;
     launchRecorded = true;
-    store.incrementLaunch(usageDate(now()));
+    store.incrementLaunch(usageDate(now()), input.appVersion);
   };
   const sampleActivityAuth = async (date: string) => {
     if (!endpoint || stopped || authSample) return;
@@ -114,7 +115,7 @@ export function startDesktopTelemetry(input: {
       try {
         const report = {
           install_id: currentInstallId, usage_date: day.date, launch_count: day.launchCount,
-          active_minutes: day.activeMinutes, app_version: input.appVersion,
+          active_minutes: day.activeMinutes, app_version: day.appVersion ?? input.appVersion,
           operating_system: input.platform ?? process.platform, architecture: input.architecture ?? process.arch
         };
         const identity = { ...(day.seenSignedIn ? { seen_signed_in: true } : {}), ...(day.seenSignedOut ? { seen_signed_out: true } : {}) };
@@ -301,7 +302,7 @@ export function startDesktopTelemetry(input: {
     activeTimer = setInterval(() => {
       if (!input.settings.read().telemetryEnabled || !input.isWindowActive()) return;
       const date = usageDate(now());
-      store.incrementActiveMinute(date);
+      store.incrementActiveMinute(date, input.appVersion);
       void sampleActivityAuth(date);
     }, input.activeIntervalMs ?? ACTIVE_INTERVAL_MS);
     activeTimer.unref();
@@ -422,18 +423,22 @@ export function createTelemetryStore(
     };
   };
   return {
-    incrementLaunch(date: string) {
+    incrementLaunch(date: string, appVersion?: string) {
+      const normalizedVersion = appVersion?.trim();
       updateDay(date, value => ({
         ...value,
-        launchCount: value.launchCount + 1
+        launchCount: value.launchCount + 1,
+        ...(normalizedVersion ? { appVersion: normalizedVersion } : {})
       }));
       prune(date);
       write();
     },
-    incrementActiveMinute(date: string) {
+    incrementActiveMinute(date: string, appVersion?: string) {
+      const normalizedVersion = appVersion?.trim();
       updateDay(date, value => ({
         ...value,
-        activeMinutes: Math.min(1440, value.activeMinutes + 1)
+        activeMinutes: Math.min(1440, value.activeMinutes + 1),
+        ...(normalizedVersion ? { appVersion: normalizedVersion } : {})
       }));
       prune(date);
       write();
@@ -466,6 +471,13 @@ function usageDate(now: Date): string {
   return new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
+function safeAppVersion(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > 64) return undefined;
+  return /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(trimmed) ? trimmed : undefined;
+}
+
 function readTelemetryState(
   path: string,
   persistence: TelemetryPersistence
@@ -490,6 +502,7 @@ function readTelemetryState(
           date: item.date,
           launchCount: Math.min(10_000, item.launchCount as number),
           activeMinutes: Math.min(1440, item.activeMinutes as number),
+          ...(safeAppVersion(item.appVersion) ? { appVersion: safeAppVersion(item.appVersion) } : {}),
           ...(item.seenSignedIn === true ? { seenSignedIn: true as const } : {}),
           ...(item.seenSignedOut === true ? { seenSignedOut: true as const } : {})
         }];
@@ -538,7 +551,7 @@ function sanitizeDaemonTelemetryEvent(
     auth_state: value.auth_state,
     recharge_state: value.recharge_state,
     account_state_observed_at: value.account_state_observed_at,
-    app_version: metadata.appVersion,
+    app_version: safeAppVersion(value.app_version) ?? metadata.appVersion,
     operating_system: metadata.platform,
     architecture: metadata.architecture
   };

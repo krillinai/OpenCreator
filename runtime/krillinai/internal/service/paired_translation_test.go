@@ -317,6 +317,26 @@ func TestPairedTranslationCommitsMarkedSourceAfterFailedWindow(t *testing.T) {
 	}
 }
 
+func TestPairedTranslationFailsFastWhenZeroTranslatedAndBatchErrors(t *testing.T) {
+	previous := config.Conf
+	t.Cleanup(func() { config.Conf = previous })
+	config.Conf.App.TranslateParallelNum = 1
+	var calls int
+	upstreamErr := fmt.Errorf("upstream 502 codex_completion_failed")
+	translator := &Translator{chatCompleter: translationCompleterFunc(func(prompt string) (string, error) {
+		calls++
+		return "", upstreamErr
+	})}
+	inputs := []string{"One.", "Two.", "Three.", "Four.", "Five."}
+	_, err := translator.translatePairedSentences(context.Background(), inputs, "en", "zh_cn", 20, 1, nil)
+	if err == nil {
+		t.Fatalf("expected fail-fast error when 0 sentences translated and batches fail, got nil (calls=%d)", calls)
+	}
+	if calls >= len(inputs) {
+		t.Fatalf("expected fail-fast before burning through all %d batches, got calls=%d, err=%v", len(inputs), calls, err)
+	}
+}
+
 func assertPairedOutput(t *testing.T, source, output []*util.SrtBlock, limit int) {
 	t.Helper()
 	var before, after strings.Builder

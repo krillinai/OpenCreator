@@ -299,7 +299,7 @@ export function createCreatorPreflight(input: {
         }, { label: 'Open local component settings', deepLink: '#/settings?tab=local-components' });
       }
     }
-    if (stage.executor === 'krillinai' && (stage.id === 'subtitle' || stage.id === 'transcription') && job.state.sourceType !== 'subtitle' && !hasImportedSubtitle(job) && !canTryPlatformCaptions(job) && ['whisper.cpp', 'whisperkit', 'faster-whisper'].includes(config.transcription.provider)) {
+    if (stage.executor === 'krillinai' && (stage.id === 'subtitle' || stage.id === 'transcription' || stage.id === 'clip') && job.state.sourceType !== 'subtitle' && !hasImportedSubtitle(job) && !canTryPlatformCaptions(job) && ['whisper.cpp', 'whisperkit', 'faster-whisper'].includes(config.transcription.provider)) {
       const provider = input.readCapabilities().transcription.providers.find(candidate => candidate.provider === config.transcription.provider);
       if (provider?.available !== true) add('blocked', {
         id: 'transcription-capability',
@@ -332,6 +332,7 @@ async function checkProviderConfig(
   const needs = new Set<string>();
   if (stage.executor === 'krillinai') {
     if (stage.id === 'subtitle' && needsTranslationModel(job.state, job.artifacts)) needs.add('llm');
+    if (stage.id === 'clip') needs.add('llm');
     if (stage.id === 'tts' && job.state.dubbing === true) needs.add('tts');
   }
   if (stage.executor === 'clip') needs.add('llm');
@@ -426,10 +427,11 @@ async function checkProviderConfig(
       else add('ready', { id: 'video-provider', title: 'Video service', message: `${provider} / ${settings.model} is configured.`, executionMode: 'remote' });
     }
   }
-  if (stage.executor === 'krillinai' && (stage.id === 'subtitle' || stage.id === 'transcription') && job.state.sourceType !== 'subtitle' && !hasImportedSubtitle(job)) {
+  if (stage.executor === 'krillinai' && (stage.id === 'subtitle' || stage.id === 'transcription' || stage.id === 'clip') && job.state.sourceType !== 'subtitle' && !hasImportedSubtitle(job)) {
     const choices = job.state.officialModels;
     const selectedModel = choices && typeof choices === 'object' && !Array.isArray(choices) && typeof choices.transcription === 'string' ? choices.transcription : undefined;
-    const assessment = assessKrillinTranscription(config, typeof job.state.sourceLanguage === 'string' ? job.state.sourceLanguage : 'en', selectedModel);
+    const defaultSourceLanguage = job.templateId === 'auto-clip' ? 'auto' : 'en';
+    const assessment = assessKrillinTranscription(config, typeof job.state.sourceLanguage === 'string' && job.state.sourceLanguage.trim() ? job.state.sourceLanguage : defaultSourceLanguage, selectedModel);
     const languageExecutionMode = capabilities.transcription.providers.find(candidate => candidate.provider === assessment.provider)?.kind === 'local' ? 'local' : 'remote';
     const fallbackOnly = canTryPlatformCaptions(job);
     const repair = { label: 'Change speech recognition service or import source subtitles', deepLink: '#/settings?tab=ai-services&section=transcription' };
@@ -437,7 +439,7 @@ async function checkProviderConfig(
       id: 'transcription-language', title: 'Speech recognition language unsupported',
       message: `${assessment.provider} / ${assessment.model} does not support ${assessment.productLanguage}.${fallbackOnly ? ' Platform subtitles can still be used; audio fallback is unavailable.' : ' Change the speech recognition service or import source subtitles.'}`, executionMode: languageExecutionMode
     }, repair);
-    else if (assessment.support === 'unknown' && !(job.templateId === 'video-translation' && assessment.productLanguage === 'auto')) add('warning', {
+    else if (assessment.support === 'unknown' && !((job.templateId === 'video-translation' || job.templateId === 'auto-clip') && assessment.productLanguage === 'auto')) add('warning', {
       id: 'transcription-language-unknown', title: 'Speech recognition language unverified',
       message: `Language coverage for ${assessment.provider} / ${assessment.model} is unverified. Confirm that the service supports ${assessment.productLanguage}.`, executionMode: languageExecutionMode
     }, repair);

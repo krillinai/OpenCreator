@@ -458,6 +458,7 @@ func (t *Translator) translatePairedSentencesWithTimings(ctx context.Context, te
 		}
 	}
 	parallel := translationParallelism()
+	consecutiveFailedBatches := 0
 	for start := 0; start < len(pending); {
 		if rateLimited.Load() {
 			parallel = 1
@@ -494,13 +495,35 @@ func (t *Translator) translatePairedSentencesWithTimings(ctx context.Context, te
 		if err := group.Wait(); err != nil {
 			return nil, err
 		}
+		waveDeferred := 0
 		for _, input := range retry {
 			if len(input.Sentences) > 0 {
 				deferred = append(deferred, input)
+				waveDeferred++
 			}
 		}
 		if err := commit(); err != nil {
 			return nil, err
+		}
+		mu.Lock()
+		translatedSoFar := 0
+		for _, sentence := range resolved {
+			if !sentence.Untranslated {
+				translatedSoFar++
+			}
+		}
+		currentLastErr := lastRequestErr
+		mu.Unlock()
+		if translatedSoFar == 0 && waveDeferred > 0 && currentLastErr != nil {
+			consecutiveFailedBatches += waveDeferred
+			if consecutiveFailedBatches >= 2 || start+count >= len(pending) {
+				if t.onTranslationOutcome != nil {
+					t.onTranslationOutcome(0, len(texts), currentLastErr)
+				}
+				return nil, currentLastErr
+			}
+		} else {
+			consecutiveFailedBatches = 0
 		}
 		start += count
 	}

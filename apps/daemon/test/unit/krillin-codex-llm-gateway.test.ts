@@ -158,4 +158,177 @@ describe('Krillin Codex LLM gateway', () => {
     await gateway.close();
     await server.close();
   });
+
+  it('closes host unconditionally on error, retries at most once on fast failure (<25s), and skips retry on slow failure (>=25s)', async () => {
+    let nowMs = 1_000;
+    const closeFns: Array<ReturnType<typeof vi.fn>> = [];
+    let attempt = 0;
+    const createHost = vi.fn(() => {
+      const close = vi.fn(async () => undefined);
+      closeFns.push(close);
+      return {
+        pid: 100 + closeFns.length,
+        started: Promise.resolve(100 + closeFns.length),
+        isReusable: () => true,
+        close,
+        run(turn: { onNotification?: (n: Record<string, unknown>) => void }) {
+          attempt += 1;
+          const current = attempt;
+          return {
+            cancel: vi.fn(),
+            result: (async () => {
+              if (current === 1) {
+                nowMs += 3_000; // fast failure (<25s) -> should close host and retry once
+                return {
+                  threadId: 't1',
+                  turnId: 'turn1',
+                  turnStatus: 'failed' as const,
+                  stderr: 'transient disconnect',
+                  terminationReason: 'completed' as const,
+                  outputTruncation: { stderr: { truncated: false, droppedBytes: 0 }, frames: { truncated: false, droppedBytes: 0 } }
+                };
+              }
+              if (current === 2) {
+                turn.onNotification?.({ method: 'item/agentMessage/delta', params: { itemId: 'm1', delta: 'Recovered OK' } });
+                return {
+                  threadId: 't2',
+                  turnId: 'turn2',
+                  turnStatus: 'completed' as const,
+                  stderr: '',
+                  terminationReason: 'completed' as const,
+                  outputTruncation: { stderr: { truncated: false, droppedBytes: 0 }, frames: { truncated: false, droppedBytes: 0 } }
+                };
+              }
+              nowMs += 30_000; // slow failure (>=25s) -> must NOT retry
+              return {
+                threadId: 't3',
+                turnId: 'turn3',
+                turnStatus: 'failed' as const,
+                stderr: 'slow upstream timeout',
+                terminationReason: 'completed' as const,
+                outputTruncation: { stderr: { truncated: false, droppedBytes: 0 }, frames: { truncated: false, droppedBytes: 0 } }
+              };
+            })()
+          };
+        }
+      };
+    });
+
+    const gateway = createKrillinCodexLlmGateway({
+      codexBin: '/fake/codex',
+      codexHome: '/fake/home',
+      cwd: '/fake/cwd',
+      createHost: createHost as never,
+      now: () => nowMs
+    });
+    const server = Fastify();
+    await gateway.register(server);
+    const headers = { authorization: `Bearer ${gateway.config('http://localhost').apiKey}` };
+    try {
+      const recovered = await server.inject({
+        method: 'POST',
+        url: '/internal/krillin-llm/v1/chat/completions',
+        headers,
+        payload: { messages: [{ role: 'user', content: 'Fast fail then recover' }] }
+      });
+      expect(recovered.statusCode).toBe(200);
+      expect(recovered.json().choices[0].message.content).toBe('Recovered OK');
+      expect(createHost).toHaveBeenCalledTimes(2);
+      // Host 1 was closed unconditionally even though isReusable() returned true.
+      expect(closeFns[0]).toHaveBeenCalledTimes(1);
+
+      const slowFailed = await server.inject({
+        method: 'POST',
+        url: '/internal/krillin-llm/v1/chat/completions',
+        headers,
+        payload: { messages: [{ role: 'user', content: 'Slow fail no retry' }] }
+      });
+      expect(slowFailed.statusCode).toBe(502);
+      // Only 1 attempt on the slow failure (attempt #3 total), no retry #4.
+      expect(attempt).toBe(3);
+      expect(closeFns[1]).toHaveBeenCalledTimes(1);
+    } finally {
+      await gateway.close();
+      await server.close();
+    }
+  });
+
+  it('cancels in-flight Codex turn and removes aborted waiter from queue on client disconnect', async () => {
+    const cancels: Array<ReturnType<typeof vi.fn>> = [];
+    const resolvers: Array<() => void> = [];
+    const createHost = vi.fn(() => ({
+      pid: 201,
+      started: Promise.resolve(201),
+      isReusable: () => true,
+      close: vi.fn(async () => undefined),
+      run(turn: { onNotification?: (n: Record<string, unknown>) => void }) {
+        const cancel = vi.fn();
+        cancels.push(cancel);
+        let finish!: () => void;
+        const gate = new Promise<void>(resolve => { finish = resolve; });
+        resolvers.push(finish);
+        return {
+          cancel,
+          result: gate.then(() => {
+            turn.onNotification?.({ method: 'item/agentMessage/delta', params: { itemId: 'm1', delta: 'done' } });
+            return {
+              threadId: 't',
+              turnId: 'turn',
+              turnStatus: 'completed' as const,
+              stderr: '',
+              terminationReason: 'completed' as const,
+              outputTruncation: { stderr: { truncated: false, droppedBytes: 0 }, frames: { truncated: false, droppedBytes: 0 } }
+            };
+          })
+        };
+      }
+    }));
+
+    const gateway = createKrillinCodexLlmGateway({
+      codexBin: '/fake/codex',
+      codexHome: '/fake/home',
+      cwd: '/fake/cwd',
+      createHost: createHost as never
+    });
+    const server = Fastify();
+    await gateway.register(server);
+    const address = await server.listen({ host: '127.0.0.1', port: 0 });
+    const headers = {
+      authorization: `Bearer ${gateway.config(address).apiKey}`,
+      'content-type': 'application/json'
+    };
+    try {
+      // Occupy both slots (HOST_POOL_SIZE = 2)
+      const ac1 = new AbortController();
+      const ac2 = new AbortController();
+      const req1 = fetch(`${address}/internal/krillin-llm/v1/chat/completions`, {
+        method: 'POST', headers, body: JSON.stringify({ messages: [{ role: 'user', content: 'slot1' }] }), signal: ac1.signal
+      }).catch(() => undefined);
+      const req2 = fetch(`${address}/internal/krillin-llm/v1/chat/completions`, {
+        method: 'POST', headers, body: JSON.stringify({ messages: [{ role: 'user', content: 'slot2' }] }), signal: ac2.signal
+      }).catch(() => undefined);
+      await vi.waitFor(() => expect(cancels).toHaveLength(2));
+
+      // Queue 3rd request, then abort it while waiting
+      const ac3 = new AbortController();
+      const req3 = fetch(`${address}/internal/krillin-llm/v1/chat/completions`, {
+        method: 'POST', headers, body: JSON.stringify({ messages: [{ role: 'user', content: 'queued3' }] }), signal: ac3.signal
+      }).catch(() => undefined);
+      await new Promise(resolve => setTimeout(resolve, 30));
+      ac3.abort();
+      await req3;
+
+      // Abort active request 1 -> must call cancel() on its in-flight Codex turn
+      ac1.abort();
+      await vi.waitFor(() => expect(cancels[0]).toHaveBeenCalled());
+
+      // Release slots; queued req3 was dequeued so total host.run calls stay 2 (never runs req3!)
+      resolvers.forEach(fn => fn());
+      await Promise.all([req1, req2]);
+      expect(cancels).toHaveLength(2);
+    } finally {
+      await gateway.close();
+      await server.close();
+    }
+  });
 });

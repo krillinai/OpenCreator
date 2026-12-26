@@ -224,6 +224,63 @@ describe('creator telemetry outbox', () => {
     expect(traces[3]).not.toHaveProperty('stage_id');
   });
 
+  it('stamps originating app_version on both telemetry events and task traces from sink appVersion or OPENCREATOR_APP_VERSION', async () => {
+    const enqueue = vi.fn();
+    const enqueueTrace = vi.fn<ReturnType<typeof createCreatorTelemetryOutbox>['enqueueTrace']>(async () => {});
+    const sink = createCreatorTelemetrySink({
+      outbox: { enqueue, enqueueTrace, clear: vi.fn() } as unknown as ReturnType<typeof createCreatorTelemetryOutbox>,
+      readAccount: () => account,
+      appVersion: '3.3.9'
+    });
+    const job = {
+      id: 'job_ver_1',
+      projectId: 'project_1',
+      templateId: 'video-translation',
+      templateVersion: 2,
+      status: 'running' as const,
+      revision: 1,
+      state: { sourceType: 'file' },
+      agentThreadId: null,
+      stages: [],
+      artifacts: [],
+      providerRequests: [],
+      activities: [],
+      createdAt: '2026-12-26T00:00:00Z',
+      updatedAt: '2026-12-26T00:00:00Z'
+    };
+    const stage = {
+      id: 'stage_ver_1',
+      jobId: 'job_ver_1',
+      stageId: 'subtitle',
+      executor: 'krillinai',
+      status: 'succeeded' as const,
+      dispatchStatus: 'finished' as const,
+      claimOwner: null,
+      claimExpiresAt: null,
+      attempt: 1,
+      idempotencyKey: null,
+      scopeKey: null,
+      inputFingerprint: null,
+      progress: {},
+      errorCode: null,
+      errorMessage: null,
+      startedAt: '2026-12-26T00:00:00Z',
+      finishedAt: '2026-12-26T00:00:10Z'
+    };
+    sink.taskStarted(job);
+    sink.stageFinished(job, stage, 'video-translation', 'succeeded');
+    sink.translationSetup({ sessionId: '6df6b339-c470-4430-a90c-193e8999a137', step: 'entered' });
+    await new Promise<void>(resolve => setImmediate(resolve));
+
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ app_version: '3.3.9' }),
+      'stage_ver_1:task_finished'
+    );
+    const traces = enqueueTrace.mock.calls[0]![0];
+    expect(traces).toHaveLength(3);
+    expect(traces.every(trace => trace.app_version === '3.3.9')).toBe(true);
+  });
+
   it('reports only a source category for video translation launches', async () => {
     const enqueueTrace = vi.fn<ReturnType<typeof createCreatorTelemetryOutbox>['enqueueTrace']>(async () => {});
     const sink = createCreatorTelemetrySink({ outbox: { enqueueTrace } as unknown as ReturnType<typeof createCreatorTelemetryOutbox>, readAccount: () => account });
