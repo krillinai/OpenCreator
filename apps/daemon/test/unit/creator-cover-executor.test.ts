@@ -94,12 +94,54 @@ process.exit(1);
       } as never);
 
       await expect(executor.run(stageInput(tempDir, vi.fn())))
-        .rejects.toMatchObject({ code: 'network_unavailable' });
+        .rejects.toMatchObject({
+          code: 'network_unavailable',
+          message: expect.stringContaining('proxy connection')
+        });
       expect(resolveOsProxy).toHaveBeenCalledWith({ targetUrl: 'https://www.youtube.com/watch?v=cover-test' });
       expect(JSON.parse(await readFile(argsPath, 'utf8'))).toEqual(expect.arrayContaining([
         '--proxy',
         'http://127.0.0.1:7899'
       ]));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('resolves LLM proxy against config.llm.baseUrl rather than sourceUrl', async () => {
+    for (const key of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) {
+      vi.stubEnv(key, '');
+    }
+    try {
+      tempDir = await mkdtemp(join(tmpdir(), 'creator-cover-llmproxy-'));
+      const scriptPath = join(tempDir, 'fake-yt-dlp-ok.mjs');
+      await writeFile(scriptPath, `
+process.stdout.write(JSON.stringify({
+  id: 'cover-test',
+  title: 'Demo video',
+  description: 'desc',
+  uploader: 'author',
+  duration: 30
+}));
+`);
+      const config = createDefaultCreatorServicesConfig();
+      config.proxy = '';
+      config.llm.apiKey = 'text-key';
+      config.llm.baseUrl = 'https://llm.internal.example/v1';
+      config.llm.model = 'gpt-test';
+      const resolveOsProxy = vi.fn(async (opts?: { targetUrl?: string }) => (
+        opts?.targetUrl?.includes('youtube.com') ? 'http://127.0.0.1:7899' : undefined
+      ));
+      const executor = createCoverAnalysisExecutor({
+        configStore: { read: async () => config },
+        ytDlpPath: process.execPath,
+        ytDlpPrefixArgs: [scriptPath],
+        resolveSystemProxy: resolveOsProxy
+      });
+
+      await executor.run(stageInput(tempDir, vi.fn())).catch(() => undefined);
+      expect(resolveOsProxy).toHaveBeenCalledWith({ targetUrl: 'https://www.youtube.com/watch?v=cover-test' });
+      expect(resolveOsProxy).toHaveBeenCalledWith({ targetUrl: 'https://llm.internal.example/v1' });
     } finally {
       vi.unstubAllEnvs();
     }

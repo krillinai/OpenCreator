@@ -279,6 +279,23 @@ describe('KrillinAI CLI protocol', () => {
     ]);
   });
 
+  it('maps yt-dlp timeout to proxy connection wording when proxyUsed is true', () => {
+    const proxied = normalizeKrillinFailure({
+      code: 'prepare_media_failed',
+      message: 'yt-dlp failed: ERROR: [youtube] Operation timed out',
+      proxyUsed: true
+    });
+    expect(proxied.code).toBe('network_unavailable');
+    expect(proxied.message).toContain('proxy connection');
+
+    const direct = normalizeKrillinFailure({
+      code: 'prepare_media_failed',
+      message: 'yt-dlp failed: ERROR: [youtube] Operation timed out'
+    });
+    expect(direct.code).toBe('network_unavailable');
+    expect(direct.message).not.toContain('proxy connection');
+  });
+
   it('passes large-v3-turbo to the Whisper.cpp runtime without remapping', () => {
     const config = createDefaultCreatorServicesConfig();
     config.transcription.provider = 'whisper.cpp';

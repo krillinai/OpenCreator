@@ -28,6 +28,7 @@ export type TranslationSetupCardProps = {
   runtimeDependencies?: RuntimeDependenciesController;
   localAsrUnready: boolean;
   defaultExpandSecondary?: boolean;
+  onDownloadLocalAsr?(componentId: CreatorRuntimeComponent['id']): Promise<void>;
   onAction?(action: TranslationSetupCardAction): void;
   onBeforeNavigateToSettings?(): void;
 };
@@ -70,7 +71,7 @@ export function TranslationSetupCard(props: TranslationSetupCardProps) {
     && managedComponent.available
     && !unsupportedLocalArch
     && !componentReady
-    && props.runtimeDependencies?.downloadComponents
+    && (props.onDownloadLocalAsr || props.runtimeDependencies?.downloadComponents)
   );
 
   const transcriptionSettingsHref = `#/settings?${new URLSearchParams({
@@ -94,7 +95,7 @@ export function TranslationSetupCard(props: TranslationSetupCardProps) {
   }
 
   async function startLocalAsrDownload() {
-    const download = props.runtimeDependencies?.downloadComponents;
+    const download = props.onDownloadLocalAsr ?? props.runtimeDependencies?.downloadComponents;
     if (!download || !managedComponent || downloadStarting || componentBusy) return;
     props.onAction?.('local_asr_download_clicked');
     setDownloadStarting(true);

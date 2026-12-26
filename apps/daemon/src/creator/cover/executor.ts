@@ -71,11 +71,16 @@ export function createCoverAnalysisExecutor(input: {
         retryAttempt: null,
         retryTotal: null
       });
+      const llmProxy = await resolveCreatorProxy(
+        config.proxy,
+        config.llm.baseUrl.trim() || 'https://api.openai.com/v1',
+        input.resolveSystemProxy ? { resolveOsProxy: input.resolveSystemProxy } : {}
+      );
       const brief = await generateCoverBrief({
         baseUrl: config.llm.baseUrl,
         apiKey: config.llm.apiKey,
         model: config.llm.model,
-        proxy,
+        proxy: llmProxy,
         metadata,
         userPrompt: typeof stage.job.state.prompt === 'string'
           ? stage.job.state.prompt
@@ -233,7 +238,7 @@ function runYtDlp(
         resolve(stdout);
         return;
       }
-      reject(classifyYtDlpFailure(stderr, code, 'cover_source_analysis_failed'));
+      reject(classifyYtDlpFailure(stderr, code, 'cover_source_analysis_failed', { proxyUsed: Boolean(proxy.trim()) }));
     });
   });
 }

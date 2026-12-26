@@ -226,6 +226,24 @@ describe('VideoDownloadWorkspace', () => {
     expect(proxySettingsLink.getAttribute('href')).toContain('tab=general');
     expect(proxySettingsLink.getAttribute('href')).not.toContain('tab=network');
     proxyView.unmount();
+
+    // OS system/env proxy active (config.proxy === '') -> Daemon emits 'proxy connection' in errorMessage -> displays proxy timeout copy!
+    const osProxyNetworkJob = job({
+      ...failedNetworkJob,
+      stages: [{
+        ...failedNetworkJob.stages[0]!,
+        errorMessage: 'yt-dlp proxy connection to the video platform timed out. Check the network or proxy settings.'
+      }]
+    });
+    const osProxyView = renderWorkspace(osProxyNetworkJob, {
+      applyAction,
+      language: 'en-US',
+      creatorServicesService: noProxyService
+    });
+    const osProxyAlert = within(await screen.findByRole('alert'));
+    expect(await osProxyAlert.findByText(/Proxy connection timed out or failed/i)).toBeVisible();
+    expect(osProxyAlert.queryByText(/Direct connection to the platform timed out/i)).toBeNull();
+    osProxyView.unmount();
   });
 
   it('localizes subtitle provenance and reorders tracks when the display language changes', () => {

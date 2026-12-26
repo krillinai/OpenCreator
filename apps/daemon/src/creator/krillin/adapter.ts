@@ -207,7 +207,8 @@ export function createKrillinExecutor(input: {
         const normalized = normalizeKrillinFailure({
           code: error.code,
           kind: error.kind,
-          message: error.message
+          message: error.message,
+          proxyUsed: error.proxyUsed
         });
         throw CreatorExecutorError.from(normalized.code, error, normalized.message);
       }
@@ -310,7 +311,7 @@ async function ensureKrillinTranscriptionDependency(
   });
 }
 
-export function normalizeKrillinFailure(error: { code?: string; kind?: string; message?: string } | undefined): {
+export function normalizeKrillinFailure(error: { code?: string; kind?: string; message?: string; proxyUsed?: boolean } | undefined): {
   code: string;
   message: string;
 } {
@@ -320,8 +321,15 @@ export function normalizeKrillinFailure(error: { code?: string; kind?: string; m
     if (/fresh cookies|Douyin browser identity was rejected/i.test(message)) return { code: 'platform_session_required', message };
   }
   if (error?.code && /^prepare_(?:media|audio_fallback)_failed$/.test(error.code)) {
-    const ytDlpFailure = embeddedYtDlpFailure(error.code, message);
-    if (ytDlpFailure) return { code: ytDlpFailure.code, message };
+    const ytDlpFailure = embeddedYtDlpFailure(error.code, message, { proxyUsed: error.proxyUsed });
+    if (ytDlpFailure) {
+      return {
+        code: ytDlpFailure.code,
+        message: error.proxyUsed && ytDlpFailure.code === 'network_unavailable' && ytDlpFailure.publicFacts?.kind === 'timeout'
+          ? ytDlpFailure.message
+          : message
+      };
+    }
   }
   if (error?.code !== undefined && [
     'audio_no_speech', 'audio_transcription_empty', 'audio_transcription_invalid_response',
@@ -428,7 +436,8 @@ function combineKrillinFallbackFailures(platformFailure: KrillinCliError, fallba
         ...(fallbackFacts.httpStatus === undefined ? {} : { http_status: fallbackFacts.httpStatus }),
         ...(fallbackFacts.upstreamCode === undefined ? {} : { upstream_code: fallbackFacts.upstreamCode }),
         ...(fallbackFacts.requestId === undefined ? {} : { request_id: fallbackFacts.requestId })
-      }
+      },
+      fallbackFailure.proxyUsed || platformFailure.proxyUsed
     );
   } else if (fallbackFailure instanceof CreatorExecutorError) {
     combined = new CreatorExecutorError(fallbackFailure.code, message, {},

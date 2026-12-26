@@ -2226,6 +2226,161 @@ describe('video translation two-step flow', () => {
     view.unmount();
   });
 
+  it('keeps the standalone local-video file input mounted after clicking Switch to local video file so selecting a file succeeds', async () => {
+    const uploadSourceVideo = vi.fn(async (_jobId: string, request: { file: File; expectedRevision: number }) => ({
+      job: initialJob({ sourceType: 'file', sourceUrl: '', sourceArtifactId: 'src_uploaded_1' }, [{
+        id: 'src_uploaded_1',
+        jobId: 'flow_job',
+        kind: 'source_video',
+        version: 1,
+        status: 'completed',
+        path: `/tmp/${request.file.name}`,
+        scopeKey: null,
+        inputFingerprint: null,
+        sha256: null,
+        sourceArtifactIds: [],
+        metadata: { source: 'local-upload', fileName: request.file.name, size: request.file.size, mimeType: request.file.type },
+        createdAt: '2026-12-26T00:00:00.000Z'
+      }])
+    }));
+    const view = mount(
+      initialJob({ sourceType: 'url', sourceUrl: '' }, []),
+      undefined,
+      configuredSpeech() as never,
+      manual,
+      catalog as never,
+      false,
+      'en-US',
+      { uploadSourceVideo }
+    );
+    const urlInput = screen.getByPlaceholderText(/Paste a video URL/i);
+    fireEvent.change(urlInput, { target: { value: 'https://unsupported.example.test/video/1' } });
+    fireEvent.blur(urlInput);
+    expect(await screen.findByText(/not from a supported video platform/i)).toBeVisible();
+
+    const switchBtn = screen.getByRole('button', { name: 'Switch to local video file' });
+    fireEvent.click(switchBtn);
+
+    // Error clears, yet the hidden file input MUST remain mounted so OS file picker change event is not dropped!
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+    const hiddenFileInput = document.querySelector('input[type="file"][aria-label="Switch to local video file"]') as HTMLInputElement | null;
+    expect(hiddenFileInput).not.toBeNull();
+    const sampleFile = new File(['video-bytes'], 'standalone-sample.mp4', { type: 'video/mp4' });
+    fireEvent.change(hiddenFileInput!, { target: { files: [sampleFile] } });
+    await waitFor(() => expect(uploadSourceVideo).toHaveBeenCalledWith('flow_job', expect.objectContaining({ file: sampleFile })));
+    view.unmount();
+  });
+
+  it('persists transcription.provider via saveConfig strictly before downloadComponents when downloading local ASR from TranslationSetupCard secondary drawer', async () => {
+    const callOrder: string[] = [];
+    const defaultOpenAiEmpty = {
+      config: {
+        llm: { source: 'codex' as const, baseUrl: '', apiKey: '', model: '' },
+        transcription: {
+          provider: 'openai' as const,
+          enableGpuAcceleration: false,
+          openai: { baseUrl: 'https://api.openai.com/v1', apiKey: '', model: 'whisper-1' },
+          fasterWhisper: { model: 'medium' as const },
+          whisperKit: { model: 'large-v2' as const },
+          whisperCpp: { model: 'large-v3-turbo' as const },
+          aliyun: { oss: { accessKeyId: '', accessKeySecret: '', bucket: '' }, speech: { accessKeyId: '', accessKeySecret: '', appKey: '' } },
+          volcengine: { appId: '', accessToken: '', resourceId: 'volc.bigasr.auc_turbo' },
+          funasr: { baseUrl: '', apiKey: '', model: '', timeoutMs: 60000 }
+        },
+        tts: {
+          provider: 'edge-tts' as const,
+          openai: { baseUrl: '', apiKey: '', model: '' },
+          aliyun: { oss: { accessKeyId: '', accessKeySecret: '', bucket: '' }, speech: { accessKeyId: '', accessKeySecret: '', appKey: '' } },
+          volcengine: { appId: '', accessToken: '', model: '' },
+          minimax: { baseUrl: '', apiKey: '', model: '' }
+        },
+        image: { openai: { baseUrl: '', apiKey: '', model: '' }, openrouter: { baseUrl: '', apiKey: '', model: '' } },
+        video: { openai: { baseUrl: '', apiKey: '', model: '' }, seedance: { baseUrl: '', apiKey: '', model: '' }, veo: { baseUrl: '', apiKey: '', model: '' } },
+        proxy: ''
+      },
+      configuredCredentials: []
+    };
+    const saveConfig = vi.fn(async (nextConfig: unknown) => {
+      callOrder.push('saveConfig');
+      return { config: nextConfig, configuredCredentials: [] };
+    });
+    const downloadComponents = vi.fn(async (id?: string) => {
+      callOrder.push(`downloadComponents:${id}`);
+    });
+    const services = {
+      ...configuredSpeech(),
+      getConfig: vi.fn(async () => defaultOpenAiEmpty),
+      getCodexModelStatus: vi.fn(async () => ({ authentication: 'none', apiKeyConfigured: false })),
+      saveConfig
+    };
+    const runtimeDependencies: RuntimeDependenciesController = {
+      phase: 'idle',
+      componentsStatus: {
+        platform: 'win32',
+        arch: 'x64',
+        selectedProvider: 'whisper.cpp',
+        selectedModel: 'large-v3-turbo',
+        components: [{
+          id: 'whisper.cpp',
+          name: 'whisper.cpp',
+          available: true,
+          version: null,
+          supportedVersion: '1.9.2',
+          installedAt: null,
+          path: 'C:\\deps',
+          source: 'GitHub',
+          models: [
+            { id: 'tiny', installed: false, bytes: 78 * 1024 * 1024 },
+            { id: 'large-v3-turbo', installed: false, bytes: Math.round(1.62 * 1024 ** 3) }
+          ],
+          state: 'not_installed',
+          model: 'large-v3-turbo',
+          item: null,
+          downloadedBytes: 0,
+          totalBytes: null,
+          percent: null,
+          bytesPerSecond: null,
+          remainingSeconds: null,
+          error: null
+        }]
+      },
+      downloadComponents,
+      refreshComponents: vi.fn(async () => {}),
+      checkYtDlpUpdate: vi.fn(),
+      updateYtDlp: vi.fn()
+    };
+
+    const signedOutManual: GatewayAccountState = {
+      ...manual,
+      source: 'manual',
+      authState: 'signed_out'
+    };
+    const view = mount(
+      initialJob({ sourceType: 'file', sourceUrl: '' }, []),
+      undefined,
+      services as never,
+      signedOutManual,
+      catalog as never,
+      true,
+      'en-US',
+      { runtimeDependencies }
+    );
+    const drawerToggle = await screen.findByRole('button', { name: /Bring your own API key or local offline mode/i });
+    fireEvent.click(drawerToggle);
+    const downloadBtn = await screen.findByRole('button', { name: /Download local ASR/i });
+    fireEvent.click(downloadBtn);
+
+    await waitFor(() => expect(downloadComponents).toHaveBeenCalledWith('whisper.cpp'));
+    expect(callOrder).toEqual(['saveConfig', 'downloadComponents:whisper.cpp']);
+    expect(saveConfig).toHaveBeenCalledWith(expect.objectContaining({
+      transcription: expect.objectContaining({
+        provider: 'whisper.cpp',
+        whisperCpp: expect.objectContaining({ model: 'tiny' })
+      })
+    }));
+    view.unmount();
+  });
+
   it('maps all structured TranslationSetupBlockReason values deterministically', () => {
     expect(translationSetupBlockReason({ official: true, modelAction: 'select', localText: { status: 'ready' }, needsText: true, asrBlocked: false })).toBe('model_unselected');
     expect(translationSetupBlockReason({ official: true, modelAction: 'refresh', localText: { status: 'ready' }, needsText: true, asrBlocked: false })).toBe('official_unavailable');

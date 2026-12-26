@@ -144,23 +144,26 @@ function kindFromStructuredDiagnostic(
 
 export class KrillinCliError extends Error {
   readonly publicFacts: PublicErrorFacts;
+  readonly proxyUsed: boolean;
   constructor(
     readonly code: string,
     message: string,
     readonly kind?: string,
     readonly retryable = false,
     options?: ErrorOptions,
-    diagnostic?: { provider?: string; http_status?: number; upstream_code?: string; request_id?: string }
+    diagnostic?: { provider?: string; http_status?: number; upstream_code?: string; request_id?: string },
+    proxyUsed = false
   ) {
     super(message, options);
     this.name = 'KrillinCliError';
+    this.proxyUsed = proxyUsed;
     const douyinFailure = /^prepare_(?:media|audio_fallback)_failed$/.test(code) && /\[Douyin(?:\+[^\]]+)?\]/i.test(message);
     const signatureRequired = douyinFailure && /Douyin request signature is required/i.test(message);
     const sessionRequired = douyinFailure && /fresh cookies|Douyin browser identity was rejected/i.test(message);
     const status = sessionRequired || signatureRequired ? /http error\s+(\d{3})\b/i.exec(message) : null;
     const outputRejected = /\bstatus code:\s*400\b/i.test(message)
       && /Requested output exceeds the gateway limit of \d+ tokens/.test(message);
-    const ytDlpFailure = embeddedYtDlpFailure(code, message);
+    const ytDlpFailure = embeddedYtDlpFailure(code, message, { proxyUsed });
     const provider = ytDlpFailure
       ? 'yt-dlp'
       : (typeof diagnostic?.provider === 'string' && diagnostic.provider.trim().length > 0
@@ -694,7 +697,8 @@ function executeCli(input: {
           response.error?.kind,
           response.error?.retryable === true,
           undefined,
-          response.error
+          response.error,
+          Boolean(input.proxy?.trim())
         ), transcription === undefined ? facts : sanitizeFailureDiagnostic({ ...facts, transcription }) ?? facts));
         return;
       }

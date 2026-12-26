@@ -1426,7 +1426,10 @@ async function run(
       if (code === 0) {
         void (stage.processControl?.waitUntilResumed() ?? Promise.resolve()).then(() => resolvePromise(stdout), rejectPromise);
       }
-      else rejectPromise(attachFailureDiagnostic(classifyYtDlpFailure(stderr, code), diagnostic(stderr, code)));
+      else rejectPromise(attachFailureDiagnostic(
+        classifyYtDlpFailure(stderr, code, 'download_failed', { proxyUsed: Boolean(proxy.trim()) }),
+        diagnostic(stderr, code)
+      ));
     });
   });
 }

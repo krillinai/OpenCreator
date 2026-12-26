@@ -18,4 +18,23 @@ describe('shared yt-dlp failure classification', () => {
       'yt-dlp: WARNING: connection timed out.\nERROR: The provided YouTube account cookies are no longer valid.'))
       .toBeUndefined();
   });
+
+  it('distinguishes proxy timeout wording when proxyUsed is true vs direct timeout when omitted or false', () => {
+    const direct = classifyYtDlpFailure('ERROR: [youtube] Operation timed out', 1);
+    expect(direct.code).toBe('network_unavailable');
+    expect(direct.message).toContain('yt-dlp connection to the video platform timed out');
+    expect(direct.message).not.toContain('proxy connection');
+
+    const proxied = classifyYtDlpFailure('ERROR: [youtube] Operation timed out', 1, 'download_failed', { proxyUsed: true });
+    expect(proxied.code).toBe('network_unavailable');
+    expect(proxied.message).toContain('yt-dlp proxy connection to the video platform timed out');
+
+    const embeddedProxied = embeddedYtDlpFailure(
+      'prepare_media_failed',
+      'yt-dlp failed: ERROR: [youtube] Operation timed out',
+      { proxyUsed: true }
+    );
+    expect(embeddedProxied?.code).toBe('network_unavailable');
+    expect(embeddedProxied?.message).toContain('yt-dlp proxy connection to the video platform timed out');
+  });
 });

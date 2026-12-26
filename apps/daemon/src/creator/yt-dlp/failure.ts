@@ -5,7 +5,8 @@ import { sanitizeIssueDetail } from '../issues.js';
 export function classifyYtDlpFailure(
   stderr: string,
   exitCode: number | null,
-  fallbackCode = 'download_failed'
+  fallbackCode = 'download_failed',
+  options?: { proxyUsed?: boolean }
 ): CreatorExecutorError {
   const text = stderr.toLowerCase();
   const douyin = /\[douyin(?:\+[^\]]+)?\]/.test(text);
@@ -51,7 +52,13 @@ export function classifyYtDlpFailure(
     return failure('network_unavailable', 'yt-dlp could not resolve the video platform host. Check DNS, network, and proxy settings.', 'dns');
   }
   if (text.includes('connection timed out') || text.includes('connect timeout') || text.includes('timed out')) {
-    return failure('network_unavailable', 'yt-dlp connection to the video platform timed out. Check the network or proxy settings.', 'timeout');
+    return failure(
+      'network_unavailable',
+      options?.proxyUsed === true
+        ? 'yt-dlp proxy connection to the video platform timed out. Check the network or proxy settings.'
+        : 'yt-dlp connection to the video platform timed out. Check the network or proxy settings.',
+      'timeout'
+    );
   }
   if (text.includes('network is unreachable') || text.includes('unable to connect')
     || text.includes('connection refused') || text.includes('connection reset')) {
@@ -95,12 +102,16 @@ export function classifyYtDlpFailure(
     : `yt-dlp exited with code ${exitCode ?? 'unknown'}: ${detail}`, 'unknown');
 }
 
-export function embeddedYtDlpFailure(code: string, message: string): CreatorExecutorError | undefined {
+export function embeddedYtDlpFailure(
+  code: string,
+  message: string,
+  options?: { proxyUsed?: boolean }
+): CreatorExecutorError | undefined {
   if (!/^(?:platform_caption_access_failed|prepare_(?:media|audio_fallback)_failed)$/.test(code)
     || !/(?:yt-dlp|downloadYouTubeSubtitle)/i.test(message)
     || /cookies? (?:are )?no longer valid|cookies? (?:have |has )?expired/i.test(message)) return undefined;
   const lastError = message.match(/ERROR:[^\r\n]*/gi)?.at(-1) ?? message;
-  const classified = classifyYtDlpFailure(lastError, null);
+  const classified = classifyYtDlpFailure(lastError, null, 'download_failed', options);
   return classified.code === 'network_unavailable'
     || classified.code === 'yt_dlp_update_recommended'
     || classified.code === 'login_required'

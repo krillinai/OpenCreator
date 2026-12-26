@@ -3618,9 +3618,12 @@ export default function VideoTranslationWorkspace(props: {
     requireGenerationAccess
   ]);
 
-  const handleSetupLocalAsrComponent = useCallback(async () => {
+  const handleSetupLocalAsrComponent = useCallback(async (
+    requestedComponentId?: 'whisperkit' | 'whisper.cpp' | 'faster-whisper'
+  ) => {
+    const targetId = requestedComponentId ?? availableLocalAsrTarget?.id;
     if (
-      !availableLocalAsrTarget
+      !targetId
       || !props.creatorServicesService
       || !props.runtimeDependencies?.downloadComponents
       || asrRecoveryPending !== null
@@ -3628,20 +3631,24 @@ export default function VideoTranslationWorkspace(props: {
     setAsrRecoveryPending('local');
     setAsrRecoveryError('');
     try {
-      const baseConfig = asrConfigResponse?.config ?? (await props.creatorServicesService.getConfig()).config;
-      const nextTranscription = availableLocalAsrTarget.id === 'whisperkit'
-        ? { ...baseConfig.transcription, provider: 'whisperkit' as const }
-        : {
-            ...baseConfig.transcription,
-            provider: 'whisper.cpp' as const,
-            whisperCpp: { ...baseConfig.transcription.whisperCpp, model: 'tiny' as const }
-          };
-      const saved = await props.creatorServicesService.saveConfig({
-        ...baseConfig,
-        transcription: nextTranscription
-      });
-      setAsrConfigResponse(saved);
-      await props.runtimeDependencies.downloadComponents(availableLocalAsrTarget.id);
+      if (typeof props.creatorServicesService.saveConfig === 'function') {
+        const baseConfig = asrConfigResponse?.config ?? (await props.creatorServicesService.getConfig()).config;
+        const nextTranscription = targetId === 'whisperkit'
+          ? { ...baseConfig.transcription, provider: 'whisperkit' as const }
+          : targetId === 'faster-whisper'
+            ? { ...baseConfig.transcription, provider: 'faster-whisper' as const }
+            : {
+                ...baseConfig.transcription,
+                provider: 'whisper.cpp' as const,
+                whisperCpp: { ...baseConfig.transcription.whisperCpp, model: 'tiny' as const }
+              };
+        const saved = await props.creatorServicesService.saveConfig({
+          ...baseConfig,
+          transcription: nextTranscription
+        });
+        setAsrConfigResponse(saved);
+      }
+      await props.runtimeDependencies.downloadComponents(targetId);
       setPreflightAsrBlocked(false);
     } catch (cause) {
       setAsrRecoveryError(creatorErrorMessage(cause, l));
@@ -4824,6 +4831,13 @@ export default function VideoTranslationWorkspace(props: {
       runtimeDependencies={props.runtimeDependencies}
       localAsrUnready={localAsrUnready}
       defaultExpandSecondary={!textSetupBlocked && localAsrUnready}
+      onDownloadLocalAsr={async componentId => {
+        if (!isCloudAsrConfigured(asrConfigResponse) && typeof props.creatorServicesService?.saveConfig === 'function') {
+          await handleSetupLocalAsrComponent(componentId);
+        } else {
+          await props.runtimeDependencies?.downloadComponents?.(componentId);
+        }
+      }}
       onAction={recordSetupAction}
       onBeforeNavigateToSettings={preserveComponentNavigationDraft}
     />
@@ -5839,19 +5853,21 @@ export default function VideoTranslationWorkspace(props: {
                   <FileVideo size={14} aria-hidden="true" />
                   {l('改传本地视频文件', 'Switch to local video file')}
                 </button>
-                <input
-                  ref={localSwitchFileInputRef}
-                  type="file"
-                  accept="video/*,audio/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.mp3,.wav,.m4a,.aac,.flac,.ogg"
-                  hidden
-                  aria-label={l('改传本地视频文件', 'Switch to local video file')}
-                  onChange={event => {
-                    const file = event.target.files?.[0] ?? null;
-                    event.target.value = '';
-                    if (file) chooseVideo(file);
-                  }}
-                />
               </div>
+            ) : null}
+            {!subtitleOnly ? (
+              <input
+                ref={localSwitchFileInputRef}
+                type="file"
+                accept="video/*,audio/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.mp3,.wav,.m4a,.aac,.flac,.ogg"
+                hidden
+                aria-label={l('改传本地视频文件', 'Switch to local video file')}
+                onChange={event => {
+                  const file = event.target.files?.[0] ?? null;
+                  event.target.value = '';
+                  if (file) chooseVideo(file);
+                }}
+              />
             ) : null}
             {sourceType === 'url' && parsedVideoSource.kind === 'bilibili' ? (
               <BilibiliPartSelector

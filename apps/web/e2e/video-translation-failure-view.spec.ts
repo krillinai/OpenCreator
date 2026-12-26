@@ -238,6 +238,11 @@ test('failed video clips fill the workspace beside the shared Agent panel', asyn
     if (route.request().postDataJSON()?.action === 'run-stage') currentJob = retrying;
     return route.fulfill({ json: { job: currentJob } });
   });
+  await page.route(`**/creator/jobs/${job.id}/preflight?*`, route => route.fulfill({ json: {
+    templateId: 'auto-clip', templateVersion: 3, stageId: 'clip',
+    executionMode: 'local', canStart: true, ready: [], warning: [], blocked: [],
+    checkedAt: new Date().toISOString()
+  } satisfies CreatorPreflightResponse }));
   await runtime.openApp(page);
   await page.goto(`${runtime.origin}/#/workbench?tool=auto-clips&jobId=${job.id}`);
 
