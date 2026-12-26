@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, לא זמין",
   "{{name}}, view connector": "{{name}}, מחבר תצוגה",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "התחברו בצעד אחד לקבלת 100 קרדיטים חינם (Google / GitHub — מוכן להרצה)",
-  "Bring your own API key or local offline mode (Advanced)": "השתמשו במפתח API משלכם או במצב מקומי לא מקוון (מתקדם)"
+  "Bring your own API key or local offline mode (Advanced)": "השתמשו במפתח API משלכם או במצב מקומי לא מקוון (מתקדם)",
+  "Switch to local video file": "עבור לקובץ וידאו מקומי",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "הקישור אינו מפלטפורמת וידאו נתמכת. הדבק קישור ציבורי נתמך או עבור לקובץ וידאו מקומי.",
+  "Speech recognition service is not ready": "שירות זיהוי הדיבור אינו מוכן",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "זיהוי הדיבור עדיין אינו מוכן. עבור לשירות הענן הרשמי או הורד מודל מקומי קל.",
+  "Switch to official cloud service (no download)": "עבור לשירות הענן הרשמי (ללא הורדה)",
+  "Download local whisper.cpp tiny (78 MB)": "הורד whisper.cpp tiny מקומי (78 MB)",
+  "Download local WhisperKit (no API key)": "הורד WhisperKit מקומי (ללא מפתח API)",
+  "Platform connection and retry": "חיבור לפלטפורמה וניסיון חוזר",
+  "Connected. Click Retry now to continue.": "מחובר. לחץ על „נסה שוב עכשיו” כדי להמשיך.",
+  "Retry now": "נסה שוב עכשיו",
+  "Open proxy settings": "פתח הגדרות פרוקסי",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "חיבור הפרוקסי תם או נכשל. בדוק ששירות הפרוקסי פועל ונסה שוב.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "החיבור הישיר לפלטפורמה תם. אם הרשת שלך מוגבלת, הגדר פרוקסי בהגדרות הכלליות ונסה שוב."
 }

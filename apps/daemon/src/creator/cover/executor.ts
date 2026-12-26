@@ -15,6 +15,7 @@ import { spawnCreatorProcess } from '../process-tree.js';
 import { validateImageFile } from '../validators/image.js';
 import { withYtDlpProxy } from '../yt-dlp/args.js';
 import { classifyYtDlpFailure } from '../yt-dlp/failure.js';
+import { resolveCreatorProxy } from '../../gateway/system-proxy.js';
 import type { YtDlpRuntime } from '../yt-dlp/runtime.js';
 import {
   generateCoverBrief,
@@ -24,6 +25,7 @@ import { readCoverTextLanguage } from './styles.js';
 
 export function createCoverAnalysisExecutor(input: {
   configStore: Pick<CreatorServicesConfigStore, 'read'>;
+  resolveSystemProxy?: (options?: { targetUrl?: string }) => Promise<string | undefined>;
   ytDlpPath: string;
   ytDlpPrefixArgs?: string[];
   ytDlpEnv?: NodeJS.ProcessEnv;
@@ -49,6 +51,11 @@ export function createCoverAnalysisExecutor(input: {
         );
       }
 
+      const proxy = await resolveCreatorProxy(
+        config.proxy,
+        sourceUrl,
+        input.resolveSystemProxy ? { resolveOsProxy: input.resolveSystemProxy } : {}
+      );
       stage.reportProgress({
         phase: 'reading_source',
         percent: null,
@@ -56,7 +63,7 @@ export function createCoverAnalysisExecutor(input: {
         retryTotal: null
       });
       const metadata = parseCoverSourceMetadata(JSON.parse(
-        await runYtDlp(input, sourceUrl, config.proxy, stage)
+        await runYtDlp(input, sourceUrl, proxy, stage)
       ));
       stage.reportProgress({
         phase: 'analyzing_source',
@@ -68,7 +75,7 @@ export function createCoverAnalysisExecutor(input: {
         baseUrl: config.llm.baseUrl,
         apiKey: config.llm.apiKey,
         model: config.llm.model,
-        proxy: config.proxy,
+        proxy,
         metadata,
         userPrompt: typeof stage.job.state.prompt === 'string'
           ? stage.job.state.prompt
@@ -119,9 +126,14 @@ export function createCoverAnalysisExecutor(input: {
         );
       }
       stage.reportProgress({ phase: 'downloading_thumbnail', percent: 75 });
+      const thumbnailProxy = await resolveCreatorProxy(
+        config.proxy,
+        metadata.thumbnail,
+        input.resolveSystemProxy ? { resolveOsProxy: input.resolveSystemProxy } : {}
+      );
       const thumbnail = await downloadThumbnail(
         metadata.thumbnail,
-        config.proxy,
+        thumbnailProxy,
         stage.signal
       ).catch(error => {
         throw new CreatorExecutorError(

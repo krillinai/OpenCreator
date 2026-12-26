@@ -23,11 +23,13 @@ import { validateSrtFile } from '../validators/srt.js';
 import { withYtDlpProxy } from '../yt-dlp/args.js';
 import { classifyYtDlpFailure } from '../yt-dlp/failure.js';
 import { attachFailureDiagnostic, processFailureDiagnostic } from '../../telemetry/diagnostic.js';
+import { resolveCreatorProxy } from '../../gateway/system-proxy.js';
 import type { YtDlpRuntime } from '../yt-dlp/runtime.js';
 import { parseDownloadProbe } from './probe-parser.js';
 
 type DownloadExecutorOptions = {
   configStore: Pick<CreatorServicesConfigStore, 'read'>;
+  resolveSystemProxy?: (options?: { targetUrl?: string }) => Promise<string | undefined>;
   ytDlpPath: string;
   ytDlpPrefixArgs?: string[];
   ytDlpEnv?: NodeJS.ProcessEnv;
@@ -77,7 +79,11 @@ export function createDownloadExecutor(
           'Only public YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, and Reddit video URLs are supported'
         );
       }
-      const proxy = (await input.configStore.read()).proxy.trim();
+      const proxy = await resolveCreatorProxy(
+        (await input.configStore.read()).proxy,
+        url,
+        input.resolveSystemProxy ? { resolveOsProxy: input.resolveSystemProxy } : {}
+      );
       if (stage.stageRun.stageId === 'probe') {
         return probe(input, url, proxy, stage);
       }
@@ -431,7 +437,11 @@ async function preparePreviewSource(
   const url = bilibili === null
     ? normalizeVideoSourceUrl(sourceUrl)
     : `https://www.bilibili.com/video/${bilibili.videoId}?p=${bilibili.partIndex ?? 1}`;
-  const proxy = (await input.configStore.read()).proxy.trim();
+  const proxy = await resolveCreatorProxy(
+    (await input.configStore.read()).proxy,
+    url,
+    input.resolveSystemProxy ? { resolveOsProxy: input.resolveSystemProxy } : {}
+  );
   return downloadPlaybackSource(input, url, proxy, resolvedStage);
 }
 

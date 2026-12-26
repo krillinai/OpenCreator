@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, kullanılamıyor",
   "{{name}}, view connector": "{{name}}, bağlayıcıyı görüntüle",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "100 ücretsiz kredi için 1 adımda giriş yapın (Google / GitHub — hemen kullanıma hazır)",
-  "Bring your own API key or local offline mode (Advanced)": "Kendi API anahtarınızı veya yerel çevrimdışı modu kullanın (Gelişmiş)"
+  "Bring your own API key or local offline mode (Advanced)": "Kendi API anahtarınızı veya yerel çevrimdışı modu kullanın (Gelişmiş)",
+  "Switch to local video file": "Yerel video dosyasına geç",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Bu bağlantı desteklenen bir video platformuna ait değil. Desteklenen herkese açık bir bağlantı yapıştırın veya yerel video dosyasına geçin.",
+  "Speech recognition service is not ready": "Konuşma tanıma hizmeti hazır değil",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Konuşma tanıma henüz hazır değil. Resmi bulut hizmetine geçin veya hafif bir yerel model indirin.",
+  "Switch to official cloud service (no download)": "Resmi bulut hizmetine geç (indirme yok)",
+  "Download local whisper.cpp tiny (78 MB)": "Yerel whisper.cpp tiny indir (78 MB)",
+  "Download local WhisperKit (no API key)": "Yerel WhisperKit indir (API anahtarı gerekmez)",
+  "Platform connection and retry": "Platform bağlantısı ve yeniden deneme",
+  "Connected. Click Retry now to continue.": "Bağlandı. Devam etmek için Şimdi yeniden dene seçeneğine tıklayın.",
+  "Retry now": "Şimdi yeniden dene",
+  "Open proxy settings": "Proxy ayarlarını aç",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Proxy bağlantısı zaman aşımına uğradı veya başarısız oldu. Proxy hizmetinizin çalıştığını kontrol edip yeniden deneyin.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Platforma doğrudan bağlantı zaman aşımına uğradı. Ağınız kısıtlıysa Genel ayarlarda bir proxy yapılandırıp yeniden deneyin."
 }

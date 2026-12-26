@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, nicht verfügbar",
   "{{name}}, view connector": "{{name}}, Connector anzeigen",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "In 1 Schritt anmelden für 100 Gratis-Credits (Google / GitHub — sofort startklar)",
-  "Bring your own API key or local offline mode (Advanced)": "Eigenen API-Schlüssel oder lokalen Offline-Modus nutzen (Erweitert)"
+  "Bring your own API key or local offline mode (Advanced)": "Eigenen API-Schlüssel oder lokalen Offline-Modus nutzen (Erweitert)",
+  "Switch to local video file": "Zu lokaler Videodatei wechseln",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Dieser Link stammt nicht von einer unterstützten Videoplattform. Fügen Sie einen unterstützten öffentlichen Link ein oder wählen Sie eine lokale Videodatei.",
+  "Speech recognition service is not ready": "Spracherkennungsdienst ist nicht bereit",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Die Spracherkennung ist noch nicht bereit. Wechseln Sie zum offiziellen Cloud-Dienst oder laden Sie ein kompaktes lokales Modell herunter.",
+  "Switch to official cloud service (no download)": "Zum offiziellen Cloud-Dienst wechseln (kein Download)",
+  "Download local whisper.cpp tiny (78 MB)": "Lokales whisper.cpp tiny herunterladen (78 MB)",
+  "Download local WhisperKit (no API key)": "Lokales WhisperKit herunterladen (kein API-Schlüssel)",
+  "Platform connection and retry": "Plattformverbindung und Wiederholung",
+  "Connected. Click Retry now to continue.": "Verbunden. Klicken Sie auf „Jetzt erneut versuchen“, um fortzufahren.",
+  "Retry now": "Jetzt erneut versuchen",
+  "Open proxy settings": "Proxy-Einstellungen öffnen",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Die Proxy-Verbindung hat das Zeitlimit überschritten oder ist fehlgeschlagen. Prüfen Sie, ob der Proxy-Dienst läuft, und versuchen Sie es erneut.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Die direkte Verbindung zur Plattform hat das Zeitlimit überschritten. Wenn Ihr Netzwerk eingeschränkt ist, richten Sie unter Allgemeine Einstellungen einen Proxy ein und versuchen Sie es erneut."
 }

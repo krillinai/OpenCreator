@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, অনুপলব্ধ৷",
   "{{name}}, view connector": "{{name}}, সংযোগকারী দেখুন",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "১ ধাপে সাইন ইন করে ১০০ ফ্রি ক্রেডিট নিন (Google / GitHub — সরাসরি চালু)",
-  "Bring your own API key or local offline mode (Advanced)": "নিজস্ব API কী বা লোকাল অফলাইন মোড ব্যবহার করুন (উন্নত)"
+  "Bring your own API key or local offline mode (Advanced)": "নিজস্ব API কী বা লোকাল অফলাইন মোড ব্যবহার করুন (উন্নত)",
+  "Switch to local video file": "স্থানীয় ভিডিও ফাইলে যান",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "এই লিংকটি সমর্থিত কোনো ভিডিও প্ল্যাটফর্মের নয়। একটি সমর্থিত পাবলিক লিংক পেস্ট করুন বা স্থানীয় ভিডিও ফাইল বেছে নিন।",
+  "Speech recognition service is not ready": "স্পিচ রিকগনিশন সেবা প্রস্তুত নয়",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "স্পিচ রিকগনিশন এখনও প্রস্তুত নয়। অফিসিয়াল ক্লাউড সেবায় সুইচ করুন বা হালকা স্থানীয় মডেল ডাউনলোড করুন।",
+  "Switch to official cloud service (no download)": "অফিসিয়াল ক্লাউড সেবায় সুইচ করুন (ডাউনলোড ছাড়াই)",
+  "Download local whisper.cpp tiny (78 MB)": "স্থানীয় whisper.cpp tiny ডাউনলোড করুন (78 MB)",
+  "Download local WhisperKit (no API key)": "স্থানীয় WhisperKit ডাউনলোড করুন (API কী ছাড়াই)",
+  "Platform connection and retry": "প্ল্যাটফর্ম সংযোগ ও পুনরায় চেষ্টা",
+  "Connected. Click Retry now to continue.": "সংযুক্ত হয়েছে। চালিয়ে যেতে \"এখনই আবার চেষ্টা করুন\"-এ ক্লিক করুন।",
+  "Retry now": "এখনই আবার চেষ্টা করুন",
+  "Open proxy settings": "প্রক্সি সেটিংস খুলুন",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "প্রক্সি সংযোগের সময় শেষ হয়েছে বা ব্যর্থ হয়েছে। প্রক্সি সেবা চালু আছে কিনা যাচাই করে আবার চেষ্টা করুন।",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "প্ল্যাটফর্মের সাথে সরাসরি সংযোগের সময় শেষ হয়েছে। নেটওয়ার্ক সীমিত হলে সাধারণ সেটিংসে প্রক্সি কনফিগার করে আবার চেষ্টা করুন।"
 }

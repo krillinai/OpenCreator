@@ -67,6 +67,44 @@ process.exit(1);
     });
   });
 
+  it('falls back to resolveSystemProxy when config.proxy is empty', async () => {
+    for (const key of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) {
+      vi.stubEnv(key, '');
+    }
+    try {
+      tempDir = await mkdtemp(join(tmpdir(), 'creator-cover-sysproxy-'));
+      const scriptPath = join(tempDir, 'fake-yt-dlp.mjs');
+      const argsPath = join(tempDir, 'args.json');
+      await writeFile(scriptPath, `
+import { writeFileSync } from 'node:fs';
+writeFileSync(process.env.COVER_ARGS_PATH, JSON.stringify(process.argv.slice(2)));
+process.stderr.write('ERROR: [youtube] Unable to download API page: [Errno 60] Operation timed out\\n');
+process.exit(1);
+`);
+      const config = createDefaultCreatorServicesConfig();
+      config.proxy = '';
+      config.llm.apiKey = 'text-key';
+      const resolveOsProxy = vi.fn(async () => 'http://127.0.0.1:7899');
+      const executor = createCoverAnalysisExecutor({
+        configStore: { read: async () => config },
+        ytDlpPath: process.execPath,
+        ytDlpPrefixArgs: [scriptPath],
+        ytDlpEnv: { COVER_ARGS_PATH: argsPath },
+        resolveSystemProxy: resolveOsProxy
+      } as never);
+
+      await expect(executor.run(stageInput(tempDir, vi.fn())))
+        .rejects.toMatchObject({ code: 'network_unavailable' });
+      expect(resolveOsProxy).toHaveBeenCalledWith({ targetUrl: 'https://www.youtube.com/watch?v=cover-test' });
+      expect(JSON.parse(await readFile(argsPath, 'utf8'))).toEqual(expect.arrayContaining([
+        '--proxy',
+        'http://127.0.0.1:7899'
+      ]));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('reports an extractor update suggestion with yt-dlp facts', async () => {
     tempDir = await mkdtemp(join(tmpdir(), 'creator-cover-executor-'));
     const scriptPath = join(tempDir, 'fake-yt-dlp.mjs');

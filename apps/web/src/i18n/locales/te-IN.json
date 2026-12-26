@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, అందుబాటులో లేదు",
   "{{name}}, view connector": "{{name}}, వీక్షణ కనెక్టర్",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "100 ఉచిత క్రెడిట్ల కోసం 1 దశలో సైన్ ఇన్ చేయండి (Google / GitHub — వెంటనే సిద్ధం)",
-  "Bring your own API key or local offline mode (Advanced)": "మీ స్వంత API కీ లేదా లోకల్ ఆఫ్‌లైన్ మోడ్‌ను ఉపయోగించండి (అధునాతనం)"
+  "Bring your own API key or local offline mode (Advanced)": "మీ స్వంత API కీ లేదా లోకల్ ఆఫ్‌లైన్ మోడ్‌ను ఉపయోగించండి (అధునాతనం)",
+  "Switch to local video file": "స్థానిక వీడియో ఫైల్‌కు మారండి",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "ఈ లింక్ మద్దతు ఉన్న వీడియో ప్లాట్‌ఫారమ్ నుండి కాదు. మద్దతు ఉన్న పబ్లిక్ లింక్‌ను పేస్ట్ చేయండి లేదా స్థానిక వీడియో ఫైల్‌కు మారండి.",
+  "Speech recognition service is not ready": "స్పీచ్ రికగ్నిషన్ సేవ సిద్ధంగా లేదు",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "స్పీచ్ రికగ్నిషన్ ఇంకా సిద్ధంగా లేదు. అధికారిక క్లౌడ్ సేవకు మారండి లేదా తేలికపాటి స్థానిక మోడల్‌ను డౌన్‌లోడ్ చేయండి.",
+  "Switch to official cloud service (no download)": "అధికారిక క్లౌడ్ సేవకు మారండి (డౌన్‌లోడ్ లేదు)",
+  "Download local whisper.cpp tiny (78 MB)": "స్థానిక whisper.cpp tiny డౌన్‌లోడ్ చేయండి (78 MB)",
+  "Download local WhisperKit (no API key)": "స్థానిక WhisperKit డౌన్‌లోడ్ చేయండి (API కీ అవసరం లేదు)",
+  "Platform connection and retry": "ప్లాట్‌ఫారమ్ కనెక్షన్ మరియు మళ్ళీ ప్రయత్నం",
+  "Connected. Click Retry now to continue.": "కనెక్ట్ అయింది. కొనసాగడానికి \"ఇప్పుడే మళ్ళీ ప్రయత్నించండి\" క్లిక్ చేయండి.",
+  "Retry now": "ఇప్పుడే మళ్ళీ ప్రయత్నించండి",
+  "Open proxy settings": "ప్రాక్సీ సెట్టింగ్‌లను తెరవండి",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "ప్రాక్సీ కనెక్షన్ గడువు ముగిసింది లేదా విఫలమైంది. మీ ప్రాక్సీ సేవ నడుస్తుందో లేదో తనిఖీ చేసి మళ్ళీ ప్రయత్నించండి.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "ప్లాట్‌ఫారమ్‌కు నేరుగా కనెక్షన్ గడువు ముగిసింది. మీ నెట్‌వర్క్ పరిమితంగా ఉంటే, సాధారణ సెట్టింగ్‌లలో ప్రాక్సీని సెట్ చేసి మళ్ళీ ప్రయత్నించండి."
 }

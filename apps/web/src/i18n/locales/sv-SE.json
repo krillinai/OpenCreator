@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, inte tillgänglig",
   "{{name}}, view connector": "{{name}}, visa anslutare",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Logga in i 1 steg för 100 gratis krediter (Google / GitHub — redo att köra)",
-  "Bring your own API key or local offline mode (Advanced)": "Använd egen API-nyckel eller lokalt offlineläge (Avancerat)"
+  "Bring your own API key or local offline mode (Advanced)": "Använd egen API-nyckel eller lokalt offlineläge (Avancerat)",
+  "Switch to local video file": "Byt till lokal videofil",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Den här länken kommer inte från en videoplattform som stöds. Klistra in en publik länk som stöds eller byt till en lokal videofil.",
+  "Speech recognition service is not ready": "Taligenkänningstjänsten är inte klar",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Taligenkänning är inte klar ännu. Byt till den officiella molntjänsten eller ladda ned en lätt lokal modell.",
+  "Switch to official cloud service (no download)": "Byt till officiell molntjänst (ingen nedladdning)",
+  "Download local whisper.cpp tiny (78 MB)": "Ladda ned lokal whisper.cpp tiny (78 MB)",
+  "Download local WhisperKit (no API key)": "Ladda ned lokal WhisperKit (ingen API-nyckel)",
+  "Platform connection and retry": "Plattformsanslutning och nytt försök",
+  "Connected. Click Retry now to continue.": "Ansluten. Klicka på Försök igen nu för att fortsätta.",
+  "Retry now": "Försök igen nu",
+  "Open proxy settings": "Öppna proxyinställningar",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Proxyanslutningen tog för lång tid eller misslyckades. Kontrollera att proxytjänsten körs och försök igen.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Direktanslutningen till plattformen tog för lång tid. Om nätverket är begränsat, konfigurera en proxy under Allmänna inställningar och försök igen."
 }

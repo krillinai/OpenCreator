@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, nedostupné",
   "{{name}}, view connector": "{{name}}, pohľadový konektor",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Prihláste sa v 1 kroku a získajte 100 kreditov zadarmo (Google / GitHub — hneď pripravené)",
-  "Bring your own API key or local offline mode (Advanced)": "Použite vlastný API kľúč alebo lokálny offline režim (Pokročilé)"
+  "Bring your own API key or local offline mode (Advanced)": "Použite vlastný API kľúč alebo lokálny offline režim (Pokročilé)",
+  "Switch to local video file": "Prepnúť na lokálny súbor videa",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Tento odkaz nepochádza z podporovanej videoplatformy. Vložte podporovaný verejný odkaz alebo prepnite na lokálny súbor videa.",
+  "Speech recognition service is not ready": "Služba rozpoznávania reči nie je pripravená",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Rozpoznávanie reči ešte nie je pripravené. Prepnite na oficiálnu cloudovú službu alebo stiahnite ľahký lokálny model.",
+  "Switch to official cloud service (no download)": "Prepnúť na oficiálnu cloudovú službu (bez sťahovania)",
+  "Download local whisper.cpp tiny (78 MB)": "Stiahnuť lokálny whisper.cpp tiny (78 MB)",
+  "Download local WhisperKit (no API key)": "Stiahnuť lokálny WhisperKit (bez API kľúča)",
+  "Platform connection and retry": "Pripojenie k platforme a opakovanie",
+  "Connected. Click Retry now to continue.": "Pripojené. Pokračujte kliknutím na „Skúsiť znova teraz“.",
+  "Retry now": "Skúsiť znova teraz",
+  "Open proxy settings": "Otvoriť nastavenia proxy",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Pripojenie cez proxy vypršalo alebo zlyhalo. Skontrolujte, či proxy beží, a skúste to znova.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Priame pripojenie k platforme vypršalo. Ak je vaša sieť obmedzená, nastavte proxy vo Všeobecných nastaveniach a skúste to znova."
 }

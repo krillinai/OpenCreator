@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, nem elérhető",
   "{{name}}, view connector": "{{name}}, nézet csatlakozó",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Jelentkezzen be 1 lépésben 100 ingyenes kreditért (Google / GitHub — azonnal használható)",
-  "Bring your own API key or local offline mode (Advanced)": "Saját API-kulcs vagy helyi offline mód használata (Haladó)"
+  "Bring your own API key or local offline mode (Advanced)": "Saját API-kulcs vagy helyi offline mód használata (Haladó)",
+  "Switch to local video file": "Váltás helyi videófájlra",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Ez a hivatkozás nem támogatott videóplatformról származik. Illesszen be támogatott nyilvános hivatkozást, vagy váltson helyi videófájlra.",
+  "Speech recognition service is not ready": "A beszédfelismerő szolgáltatás nem áll készen",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "A beszédfelismerés még nem áll készen. Váltson hivatalos felhőszolgáltatásra, vagy töltsön le könnyű helyi modellt.",
+  "Switch to official cloud service (no download)": "Váltás hivatalos felhőszolgáltatásra (letöltés nélkül)",
+  "Download local whisper.cpp tiny (78 MB)": "Helyi whisper.cpp tiny letöltése (78 MB)",
+  "Download local WhisperKit (no API key)": "Helyi WhisperKit letöltése (API-kulcs nélkül)",
+  "Platform connection and retry": "Platformkapcsolat és újrapróbálkozás",
+  "Connected. Click Retry now to continue.": "Csatlakoztatva. A folytatáshoz kattintson az Újrapróbálkozás most gombra.",
+  "Retry now": "Újrapróbálkozás most",
+  "Open proxy settings": "Proxybeállítások megnyitása",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "A proxykapcsolat időtúllépés miatt megszakadt vagy sikertelen volt. Ellenőrizze, hogy fut-e a proxy, majd próbálja újra.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "A közvetlen kapcsolat a platformmal időtúllépés miatt megszakadt. Ha a hálózat korlátozott, állítson be proxyt az Általános beállításokban, majd próbálja újra."
 }

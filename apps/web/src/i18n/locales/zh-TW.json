@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}，無法使用",
   "{{name}}, view connector": "{{name}}，查看連接器",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "1 步登入，免費領 100 積分（Google / GitHub 免設定直跑）",
-  "Bring your own API key or local offline mode (Advanced)": "自備 API Key 或本機離線模式（進階）"
+  "Bring your own API key or local offline mode (Advanced)": "自備 API Key 或本機離線模式（進階）",
+  "Switch to local video file": "改傳本機影片檔案",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "此連結不屬於支援的影片平台。請貼上支援的公開連結或改傳本機影片檔案。",
+  "Speech recognition service is not ready": "語音辨識服務尚未就緒",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "語音辨識服務尚未就緒，可切換至官方雲端服務或下載輕量本機模型。",
+  "Switch to official cloud service (no download)": "切換官方雲端服務（免下載）",
+  "Download local whisper.cpp tiny (78 MB)": "下載本機 whisper.cpp tiny（78 MB）",
+  "Download local WhisperKit (no API key)": "下載本機 WhisperKit（免 API Key）",
+  "Platform connection and retry": "平台連線與重試",
+  "Connected. Click Retry now to continue.": "已連線，點擊「立即重試」即可繼續。",
+  "Retry now": "立即重試",
+  "Open proxy settings": "開啟代理設定",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "代理連線逾時或失敗，請檢查代理服務是否正常運作後重試。",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "目前為直連存取該平台逾時，若所在網路受限，請前往一般設定配置代理後重試。"
 }

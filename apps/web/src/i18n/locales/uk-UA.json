@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, недоступно",
   "{{name}}, view connector": "{{name}}, з’єднувач перегляду",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Увійдіть за 1 крок і отримайте 100 безкоштовних кредитів (Google / GitHub — готово до роботи)",
-  "Bring your own API key or local offline mode (Advanced)": "Використати власний API-ключ або локальний офлайн-режим (Розширені)"
+  "Bring your own API key or local offline mode (Advanced)": "Використати власний API-ключ або локальний офлайн-режим (Розширені)",
+  "Switch to local video file": "Перейти до локального відеофайлу",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Це посилання не належить до підтримуваної відеоплатформи. Вставте підтримуване публічне посилання або виберіть локальний відеофайл.",
+  "Speech recognition service is not ready": "Служба розпізнавання мовлення не готова",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Розпізнавання мовлення ще не готове. Перейдіть на офіційний хмарний сервіс або завантажте легку локальну модель.",
+  "Switch to official cloud service (no download)": "Перейти на офіційний хмарний сервіс (без завантаження)",
+  "Download local whisper.cpp tiny (78 MB)": "Завантажити локальну whisper.cpp tiny (78 МБ)",
+  "Download local WhisperKit (no API key)": "Завантажити локальний WhisperKit (без API-ключа)",
+  "Platform connection and retry": "Підключення платформи та повторення",
+  "Connected. Click Retry now to continue.": "Підключено. Натисніть «Повторити зараз», щоб продовжити.",
+  "Retry now": "Повторити зараз",
+  "Open proxy settings": "Відкрити налаштування проксі",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Час очікування підключення через проксі минув або стався збій. Перевірте роботу проксі та спробуйте ще раз.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Час прямого підключення до платформи минув. Якщо мережа обмежена, налаштуйте проксі в Загальних налаштуваннях і повторіть спробу."
 }

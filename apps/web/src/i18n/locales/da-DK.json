@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, ikke tilgængelig",
   "{{name}}, view connector": "{{name}}, visningsstik",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Log ind i 1 trin og få 100 gratis kreditter (Google / GitHub — klar til brug)",
-  "Bring your own API key or local offline mode (Advanced)": "Brug din egen API-nøgle eller lokal offline-tilstand (Avanceret)"
+  "Bring your own API key or local offline mode (Advanced)": "Brug din egen API-nøgle eller lokal offline-tilstand (Avanceret)",
+  "Switch to local video file": "Skift til lokal videofil",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Dette link kommer ikke fra en understøttet videoplatform. Indsæt et understøttet offentligt link, eller skift til en lokal videofil.",
+  "Speech recognition service is not ready": "Talegenkendelsestjenesten er ikke klar",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Talegenkendelse er ikke klar endnu. Skift til officiel cloudtjeneste, eller download en let lokal model.",
+  "Switch to official cloud service (no download)": "Skift til officiel cloudtjeneste (ingen download)",
+  "Download local whisper.cpp tiny (78 MB)": "Download lokal whisper.cpp tiny (78 MB)",
+  "Download local WhisperKit (no API key)": "Download lokal WhisperKit (ingen API-nøgle)",
+  "Platform connection and retry": "Platformsforbindelse og nyt forsøg",
+  "Connected. Click Retry now to continue.": "Forbundet. Klik på Prøv igen nu for at fortsætte.",
+  "Retry now": "Prøv igen nu",
+  "Open proxy settings": "Åbn proxyindstillinger",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Proxyforbindelsen fik timeout eller mislykkedes. Tjek at proxytjenesten kører, og prøv igen.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Direkte forbindelse til platformen fik timeout. Hvis dit netværk er begrænset, kan du konfigurere en proxy under Generelle indstillinger og prøve igen."
 }

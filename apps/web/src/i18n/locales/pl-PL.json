@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, niedostępne",
   "{{name}}, view connector": "{{name}}, wyświetl łącznik",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Zaloguj się w 1 kroku, aby otrzymać 100 darmowych kredytów (Google / GitHub — gotowe do użycia)",
-  "Bring your own API key or local offline mode (Advanced)": "Użyj własnego klucza API lub lokalnego trybu offline (Zaawansowane)"
+  "Bring your own API key or local offline mode (Advanced)": "Użyj własnego klucza API lub lokalnego trybu offline (Zaawansowane)",
+  "Switch to local video file": "Przełącz na lokalny plik wideo",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Ten link nie pochodzi z obsługiwanej platformy wideo. Wklej obsługiwany link publiczny lub przełącz na lokalny plik wideo.",
+  "Speech recognition service is not ready": "Usługa rozpoznawania mowy nie jest gotowa",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Rozpoznawanie mowy nie jest jeszcze gotowe. Przełącz na oficjalną usługę w chmurze lub pobierz lekki model lokalny.",
+  "Switch to official cloud service (no download)": "Przełącz na oficjalną usługę w chmurze (bez pobierania)",
+  "Download local whisper.cpp tiny (78 MB)": "Pobierz lokalny whisper.cpp tiny (78 MB)",
+  "Download local WhisperKit (no API key)": "Pobierz lokalny WhisperKit (bez klucza API)",
+  "Platform connection and retry": "Połączenie z platformą i ponowienie",
+  "Connected. Click Retry now to continue.": "Połączono. Kliknij „Ponów teraz”, aby kontynuować.",
+  "Retry now": "Ponów teraz",
+  "Open proxy settings": "Otwórz ustawienia proxy",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Połączenie przez proxy przekroczyło limit czasu lub nie powiodło się. Sprawdź, czy usługa proxy działa, i spróbuj ponownie.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Bezpośrednie połączenie z platformą przekroczyło limit czasu. Jeśli sieć jest ograniczona, skonfiguruj proxy w Ustawieniach ogólnych i spróbuj ponownie."
 }

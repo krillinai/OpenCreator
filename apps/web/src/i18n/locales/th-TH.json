@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}} ไม่พร้อมใช้งาน",
   "{{name}}, view connector": "{{name}} ตัวเชื่อมต่อมุมมอง",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "ลงชื่อเข้าใช้ใน 1 ขั้นตอนเพื่อรับ 100 เครดิตฟรี (Google / GitHub — พร้อมใช้งานทันที)",
-  "Bring your own API key or local offline mode (Advanced)": "ใช้คีย์ API ของคุณเองหรือโหมดออฟไลน์ในเครื่อง (ขั้นสูง)"
+  "Bring your own API key or local offline mode (Advanced)": "ใช้คีย์ API ของคุณเองหรือโหมดออฟไลน์ในเครื่อง (ขั้นสูง)",
+  "Switch to local video file": "เปลี่ยนเป็นไฟล์วิดีโอในเครื่อง",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "ลิงก์นี้ไม่ได้มาจากแพลตฟอร์มวิดีโอที่รองรับ โปรดวางลิงก์สาธารณะที่รองรับหรือเปลี่ยนเป็นไฟล์วิดีโอในเครื่อง",
+  "Speech recognition service is not ready": "บริการรู้จำเสียงพูดยังไม่พร้อมใช้งาน",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "บริการรู้จำเสียงพูดยังไม่พร้อม เปลี่ยนไปใช้บริการคลาวด์ทางการหรือดาวน์โหลดโมเดลในเครื่องขนาดเล็ก",
+  "Switch to official cloud service (no download)": "เปลี่ยนไปใช้บริการคลาวด์ทางการ (ไม่ต้องดาวน์โหลด)",
+  "Download local whisper.cpp tiny (78 MB)": "ดาวน์โหลด whisper.cpp tiny ในเครื่อง (78 MB)",
+  "Download local WhisperKit (no API key)": "ดาวน์โหลด WhisperKit ในเครื่อง (ไม่ต้องใช้คีย์ API)",
+  "Platform connection and retry": "การเชื่อมต่อแพลตฟอร์มและลองใหม่",
+  "Connected. Click Retry now to continue.": "เชื่อมต่อแล้ว คลิก \"ลองใหม่ตอนนี้\" เพื่อดำเนินการต่อ",
+  "Retry now": "ลองใหม่ตอนนี้",
+  "Open proxy settings": "เปิดการตั้งค่าพร็อกซี",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "การเชื่อมต่อพร็อกซีหมดเวลาหรือล้มเหลว โปรดตรวจสอบว่าบริการพร็อกซีทำงานอยู่แล้วลองใหม่",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "การเชื่อมต่อโดยตรงไปยังแพลตฟอร์มหมดเวลา หากเครือข่ายของคุณถูกจำกัด โปรดตั้งค่าพร็อกซีในการตั้งค่าทั่วไปแล้วลองใหม่"
 }

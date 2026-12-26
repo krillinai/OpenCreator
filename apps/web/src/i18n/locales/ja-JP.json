@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}、利用不可",
   "{{name}}, view connector": "{{name}}、ビューコネクタ",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "1ステップでログインして100無料クレジットを獲得（Google / GitHub・設定不要ですぐ利用可能）",
-  "Bring your own API key or local offline mode (Advanced)": "独自のAPIキーまたはローカルオフラインモードを使用（詳細設定）"
+  "Bring your own API key or local offline mode (Advanced)": "独自のAPIキーまたはローカルオフラインモードを使用（詳細設定）",
+  "Switch to local video file": "ローカル動画ファイルに切り替え",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "このリンクは対応している動画プラットフォームではありません。対応する公開リンクを貼り付けるか、ローカル動画ファイルに切り替えてください。",
+  "Speech recognition service is not ready": "音声認識サービスの準備ができていません",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "音声認識はまだ利用できません。公式クラウドサービスに切り替えるか、軽量なローカルモデルをダウンロードしてください。",
+  "Switch to official cloud service (no download)": "公式クラウドサービスに切り替え（ダウンロード不要）",
+  "Download local whisper.cpp tiny (78 MB)": "ローカル whisper.cpp tiny をダウンロード（78 MB）",
+  "Download local WhisperKit (no API key)": "ローカル WhisperKit をダウンロード（API キー不要）",
+  "Platform connection and retry": "プラットフォーム接続と再試行",
+  "Connected. Click Retry now to continue.": "接続しました。「今すぐ再試行」をクリックして続行してください。",
+  "Retry now": "今すぐ再試行",
+  "Open proxy settings": "プロキシ設定を開く",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "プロキシ接続がタイムアウトまたは失敗しました。プロキシサービスが起動しているか確認して再試行してください。",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "プラットフォームへの直接接続がタイムアウトしました。ネットワークに制限がある場合は、一般設定でプロキシを設定して再試行してください。"
 }

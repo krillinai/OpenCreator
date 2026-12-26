@@ -77,6 +77,157 @@ describe('VideoDownloadWorkspace', () => {
     expect(onGenerated).toHaveBeenCalledOnce();
   });
 
+  it('validates URLs on blur/paste without mid-typing flash in both embedded and standalone download modes and accepts http YouTube/Bilibili', async () => {
+    const applyAction = vi.fn(async () => ({ job: job() }));
+    const embeddedView = renderWorkspace(job(), { applyAction, embedded: true, language: 'en-US' });
+    const embeddedInput = screen.getByRole('textbox', { name: 'Video link' });
+
+    fireEvent.change(embeddedInput, { target: { value: 'https://ex' } });
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+
+    fireEvent.change(embeddedInput, { target: { value: 'https://example.com/nope' } });
+    fireEvent.blur(embeddedInput);
+    expect(await screen.findByText(/not from a supported video platform/i)).toBeVisible();
+
+    fireEvent.change(embeddedInput, { target: { value: 'http://www.youtube.com/watch?v=demo1' } });
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+    fireEvent.blur(embeddedInput);
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+    embeddedView.unmount();
+
+    const standaloneView = renderWorkspace(job(), { applyAction, embedded: false, language: 'en-US' });
+    const standaloneInput = screen.getByRole('textbox', { name: 'Video URL to download' });
+    fireEvent.change(standaloneInput, { target: { value: 'https://bad.example.org/video' } });
+    fireEvent.blur(standaloneInput);
+    expect(await screen.findByText(/not from a supported video platform/i)).toBeVisible();
+    fireEvent.change(standaloneInput, { target: { value: '分享视频 https://v.douyin.com/abc123/ 复制打开抖音' } });
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+    standaloneView.unmount();
+  });
+
+  it('renders inline TranslationFailureInlineRecovery (without local video dropzone) on platform auth failures in both single-link and multi-link batch modes', async () => {
+    const applyAction = vi.fn(async () => ({ job: job() }));
+    const platformConnectionsService = {
+      getYouTube: vi.fn(async () => ({ platform: 'youtube', status: 'disconnected' })),
+      connectYouTube: vi.fn(async () => ({ platform: 'youtube', status: 'connected' })),
+      completeYouTubeLogin: vi.fn(),
+      cancelYouTube: vi.fn(),
+      importYouTube: vi.fn(),
+      getDouyin: vi.fn(async () => ({ platform: 'douyin', status: 'disconnected' })),
+      connectDouyin: vi.fn(async () => ({ platform: 'douyin', status: 'connected' })),
+      completeDouyinLogin: vi.fn(),
+      cancelDouyin: vi.fn(),
+      importDouyin: vi.fn()
+    };
+    const failedDouyinJob = job({
+      status: 'failed',
+      state: { sourceUrl: 'https://www.douyin.com/video/123456' },
+      stages: [{
+        id: 'stage_probe_fail',
+        jobId: 'download_job',
+        stageId: 'probe',
+        executor: 'download',
+        status: 'failed',
+        dispatchStatus: 'finished',
+        claimOwner: null,
+        claimExpiresAt: null,
+        attempt: 1,
+        idempotencyKey: null,
+        scopeKey: null,
+        inputFingerprint: null,
+        progress: {},
+        errorCode: 'platform_session_required',
+        errorMessage: 'Douyin did not accept the browser session',
+        startedAt: '2026-08-30T00:00:00.000Z',
+        finishedAt: '2026-08-30T00:00:05.000Z'
+      }]
+    });
+
+    const singleView = renderWorkspace(failedDouyinJob, {
+      applyAction,
+      language: 'en-US',
+      platformConnectionsService
+    });
+    expect(await screen.findByRole('button', { name: 'Connect Douyin account' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Use local video' })).toBeNull();
+    singleView.unmount();
+
+    const batchView = renderWorkspace(failedDouyinJob, {
+      applyAction,
+      language: 'en-US',
+      platformConnectionsService,
+      batch: {
+        jobs: [failedDouyinJob],
+        hasSelectedSource: true,
+        hasMultipleSources: true,
+        toolbarActions: null,
+        editor: null,
+        sourceList: null,
+        resolveSession: () => undefined
+      }
+    });
+    expect(await screen.findByRole('button', { name: 'Connect Douyin account' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Use local video' })).toBeNull();
+    batchView.unmount();
+  });
+
+  it('distinguishes direct timeout vs active-proxy timeout accurately and links strictly to #/settings?tab=general', async () => {
+    const applyAction = vi.fn(async () => ({ job: job() }));
+    const failedNetworkJob = job({
+      status: 'failed',
+      state: { sourceUrl: 'https://www.instagram.com/reel/abc123/' },
+      stages: [{
+        id: 'stage_probe_net',
+        jobId: 'download_job',
+        stageId: 'probe',
+        executor: 'download',
+        status: 'failed',
+        dispatchStatus: 'finished',
+        claimOwner: null,
+        claimExpiresAt: null,
+        attempt: 1,
+        idempotencyKey: null,
+        scopeKey: null,
+        inputFingerprint: null,
+        progress: {},
+        errorCode: 'network_unavailable',
+        errorMessage: 'yt-dlp connection to the video platform timed out.',
+        startedAt: '2026-08-30T00:00:00.000Z',
+        finishedAt: '2026-08-30T00:00:05.000Z'
+      }]
+    });
+
+    // No proxy configured -> direct timeout copy + #/settings?tab=general
+    const noProxyService = { getConfig: vi.fn(async () => ({ config: { proxy: '' } })) };
+    const directView = renderWorkspace(failedNetworkJob, {
+      applyAction,
+      language: 'en-US',
+      creatorServicesService: noProxyService
+    });
+    const directAlert = within(await screen.findByRole('alert'));
+    expect(directAlert.getByText(/Direct connection to the platform timed out/i)).toBeVisible();
+    const directSettingsLink = directAlert.getByRole('link', { name: 'Open proxy settings' });
+    expect(directSettingsLink.getAttribute('href')).toContain('#/settings?');
+    expect(directSettingsLink.getAttribute('href')).toContain('tab=general');
+    expect(directSettingsLink.getAttribute('href')).not.toContain('tab=network');
+    directView.unmount();
+
+    // Active proxy configured -> proxy timeout copy (NEVER direct timeout!)
+    const activeProxyService = { getConfig: vi.fn(async () => ({ config: { proxy: 'http://127.0.0.1:7897' } })) };
+    const proxyView = renderWorkspace(failedNetworkJob, {
+      applyAction,
+      language: 'en-US',
+      creatorServicesService: activeProxyService
+    });
+    const proxyAlert = within(await screen.findByRole('alert'));
+    expect(await proxyAlert.findByText(/Proxy connection timed out or failed/i)).toBeVisible();
+    expect(proxyAlert.queryByText(/Direct connection to the platform timed out/i)).toBeNull();
+    const proxySettingsLink = proxyAlert.getByRole('link', { name: 'Open proxy settings' });
+    expect(proxySettingsLink.getAttribute('href')).toContain('tab=general');
+    expect(proxySettingsLink.getAttribute('href')).not.toContain('tab=network');
+    proxyView.unmount();
+  });
+
   it('localizes subtitle provenance and reorders tracks when the display language changes', () => {
     const probe = probeArtifact();
     const tracks = ['en', ...appLanguageOptions.filter(option => option.value !== 'en-US').map(option => option.value)];
@@ -1192,6 +1343,9 @@ function renderWorkspace(
     onGenerated?: () => void;
     onSnapshot?: (callback: (next: CreatorJob) => void) => void;
     language?: AppLanguage;
+    platformConnectionsService?: unknown;
+    creatorServicesService?: unknown;
+    batch?: unknown;
   }
 ) {
   const runtimeDependencies = input.runtimeDependencies === undefined
@@ -1222,6 +1376,9 @@ function renderWorkspace(
           runtimeDependencies={runtimeDependencies}
           embedded={input.embedded}
           onGenerated={input.onGenerated}
+          platformConnectionsService={input.platformConnectionsService as never}
+          creatorServicesService={input.creatorServicesService as never}
+          batch={input.batch as never}
         />
       </CreatorSessionProvider>
     </LanguageProvider>

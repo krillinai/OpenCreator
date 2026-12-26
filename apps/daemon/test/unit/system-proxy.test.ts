@@ -7,6 +7,7 @@ import {
   isLoopbackUnauthenticatedProxyUrl,
   parseMacOsSystemProxy,
   parseWindowsSystemProxy,
+  resolveCreatorProxy,
   resolveSystemProxy
 } from '../../src/gateway/system-proxy.js';
 
@@ -150,5 +151,32 @@ describe('resolveSystemProxy', () => {
     await expect(resolveSystemProxy({ platform: 'darwin' })).resolves.toBeUndefined();
     await expect(resolveSystemProxy({ platform: 'win32' })).resolves.toBeUndefined();
     await expect(resolveSystemProxy({ platform: 'linux' })).resolves.toBeUndefined();
+  });
+
+  it('resolves creator proxy in order: explicit config -> env proxy -> OS system proxy', async () => {
+    const osResolver = vi.fn(async () => 'http://127.0.0.1:7897');
+    await expect(
+      resolveCreatorProxy(' http://127.0.0.1:8888 ', 'https://www.instagram.com/reel/abc/', {
+        env: { HTTPS_PROXY: 'http://127.0.0.1:9999' },
+        resolveOsProxy: osResolver
+      })
+    ).resolves.toBe('http://127.0.0.1:8888');
+    expect(osResolver).not.toHaveBeenCalled();
+
+    await expect(
+      resolveCreatorProxy('', 'https://www.instagram.com/reel/abc/', {
+        env: { HTTPS_PROXY: 'http://127.0.0.1:9999' },
+        resolveOsProxy: osResolver
+      })
+    ).resolves.toBe('http://127.0.0.1:9999');
+    expect(osResolver).not.toHaveBeenCalled();
+
+    await expect(
+      resolveCreatorProxy('', 'https://www.instagram.com/reel/abc/', {
+        env: {},
+        resolveOsProxy: osResolver
+      })
+    ).resolves.toBe('http://127.0.0.1:7897');
+    expect(osResolver).toHaveBeenCalledWith({ targetUrl: 'https://www.instagram.com/reel/abc/' });
   });
 });

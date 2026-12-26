@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, tidak tersedia",
   "{{name}}, view connector": "{{name}}, lihat penyambung",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Log masuk dalam 1 langkah untuk 100 kredit percuma (Google / GitHub — sedia terus digunakan)",
-  "Bring your own API key or local offline mode (Advanced)": "Gunakan kunci API anda sendiri atau mod luar talian setempat (Lanjutan)"
+  "Bring your own API key or local offline mode (Advanced)": "Gunakan kunci API anda sendiri atau mod luar talian setempat (Lanjutan)",
+  "Switch to local video file": "Tukar ke fail video tempatan",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Pautan ini bukan daripada platform video yang disokong. Tampal pautan awam yang disokong atau tukar ke fail video tempatan.",
+  "Speech recognition service is not ready": "Perkhidmatan pengecaman pertuturan belum sedia",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Pengecaman pertuturan belum sedia lagi. Tukar ke perkhidmatan awan rasmi atau muat turun model tempatan ringan.",
+  "Switch to official cloud service (no download)": "Tukar ke perkhidmatan awan rasmi (tanpa muat turun)",
+  "Download local whisper.cpp tiny (78 MB)": "Muat turun whisper.cpp tiny tempatan (78 MB)",
+  "Download local WhisperKit (no API key)": "Muat turun WhisperKit tempatan (tanpa kunci API)",
+  "Platform connection and retry": "Sambungan platform dan cuba semula",
+  "Connected. Click Retry now to continue.": "Disambungkan. Klik Cuba semula sekarang untuk meneruskan.",
+  "Retry now": "Cuba semula sekarang",
+  "Open proxy settings": "Buka tetapan proksi",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Sambungan proksi tamat masa atau gagal. Pastikan perkhidmatan proksi anda sedang berjalan dan cuba semula.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Sambungan terus ke platform tamat masa. Jika rangkaian anda terhad, tetapkan proksi dalam tetapan Umum dan cuba semula."
 }

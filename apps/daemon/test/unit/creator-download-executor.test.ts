@@ -142,6 +142,47 @@ describe('creator download executor', () => {
     expect(await readFile(result.outputs[0]!.path!, 'utf8')).toContain('Hello subtitles');
   });
 
+  it('falls back to resolveSystemProxy for both download and preparePreviewSource when config.proxy is empty', async () => {
+    for (const key of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) {
+      vi.stubEnv(key, '');
+    }
+    try {
+      const binaries = await fakeBinaries();
+      const emptyConfig = await binaries.configStore.read();
+      emptyConfig.proxy = '';
+      const resolveOsProxy = vi.fn(async () => 'http://127.0.0.1:7899');
+      const executor = createDownloadExecutor({
+        ...binaries,
+        configStore: { read: async () => emptyConfig },
+        resolveSystemProxy: resolveOsProxy
+      } as never);
+
+      const workdir = join(tempDir, 'sys-proxy-probe');
+      await mkdir(workdir);
+      const probeUrl = 'https://www.instagram.com/reel/abc123/';
+      await executor.run(stageInput({
+        workdir,
+        stageId: 'probe',
+        state: { sourceUrl: probeUrl }
+      }));
+      const probeArgs = JSON.parse(await readFile(join(workdir, 'args.json'), 'utf8')) as string[];
+      expect(probeArgs).toEqual(expect.arrayContaining(['--proxy', 'http://127.0.0.1:7899']));
+      expect(resolveOsProxy).toHaveBeenCalledWith({ targetUrl: probeUrl });
+
+      const previewDir = join(tempDir, 'sys-proxy-preview');
+      await mkdir(previewDir);
+      await executor.run(previewInput({
+        workdir: previewDir,
+        sourceUrl: 'https://www.youtube.com/watch?v=sysproxy1'
+      }));
+      const previewArgs = JSON.parse(await readFile(join(previewDir, 'args.json'), 'utf8')) as string[];
+      expect(previewArgs).toEqual(expect.arrayContaining(['--proxy', 'http://127.0.0.1:7899']));
+      expect(resolveOsProxy).toHaveBeenCalledWith({ targetUrl: 'https://www.youtube.com/watch?v=sysproxy1' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('downloads the queued draft source even if the URL changes before execution', async () => {
     const executor = createDownloadExecutor(await fakeBinaries());
     const workdir = join(tempDir, 'draft-preview');

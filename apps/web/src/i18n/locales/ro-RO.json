@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, indisponibil",
   "{{name}}, view connector": "{{name}}, vizualizare conector",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Conectează-te într-un singur pas pentru 100 de credite gratuite (Google / GitHub — gata de utilizare)",
-  "Bring your own API key or local offline mode (Advanced)": "Folosește propria cheie API sau modul local offline (Avansat)"
+  "Bring your own API key or local offline mode (Advanced)": "Folosește propria cheie API sau modul local offline (Avansat)",
+  "Switch to local video file": "Comută la fișier video local",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Acest link nu provine de pe o platformă video acceptată. Lipește un link public acceptat sau alege un fișier video local.",
+  "Speech recognition service is not ready": "Serviciul de recunoaștere vocală nu este pregătit",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Recunoașterea vocală nu este încă pregătită. Comută la serviciul oficial în cloud sau descarcă un model local ușor.",
+  "Switch to official cloud service (no download)": "Comută la serviciul oficial în cloud (fără descărcare)",
+  "Download local whisper.cpp tiny (78 MB)": "Descarcă whisper.cpp tiny local (78 MB)",
+  "Download local WhisperKit (no API key)": "Descarcă WhisperKit local (fără cheie API)",
+  "Platform connection and retry": "Conexiune platformă și reîncercare",
+  "Connected. Click Retry now to continue.": "Conectat. Fă clic pe Reîncearcă acum pentru a continua.",
+  "Retry now": "Reîncearcă acum",
+  "Open proxy settings": "Deschide setările proxy",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Conexiunea proxy a expirat sau a eșuat. Verifică dacă serviciul proxy rulează și reîncearcă.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Conexiunea directă la platformă a expirat. Dacă rețeaua este restricționată, configurează un proxy în Setări generale și reîncearcă."
 }

@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, கிடைக்கவில்லை",
   "{{name}}, view connector": "{{name}}, காட்சி இணைப்பு",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "100 இலவச கிரெடிட்களுக்கு 1 படியில் உள்நுழையவும் (Google / GitHub — உடனே தயார்)",
-  "Bring your own API key or local offline mode (Advanced)": "உங்கள் சொந்த API விசை அல்லது உள்ளூர் ஆஃப்லைன் பயன்முறையைப் பயன்படுத்தவும் (மேம்பட்டது)"
+  "Bring your own API key or local offline mode (Advanced)": "உங்கள் சொந்த API விசை அல்லது உள்ளூர் ஆஃப்லைன் பயன்முறையைப் பயன்படுத்தவும் (மேம்பட்டது)",
+  "Switch to local video file": "உள்ளூர் வீடியோ கோப்புக்கு மாறவும்",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "இந்த இணைப்பு ஆதரிக்கப்படும் வீடியோ தளத்திலிருந்து அல்ல. ஆதரிக்கப்படும் பொது இணைப்பை ஒட்டவும் அல்லது உள்ளூர் வீடியோ கோப்புக்கு மாறவும்.",
+  "Speech recognition service is not ready": "பேச்சு அங்கீகார சேவை தயாராக இல்லை",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "பேச்சு அங்கீகாரம் இன்னும் தயாராக இல்லை. அதிகாரப்பூர்வ கிளவுட் சேவைக்கு மாறவும் அல்லது இலகுவான உள்ளூர் மாதிரியை பதிவிறக்கவும்.",
+  "Switch to official cloud service (no download)": "அதிகாரப்பூர்வ கிளவுட் சேவைக்கு மாறவும் (பதிவிறக்கம் இல்லை)",
+  "Download local whisper.cpp tiny (78 MB)": "உள்ளூர் whisper.cpp tiny பதிவிறக்கவும் (78 MB)",
+  "Download local WhisperKit (no API key)": "உள்ளூர் WhisperKit பதிவிறக்கவும் (API விசை தேவையில்லை)",
+  "Platform connection and retry": "தள இணைப்பு மற்றும் மறுமுயற்சி",
+  "Connected. Click Retry now to continue.": "இணைக்கப்பட்டது. தொடர \"இப்போது மீண்டும் முயற்சிக்கவும்\" என்பதை கிளிக் செய்யவும்.",
+  "Retry now": "இப்போது மீண்டும் முயற்சிக்கவும்",
+  "Open proxy settings": "ப்ராக்ஸி அமைப்புகளை திறக்கவும்",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "ப்ராக்ஸி இணைப்பு நேரம் முடிந்தது அல்லது தோல்வியடைந்தது. ப்ராக்ஸி சேவை இயங்குகிறதா என சரிபார்த்து மீண்டும் முயற்சிக்கவும்.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "தளத்திற்கான நேரடி இணைப்பு நேரம் முடிந்தது. உங்கள் பிணையம் கட்டுப்படுத்தப்பட்டிருந்தால், பொது அமைப்புகளில் ப்ராக்ஸியை அமைத்து மீண்டும் முயற்சிக்கவும்."
 }

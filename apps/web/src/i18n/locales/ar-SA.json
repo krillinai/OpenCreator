@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}، غير متوفر",
   "{{name}}, view connector": "{{name}}، عرض الموصل",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "سجّل الدخول في خطوة واحدة للحصول على 100 رصيد مجاني (Google / GitHub — جاهز للتشغيل)",
-  "Bring your own API key or local offline mode (Advanced)": "استخدم مفتاح API الخاص بك أو الوضع المحلي دون اتصال (متقدم)"
+  "Bring your own API key or local offline mode (Advanced)": "استخدم مفتاح API الخاص بك أو الوضع المحلي دون اتصال (متقدم)",
+  "Switch to local video file": "التبديل إلى ملف فيديو محلي",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "هذا الرابط ليس من منصة فيديو مدعومة. الصق رابطًا عامًا مدعومًا أو بدّل إلى ملف فيديو محلي.",
+  "Speech recognition service is not ready": "خدمة التعرف على الكلام غير جاهزة",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "خدمة التعرف على الكلام غير جاهزة بعد. بدّل إلى الخدمة السحابية الرسمية أو نزّل نموذجًا محليًا خفيفًا.",
+  "Switch to official cloud service (no download)": "التبديل إلى الخدمة السحابية الرسمية (دون تنزيل)",
+  "Download local whisper.cpp tiny (78 MB)": "تنزيل whisper.cpp tiny محليًا (78 MB)",
+  "Download local WhisperKit (no API key)": "تنزيل WhisperKit محليًا (دون مفتاح API)",
+  "Platform connection and retry": "اتصال المنصة وإعادة المحاولة",
+  "Connected. Click Retry now to continue.": "تم الاتصال. انقر على \"إعادة المحاولة الآن\" للمتابعة.",
+  "Retry now": "إعادة المحاولة الآن",
+  "Open proxy settings": "فتح إعدادات الوكيل",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "انتهت مهلة اتصال الوكيل أو فشل. تأكد من تشغيل خدمة الوكيل ثم أعد المحاولة.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "انتهت مهلة الاتصال المباشر بالمنصة. إذا كانت شبكتك مقيدة، اضبط وكيلًا في الإعدادات العامة وأعد المحاولة."
 }

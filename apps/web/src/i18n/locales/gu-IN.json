@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, અનુપલબ્ધ",
   "{{name}}, view connector": "{{name}}, કનેક્ટર જુઓ",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "100 મફત ક્રેડિટ માટે 1 પગલામાં સાઇન ઇન કરો (Google / GitHub — તરત તૈયાર)",
-  "Bring your own API key or local offline mode (Advanced)": "તમારી પોતાની API કી અથવા લોકલ ઑફલાઇન મોડ વાપરો (એડવાન્સ્ડ)"
+  "Bring your own API key or local offline mode (Advanced)": "તમારી પોતાની API કી અથવા લોકલ ઑફલાઇન મોડ વાપરો (એડવાન્સ્ડ)",
+  "Switch to local video file": "લોકલ વિડિયો ફાઇલ પર સ્વિચ કરો",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "આ લિંક સમર્થિત વિડિયો પ્લેટફોર્મની નથી. સમર્થિત જાહેર લિંક પેસ્ટ કરો અથવા લોકલ વિડિયો ફાઇલ પસંદ કરો.",
+  "Speech recognition service is not ready": "સ્પીચ રેકગ્નિશન સેવા તૈયાર નથી",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "સ્પીચ રેકગ્નિશન હજી તૈયાર નથી. સત્તાવાર ક્લાઉડ સેવા પર સ્વિચ કરો અથવા હળવું લોકલ મોડેલ ડાઉનલોડ કરો.",
+  "Switch to official cloud service (no download)": "સત્તાવાર ક્લાઉડ સેવા પર સ્વિચ કરો (ડાઉનલોડ વિના)",
+  "Download local whisper.cpp tiny (78 MB)": "લોકલ whisper.cpp tiny ડાઉનલોડ કરો (78 MB)",
+  "Download local WhisperKit (no API key)": "લોકલ WhisperKit ડાઉનલોડ કરો (API કી વિના)",
+  "Platform connection and retry": "પ્લેટફોર્મ કનેક્શન અને ફરી પ્રયાસ",
+  "Connected. Click Retry now to continue.": "કનેક્ટ થયું. આગળ વધવા માટે \"હવે ફરી પ્રયાસ કરો\" પર ક્લિક કરો.",
+  "Retry now": "હવે ફરી પ્રયાસ કરો",
+  "Open proxy settings": "પ્રોક્સી સેટિંગ્સ ખોલો",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "પ્રોક્સી કનેક્શનનો સમય સમાપ્ત થયો અથવા નિષ્ફળ ગયું. તમારી પ્રોક્સી સેવા ચાલુ છે તે તપાસી ફરી પ્રયાસ કરો.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "પ્લેટફોર્મ સાથે સીધું કનેક્શન સમય સમાપ્ત થયું. જો તમારું નેટવર્ક પ્રતિબંધિત હોય, તો સામાન્ય સેટિંગ્સમાં પ્રોક્સી ગોઠવી ફરી પ્રયાસ કરો."
 }

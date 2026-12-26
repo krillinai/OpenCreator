@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, utilgjengelig",
   "{{name}}, view connector": "{{name}}, visningskontakt",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Logg inn i 1 trinn for 100 gratis kreditter (Google / GitHub — klar til bruk)",
-  "Bring your own API key or local offline mode (Advanced)": "Bruk din egen API-nøkkel eller lokal frakoblet modus (Avansert)"
+  "Bring your own API key or local offline mode (Advanced)": "Bruk din egen API-nøkkel eller lokal frakoblet modus (Avansert)",
+  "Switch to local video file": "Bytt til lokal videofil",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Denne lenken er ikke fra en støttet videoplattform. Lim inn en støttet offentlig lenke eller bytt til en lokal videofil.",
+  "Speech recognition service is not ready": "Talegjenkjenningstjenesten er ikke klar",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Talegjenkjenning er ikke klar ennå. Bytt til offisiell skytjeneste eller last ned en lett lokal modell.",
+  "Switch to official cloud service (no download)": "Bytt til offisiell skytjeneste (ingen nedlasting)",
+  "Download local whisper.cpp tiny (78 MB)": "Last ned lokal whisper.cpp tiny (78 MB)",
+  "Download local WhisperKit (no API key)": "Last ned lokal WhisperKit (ingen API-nøkkel)",
+  "Platform connection and retry": "Plattformtilkobling og nytt forsøk",
+  "Connected. Click Retry now to continue.": "Tilkoblet. Klikk på Prøv igjen nå for å fortsette.",
+  "Retry now": "Prøv igjen nå",
+  "Open proxy settings": "Åpne proxy-innstillinger",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Proxy-tilkoblingen fikk tidsavbrudd eller mislyktes. Kontroller at proxy-tjenesten kjører, og prøv igjen.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Direkte tilkobling til plattformen fikk tidsavbrudd. Hvis nettverket ditt er begrenset, konfigurer en proxy under Generelle innstillinger og prøv igjen."
 }

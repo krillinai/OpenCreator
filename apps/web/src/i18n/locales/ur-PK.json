@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}، دستیاب نہیں ہے۔",
   "{{name}}, view connector": "{{name}}، کنیکٹر دیکھیں",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "100 مفت کریڈٹس کے لیے 1 مرحلے میں سائن ان کریں (Google / GitHub — فوری تیار)",
-  "Bring your own API key or local offline mode (Advanced)": "اپنی API کلید یا مقامی آف لائن موڈ استعمال کریں (اعلیٰ)"
+  "Bring your own API key or local offline mode (Advanced)": "اپنی API کلید یا مقامی آف لائن موڈ استعمال کریں (اعلیٰ)",
+  "Switch to local video file": "مقامی ویڈیو فائل پر جائیں",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "یہ لنک کسی معاون ویڈیو پلیٹ فارم کا نہیں ہے۔ کوئی معاون عوامی لنک پیسٹ کریں یا مقامی ویڈیو فائل منتخب کریں۔",
+  "Speech recognition service is not ready": "اسپیچ ریکگنیشن سروس تیار نہیں ہے",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "اسپیچ ریکگنیشن ابھی تیار نہیں ہے۔ آفیشل کلاؤڈ سروس پر جائیں یا ہلکا مقامی ماڈل ڈاؤن لوڈ کریں۔",
+  "Switch to official cloud service (no download)": "آفیشل کلاؤڈ سروس پر جائیں (بغیر ڈاؤن لوڈ)",
+  "Download local whisper.cpp tiny (78 MB)": "مقامی whisper.cpp tiny ڈاؤن لوڈ کریں (78 MB)",
+  "Download local WhisperKit (no API key)": "مقامی WhisperKit ڈاؤن لوڈ کریں (بغیر API کلید)",
+  "Platform connection and retry": "پلیٹ فارم کنکشن اور دوبارہ کوشش",
+  "Connected. Click Retry now to continue.": "منسلک ہو گیا۔ جاری رکھنے کے لیے \"ابھی دوبارہ کوشش کریں\" پر کلک کریں۔",
+  "Retry now": "ابھی دوبارہ کوشش کریں",
+  "Open proxy settings": "پراکسی سیٹنگز کھولیں",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "پراکسی کنکشن کا وقت ختم ہو گیا یا ناکام ہو گیا۔ چیک کریں کہ پراکسی سروس چل رہی ہے اور دوبارہ کوشش کریں۔",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "پلیٹ فارم سے براہ راست کنکشن کا وقت ختم ہو گیا۔ اگر آپ کا نیٹ ورک محدود ہے تو جنرل سیٹنگز میں پراکسی ترتیب دیں اور دوبارہ کوشش کریں۔"
 }

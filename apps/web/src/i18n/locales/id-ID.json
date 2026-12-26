@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, tidak tersedia",
   "{{name}}, view connector": "{{name}}, lihat konektor",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Masuk dalam 1 langkah untuk 100 kredit gratis (Google / GitHub — siap langsung pakai)",
-  "Bring your own API key or local offline mode (Advanced)": "Gunakan kunci API sendiri atau mode luring lokal (Lanjutan)"
+  "Bring your own API key or local offline mode (Advanced)": "Gunakan kunci API sendiri atau mode luring lokal (Lanjutan)",
+  "Switch to local video file": "Beralih ke file video lokal",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Tautan ini bukan dari platform video yang didukung. Tempel tautan publik yang didukung atau beralih ke file video lokal.",
+  "Speech recognition service is not ready": "Layanan pengenalan suara belum siap",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Pengenalan suara belum siap. Beralih ke layanan cloud resmi atau unduh model lokal ringan.",
+  "Switch to official cloud service (no download)": "Beralih ke layanan cloud resmi (tanpa unduh)",
+  "Download local whisper.cpp tiny (78 MB)": "Unduh whisper.cpp tiny lokal (78 MB)",
+  "Download local WhisperKit (no API key)": "Unduh WhisperKit lokal (tanpa kunci API)",
+  "Platform connection and retry": "Koneksi platform dan coba lagi",
+  "Connected. Click Retry now to continue.": "Terhubung. Klik Coba lagi sekarang untuk melanjutkan.",
+  "Retry now": "Coba lagi sekarang",
+  "Open proxy settings": "Buka pengaturan proxy",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Koneksi proxy kehabisan waktu atau gagal. Pastikan layanan proxy Anda berjalan lalu coba lagi.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Koneksi langsung ke platform kehabisan waktu. Jika jaringan Anda dibatasi, atur proxy di Pengaturan umum lalu coba lagi."
 }

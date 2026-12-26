@@ -22,6 +22,8 @@ export default function VideoSourceInput(props: {
   playbackPreview?: SourcePlaybackPreview;
   onFileChange(file: File | null): void;
   onUrlChange(url: string): void;
+  onUrlBlur?(): void;
+  onUrlPaste?(pasted: string): void;
   onClear(): void;
   onDimensions?(width: number, height: number): void;
   onMetadata?(url: string, metadata: VideoMetadataResponse): void;
@@ -110,6 +112,11 @@ export default function VideoSourceInput(props: {
                 disabled={props.disabled}
                 value={props.url}
                 onChange={event => props.onUrlChange(event.target.value)}
+                onBlur={() => props.onUrlBlur?.()}
+                onPaste={event => {
+                  const pasted = event.clipboardData?.getData('text');
+                  if (typeof pasted === 'string' && pasted.trim()) props.onUrlPaste?.(pasted);
+                }}
                 placeholder={props.showSupportedPlatforms ? l('粘贴视频链接', 'Paste a video URL') : l(
                   '粘贴 YouTube 标准链接、youtu.be 分享链接或 Bilibili 链接',
                   'Paste a YouTube URL, youtu.be share link, or Bilibili URL'

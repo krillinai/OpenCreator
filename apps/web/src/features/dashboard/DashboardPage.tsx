@@ -668,6 +668,8 @@ export default function DashboardPage(props: {
         }}
         service={props.creatorService!}
         runtimeDependencies={props.runtimeDependencies}
+        platformConnectionsService={props.platformConnectionsService}
+        creatorServicesService={props.creatorServicesService}
         onBack={closeWorkspace}
       />
     ), {
@@ -787,6 +789,8 @@ export default function DashboardPage(props: {
         service={props.creatorService!}
         promptHint={activePromptHint}
         runtimeDependencies={props.runtimeDependencies}
+        platformConnectionsService={props.platformConnectionsService}
+        creatorServicesService={props.creatorServicesService}
         onBack={closeWorkspace}
       />
     ));

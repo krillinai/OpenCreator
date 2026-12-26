@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, 사용할 수 없음",
   "{{name}}, view connector": "{{name}}, 커넥터 보기",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "1단계 로그인으로 100 무료 크레딧 받기 (Google / GitHub — 설정 없이 바로 실행)",
-  "Bring your own API key or local offline mode (Advanced)": "직접 API 키 입력 또는 로컬 오프라인 모드 사용 (고급)"
+  "Bring your own API key or local offline mode (Advanced)": "직접 API 키 입력 또는 로컬 오프라인 모드 사용 (고급)",
+  "Switch to local video file": "로컬 동영상 파일로 전환",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "지원되는 동영상 플랫폼의 링크가 아닙니다. 지원되는 공개 링크를 붙여넣거나 로컬 동영상 파일로 전환하세요.",
+  "Speech recognition service is not ready": "음성 인식 서비스가 준비되지 않았습니다",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "음성 인식이 아직 준비되지 않았습니다. 공식 클라우드 서비스로 전환하거나 경량 로컬 모델을 다운로드하세요.",
+  "Switch to official cloud service (no download)": "공식 클라우드 서비스로 전환(다운로드 없음)",
+  "Download local whisper.cpp tiny (78 MB)": "로컬 whisper.cpp tiny 다운로드(78 MB)",
+  "Download local WhisperKit (no API key)": "로컬 WhisperKit 다운로드(API 키 불필요)",
+  "Platform connection and retry": "플랫폼 연결 및 재시도",
+  "Connected. Click Retry now to continue.": "연결되었습니다. 계속하려면 \"지금 다시 시도\"를 클릭하세요.",
+  "Retry now": "지금 다시 시도",
+  "Open proxy settings": "프록시 설정 열기",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "프록시 연결 시간이 초과되었거나 실패했습니다. 프록시 서비스가 실행 중인지 확인하고 다시 시도하세요.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "플랫폼에 대한 직접 연결 시간이 초과되었습니다. 네트워크가 제한된 경우 일반 설정에서 프록시를 구성하고 다시 시도하세요."
 }

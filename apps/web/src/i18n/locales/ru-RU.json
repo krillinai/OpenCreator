@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, недоступно",
   "{{name}}, view connector": "{{name}}, открыть коннектор",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Войдите за 1 шаг и получите 100 бесплатных кредитов (Google / GitHub — сразу готово к работе)",
-  "Bring your own API key or local offline mode (Advanced)": "Использовать собственный API-ключ или локальный офлайн-режим (Расширенные)"
+  "Bring your own API key or local offline mode (Advanced)": "Использовать собственный API-ключ или локальный офлайн-режим (Расширенные)",
+  "Switch to local video file": "Перейти к локальному видеофайлу",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Эта ссылка не относится к поддерживаемой видеоплатформе. Вставьте поддерживаемую публичную ссылку или выберите локальный видеофайл.",
+  "Speech recognition service is not ready": "Сервис распознавания речи не готов",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Распознавание речи еще не готово. Переключитесь на официальный облачный сервис или загрузите легкую локальную модель.",
+  "Switch to official cloud service (no download)": "Переключиться на официальный облачный сервис (без загрузки)",
+  "Download local whisper.cpp tiny (78 MB)": "Загрузить локальную whisper.cpp tiny (78 МБ)",
+  "Download local WhisperKit (no API key)": "Загрузить локальный WhisperKit (без API-ключа)",
+  "Platform connection and retry": "Подключение платформы и повтор",
+  "Connected. Click Retry now to continue.": "Подключено. Нажмите «Повторить сейчас», чтобы продолжить.",
+  "Retry now": "Повторить сейчас",
+  "Open proxy settings": "Открыть настройки прокси",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Время ожидания подключения к прокси истекло или произошла ошибка. Проверьте работу прокси и повторите попытку.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Время прямого подключения к платформе истекло. Если сеть ограничена, настройте прокси в Общих настройках и повторите попытку."
 }

@@ -7,7 +7,7 @@ import type {
   DownloadOption,
   DownloadProbe
 } from '@opencreator/protocol';
-import { extractDouyinShareUrl, supportedVideoSourcePlatform } from '@opencreator/protocol';
+import { extractDouyinShareUrl, isSupportedTranslationOrDownloadUrl, supportedVideoSourcePlatform } from '@opencreator/protocol';
 import {
   AlertCircle,
   Check,
@@ -43,6 +43,9 @@ import {
   useOptionalCreatorSession
 } from './creator-session-store.js';
 import type { RuntimeDependenciesController } from '../../app/use-runtime-dependencies.js';
+import type { CreatorServicesSettingsService } from '../../services/creator-services-service.js';
+import type { PlatformConnectionsService } from '../../services/platform-connections-service.js';
+import { TranslationFailureInlineRecovery, isPlatformAuthOrSessionFailure } from './TranslationFailureInlineRecovery.js';
 import type { VideoDownloadBatchView } from './VideoDownloadBatchWorkspace.js';
 
 type DownloadStep = 0 | 1;
@@ -64,6 +67,8 @@ export default function VideoDownloadWorkspace(props: {
   onBack(): void;
   promptHint?: string;
   runtimeDependencies?: RuntimeDependenciesController;
+  platformConnectionsService?: PlatformConnectionsService | null;
+  creatorServicesService?: CreatorServicesSettingsService | null;
   embedded?: boolean;
   embeddedTabs?: ReactNode;
   forceComposer?: boolean;
@@ -85,6 +90,8 @@ export default function VideoDownloadWorkspace(props: {
   const [resultTab, setResultTab] = useState<DownloadResultTab>('formats');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [urlValidationError, setUrlValidationError] = useState('');
+  const [hasConfiguredProxy, setHasConfiguredProxy] = useState(false);
   const [localRecovery, setLocalRecovery] = useState<{ message: string; code?: string }>();
   const [thumbnailDownloading, setThumbnailDownloading] = useState(false);
   const thumbnailDownloadPendingRef = useRef(false);
@@ -228,33 +235,73 @@ export default function VideoDownloadWorkspace(props: {
       ? `${platform} · ${probing ? l('正在解析', 'Analyzing') : l('待解析', 'Waiting to analyze')}`
       : l('等待公开视频链接', 'Waiting for a public video link')
     : `${platform} · ${formatDuration(probe.duration)} · ${options.length} ${l('种规格', 'formats')}`;
-  const currentIssue = ytDlpRecoveryError || error
-    || (session?.error ? formatDownloadError(`${session.error.code}: ${session.error.message}`, l) : undefined)
-    || (failedStage === undefined
-      ? undefined
-      : formatDownloadError(
-          new Error(`${failedStage.errorCode ?? ''}: ${failedStage.errorMessage ?? ''}`),
-          l
-        ));
   const recoveryCode = ytDlpRecoveryError
     ? ytDlpUpdateNetworkFailure ? 'network_unavailable' : 'yt_dlp_update_recommended'
     : error
     ? localRecovery?.message === error ? localRecovery.code : undefined
     : session?.error?.code ?? failedStage?.errorCode;
+  const rawFailureMessage = failedStage?.errorMessage ?? session?.error?.message ?? '';
+  const isNetworkTimeout = recoveryCode === 'network_unavailable'
+    && !ytDlpRecoveryError
+    && !error
+    && /timed out|timeout/i.test(rawFailureMessage);
+  const isProxyFailure = recoveryCode === 'network_unavailable'
+    && (/proxy connection|proxyerror|proxy server|proxy refused/i.test(rawFailureMessage) || hasConfiguredProxy);
+  const currentIssue = ytDlpRecoveryError || error
+    || (session?.error ? formatDownloadError(`${session.error.code}: ${session.error.message}`, l) : undefined)
+    || (failedStage === undefined
+      ? undefined
+      : isNetworkTimeout
+        ? isProxyFailure
+          ? l('代理连接超时或失败，请检查代理服务是否正常运行后重试。', 'Proxy connection timed out or failed. Check that your proxy service is running and retry.')
+          : l('当前为直连访问该平台超时，若所在网络受限，请前往通用设置配置代理后重试。', 'Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.')
+        : formatDownloadError(
+            new Error(`${failedStage.errorCode ?? ''}: ${failedStage.errorMessage ?? ''}`),
+            l
+          ));
   const currentRoute = parseRoute(window.location.hash);
   const returnPath = formatRoute(currentRoute.view === 'workbench'
     && currentRoute.tool === 'video-download'
     && currentRoute.jobId === session?.job.id
     ? currentRoute
     : { view: 'workbench', tool: 'video-download', jobId: session?.job.id });
-  const issueSettingsLink = downloadIssueSettingsLink(recoveryCode, returnPath, recoveryCopy.checkProxy, l);
+  const issueSettingsLink = downloadIssueSettingsLink(
+    recoveryCode,
+    returnPath,
+    isNetworkTimeout ? l('打开代理设置', 'Open proxy settings') : recoveryCopy.checkProxy,
+    l
+  );
+  const urlPlatform = supportedVideoSourcePlatform(url) ?? probe?.platform ?? null;
+  const inlinePlatformConnection: 'youtube' | 'douyin' | null = urlPlatform === 'youtube'
+    ? 'youtube'
+    : urlPlatform === 'douyin'
+      ? 'douyin'
+      : null;
+  const showInlinePlatformAuthRecovery = Boolean(
+    inlinePlatformConnection && isPlatformAuthOrSessionFailure(recoveryCode, rawFailureMessage)
+  );
+  const showNetworkRetryAction = isNetworkTimeout && failedStage !== undefined;
   const showWorkspaceIssue = Boolean(currentIssue && !(error && !validUrl)
-    && (props.batch?.hasMultipleSources !== true || !showFailureWorkbench || ytDlpUpdateSuggested || error || ytDlpRecoveryError));
+    && (props.batch?.hasMultipleSources !== true || !showFailureWorkbench || ytDlpUpdateSuggested || showInlinePlatformAuthRecovery || showNetworkRetryAction || error || ytDlpRecoveryError));
 
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
+
+  useEffect(() => {
+    if (!props.creatorServicesService) {
+      setHasConfiguredProxy(false);
+      return;
+    }
+    let canceled = false;
+    void props.creatorServicesService.getConfig()
+      .then(response => {
+        if (!canceled) setHasConfiguredProxy(Boolean(response.config.proxy?.trim()));
+      })
+      .catch(() => undefined);
+    return () => { canceled = true; };
+  }, [props.creatorServicesService]);
 
   useEffect(() => {
     const sourceUrl = readString(session?.state.sourceUrl);
@@ -341,9 +388,26 @@ export default function VideoDownloadWorkspace(props: {
     setYtDlpUpdateNetworkFailure(false);
   }
 
+  function validateUrlInput(rawValue: string) {
+    const sourceUrl = extractDouyinShareUrl(rawValue);
+    if (!sourceUrl.trim()) {
+      setUrlValidationError('');
+      return;
+    }
+    setUrlValidationError(isSupportedUrl(sourceUrl)
+      ? ''
+      : l(
+          '当前链接暂不支持，请粘贴受支持的公开视频链接或改传本地视频文件。',
+          'This link is not from a supported video platform. Paste a supported public link or switch to a local video file.'
+        ));
+  }
+
   function updateUrl(value: string) {
     const sourceUrl = extractDouyinShareUrl(value);
     setUrl(sourceUrl);
+    if (!sourceUrl.trim() || isSupportedUrl(sourceUrl)) {
+      setUrlValidationError('');
+    }
     setSelectedOptionId('');
     setCurrentStep(0);
     setResultTab('formats');
@@ -720,6 +784,19 @@ export default function VideoDownloadWorkspace(props: {
     setResultTab('outputs');
   }
 
+  async function retryFailedDownloadStage() {
+    if (failedStage === undefined || probing || hasActiveDownloads) return;
+    clearIssue();
+    setNotice('');
+    try {
+      await retryYtDlpStage(failedStage);
+    } catch (caught) {
+      const message = formatDownloadError(caught, l);
+      setLocalRecovery({ message, code: recoveryCodeFromError(caught) });
+      setError(message);
+    }
+  }
+
   if (props.embedded && probe === undefined && !showFailureWorkbench) {
     return (
       <div className="creator-tool-embedded">
@@ -741,9 +818,15 @@ export default function VideoDownloadWorkspace(props: {
                       id="dashboard-download-video-url"
                       type="url"
                       aria-label={l('视频链接', 'Video link')}
+                      aria-invalid={Boolean(urlValidationError || (error && !validUrl)) || undefined}
                       placeholder={l('粘贴视频链接', 'Paste a video URL')}
                       value={url}
                       onChange={event => updateUrl(event.target.value)}
+                      onBlur={() => validateUrlInput(url)}
+                      onPaste={event => {
+                        const pasted = event.clipboardData?.getData('text');
+                        if (typeof pasted === 'string' && pasted.trim()) validateUrlInput(pasted);
+                      }}
                     />
                     {url ? (
                       <button className="dashboard-translation-url-clear" type="button" aria-label={l('清除视频链接', 'Clear video link')} title={l('清除视频链接', 'Clear video link')} onClick={() => updateUrl('')}>
@@ -752,8 +835,8 @@ export default function VideoDownloadWorkspace(props: {
                     ) : null}
                   </div>
                   <SupportedVideoSources compact label={l('支持平台', 'Supported platforms')} />
-                  <p className={error ? 'dashboard-translation-message is-error' : 'dashboard-translation-message'} role={error ? 'alert' : undefined}>
-                    {error || notice || l('支持公开视频、音频及字幕下载', 'Download public videos, audio, and subtitles')}
+                  <p className={error || urlValidationError ? 'dashboard-translation-message is-error' : 'dashboard-translation-message'} role={error || urlValidationError ? 'alert' : undefined}>
+                    {error || urlValidationError || notice || l('支持公开视频、音频及字幕下载', 'Download public videos, audio, and subtitles')}
                   </p>
                 </div>
               </div>
@@ -838,6 +921,17 @@ export default function VideoDownloadWorkspace(props: {
           <button type="button" disabled={props.runtimeDependencies?.phase !== 'idle'} onClick={() => void updateYtDlpAndRetry()}>
             {ytDlpRecoveryError ? l('重试更新', 'Retry update') : l('更新并重试', 'Update and retry')}
           </button>
+        </div> : showInlinePlatformAuthRecovery ? (
+          <TranslationFailureInlineRecovery
+            platform={inlinePlatformConnection}
+            service={props.platformConnectionsService}
+            disabled={probing || hasActiveDownloads}
+            onRetry={() => void retryFailedDownloadStage()}
+          />
+        ) : showNetworkRetryAction ? <div className="issue-presenter-actions">
+          <button type="button" disabled={probing || hasActiveDownloads} onClick={() => void retryFailedDownloadStage()}>
+            {l('立即重试', 'Retry now')}
+          </button>
         </div> : undefined
       } : undefined}
       quickActions={!showWorkspaceIssue && ytDlpUpdateSuggested ? [{
@@ -905,7 +999,13 @@ export default function VideoDownloadWorkspace(props: {
               <input
                 type="url"
                 value={url}
+                aria-invalid={Boolean(urlValidationError || (error && !validUrl)) || undefined}
                 onChange={event => updateUrl(event.target.value)}
+                onBlur={() => validateUrlInput(url)}
+                onPaste={event => {
+                  const pasted = event.clipboardData?.getData('text');
+                  if (typeof pasted === 'string' && pasted.trim()) validateUrlInput(pasted);
+                }}
                 placeholder={l('粘贴视频链接', 'Paste a video URL')}
                 aria-label={l('待下载视频链接', 'Video URL to download')}
               />
@@ -920,6 +1020,11 @@ export default function VideoDownloadWorkspace(props: {
                 {probing ? l('正在解析', 'Analyzing') : l('解析链接', 'Analyze')}
               </button>
             </label>
+            {urlValidationError ? (
+              <p className="dashboard-translation-message is-error" role="alert">
+                {urlValidationError}
+              </p>
+            ) : null}
           </section>
         ) : null}
 
@@ -1835,7 +1940,7 @@ function formatBytes(bytes: number): string {
 }
 
 function isSupportedUrl(value: string): boolean {
-  return supportedVideoSourcePlatform(value) !== null;
+  return isSupportedTranslationOrDownloadUrl(value);
 }
 
 function platformFor(
@@ -1870,7 +1975,7 @@ function downloadIssueSettingsLink(
   l: ReturnType<typeof useLocalizedCopy>
 ) {
   if (code === 'network_unavailable') return {
-    href: `#/settings?${new URLSearchParams({ returnPath })}`,
+    href: `#/settings?${new URLSearchParams({ tab: 'general', returnPath })}`,
     label: checkProxyLabel
   };
   if (code === 'yt_dlp_update_recommended') return {

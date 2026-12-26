@@ -61,7 +61,9 @@ export function TranslationFailureInlineRecovery(props: {
   platform: ConnectionPlatform | null;
   service?: PlatformConnectionsService | null;
   disabled?: boolean;
-  onSelectLocalVideo(file: File): void | Promise<void>;
+  ariaLabel?: string;
+  onRetry?(): void | Promise<void>;
+  onSelectLocalVideo?(file: File): void | Promise<void>;
 }) {
   const l = useLocalizedCopy();
   const [state, setState] = useState<PlatformConnectionState>();
@@ -124,7 +126,9 @@ export function TranslationFailureInlineRecovery(props: {
     <div
       className="translation-inline-platform-recovery"
       role="group"
-      aria-label={l('平台登录与素材替代方案', 'Platform connection and local video fallback')}
+      aria-label={props.ariaLabel ?? (props.onSelectLocalVideo
+        ? l('平台登录与素材替代方案', 'Platform connection and local video fallback')
+        : l('平台连接与重试', 'Platform connection and retry'))}
     >
       {service && platform ? (
         <div className="translation-inline-platform-actions">
@@ -182,6 +186,17 @@ export function TranslationFailureInlineRecovery(props: {
             </button>
           ) : null}
 
+          {!connecting && props.onRetry ? (
+            <button
+              type="button"
+              disabled={Boolean(props.disabled) || busy}
+              onClick={() => void props.onRetry?.()}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              {l('立即重试', 'Retry now')}
+            </button>
+          ) : null}
+
           <input
             ref={cookieFileInput}
             type="file"
@@ -211,7 +226,9 @@ export function TranslationFailureInlineRecovery(props: {
         </p>
       ) : connected ? (
         <p className="translation-inline-platform-status" role="status">
-          {l(`已连接 ${platformName}，点击下方“重试当前阶段”即可继续。`, `${platformName} is connected. Click Retry stage below to continue.`)}
+          {props.onRetry
+            ? l('已连接，点击“立即重试”即可继续。', 'Connected. Click Retry now to continue.')
+            : l(`已连接 ${platformName}，点击下方“重试当前阶段”即可继续。`, `${platformName} is connected. Click Retry stage below to continue.`)}
         </p>
       ) : state?.message ? (
         <p className="translation-inline-platform-status" role="status">{state.message}</p>
@@ -221,48 +238,50 @@ export function TranslationFailureInlineRecovery(props: {
         <p className="translation-inline-platform-status" role="status">{error}</p>
       ) : null}
 
-      <div
-        className="translation-inline-platform-dropzone"
-        data-dragging={dragging || undefined}
-        onDragOver={event => {
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={event => {
-          event.preventDefault();
-          setDragging(false);
-          const file = event.dataTransfer.files?.[0];
-          if (file) void props.onSelectLocalVideo(file);
-        }}
-      >
-        <span>
-          {l(
-            '或拖入本地视频文件继续（保留当前翻译语言与输出设置）',
-            'Or drop a local video file here to continue (keeps your current language and output settings)'
-          )}
-        </span>
-        <button
-          type="button"
-          disabled={props.disabled}
-          onClick={() => videoFileInput.current?.click()}
-        >
-          <FileVideo size={14} aria-hidden="true" />
-          {l('改用本地视频', 'Use local video')}
-        </button>
-        <input
-          ref={videoFileInput}
-          type="file"
-          accept="video/*,audio/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.mp3,.wav,.m4a,.aac,.flac,.ogg"
-          hidden
-          aria-label={l('选择本地视频文件', 'Choose a local video file')}
-          onChange={event => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = '';
-            if (file) void props.onSelectLocalVideo(file);
+      {props.onSelectLocalVideo ? (
+        <div
+          className="translation-inline-platform-dropzone"
+          data-dragging={dragging || undefined}
+          onDragOver={event => {
+            event.preventDefault();
+            setDragging(true);
           }}
-        />
-      </div>
+          onDragLeave={() => setDragging(false)}
+          onDrop={event => {
+            event.preventDefault();
+            setDragging(false);
+            const file = event.dataTransfer.files?.[0];
+            if (file) void props.onSelectLocalVideo?.(file);
+          }}
+        >
+          <span>
+            {l(
+              '或拖入本地视频文件继续（保留当前翻译语言与输出设置）',
+              'Or drop a local video file here to continue (keeps your current language and output settings)'
+            )}
+          </span>
+          <button
+            type="button"
+            disabled={props.disabled}
+            onClick={() => videoFileInput.current?.click()}
+          >
+            <FileVideo size={14} aria-hidden="true" />
+            {l('改用本地视频', 'Use local video')}
+          </button>
+          <input
+            ref={videoFileInput}
+            type="file"
+            accept="video/*,audio/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.mp3,.wav,.m4a,.aac,.flac,.ogg"
+            hidden
+            aria-label={l('选择本地视频文件', 'Choose a local video file')}
+            onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              if (file) void props.onSelectLocalVideo?.(file);
+            }}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

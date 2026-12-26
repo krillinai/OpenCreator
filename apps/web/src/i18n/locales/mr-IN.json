@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, अनुपलब्ध",
   "{{name}}, view connector": "{{name}}, कनेक्टर पहा",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "100 मोफत क्रेडिटसाठी 1 टप्प्यात साइन इन करा (Google / GitHub — लगेच सुरू करा)",
-  "Bring your own API key or local offline mode (Advanced)": "तुमची स्वतःची API की किंवा स्थानिक ऑफलाइन मोड वापरा (प्रगत)"
+  "Bring your own API key or local offline mode (Advanced)": "तुमची स्वतःची API की किंवा स्थानिक ऑफलाइन मोड वापरा (प्रगत)",
+  "Switch to local video file": "स्थानिक व्हिडिओ फाइलवर स्विच करा",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "ही लिंक समर्थित व्हिडिओ प्लॅटफॉर्मची नाही. समर्थित सार्वजनिक लिंक पेस्ट करा किंवा स्थानिक व्हिडिओ फाइल निवडा.",
+  "Speech recognition service is not ready": "स्पीच रेकग्निशन सेवा तयार नाही",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "स्पीच रेकग्निशन अद्याप तयार नाही. अधिकृत क्लाउड सेवेवर स्विच करा किंवा हलके स्थानिक मॉडेल डाउनलोड करा.",
+  "Switch to official cloud service (no download)": "अधिकृत क्लाउड सेवेवर स्विच करा (डाउनलोडशिवाय)",
+  "Download local whisper.cpp tiny (78 MB)": "स्थानिक whisper.cpp tiny डाउनलोड करा (78 MB)",
+  "Download local WhisperKit (no API key)": "स्थानिक WhisperKit डाउनलोड करा (API की शिवाय)",
+  "Platform connection and retry": "प्लॅटफॉर्म कनेक्शन आणि पुन्हा प्रयत्न",
+  "Connected. Click Retry now to continue.": "कनेक्ट झाले. सुरू ठेवण्यासाठी \"आता पुन्हा प्रयत्न करा\" वर क्लिक करा.",
+  "Retry now": "आता पुन्हा प्रयत्न करा",
+  "Open proxy settings": "प्रॉक्सी सेटिंग्ज उघडा",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "प्रॉक्सी कनेक्शनची वेळ संपली किंवा अयशस्वी झाले. प्रॉक्सी सेवा सुरू असल्याची खात्री करून पुन्हा प्रयत्न करा.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "प्लॅटफॉर्मशी थेट कनेक्शनची वेळ संपली. तुमचे नेटवर्क मर्यादित असल्यास सामान्य सेटिंग्जमध्ये प्रॉक्सी सेट करून पुन्हा प्रयत्न करा."
 }

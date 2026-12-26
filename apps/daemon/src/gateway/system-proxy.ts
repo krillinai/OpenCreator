@@ -171,3 +171,32 @@ export async function resolveSystemProxy(options: {
   }
   return undefined;
 }
+
+function readEnvProxy(env: NodeJS.ProcessEnv, targetUrl?: string): string {
+  const isHttp = targetUrl ? /^http:/i.test(targetUrl) : false;
+  const candidates = isHttp
+    ? [env.HTTP_PROXY, env.http_proxy, env.HTTPS_PROXY, env.https_proxy, env.ALL_PROXY, env.all_proxy]
+    : [env.HTTPS_PROXY, env.https_proxy, env.HTTP_PROXY, env.http_proxy, env.ALL_PROXY, env.all_proxy];
+  for (const candidate of candidates) {
+    const trimmed = candidate?.trim();
+    if (trimmed) return trimmed;
+  }
+  return '';
+}
+
+export async function resolveCreatorProxy(
+  configuredProxy: string | undefined,
+  targetUrl?: string,
+  options: {
+    env?: NodeJS.ProcessEnv;
+    resolveOsProxy?: (input?: { targetUrl?: string }) => Promise<string | undefined>;
+  } = {}
+): Promise<string> {
+  const explicit = configuredProxy?.trim();
+  if (explicit) return explicit;
+  const envProxy = readEnvProxy(options.env ?? process.env, targetUrl);
+  if (envProxy) return envProxy;
+  const osResolver = options.resolveOsProxy ?? resolveSystemProxy;
+  const osProxy = await osResolver(targetUrl ? { targetUrl } : {});
+  return osProxy?.trim() ?? '';
+}

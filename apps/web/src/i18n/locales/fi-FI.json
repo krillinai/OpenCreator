@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, ei saatavilla",
   "{{name}}, view connector": "{{name}}, näkymän liitin",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Kirjaudu 1 vaiheessa ja saat 100 ilmaista krediittiä (Google / GitHub — heti käyttövalmis)",
-  "Bring your own API key or local offline mode (Advanced)": "Käytä omaa API-avainta tai paikallista offline-tilaa (Lisäasetukset)"
+  "Bring your own API key or local offline mode (Advanced)": "Käytä omaa API-avainta tai paikallista offline-tilaa (Lisäasetukset)",
+  "Switch to local video file": "Vaihda paikalliseen videotiedostoon",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Tämä linkki ei ole tuetulta videoalustalta. Liitä tuettu julkinen linkki tai vaihda paikalliseen videotiedostoon.",
+  "Speech recognition service is not ready": "Puheentunnistuspalvelu ei ole valmis",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Puheentunnistus ei ole vielä valmis. Vaihda viralliseen pilvipalveluun tai lataa kevyt paikallinen malli.",
+  "Switch to official cloud service (no download)": "Vaihda viralliseen pilvipalveluun (ei latausta)",
+  "Download local whisper.cpp tiny (78 MB)": "Lataa paikallinen whisper.cpp tiny (78 MB)",
+  "Download local WhisperKit (no API key)": "Lataa paikallinen WhisperKit (ei API-avainta)",
+  "Platform connection and retry": "Alustayhteys ja uudelleenyritys",
+  "Connected. Click Retry now to continue.": "Yhdistetty. Jatka napsauttamalla Yritä uudelleen nyt.",
+  "Retry now": "Yritä uudelleen nyt",
+  "Open proxy settings": "Avaa välityspalvelinasetukset",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Välityspalvelinyhteys aikakatkaistiin tai epäonnistui. Tarkista että välityspalvelin on käynnissä ja yritä uudelleen.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Suora yhteys alustaan aikakatkaistiin. Jos verkkosi on rajoitettu, määritä välityspalvelin Yleiset-asetuksissa ja yritä uudelleen."
 }

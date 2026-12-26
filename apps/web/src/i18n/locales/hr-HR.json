@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, nedostupan",
   "{{name}}, view connector": "{{name}}, pogled konektor",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Prijavite se u 1 koraku za 100 besplatnih kredita (Google / GitHub — spremno za rad)",
-  "Bring your own API key or local offline mode (Advanced)": "Koristite vlastiti API ključ ili lokalni izvanmrežni način rada (Napredno)"
+  "Bring your own API key or local offline mode (Advanced)": "Koristite vlastiti API ključ ili lokalni izvanmrežni način rada (Napredno)",
+  "Switch to local video file": "Prebaci na lokalnu videodatoteku",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Ova poveznica nije s podržane videoplatforme. Zalijepite podržanu javnu poveznicu ili odaberite lokalnu videodatoteku.",
+  "Speech recognition service is not ready": "Usluga prepoznavanja govora nije spremna",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "Prepoznavanje govora još nije spremno. Prebacite se na službenu uslugu u oblaku ili preuzmite lagani lokalni model.",
+  "Switch to official cloud service (no download)": "Prebaci na službenu uslugu u oblaku (bez preuzimanja)",
+  "Download local whisper.cpp tiny (78 MB)": "Preuzmi lokalni whisper.cpp tiny (78 MB)",
+  "Download local WhisperKit (no API key)": "Preuzmi lokalni WhisperKit (bez API ključa)",
+  "Platform connection and retry": "Povezivanje platforme i ponovni pokušaj",
+  "Connected. Click Retry now to continue.": "Povezano. Kliknite Pokušaj ponovno sada za nastavak.",
+  "Retry now": "Pokušaj ponovno sada",
+  "Open proxy settings": "Otvori postavke proxyja",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "Veza s proxyjem je istekla ili nije uspjela. Provjerite radi li proxy usluga i pokušajte ponovno.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "Izravna veza s platformom je istekla. Ako je mreža ograničena, postavite proxy u Općim postavkama i pokušajte ponovno."
 }

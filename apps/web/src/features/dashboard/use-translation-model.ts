@@ -61,6 +61,21 @@ export function isCloudAsrConfigured(response: CreatorServicesConfigResponse | u
   }
 }
 
+export function isAsrUnconfigured(input: {
+  official: boolean;
+  asrConfigResponse: CreatorServicesConfigResponse | undefined;
+  componentsStatus?: CreatorRuntimeComponentsResponse | undefined;
+}): boolean {
+  if (input.official) return false;
+  if (isLocalAsrReady(input.componentsStatus)) return false;
+  if (isCloudAsrConfigured(input.asrConfigResponse)) return false;
+  const provider = input.asrConfigResponse?.config?.transcription?.provider;
+  if (provider && LOCAL_ASR_PROVIDER_IDS.has(provider)) {
+    return isLocalAsrUnready(input.componentsStatus);
+  }
+  return Boolean(provider) || isLocalAsrUnready(input.componentsStatus);
+}
+
 export function translationSetupBlockReason(input: {
   official: boolean;
   modelAction: TranslationModelAction;

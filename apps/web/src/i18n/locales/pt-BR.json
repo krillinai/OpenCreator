@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, indisponível",
   "{{name}}, view connector": "{{name}}, visualizar conector",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "Entre em 1 etapa para ganhar 100 créditos grátis (Google / GitHub — pronto para usar)",
-  "Bring your own API key or local offline mode (Advanced)": "Use sua própria chave de API ou o modo offline local (Avançado)"
+  "Bring your own API key or local offline mode (Advanced)": "Use sua própria chave de API ou o modo offline local (Avançado)",
+  "Switch to local video file": "Usar arquivo de vídeo local",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "Este link não pertence a uma plataforma de vídeo compatível. Cole um link público compatível ou use um arquivo de vídeo local.",
+  "Speech recognition service is not ready": "O serviço de reconhecimento de fala não está pronto",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "O reconhecimento de fala ainda não está pronto. Mude para o serviço oficial na nuvem ou baixe um modelo local leve.",
+  "Switch to official cloud service (no download)": "Mudar para o serviço oficial na nuvem (sem download)",
+  "Download local whisper.cpp tiny (78 MB)": "Baixar whisper.cpp tiny local (78 MB)",
+  "Download local WhisperKit (no API key)": "Baixar WhisperKit local (sem chave de API)",
+  "Platform connection and retry": "Conexão da plataforma e nova tentativa",
+  "Connected. Click Retry now to continue.": "Conectado. Clique em Tentar novamente agora para continuar.",
+  "Retry now": "Tentar novamente agora",
+  "Open proxy settings": "Abrir configurações de proxy",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "A conexão do proxy expirou ou falhou. Verifique se o serviço de proxy está ativo e tente novamente.",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "A conexão direta com a plataforma expirou. Se sua rede for restrita, configure um proxy nas Configurações gerais e tente novamente."
 }

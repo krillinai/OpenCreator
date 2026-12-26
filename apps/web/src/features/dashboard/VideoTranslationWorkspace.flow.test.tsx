@@ -11,7 +11,7 @@ import VideoTranslationWorkspace from './VideoTranslationWorkspace.js';
 import type { RuntimeDependenciesController } from '../../app/use-runtime-dependencies.js';
 import type { PlatformConnectionsService } from '../../services/platform-connections-service.js';
 import { canOfferSkipPlatformCaptions } from './TranslationFailureInlineRecovery.js';
-import { translationSetupBlockReason } from './use-translation-model.js';
+import { isAsrUnconfigured, translationSetupBlockReason } from './use-translation-model.js';
 import { OfficialServicesContext } from './official-services.js';
 import DashboardGenerationAccess from './DashboardGenerationAccess.js';
 
@@ -2050,6 +2050,180 @@ describe('video translation two-step flow', () => {
       targetLanguage: 'zh_cn'
     });
     session.unmount();
+  });
+
+  it('validates translation URLs on blur/paste without mid-typing flash, allows http YouTube/Bilibili and Douyin share text, and offers inline local video fallback', async () => {
+    const services = configuredSpeech();
+    const session = mount(initialJob({ sourceUrl: '' }, []), undefined, services, manual, catalog, true, 'en-US');
+    const urlInput = await screen.findByRole('textbox', { name: 'Video link' });
+
+    // Typing a partial URL must NOT flash an unsupported error mid-typing
+    fireEvent.change(urlInput, { target: { value: 'https://ex' } });
+    expect(screen.queryByRole('button', { name: 'Switch to local video file' })).toBeNull();
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+
+    // Blurring an unsupported URL shows inline warning + Switch to local video file CTA
+    fireEvent.change(urlInput, { target: { value: 'https://example.com/video/123' } });
+    fireEvent.blur(urlInput);
+    expect(await screen.findByText(/not from a supported video platform/i)).toBeVisible();
+    const switchBtn = screen.getByRole('button', { name: 'Switch to local video file' });
+    expect(switchBtn).toBeVisible();
+
+    // Typing a valid http:// YouTube link clears the error immediately
+    fireEvent.change(urlInput, { target: { value: 'http://www.youtube.com/watch?v=abc123' } });
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+    fireEvent.blur(urlInput);
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+
+    // Douyin share text is accepted cleanly
+    fireEvent.change(urlInput, { target: { value: '分享视频 https://v.douyin.com/abc123/ 复制打开抖音' } });
+    fireEvent.blur(urlInput);
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+
+    // Unsupported URL -> clicking Switch to local video file clears URL and switches sourceType to file
+    fireEvent.change(urlInput, { target: { value: 'https://unsupported.example.org/watch/9' } });
+    fireEvent.blur(urlInput);
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch to local video file' }));
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Video link' })).toHaveValue('');
+    session.unmount();
+  });
+
+  it('detects default unconfigured openai ASR and mounts reachable draft-state ASR preflight self-recovery with saveConfig before downloadComponents and honest cloud toggle', async () => {
+    const defaultOpenAiEmpty = {
+      config: {
+        llm: { source: 'custom' as const, baseUrl: 'https://example.test/v1', apiKey: '', model: 'local-text' },
+        transcription: {
+          provider: 'openai' as const,
+          openai: { baseUrl: 'https://api.openai.com/v1', apiKey: '', model: 'whisper-1' },
+          fasterWhisper: { model: 'medium' as const },
+          whisperCpp: { model: 'large-v3-turbo' as const },
+          whisperKit: { model: 'large-v2' as const },
+          funasr: { baseUrl: '', apiKey: '', model: '' },
+          volcengine: { appId: '', accessToken: '', resourceId: '' },
+          aliyun: { speech: { accessKeyId: '', accessKeySecret: '', appKey: '' } },
+          enableGpuAcceleration: false
+        },
+        tts: { provider: 'edge-tts' as const, openai: { baseUrl: '', apiKey: '', model: '' }, aliyun: { baseUrl: '', apiKey: '', model: '' }, volcengine: { baseUrl: '', appId: '', accessToken: '', model: '' } },
+        image: { provider: 'openai' as const, openai: { baseUrl: '', apiKey: '', model: '' }, gemini: { baseUrl: '', apiKey: '', model: '' }, grok: { baseUrl: '', apiKey: '', model: '' } },
+        video: { provider: 'veo' as const, veo: { baseUrl: '', apiKey: '', model: '' }, sora: { baseUrl: '', apiKey: '', model: '' }, grok: { baseUrl: '', apiKey: '', model: '' }, minimax: { baseUrl: '', apiKey: '', model: '' } },
+        proxy: ''
+      },
+      configuredCredentials: ['llm.apiKey']
+    };
+    expect(isAsrUnconfigured({ official: false, asrConfigResponse: defaultOpenAiEmpty as never })).toBe(true);
+    expect(isAsrUnconfigured({ official: true, asrConfigResponse: defaultOpenAiEmpty as never })).toBe(false);
+
+    const callOrder: string[] = [];
+    const saveConfig = vi.fn(async (nextConfig: unknown) => {
+      callOrder.push('saveConfig');
+      return { config: nextConfig, configuredCredentials: ['llm.apiKey'] };
+    });
+    const downloadComponents = vi.fn(async (id?: string) => {
+      callOrder.push(`downloadComponents:${id}`);
+    });
+    const setSource = vi.fn(async (source: 'gateway' | 'manual') => ({
+      ...manual,
+      source,
+      authState: 'signed_in' as const,
+      activationState: 'ready' as const,
+      account: { id: 'acct_1', email: 'u@example.test', verified: true },
+      bindingVersion: '1',
+      models: [{ id: 'vendor/text', modality: 'text' as const, capabilities: ['chat' as const] }]
+    }));
+
+    const services = {
+      ...configuredSpeech(),
+      getConfig: vi.fn(async () => defaultOpenAiEmpty),
+      saveConfig
+    };
+    const runtimeDependencies: RuntimeDependenciesController = {
+      phase: 'idle',
+      componentsStatus: {
+        platform: 'win32',
+        arch: 'x64',
+        selectedProvider: 'whisper.cpp',
+        selectedModel: 'large-v3-turbo',
+        components: [{
+          id: 'whisper.cpp',
+          name: 'whisper.cpp',
+          available: true,
+          version: null,
+          supportedVersion: '1.9.2',
+          installedAt: null,
+          path: 'C:\\deps',
+          source: 'GitHub',
+          models: [
+            { id: 'tiny', installed: false, bytes: 78 * 1024 * 1024 },
+            { id: 'large-v3-turbo', installed: false, bytes: Math.round(1.62 * 1024 ** 3) }
+          ],
+          state: 'not_installed',
+          model: 'large-v3-turbo',
+          item: null,
+          downloadedBytes: 0,
+          totalBytes: null,
+          percent: null,
+          bytesPerSecond: null,
+          remainingSeconds: null,
+          error: null
+        }]
+      },
+      downloadComponents,
+      refreshComponents: vi.fn(async () => {}),
+      checkYtDlpUpdate: vi.fn(),
+      updateYtDlp: vi.fn()
+    };
+
+    // Draft job with open preflight ASR issue (no failed stageRun!)
+    const draftWithAsrPreflight = initialJob({ sourceType: 'file', sourceUrl: '' }, []);
+    draftWithAsrPreflight.status = 'draft';
+    draftWithAsrPreflight.issues = [{
+      id: 'issue_asr_preflight',
+      diagnosticId: 'diag_asr_preflight',
+      code: 'transcription',
+      category: 'configuration',
+      source: 'preflight',
+      severity: 'error',
+      status: 'open',
+      stageId: 'subtitle',
+      scope: { kind: 'creator-job', jobId: 'flow_job' },
+      summaryKey: 'preflight.transcription',
+      summaryParams: {},
+      fallbackMessage: 'Complete the Base URL, model, and API key for Speech recognition.',
+      retryable: false,
+      repairActions: [],
+      fingerprint: 'fp_asr_preflight',
+      occurrenceCount: 1,
+      occurredAt: '2026-12-26T00:00:00.000Z',
+      lastOccurredAt: '2026-12-26T00:00:00.000Z'
+    }];
+
+    const signedInManual: GatewayAccountState = {
+      ...manual,
+      source: 'manual',
+      authState: 'signed_in',
+      account: { id: 'acct_1', email: 'u@example.test', verified: true }
+    };
+    const gwService = { ...catalog, setSource };
+
+    const view = mount(draftWithAsrPreflight, undefined, services as never, signedInManual, gwService as never, true, 'en-US', { runtimeDependencies });
+    expect(await screen.findByText('Speech recognition service is not ready')).toBeVisible();
+    const downloadTinyBtn = screen.getByRole('button', { name: 'Download local whisper.cpp tiny (78 MB)' });
+    fireEvent.click(downloadTinyBtn);
+
+    await waitFor(() => expect(downloadComponents).toHaveBeenCalledWith('whisper.cpp'));
+    expect(callOrder).toEqual(['saveConfig', 'downloadComponents:whisper.cpp']);
+    expect(saveConfig).toHaveBeenCalledWith(expect.objectContaining({
+      transcription: expect.objectContaining({
+        provider: 'whisper.cpp',
+        whisperCpp: expect.objectContaining({ model: 'tiny' })
+      })
+    }));
+
+    const cloudBtn = screen.getByRole('button', { name: 'Switch to official cloud service (no download)' });
+    fireEvent.click(cloudBtn);
+    await waitFor(() => expect(setSource).toHaveBeenCalledWith('gateway'));
+    view.unmount();
   });
 
   it('maps all structured TranslationSetupBlockReason values deterministically', () => {

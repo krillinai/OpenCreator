@@ -1,7 +1,7 @@
 import AppSelect from '../../components/forms/Select.js';
 import { useGenerationAccess } from './DashboardGenerationAccess.js';
-import { gatewayModelIdMatches, gatewayModelReady, gatewayModelSupports, gatewayTranslationFlashModel, needsTranslationModel, normalizeCreatorLanguage, normalizeSubtitleRenderCues, supportedVideoSourcePlatform, type CreatorServicesConfigResponse } from '@opencreator/protocol';
-import { isCloudAsrConfigured, isLocalAsrReady, isLocalAsrUnready, translationModelNotice, translationSetupBlockReason, useTranslationModel, useTranslationSetupTrace } from './use-translation-model.js';
+import { gatewayModelIdMatches, gatewayModelReady, gatewayModelSupports, gatewayTranslationFlashModel, isSupportedTranslationOrDownloadUrl, needsTranslationModel, normalizeCreatorLanguage, normalizeSubtitleRenderCues, supportedVideoSourcePlatform, type CreatorServicesConfigResponse } from '@opencreator/protocol';
+import { isAsrUnconfigured, isCloudAsrConfigured, isLocalAsrReady, isLocalAsrUnready, translationModelNotice, translationSetupBlockReason, useTranslationModel, useTranslationSetupTrace } from './use-translation-model.js';
 import { TranslationSetupCard } from './TranslationSetupCard.js';
 import { TranslationFailureInlineRecovery, canOfferSkipPlatformCaptions, isPlatformAuthOrSessionFailure, isYouTubeCaptionRateLimitOrParseFailure } from './TranslationFailureInlineRecovery.js';
 import {
@@ -24,6 +24,7 @@ import {
   Check,
   ChevronDown,
   Captions,
+  Download,
   FileAudio,
   FileVideo,
   History,
@@ -1553,12 +1554,7 @@ function Switch(props: {
 }
 
 function isValidVideoUrl(value: string) {
-  try {
-    const url = new URL(value.trim());
-    return url.protocol === 'http:' || url.protocol === 'https:';
-  } catch {
-    return false;
-  }
+  return isSupportedTranslationOrDownloadUrl(value);
 }
 
 function videoOrientationFromDimensions(width: unknown, height: unknown): VideoOrientation | undefined {
@@ -1941,6 +1937,11 @@ export default function VideoTranslationWorkspace(props: {
   const [sourceLanguage, setSourceLanguage] = useState('auto');
   const [asrCapability, setAsrCapability] = useState<TranscriptionLanguageCapability>();
   const [asrConfigResponse, setAsrConfigResponse] = useState<CreatorServicesConfigResponse>();
+  const [urlValidationError, setUrlValidationError] = useState('');
+  const [preflightAsrBlocked, setPreflightAsrBlocked] = useState(false);
+  const [asrRecoveryPending, setAsrRecoveryPending] = useState<'cloud' | 'local' | null>(null);
+  const [asrRecoveryError, setAsrRecoveryError] = useState('');
+  const localSwitchFileInputRef = useRef<HTMLInputElement>(null);
   const [targetLanguage, setTargetLanguage] = useState<string>(pendingTranslation ? preferredTarget : 'en');
   const chosenTargetRef = useRef(false);
   useEffect(() => {
@@ -2696,7 +2697,8 @@ export default function VideoTranslationWorkspace(props: {
     failureErrorMessage,
     sourceType === 'url',
     recoveryCopy.checkProxy,
-    l
+    l,
+    Boolean(asrConfigResponse?.config.proxy?.trim())
   ) : undefined;
   const [componentRetryPending, setComponentRetryPending] = useState(false);
   const [skipPlatformCaptionsPending, setSkipPlatformCaptionsPending] = useState(false);
@@ -3555,6 +3557,105 @@ export default function VideoTranslationWorkspace(props: {
   const asrReady = (officialTranscription.official && officialTranscription.ready)
     || localAsrReady
     || isCloudAsrConfigured(asrConfigResponse);
+  const asrUnconfigured = !subtitleOnly
+    && importedSourceSubtitle === undefined
+    && importedTargetSubtitle === undefined
+    && isAsrUnconfigured({
+      official: officialTranscription.official,
+      asrConfigResponse,
+      componentsStatus: props.runtimeDependencies?.componentsStatus
+    });
+  const openPreflightAsrIssue = creatorSession?.job.issues?.find(issue => {
+    if (issue.status !== 'open' || issue.source !== 'preflight') return false;
+    if (['transcription', 'transcription-capability', 'transcription-config', 'creator_transcription_config_missing'].includes(issue.code)) return true;
+    return issue.code === 'creator_preflight_blocked'
+      && /transcription|speech recognition|asr|语音识别|转录/i.test(`${issue.summaryKey} ${issue.fallbackMessage} ${issue.technicalDetail ?? ''}`);
+  });
+  const showAsrPreflightRecovery = !subtitleOnly
+    && !asrReady
+    && Boolean(openPreflightAsrIssue || preflightAsrBlocked);
+  const availableLocalAsrTarget = useMemo(() => {
+    const components = props.runtimeDependencies?.componentsStatus?.components ?? [];
+    const whisperKit = components.find(component => component.id === 'whisperkit' && component.available);
+    if (whisperKit) return whisperKit;
+    return components.find(component => component.id === 'whisper.cpp' && component.available);
+  }, [props.runtimeDependencies?.componentsStatus?.components]);
+
+  useEffect(() => {
+    if (!asrReady) return;
+    setPreflightAsrBlocked(false);
+    setAsrRecoveryError('');
+  }, [asrReady]);
+
+  const handleSwitchOfficialCloudAsr = useCallback(async () => {
+    if (asrRecoveryPending !== null) return;
+    if (gatewayAccount?.authState === 'signed_in' && props.gatewayAccountService) {
+      setAsrRecoveryPending('cloud');
+      setAsrRecoveryError('');
+      try {
+        if (gatewayAccount.source !== 'gateway') {
+          const next = await props.gatewayAccountService.setSource('gateway');
+          props.onGatewayStateChange?.(next);
+        }
+        setPreflightAsrBlocked(false);
+        void refreshLocalTextModel();
+      } catch (cause) {
+        setAsrRecoveryError(creatorErrorMessage(cause, l));
+      } finally {
+        setAsrRecoveryPending(null);
+      }
+      return;
+    }
+    requireGenerationAccess();
+  }, [
+    asrRecoveryPending,
+    gatewayAccount?.authState,
+    gatewayAccount?.source,
+    l,
+    props.gatewayAccountService,
+    props.onGatewayStateChange,
+    refreshLocalTextModel,
+    requireGenerationAccess
+  ]);
+
+  const handleSetupLocalAsrComponent = useCallback(async () => {
+    if (
+      !availableLocalAsrTarget
+      || !props.creatorServicesService
+      || !props.runtimeDependencies?.downloadComponents
+      || asrRecoveryPending !== null
+    ) return;
+    setAsrRecoveryPending('local');
+    setAsrRecoveryError('');
+    try {
+      const baseConfig = asrConfigResponse?.config ?? (await props.creatorServicesService.getConfig()).config;
+      const nextTranscription = availableLocalAsrTarget.id === 'whisperkit'
+        ? { ...baseConfig.transcription, provider: 'whisperkit' as const }
+        : {
+            ...baseConfig.transcription,
+            provider: 'whisper.cpp' as const,
+            whisperCpp: { ...baseConfig.transcription.whisperCpp, model: 'tiny' as const }
+          };
+      const saved = await props.creatorServicesService.saveConfig({
+        ...baseConfig,
+        transcription: nextTranscription
+      });
+      setAsrConfigResponse(saved);
+      await props.runtimeDependencies.downloadComponents(availableLocalAsrTarget.id);
+      setPreflightAsrBlocked(false);
+    } catch (cause) {
+      setAsrRecoveryError(creatorErrorMessage(cause, l));
+    } finally {
+      setAsrRecoveryPending(null);
+    }
+  }, [
+    asrConfigResponse?.config,
+    asrRecoveryPending,
+    availableLocalAsrTarget,
+    l,
+    props.creatorServicesService,
+    props.runtimeDependencies
+  ]);
   const textSetupBlocked = checksText && modelAction !== 'ready' && modelAction !== 'checking';
   const setupTraceStatus = checkingModel
     ? 'checking'
@@ -3793,6 +3894,33 @@ export default function VideoTranslationWorkspace(props: {
     setAttemptedContinue(false);
   }
 
+  function validateTranslationUrl(rawValue: string) {
+    const normalized = normalizeVideoSourceUrl(rawValue);
+    if (!normalized.trim()) {
+      setUrlValidationError('');
+      return;
+    }
+    setUrlValidationError(isValidVideoUrl(normalized)
+      ? ''
+      : l(
+          '当前链接暂不支持，请粘贴受支持的公开视频链接或改传本地视频文件。',
+          'This link is not from a supported video platform. Paste a supported public link or switch to a local video file.'
+        ));
+  }
+
+  function switchToLocalVideoFile() {
+    setSourceType('file');
+    setVideoUrl('');
+    setUrlValidationError('');
+    setAttemptedContinue(false);
+    setResultNotice('');
+    creatorSession?.updateDraft({ sourceType: 'file', sourceUrl: '' });
+    if (localSwitchFileInputRef.current) {
+      localSwitchFileInputRef.current.value = '';
+      localSwitchFileInputRef.current.click();
+    }
+  }
+
   function clearCurrentSource() {
     if (sourceType === 'file') {
       chooseVideo(null);
@@ -3803,6 +3931,7 @@ export default function VideoTranslationWorkspace(props: {
     }
     setSourceLanguage('auto');
     setVideoUrl('');
+    setUrlValidationError('');
     setSourceType('url');
     setAttemptedContinue(false);
   }
@@ -4020,6 +4149,9 @@ export default function VideoTranslationWorkspace(props: {
       return;
     }
     if (!hasSource || !sourceSelectionReady) {
+      if (sourceType === 'url' && videoUrl.trim() && !isValidVideoUrl(videoUrl)) {
+        validateTranslationUrl(videoUrl);
+      }
       setCurrentStep(0);
       setAttemptedContinue(true);
       return;
@@ -4112,6 +4244,15 @@ export default function VideoTranslationWorkspace(props: {
       const scope = (cause as { issue?: { scope?: { kind?: string; jobId?: string } } })?.issue?.scope;
       if (!startupIssue && code === 'GATEWAY_SERVICES_NOT_READY' && scope?.kind === 'creator-job') {
         props.onGenerated?.(scope.jobId);
+      }
+      if (
+        code === 'creator_transcription_config_missing'
+        || (code === 'creator_preflight_blocked' && (
+          asrUnconfigured
+          || /transcription|speech|asr|语音识别|转录/i.test(String((cause as { message?: unknown })?.message ?? ''))
+        ))
+      ) {
+        setPreflightAsrBlocked(true);
       }
       setResultNotice(creatorErrorMessage(cause, l));
     } finally {
@@ -4633,6 +4774,45 @@ export default function VideoTranslationWorkspace(props: {
   const modelActionDisabled = !!modelLabel && (modelAction === 'checking'
     || (modelAction === 'refresh' && (officialText.official
       ? !props.gatewayAccountService || !props.onGatewayStateChange : !props.creatorServicesService)));
+  const asrPreflightRecoveryCard = showAsrPreflightRecovery ? (
+    <div
+      className="translation-service-guide translation-asr-preflight-recovery"
+      role="region"
+      aria-label={l('语音识别服务尚未就绪', 'Speech recognition service is not ready')}
+    >
+      <div>
+        <strong>{l('语音识别服务尚未就绪', 'Speech recognition service is not ready')}</strong>
+        <p>
+          {openPreflightAsrIssue?.fallbackMessage
+            || l('当前语音识别服务尚未就绪，可切换到官方云端服务或下载轻量本地模型。', 'Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.')}
+        </p>
+      </div>
+      <div className="issue-presenter-actions">
+        <button
+          type="button"
+          className="issue-presenter-recharge-action"
+          disabled={asrRecoveryPending !== null}
+          onClick={() => void handleSwitchOfficialCloudAsr()}
+        >
+          <Sparkles size={14} aria-hidden="true" />
+          {l('切换官方云端服务（免下载）', 'Switch to official cloud service (no download)')}
+        </button>
+        {availableLocalAsrTarget && props.creatorServicesService && props.runtimeDependencies?.downloadComponents ? (
+          <button
+            type="button"
+            disabled={asrRecoveryPending !== null || componentDownloadBusy}
+            onClick={() => void handleSetupLocalAsrComponent()}
+          >
+            <Download size={14} aria-hidden="true" />
+            {availableLocalAsrTarget.id === 'whisperkit'
+              ? l('下载本地 WhisperKit（免 API Key）', 'Download local WhisperKit (no API key)')
+              : l('下载本地 whisper.cpp tiny（78 MB）', 'Download local whisper.cpp tiny (78 MB)')}
+          </button>
+        ) : null}
+      </div>
+      {asrRecoveryError ? <p role="alert">{asrRecoveryError}</p> : null}
+    </div>
+  ) : null;
   const serviceGuide = showSetupCard ? (
     <TranslationSetupCard
       canOfferLogin={canOfferLogin || (officialText.official && officialText.authState !== 'signed_in')}
@@ -4979,14 +5159,17 @@ export default function VideoTranslationWorkspace(props: {
     const hasVideoSource = sourceType === 'file' && hasSource;
     const hasSubtitleSource = importedSourceSubtitle !== undefined;
     const hasUrlSource = videoUrl.trim().length > 0;
-    const sourceInvalid = attemptedContinue && (!hasSource || !sourceSelectionReady);
-    const sourceMessage = sourceUploadPending ? l('正在上传本地视频...', 'Uploading the local video...') : sourceInvalid
-      ? sourceType === 'url' && videoUrl.trim() && !hasSource
-        ? l('请输入一个有效的视频链接', 'Enter one valid video link')
-        : !hasSource
-          ? l('请先上传视频、字幕或填写一个视频链接', 'Upload a video, subtitles, or paste one video link first')
-          : l('请确认链接有效，并选择要翻译的分集后开始', 'Check the link and choose a part before starting')
-      : resultNotice || sameLanguageNotice;
+    const sourceInvalid = Boolean(urlValidationError) || (attemptedContinue && (!hasSource || !sourceSelectionReady));
+    const showSwitchToLocalCta = sourceType === 'url' && !failedWithoutResult && Boolean(urlValidationError || (attemptedContinue && videoUrl.trim() && !hasSource));
+    const sourceMessage = sourceUploadPending ? l('正在上传本地视频...', 'Uploading the local video...') : urlValidationError
+      ? urlValidationError
+      : sourceInvalid
+        ? sourceType === 'url' && videoUrl.trim() && !hasSource
+          ? l('请输入一个有效的视频链接', 'Enter one valid video link')
+          : !hasSource
+            ? l('请先上传视频、字幕或填写一个视频链接', 'Upload a video, subtitles, or paste one video link first')
+            : l('请确认链接有效，并选择要翻译的分集后开始', 'Check the link and choose a part before starting')
+        : resultNotice || sameLanguageNotice;
     const linkPreviewFallback = <span><Link2 size={23} strokeWidth={1.5} /><strong>{l('链接预览', 'Link preview')}</strong><small>{l('已添加链接', 'Link added')}</small></span>;
     const retryDisabled = submitting || (!startupIssue && officialStartAccountId === undefined
       && (taskProgress?.retryPending || taskProgress?.retryBlocked));
@@ -5082,12 +5265,21 @@ export default function VideoTranslationWorkspace(props: {
                         placeholder={l('粘贴视频链接', 'Paste a video URL')}
                         value={videoUrl}
                         onChange={event => {
-                          setVideoUrl(normalizeVideoSourceUrl(event.target.value));
+                          const normalized = normalizeVideoSourceUrl(event.target.value);
+                          setVideoUrl(normalized);
+                          if (!normalized.trim() || isValidVideoUrl(normalized)) {
+                            setUrlValidationError('');
+                          }
                           setSourceType('url');
                           setVideoFile(null);
                           setSourceOrientation('landscape');
                           setAttemptedContinue(false);
                           setResultNotice('');
+                        }}
+                        onBlur={() => validateTranslationUrl(videoUrl)}
+                        onPaste={event => {
+                          const pasted = event.clipboardData?.getData('text');
+                          if (typeof pasted === 'string' && pasted.trim()) validateTranslationUrl(pasted);
                         }}
                       />
                       {hasUrlSource && !failedWithoutResult ? (
@@ -5107,8 +5299,31 @@ export default function VideoTranslationWorkspace(props: {
                       {sourceMessage}
                     </p>
                   ) : null}
+                  {showSwitchToLocalCta ? (
+                    <button
+                      type="button"
+                      className="dashboard-translation-switch-local"
+                      onClick={switchToLocalVideoFile}
+                    >
+                      <FileVideo size={14} aria-hidden="true" />
+                      {l('改传本地视频文件', 'Switch to local video file')}
+                    </button>
+                  ) : null}
+                  <input
+                    ref={localSwitchFileInputRef}
+                    type="file"
+                    accept="video/*,audio/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.mp3,.wav,.m4a,.aac,.flac,.ogg"
+                    hidden
+                    aria-label={l('改传本地视频文件', 'Switch to local video file')}
+                    onChange={event => {
+                      const file = event.target.files?.[0] ?? null;
+                      event.target.value = '';
+                      if (file) chooseVideo(file);
+                    }}
+                  />
                 </div>
               </div>
+              {asrPreflightRecoveryCard}
               {serviceGuide}
               <div className="image-generation-action-bar dashboard-translation-action-bar">
                 <div className="image-generation-model-row dashboard-translation-model" ref={textSelector}>
@@ -5595,18 +5810,49 @@ export default function VideoTranslationWorkspace(props: {
               } : undefined}
               onFileChange={chooseVideo}
               onUrlChange={url => {
-                setVideoUrl(normalizeVideoSourceUrl(url));
+                const normalized = normalizeVideoSourceUrl(url);
+                setVideoUrl(normalized);
+                if (!normalized.trim() || isValidVideoUrl(normalized)) {
+                  setUrlValidationError('');
+                }
                 setSourceType('url');
                 setVideoFile(null);
                 setSourceOrientation('landscape');
                 setAttemptedContinue(false);
               }}
+              onUrlBlur={() => validateTranslationUrl(videoUrl)}
+              onUrlPaste={pasted => validateTranslationUrl(pasted)}
               onClear={clearCurrentSource}
               onDimensions={updateSourceOrientation}
               onMetadata={(url, metadata) => {
                 setUrlMetadata({ url, value: metadata });
               }}
             />}
+            {urlValidationError && !subtitleOnly ? (
+              <div className="video-translation-url-error-row">
+                <p className="video-translation-error" role="alert">{urlValidationError}</p>
+                <button
+                  type="button"
+                  className="dashboard-translation-switch-local"
+                  onClick={switchToLocalVideoFile}
+                >
+                  <FileVideo size={14} aria-hidden="true" />
+                  {l('改传本地视频文件', 'Switch to local video file')}
+                </button>
+                <input
+                  ref={localSwitchFileInputRef}
+                  type="file"
+                  accept="video/*,audio/*,.mp4,.mov,.m4v,.webm,.mkv,.avi,.mp3,.wav,.m4a,.aac,.flac,.ogg"
+                  hidden
+                  aria-label={l('改传本地视频文件', 'Switch to local video file')}
+                  onChange={event => {
+                    const file = event.target.files?.[0] ?? null;
+                    event.target.value = '';
+                    if (file) chooseVideo(file);
+                  }}
+                />
+              </div>
+            ) : null}
             {sourceType === 'url' && parsedVideoSource.kind === 'bilibili' ? (
               <BilibiliPartSelector
                 metadata={currentUrlMetadata}
@@ -5655,6 +5901,7 @@ export default function VideoTranslationWorkspace(props: {
           resumeDisabled={submitting || taskProgress?.retryPending}
           onResume={handleCreditResume}
         />
+        {asrPreflightRecoveryCard}
         {activeStage === undefined && currentStep === steps.length - 1 && modelAction !== 'select' && serviceGuide}
         {activeStage === undefined && resumableStage === undefined ? (
         <footer className="video-translation-wizard-actions">
@@ -6069,7 +6316,7 @@ function stageErrorMessage(code: string | null, message: string | null, l: Local
   return l('翻译阶段执行失败，请在 Agent 区域查看诊断和服务配置。', 'The translation stage failed. Review the diagnosis in the Agent panel and service configuration.');
 }
 
-function translationFailureRecovery(code: string | null, message: string | null, urlSource: boolean, checkProxyLabel: string, l: LocalizeCopy): {
+function translationFailureRecovery(code: string | null, message: string | null, urlSource: boolean, checkProxyLabel: string, l: LocalizeCopy, hasConfiguredProxy = false): {
   title: string;
   reason: string;
   nextStep: string;
@@ -6127,12 +6374,21 @@ function translationFailureRecovery(code: string | null, message: string | null,
       'Kontrollera yt-dlp-versionen och tillgängliga uppdateringar under Tredjepartskomponenter. Försök sedan igen.'),
     settingsTab: 'local-components', settingsLabel: l('第三方组件', 'Third-party Components')
   };
-  if (urlSource && code === 'network_unavailable') return {
-    title: l('连接失败', 'Connection failed'),
-    reason: l('无法连接视频平台，请检查网络或代理设置后重试', 'Unable to connect to the video platform. Check the network or proxy settings and try again.'),
-    nextStep: '',
-    settingsTab: 'general', settingsLabel: checkProxyLabel
-  };
+  if (urlSource && code === 'network_unavailable') {
+    const isTimeout = /timed out|timeout/i.test(message ?? '');
+    const isProxy = /proxy connection|proxyerror|proxy server|proxy refused/i.test(message ?? '') || (isTimeout && hasConfiguredProxy);
+    return {
+      title: l('连接失败', 'Connection failed'),
+      reason: isTimeout
+        ? isProxy
+          ? l('代理连接超时或失败，请检查代理服务是否正常运行后重试。', 'Proxy connection timed out or failed. Check that your proxy service is running and retry.')
+          : l('当前为直连访问该平台超时，若所在网络受限，请前往通用设置配置代理后重试。', 'Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.')
+        : l('无法连接视频平台，请检查网络或代理设置后重试', 'Unable to connect to the video platform. Check the network or proxy settings and try again.'),
+      nextStep: '',
+      settingsTab: 'general',
+      settingsLabel: isTimeout ? l('打开代理设置', 'Open proxy settings') : checkProxyLabel
+    };
+  }
   if (isYtDlpPlatformLoginRequired(code, message)) return {
     title: l('需要平台登录验证', 'Platform sign-in required', 'Plattformsinloggning krävs'),
     reason: l(

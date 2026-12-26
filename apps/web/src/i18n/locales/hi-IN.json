@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, अनुपलब्ध",
   "{{name}}, view connector": "{{name}}, कनेक्टर देखें",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "100 मुफ्त क्रेडिट के लिए 1 चरण में साइन इन करें (Google / GitHub — तुरंत शुरू करें)",
-  "Bring your own API key or local offline mode (Advanced)": "अपनी स्वयं की API कुंजी या लोकल ऑफ़लाइन मोड उपयोग करें (उन्नत)"
+  "Bring your own API key or local offline mode (Advanced)": "अपनी स्वयं की API कुंजी या लोकल ऑफ़लाइन मोड उपयोग करें (उन्नत)",
+  "Switch to local video file": "लोकल वीडियो फ़ाइल पर स्विच करें",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "यह लिंक किसी समर्थित वीडियो प्लेटफ़ॉर्म से नहीं है। समर्थित सार्वजनिक लिंक पेस्ट करें या लोकल वीडियो फ़ाइल चुनें।",
+  "Speech recognition service is not ready": "स्पीच रिकग्निशन सेवा तैयार नहीं है",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "स्पीच रिकग्निशन अभी तैयार नहीं है। आधिकारिक क्लाउड सेवा पर स्विच करें या हल्का लोकल मॉडल डाउनलोड करें।",
+  "Switch to official cloud service (no download)": "आधिकारिक क्लाउड सेवा पर स्विच करें (बिना डाउनलोड)",
+  "Download local whisper.cpp tiny (78 MB)": "लोकल whisper.cpp tiny डाउनलोड करें (78 MB)",
+  "Download local WhisperKit (no API key)": "लोकल WhisperKit डाउनलोड करें (बिना API कुंजी)",
+  "Platform connection and retry": "प्लेटफ़ॉर्म कनेक्शन और पुनः प्रयास",
+  "Connected. Click Retry now to continue.": "कनेक्ट हो गया। आगे बढ़ने के लिए \"अभी फिर प्रयास करें\" पर क्लिक करें।",
+  "Retry now": "अभी फिर प्रयास करें",
+  "Open proxy settings": "प्रॉक्सी सेटिंग्स खोलें",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "प्रॉक्सी कनेक्शन का समय समाप्त हो गया या विफल रहा। जांचें कि आपकी प्रॉक्सी सेवा चल रही है और फिर प्रयास करें।",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "प्लेटफ़ॉर्म से सीधा कनेक्शन समय समाप्त हो गया। यदि आपका नेटवर्क सीमित है, तो सामान्य सेटिंग्स में प्रॉक्सी कॉन्फ़िगर करें और पुनः प्रयास करें।"
 }

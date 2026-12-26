@@ -3422,5 +3422,18 @@
   "{{model}}, unavailable": "{{model}}, ਅਣਉਪਲਬਧ",
   "{{name}}, view connector": "{{name}}, ਕਨੈਕਟਰ ਦੇਖੋ",
   "Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)": "100 ਮੁਫ਼ਤ ਕ੍ਰੈਡਿਟ ਲਈ 1 ਕਦਮ ਵਿੱਚ ਸਾਈਨ ਇਨ ਕਰੋ (Google / GitHub — ਤੁਰੰਤ ਤਿਆਰ)",
-  "Bring your own API key or local offline mode (Advanced)": "ਆਪਣੀ API ਕੁੰਜੀ ਜਾਂ ਲੋਕਲ ਔਫ਼ਲਾਈਨ ਮੋਡ ਵਰਤੋ (ਐਡਵਾਂਸਡ)"
+  "Bring your own API key or local offline mode (Advanced)": "ਆਪਣੀ API ਕੁੰਜੀ ਜਾਂ ਲੋਕਲ ਔਫ਼ਲਾਈਨ ਮੋਡ ਵਰਤੋ (ਐਡਵਾਂਸਡ)",
+  "Switch to local video file": "ਲੋਕਲ ਵੀਡੀਓ ਫ਼ਾਈਲ ’ਤੇ ਜਾਓ",
+  "This link is not from a supported video platform. Paste a supported public link or switch to a local video file.": "ਇਹ ਲਿੰਕ ਕਿਸੇ ਸਮਰਥਿਤ ਵੀਡੀਓ ਪਲੇਟਫ਼ਾਰਮ ਦਾ ਨਹੀਂ ਹੈ। ਸਮਰਥਿਤ ਜਨਤਕ ਲਿੰਕ ਪੇਸਟ ਕਰੋ ਜਾਂ ਲੋਕਲ ਵੀਡੀਓ ਫ਼ਾਈਲ ਚੁਣੋ।",
+  "Speech recognition service is not ready": "ਸਪੀਚ ਪਛਾਣ ਸੇਵਾ ਤਿਆਰ ਨਹੀਂ ਹੈ",
+  "Speech recognition is not ready yet. Switch to official cloud service or download a lightweight local model.": "ਸਪੀਚ ਪਛਾਣ ਅਜੇ ਤਿਆਰ ਨਹੀਂ ਹੈ। ਅਧਿਕਾਰਤ ਕਲਾਊਡ ਸੇਵਾ ’ਤੇ ਜਾਓ ਜਾਂ ਹਲਕਾ ਲੋਕਲ ਮਾਡਲ ਡਾਊਨਲੋਡ ਕਰੋ।",
+  "Switch to official cloud service (no download)": "ਅਧਿਕਾਰਤ ਕਲਾਊਡ ਸੇਵਾ ’ਤੇ ਜਾਓ (ਬਿਨਾਂ ਡਾਊਨਲੋਡ)",
+  "Download local whisper.cpp tiny (78 MB)": "ਲੋਕਲ whisper.cpp tiny ਡਾਊਨਲੋਡ ਕਰੋ (78 MB)",
+  "Download local WhisperKit (no API key)": "ਲੋਕਲ WhisperKit ਡਾਊਨਲੋਡ ਕਰੋ (API ਕੁੰਜੀ ਤੋਂ ਬਿਨਾਂ)",
+  "Platform connection and retry": "ਪਲੇਟਫ਼ਾਰਮ ਕਨੈਕਸ਼ਨ ਅਤੇ ਮੁੜ ਕੋਸ਼ਿਸ਼",
+  "Connected. Click Retry now to continue.": "ਕਨੈਕਟ ਹੋ ਗਿਆ। ਜਾਰੀ ਰੱਖਣ ਲਈ \"ਹੁਣੇ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ\" ’ਤੇ ਕਲਿੱਕ ਕਰੋ।",
+  "Retry now": "ਹੁਣੇ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ",
+  "Open proxy settings": "ਪ੍ਰੌਕਸੀ ਸੈਟਿੰਗਾਂ ਖੋਲ੍ਹੋ",
+  "Proxy connection timed out or failed. Check that your proxy service is running and retry.": "ਪ੍ਰੌਕਸੀ ਕਨੈਕਸ਼ਨ ਦਾ ਸਮਾਂ ਸਮਾਪਤ ਹੋ ਗਿਆ ਜਾਂ ਅਸਫਲ ਰਿਹਾ। ਜਾਂਚ ਕਰੋ ਕਿ ਪ੍ਰੌਕਸੀ ਸੇਵਾ ਚੱਲ ਰਹੀ ਹੈ ਅਤੇ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
+  "Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.": "ਪਲੇਟਫ਼ਾਰਮ ਨਾਲ ਸਿੱਧਾ ਕਨੈਕਸ਼ਨ ਸਮਾਂ ਸਮਾਪਤ ਹੋ ਗਿਆ। ਜੇ ਨੈੱਟਵਰਕ ਸੀਮਤ ਹੈ, ਤਾਂ ਆਮ ਸੈਟਿੰਗਾਂ ਵਿੱਚ ਪ੍ਰੌਕਸੀ ਸੈੱਟ ਕਰਕੇ ਮੁੜ ਕੋਸ਼ਿਸ਼ ਕਰੋ।"
 }

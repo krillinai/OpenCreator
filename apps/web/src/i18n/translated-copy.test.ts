@@ -227,4 +227,30 @@ describe('additional language catalogs', () => {
       }
     }
   });
+
+  it('localizes Batch 2 URL validation, ASR preflight recovery, download recovery, and proxy timeout copy across all 41 additional locales', () => {
+    const messages = [
+      'Switch to local video file',
+      'This link is not from a supported video platform. Paste a supported public link or switch to a local video file.',
+      'Speech recognition service is not ready',
+      'Switch to official cloud service (no download)',
+      'Download local whisper.cpp tiny (78 MB)',
+      'Download local WhisperKit (no API key)',
+      'Platform connection and retry',
+      'Connected. Click Retry now to continue.',
+      'Retry now',
+      'Open proxy settings',
+      'Proxy connection timed out or failed. Check that your proxy service is running and retry.',
+      'Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.'
+    ];
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const locale = language as AppLanguage;
+      for (const message of messages) {
+        expect(Object.hasOwn(catalog!, message), `${language}: ${message}`).toBe(true);
+        expect(catalog![message]?.trim().length, `${language}: ${message}`).toBeGreaterThan(0);
+        expect(translateEnglishCopy(locale, message), `${language}: ${message}`).toBe(catalog![message]);
+        expect(translateEnglishCopy(locale, message), `${language}: ${message}`).not.toBe(message);
+      }
+    }
+  });
 });
