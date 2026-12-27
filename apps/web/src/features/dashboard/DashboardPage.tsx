@@ -640,6 +640,7 @@ export default function DashboardPage(props: {
         onNewClip={openNewAutoClip}
         onGenerated={onGenerated}
         service={props.creatorService!}
+        creatorServicesService={props.creatorServicesService}
         gatewayAccountService={props.gatewayAccountService}
         videoMetadataService={props.videoMetadataService}
         onBack={closeWorkspace}
@@ -881,6 +882,7 @@ export default function DashboardPage(props: {
       <AutoClipWorkspace
         promptHint={activePromptHint}
         startInResults={generationResultActive && !generationSessionActive}
+        creatorServicesService={props.creatorServicesService}
         gatewayAccountService={props.gatewayAccountService}
         videoMetadataService={props.videoMetadataService}
         onNewClip={openNewAutoClip}

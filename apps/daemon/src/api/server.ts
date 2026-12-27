@@ -82,6 +82,7 @@ import { createArticleImageGenerator } from '../creator/article/image-generator.
 import { createArticleSourceExtractor } from '../creator/article/source-extractor.js';
 import { createWechatArticleModel } from '../creator/article/model.js';
 import { CreatorProviderRequestLedger, hasPendingPaidCreatorRequests } from '../creator/provider-requests.js';
+import { createUploadPostPublishExecutor } from '../creator/publishing/upload-post-publish-executor.js';
 import { createCreatorProjectCoverService } from '../creator/project-cover.js';
 import { createVideoGenerationService } from '../video-generation/service.js';
 import { createImageGenerationService } from '../image-generation/service.js';
@@ -993,6 +994,10 @@ export async function buildServer(input: BuildServerInput) {
     console.warn(`Creator optional runtime executors are unavailable: ${formatError(error)}`);
   }
   if (input.creatorExecutors === undefined) {
+    creatorExecutors.push(createUploadPostPublishExecutor({
+      configStore: creatorServicesConfigStore,
+      ledger: creatorProviderRequestLedger
+    }));
     creatorExecutors.push(createXiaohongshuPostExecutor({
       configStore: creatorServicesConfigStore
     }));

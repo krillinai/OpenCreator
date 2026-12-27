@@ -24,6 +24,14 @@ import {
 } from './result-snapshots.js';
 import type { CreatorTemplateRegistry } from './templates/types.js';
 import { videoTranslationArtifactRefsPatch } from './templates/video-translation-results.js';
+import {
+  createSocialPublishConfirmation,
+  findPublishableClip,
+  readSocialPublishConfirmation,
+  socialPublishAction,
+  socialPublishConfirmationInputSchema,
+  socialPublishStageId
+} from './publishing/social-publish.js';
 import { formatSrtTimestamp, parseSrt } from './validators/srt.js';
 import type { MediaProbe } from './validators/media.js';
 import { normalizeSubtitleRenderCues } from '@opencreator/protocol';
@@ -874,6 +882,12 @@ export function createCreatorService(input: {
           affectedArtifactIds.push(...Object.values(snapshot.artifactRefs).flat());
         } else if (request.action === 'update-settings' || request.action === 'undo-action') {
           const patch = readNonEmptyRecord(parsedInput.patch, 'patch');
+          if (Object.hasOwn(patch, 'socialPublish')) {
+            throw new CreatorServiceError(
+              'creator_action_input_invalid',
+              `Publishing can only be confirmed with ${socialPublishAction}`
+            );
+          }
           nextState = { ...nextState, ...patch };
           if (
             (current.templateId === 'video-translation' || current.templateId === 'auto-clip')
@@ -889,6 +903,20 @@ export function createCreatorService(input: {
                 : 'draft';
             }
           }
+        } else if (request.action === socialPublishAction) {
+          // Publishing is public and hard to undo: only a person may confirm it, never the Agent.
+          requireUserPublisher(actor);
+          if (current.status !== 'completed' || current.stages.some(stage => (
+            stage.status === 'queued' || stage.status === 'running'
+          ))) {
+            throw new CreatorServiceError('creator_job_has_active_run', 'Wait for the active task to finish before publishing');
+          }
+          const confirmation = socialPublishConfirmationInputSchema.parse(parsedInput);
+          if (findPublishableClip(current.artifacts, confirmation.clipArtifactId) === undefined) {
+            throw new CreatorServiceError('creator_stage_input_missing', 'Only a finished clip of this task can be published');
+          }
+          nextState.socialPublish = createSocialPublishConfirmation(confirmation) as unknown as CreatorJson;
+          affectedArtifactIds.push(confirmation.clipArtifactId);
         } else if (request.action === 'import-subtitle') {
           if (input.jobsRoot === undefined || current.templateId !== 'video-translation') {
             throw new CreatorServiceError('creator_action_not_allowed', 'Subtitle import is unavailable');
@@ -1175,6 +1203,15 @@ export function createCreatorService(input: {
           if (stage === undefined) {
             throw new CreatorServiceError('creator_stage_not_found', 'Creator stage was not found');
           }
+          if (stageId === socialPublishStageId) {
+            requireUserPublisher(actor);
+            if (readSocialPublishConfirmation(current.state.socialPublish) === undefined) {
+              throw new CreatorServiceError(
+                'creator_social_publish_confirmation_required',
+                'Publishing requires a confirmation from the user'
+              );
+            }
+          }
           if (['image-generation', 'video-generation'].includes(current.templateId) && providerRequestLedger.unresolvedForStage({ jobId, stageId, scopeKey: typeof parsedInput.scopeKey === 'string' ? parsedInput.scopeKey : null }).length > 0) {
             throw new CreatorServiceError('creator_provider_resolution_required', 'Resolve the previous paid media request before starting another generation');
           }
@@ -1384,6 +1421,15 @@ const creatorUiOnlyStateFields = new Set([
   'resultVersions'
 ]);
 
+function requireUserPublisher(actor: CreatorActor): void {
+  if (actor !== 'user') {
+    throw new CreatorServiceError(
+      'creator_user_confirmation_required',
+      'Only the user can publish to social platforms'
+    );
+  }
+}
+
 function activityInputFor(
   action: string,
   input: Record<string, CreatorJson>
@@ -1562,6 +1608,7 @@ function summarizeAction(action: string, input: Record<string, CreatorJson>): st
   if (action === 'import-subtitle') return 'Imported local subtitles and retained previous versions';
   if (action === 'edit-subtitle') return 'Updated subtitles and retained previous downstream versions';
   if (action === 'commit-version') return 'Saved project version settings';
+  if (action === 'confirm-social-publish') return 'Confirmed publishing to social platforms';
   if (action === 'run-stage') return `Started stage ${String(input.stageId ?? '')}`.trim();
   if (action === 'retry-stage') return `Retried stage ${String(input.stageId ?? '')}`.trim();
   if (action === 'resolve-provider-request') return 'Resolved a billed service request';

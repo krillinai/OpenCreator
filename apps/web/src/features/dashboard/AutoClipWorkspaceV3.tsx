@@ -5,6 +5,7 @@ import { formatRoute, parseRoute } from '../../app/routes.js';
 import NativeSelect from '../../components/forms/NativeSelect.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { useLocalizedCopy, type LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
+import type { CreatorServicesSettingsService } from '../../services/creator-services-service.js';
 import type { CreatorWebService } from '../../services/creator-service.js';
 import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
 import type { VideoMetadataService } from '../../services/video-metadata-service.js';
@@ -13,6 +14,7 @@ import { isCreditsInsufficientError } from '../issues/issue-catalog.js';
 import CreatorResultVersionMenu from './CreatorResultVersionMenu.js';
 import CreatorToolShell from './CreatorToolShell.js';
 import DashboardVideoTranslationSettings from './DashboardVideoTranslationSettings.js';
+import { SocialPublishPanel, type PublishingConfigurationStatus, type SocialPublishSettings } from './SocialPublishPanel.js';
 import SupportedVideoSources from './SupportedVideoSources.js';
 import { VideoTranslationSubtitleImport } from './VideoTranslationSubtitleImport.js';
 import VideoSourcePreview from './VideoSourcePreview.js';
@@ -39,6 +41,7 @@ export default function AutoClipWorkspaceV3(props: {
   forceComposer?: boolean;
   startInResults?: boolean;
   service?: CreatorWebService;
+  creatorServicesService?: CreatorServicesSettingsService | null;
   gatewayAccountService?: GatewayAccountSettingsService | null;
   onGenerated?(jobId?: string): void;
 }) {
@@ -51,6 +54,7 @@ export default function AutoClipWorkspaceV3(props: {
   const officialText = useOfficialServices('text');
   const officialTranscription = useOfficialServices('transcription');
   const task = useCreatorTaskProgress();
+  const publishingConfiguration = usePublishingConfiguration(props.creatorServicesService);
   const [videoUrl, setVideoUrl] = useState(() => readString(session?.state.sourceUrl));
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [sourceArtifactId, setSourceArtifactId] = useState(() => readString(session?.state.sourceArtifactId));
@@ -253,6 +257,30 @@ export default function AutoClipWorkspaceV3(props: {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function publishToSocial(clipArtifactId: string, settings: SocialPublishSettings) {
+    try {
+      // The confirmation is user-only; the stage then publishes exactly this confirmation once.
+      await session?.applyAction({ actor: 'user', action: 'confirm-social-publish', input: { ...settings, clipArtifactId } });
+    } catch (error) {
+      reportPublishFailure(error);
+      return;
+    }
+    await runSocialPublish();
+  }
+
+  async function runSocialPublish() {
+    try {
+      await session?.applyAction({ actor: 'user', action: 'run-stage', input: { stageId: 'social-publish' } });
+    } catch (error) {
+      reportPublishFailure(error);
+    }
+  }
+
+  function reportPublishFailure(error: unknown) {
+    session?.captureCreatorFailure('auto-clip.social-publish', error,
+      l('发布未开始，请检查发布设置后重试。', 'Publishing did not start. Check the publishing settings and retry.'));
   }
 
   function download(artifact: CreatorArtifact) {
@@ -468,6 +496,18 @@ export default function AutoClipWorkspaceV3(props: {
                     </div>
                   ) : <span>{l('此片段暂无选段理由。', 'No selection reason is available for this clip.')}</span>}
                 </div>
+                {session && completed && props.creatorServicesService ? <SocialPublishPanel
+                  key={activeClip.id}
+                  l={l}
+                  configuration={publishingConfiguration}
+                  clipArtifactId={activeClip.id}
+                  confirmedClipArtifactId={confirmedClipId(session.job.state.socialPublish)}
+                  defaultTitle={isValidUrl(resultSource) ? '' : resultSource.replace(/\.[a-z0-9]{2,4}$/i, '')}
+                  artifacts={session.job.artifacts}
+                  stages={session.job.stages}
+                  onPublish={settings => publishToSocial(activeClip.id, settings)}
+                  onCheck={runSocialPublish}
+                /> : null}
               </div>
               <div className="auto-clip-v3-library">
                 <div className="auto-clip-v3-library-heading">
@@ -502,6 +542,29 @@ export default function AutoClipWorkspaceV3(props: {
       </div>
     </CreatorToolShell>
   );
+}
+
+function usePublishingConfiguration(service: CreatorServicesSettingsService | null | undefined): PublishingConfigurationStatus {
+  const [status, setStatus] = useState<PublishingConfigurationStatus>('loading');
+  useEffect(() => {
+    if (!service) return undefined;
+    let active = true;
+    service.getConfig().then(({ config, configuredCredentials }) => {
+      const { apiKey, profile } = config.publishing.uploadPost;
+      const hasKey = apiKey.trim().length > 0 || configuredCredentials.includes('publishing.uploadPost.apiKey');
+      if (active) setStatus(hasKey && profile.trim() ? 'configured' : 'missing');
+    }).catch(() => {
+      if (active) setStatus('unavailable');
+    });
+    return () => {
+      active = false;
+    };
+  }, [service]);
+  return status;
+}
+
+function confirmedClipId(value: CreatorJson | undefined): string | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? readString(value.clipArtifactId) || undefined : undefined;
 }
 
 export function clipFailureRecovery(code: string | null, message: string, publicFacts: PublicErrorFacts | undefined, l: LocalizeCopy, hasSpecificCopy: boolean) {

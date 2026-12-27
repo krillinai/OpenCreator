@@ -1,8 +1,9 @@
-import type { CreatorActivity, CreatorStageRun } from '@opencreator/protocol';
+import type { CreatorActivity, CreatorJob, CreatorStageRun } from '@opencreator/protocol';
 import { describe, expect, it } from 'vitest';
 import { createLocalizedCopy } from '../../i18n/localized-copy.js';
 import { loadLanguageCatalog } from '../../i18n/translated-copy.js';
 import {
+  autoClipPanelAdapter,
   videoTranslationPanelAdapter,
   videoGenerationPanelAdapter,
   videoDownloadPanelAdapter,
@@ -23,6 +24,30 @@ describe('video download controls', () => {
     const reconnecting = { ...paused, progress: { phase: 'preparing_download', percent: 42, resumedFromStageRunId: 'previous' } };
     expect(videoDownloadPanelAdapter.runningProgressText?.(reconnecting, videoDownloadPanelAdapter.readStageProgress(reconnecting, en), en))
       .toBe('Reconnecting to resume download');
+  });
+});
+
+describe('clip publishing', () => {
+  const publishing = { ...stage('publish', '', 'running', null, 'social-publish'),
+    progress: { phase: 'publishing', percent: 50, completed: 1, total: 2 } };
+
+  it('labels the stage and reports per-platform progress', () => {
+    expect(autoClipPanelAdapter.stageLabel('social-publish', en)).toBe('Publish to social platforms');
+    expect(autoClipPanelAdapter.phaseLabel('uploading', en)).toBe('Uploading');
+    expect(autoClipPanelAdapter.runningProgressText?.(publishing, autoClipPanelAdapter.readStageProgress(publishing, en), en))
+      .toBe('Publishing 1/2');
+    expect(autoClipPanelAdapter.succeededProgressText?.({ ...publishing, status: 'succeeded' }, en)).toBe('Publishing results');
+  });
+
+  it('records the confirmation as an activity without its content', () => {
+    const activity = { action: 'confirm-social-publish', actor: 'user', summary: '', details: { title: 'Private title' } } as unknown as CreatorActivity;
+    expect(autoClipPanelAdapter.normalizeActivity(activity, en)).toEqual({ label: 'Confirm publishing', fields: [] });
+  });
+
+  it('does not replace the progress of the clipping task', () => {
+    const clip = stage('clip', '', 'succeeded', null, 'clip');
+    const job = { templateId: 'auto-clip', stages: [clip, { ...publishing, status: 'failed' }] } as unknown as CreatorJob;
+    expect(autoClipPanelAdapter.taskProgress?.(job, en)?.stage.stageId).toBe('clip');
   });
 });
 

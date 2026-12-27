@@ -33,6 +33,7 @@ import {
 import { creatorResultSnapshotForVersion } from './result-snapshots.js';
 import { resolveCreatorStageInputs } from './stage-runner.js';
 import { validateBilibiliSource } from './templates/video-translation-actions.js';
+import { uploadPostPublishExecutorId } from './publishing/social-publish.js';
 import type { VideoMetadataService } from '../video-metadata/service.js';
 import { CreatorGatewayNotReadyError, gatewayCreatorBinding } from '../gateway/creator-service-source.js';
 
@@ -343,6 +344,13 @@ async function checkProviderConfig(
   if (stage.executor === 'video') needs.add('video');
   if (stage.executor === 'smart-dubbing') needs.add('tts');
   if (stage.executor === 'wechat-article' && stage.id === 'images') needs.add('image');
+  if (stage.executor === uploadPostPublishExecutorId) {
+    const uploadPost = config.publishing.uploadPost;
+    if (!uploadPost.apiKey.trim() || !uploadPost.profile.trim()) add('blocked', {
+      id: 'publishing', title: 'Publishing service not configured', message: 'Add the Upload-Post API key and profile.', executionMode: 'remote'
+    }, { label: 'Open publishing settings', deepLink: '#/settings?tab=ai-services&section=publishing' });
+    else add('ready', { id: 'publishing', title: 'Publishing service', message: `Upload-Post / ${uploadPost.profile} is configured.`, executionMode: 'remote' });
+  }
 
   if (needs.has('llm')) {
     if (config.llm.source === 'codex' && stage.executor === 'krillinai' && config.llm.apiKey.trim()) {
@@ -531,7 +539,7 @@ function readVideoProvider(job: CreatorJob, config: CreatorServicesConfig): Crea
   return value === 'seedance' || value === 'kling' || value === 'veo' ? value : config.video.provider;
 }
 function executionMode(stage: CreatorTemplateStage, job: CreatorJob): CreatorPreflightExecutionMode {
-  if (stage.executor === 'image' || stage.executor === 'video' || stage.executor === 'smart-dubbing') return 'remote';
+  if (stage.executor === 'image' || stage.executor === 'video' || stage.executor === 'smart-dubbing' || stage.executor === uploadPostPublishExecutorId) return 'remote';
   if (
     stage.executor === 'cover-analysis'
     || (stage.executor === 'clip')

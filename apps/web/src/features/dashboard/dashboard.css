@@ -14654,6 +14654,136 @@
   color: var(--text);
 }
 
+.social-publish {
+  display: grid;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.social-publish-hint,
+.social-publish-error {
+  margin: 0;
+  color: var(--subtle);
+  font-size: 12px;
+}
+
+.social-publish-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--danger, #c0392b);
+}
+
+.social-publish-platforms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.social-publish-platforms legend,
+.social-publish-field > span {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.social-publish-platforms label,
+.social-publish-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.social-publish-field {
+  display: grid;
+  gap: 4px;
+}
+
+.social-publish-field input,
+.social-publish-field textarea {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.social-publish-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 18px;
+}
+
+.social-publish-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.social-publish > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.social-publish > header h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.social-publish > header span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.social-publish-results {
+  display: grid;
+  gap: 8px;
+}
+
+.social-publish-results > article {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.social-publish-results > article > div {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.social-publish-results > article small {
+  color: var(--muted);
+}
+
+.social-publish-results > article > a {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--muted);
+}
+
 .auto-clip-v3-reason {
   display: grid;
   gap: 6px;
