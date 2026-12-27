@@ -40,6 +40,15 @@ describe('creator provider catalog', () => {
       .filter(entry => entry.id !== 'codex-native')
       .every(entry => entry.status === 'supported')).toBe(true);
     expect(creatorProviderCatalogById.image.gemini?.status).toBe('supported');
+    expect(creatorProviderCatalogById.image.genmagic).toMatchObject({
+      label: 'GenMagic',
+      protocol: 'openai-compatible',
+      defaultBaseUrl: 'https://genmagic.co/api/v1',
+      status: 'supported',
+      models: expect.arrayContaining([
+        expect.objectContaining({ id: 'google/gemini-nano-banana-3', recommended: true })
+      ])
+    });
   });
 
   it('describes Codex native image generation as credential-free and experimental', () => {

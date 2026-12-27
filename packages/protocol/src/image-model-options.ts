@@ -46,6 +46,9 @@ export function imageModelOptions(provider: ImageGenerationProvider, model = '')
     if (/^gpt-image-2(?:$|[.-])/.test(id)) return { aspectRatios: standardRatios, resolutions: ['1K', '2K'], qualities };
     if (/^gpt-image-1\.5(?:$|-)/.test(id) || id === 'chatgpt-image-latest') return { aspectRatios: ['1:1', '3:2', '2:3'], qualities };
   }
+  if (provider === 'genmagic') {
+    return { aspectRatios: standardRatios };
+  }
   return {};
 }
 

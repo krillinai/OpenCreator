@@ -220,11 +220,21 @@ async function generateOpenAiImages(
   official = false
 ) {
   const provider = providerOverride
-    ?? (request.provider === 'jimeng' ? config.image.jimeng : config.image.openai);
+    ?? (request.provider === 'jimeng'
+      ? config.image.jimeng
+      : request.provider === 'genmagic'
+        ? config.image.genmagic
+        : config.image.openai);
   if (!provider.apiKey.trim()) missingConfig(request.provider);
   const configuredModel = provider.model.trim()
-    || (request.provider === 'jimeng' ? 'doubao-seedream-4-0-250828' : 'gpt-image-2');
-  const model = !official && request.provider !== 'jimeng' ? migrateOpenAiImageModel(configuredModel) : configuredModel;
+    || (request.provider === 'jimeng'
+      ? 'doubao-seedream-4-0-250828'
+      : request.provider === 'genmagic'
+        ? 'google/gemini-nano-banana-3'
+        : 'gpt-image-2');
+  const model = !official && request.provider !== 'jimeng' && request.provider !== 'genmagic'
+    ? migrateOpenAiImageModel(configuredModel)
+    : configuredModel;
   const binding = gatewayCreatorBinding(config);
   const canonical = official && binding?.catalog?.some(item => item.id === model && item.catalogSchema === 2);
   const parameters = official ? undefined : manualImageParameters(request, request.provider === 'codex-native' ? 'openai' : request.provider, model);
@@ -250,6 +260,7 @@ async function generateOpenAiImages(
     headers: {
       Authorization: `Bearer ${provider.apiKey}`,
       'Content-Type': multipart?.contentType ?? 'application/json'
+      ,...(request.provider === 'genmagic' ? { 'X-GenMagic-Client': 'opencreator/1.0.0' } : {})
       ,...(logicalId ? { 'Idempotency-Key': logicalId } : {})
       ,...(official ? { Prefer: 'respond-async' } : {})
     },

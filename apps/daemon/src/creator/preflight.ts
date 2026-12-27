@@ -542,7 +542,7 @@ function executionMode(stage: CreatorTemplateStage, job: CreatorJob): CreatorPre
 
 function providerCredentials(
   settings: { model: string; apiKey?: string; accessKey?: string; secretKey?: string },
-  provider: 'openai' | 'jimeng' | 'kling' | 'gemini' | 'seedance' | 'veo'
+  provider: 'openai' | 'jimeng' | 'kling' | 'gemini' | 'genmagic' | 'seedance' | 'veo'
 ): boolean {
   if (provider === 'kling') {
     return (settings.accessKey?.trim().length ?? 0) > 0

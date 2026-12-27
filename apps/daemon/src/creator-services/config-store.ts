@@ -79,11 +79,16 @@ const llmConfigSchema = openAiCompatibleSchema.extend({
   source: value.source ?? inferLegacyTextModelSource(value)
 }));
 const imageConfigSchema = z.object({
-  provider: z.enum(['openai', 'jimeng', 'kling', 'gemini', 'codex-native']),
+  provider: z.enum(['openai', 'jimeng', 'kling', 'gemini', 'genmagic', 'codex-native']),
   openai: openAiImageSchema,
   jimeng: openAiCompatibleSchema,
   kling: klingAiSchema,
   gemini: openAiCompatibleSchema,
+  genmagic: openAiCompatibleSchema.default({
+    baseUrl: 'https://genmagic.co/api/v1',
+    apiKey: '',
+    model: 'google/gemini-nano-banana-3'
+  }),
   codexNative: z.object({}).strict().default({})
 }).strict();
 const legacyImageConfigSchema = z.object({
@@ -336,6 +341,7 @@ export const creatorCredentialPaths = [
   'image.kling.accessKey',
   'image.kling.secretKey',
   'image.gemini.apiKey',
+  'image.genmagic.apiKey',
   'video.seedance.apiKey',
   'video.kling.accessKey',
   'video.kling.secretKey',
@@ -437,6 +443,7 @@ export function presentCreatorServicesConfig(
   redact('image.kling.accessKey', redacted.image.kling.accessKey, () => { redacted.image.kling.accessKey = ''; });
   redact('image.kling.secretKey', redacted.image.kling.secretKey, () => { redacted.image.kling.secretKey = ''; });
   redact('image.gemini.apiKey', redacted.image.gemini.apiKey, () => { redacted.image.gemini.apiKey = ''; });
+  redact('image.genmagic.apiKey', redacted.image.genmagic.apiKey, () => { redacted.image.genmagic.apiKey = ''; });
   redact('video.seedance.apiKey', redacted.video.seedance.apiKey, () => { redacted.video.seedance.apiKey = ''; });
   redact('video.kling.accessKey', redacted.video.kling.accessKey, () => { redacted.video.kling.accessKey = ''; });
   redact('video.kling.secretKey', redacted.video.kling.secretKey, () => { redacted.video.kling.secretKey = ''; });
@@ -485,6 +492,7 @@ export function retainCreatorServicesCredentials(
   retainBlank(() => merged.image.kling.accessKey, value => { merged.image.kling.accessKey = value; }, current.image.kling.accessKey);
   retainBlank(() => merged.image.kling.secretKey, value => { merged.image.kling.secretKey = value; }, current.image.kling.secretKey);
   retainBlank(() => merged.image.gemini.apiKey, value => { merged.image.gemini.apiKey = value; }, current.image.gemini.apiKey);
+  retainBlank(() => merged.image.genmagic.apiKey, value => { merged.image.genmagic.apiKey = value; }, current.image.genmagic.apiKey);
   retainBlank(() => merged.video.seedance.apiKey, value => { merged.video.seedance.apiKey = value; }, current.video.seedance.apiKey);
   retainBlank(() => merged.video.kling.accessKey, value => { merged.video.kling.accessKey = value; }, current.video.kling.accessKey);
   retainBlank(() => merged.video.kling.secretKey, value => { merged.video.kling.secretKey = value; }, current.video.kling.secretKey);

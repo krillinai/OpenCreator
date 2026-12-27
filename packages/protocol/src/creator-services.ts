@@ -181,11 +181,12 @@ export type CreatorServicesConfig = {
     volcengine: VolcengineTtsConfig;
   };
   image: {
-    provider: 'openai' | 'jimeng' | 'kling' | 'gemini' | 'codex-native';
+    provider: 'openai' | 'jimeng' | 'kling' | 'gemini' | 'genmagic' | 'codex-native';
     openai: OpenAiCompatibleConfig;
     jimeng: OpenAiCompatibleConfig;
     kling: KlingAiConfig;
     gemini: OpenAiCompatibleConfig;
+    genmagic: OpenAiCompatibleConfig;
     codexNative: Record<never, never>;
   };
   video: {
@@ -310,6 +311,7 @@ export type CreatorServicesCredentialField =
   | 'image.kling.accessKey'
   | 'image.kling.secretKey'
   | 'image.gemini.apiKey'
+  | 'image.genmagic.apiKey'
   | 'video.seedance.apiKey'
   | 'video.kling.accessKey'
   | 'video.kling.secretKey'
@@ -417,6 +419,11 @@ export function createDefaultCreatorServicesConfig(): CreatorServicesConfig {
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
         apiKey: '',
         model: 'gemini-2.5-flash-image'
+      },
+      genmagic: {
+        baseUrl: 'https://genmagic.co/api/v1',
+        apiKey: '',
+        model: 'google/gemini-nano-banana-3'
       },
       codexNative: {}
     },

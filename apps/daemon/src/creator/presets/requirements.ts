@@ -226,6 +226,7 @@ function hasImageCredentials(
     && provider !== 'jimeng'
     && provider !== 'kling'
     && provider !== 'gemini'
+    && provider !== 'genmagic'
     && provider !== 'codex-native'
   ) return false;
   return imageProviderConfigured(services, provider);
