@@ -86,7 +86,7 @@ describe('reconcileVideoGenerationSettings', () => {
     expect(result.generateAudio).toBeNull();
   });
 
-  it('keeps the first valid image reference when the target official model supports image_to_video', () => {
+  it('keeps images up to the target model limit and applies reference duration', () => {
     const model: GatewayModel = {
       id: 'vendor/i2v',
       modality: 'video',
@@ -111,17 +111,17 @@ describe('reconcileVideoGenerationSettings', () => {
       size: '1280x720',
       duration: 8,
       hasLegacyReferenceImage: false,
-      videoReferences: [imageRef, extraImageRef, videoRef],
+      videoReferences: [imageRef, extraImageRef, { ...imageRef, assetId: 'ocasset_' + 'd'.repeat(48) }, videoRef],
       generateAudio: undefined
     });
     expect(result.size).toBe('720p@16:9');
     expect(result.duration).toBe(5);
-    expect(result.videoReferences).toEqual([imageRef]);
+    expect(result.videoReferences).toEqual([imageRef, extraImageRef]);
     expect(result.clearReferenceImage).toBe(false);
     expect(result.generateAudio).toBe(true);
   });
 
-  it('drops extra images and non-image references even when the official model supports multi-reference inputs', () => {
+  it('keeps ordered images and drops non-image references for official video models', () => {
     const model: GatewayModel = {
       id: 'vendor/omni',
       modality: 'video',
@@ -148,7 +148,7 @@ describe('reconcileVideoGenerationSettings', () => {
       videoReferences: [imageRef, extraImageRef, videoRef],
       generateAudio: null
     });
-    expect(result.videoReferences).toEqual([imageRef]);
+    expect(result.videoReferences).toEqual([imageRef, extraImageRef]);
     expect(result.clearReferenceImage).toBe(false);
     expect(result.adjustedFields).toEqual(['references']);
   });

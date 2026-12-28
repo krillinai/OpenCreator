@@ -9,7 +9,7 @@ import {
   type VideoGenerationReference,
   type VideoGenerationSize
 } from '@opencreator/protocol';
-import { videoReferenceIssue } from './OfficialVideoReferences.js';
+import { videoImageLimit, videoReferenceIssue } from './OfficialVideoReferences.js';
 
 const LOCAL_PROVIDER_DURATIONS: Record<VideoGenerationProvider, readonly VideoGenerationDuration[]> = {
   seedance: [5, 10],
@@ -61,16 +61,12 @@ function reconcileOfficialReferences(
     return { references: [], clearLegacyImage };
   }
 
-  // VideoGenerationWorkspace only exposes a single reference image slot,
-  // so drop extra images and all non-image refs (video/audio/firstFrame/lastFrame).
-  const firstImage = references.find(ref => ref.role === 'image');
-  if (!firstImage) {
+  // Preserve upload order when moving to a model with fewer image slots.
+  const images = references.filter(ref => ref.role === 'image').slice(0, videoImageLimit(model));
+  if (options && videoReferenceIssue(model, images) !== undefined) {
     return { references: [], clearLegacyImage };
   }
-  if (options && videoReferenceIssue(model, [firstImage], false) !== undefined) {
-    return { references: [], clearLegacyImage };
-  }
-  return { references: [firstImage], clearLegacyImage };
+  return { references: images, clearLegacyImage };
 }
 
 function sameReferenceList(a: VideoGenerationReference[], b: VideoGenerationReference[]): boolean {

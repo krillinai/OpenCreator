@@ -459,7 +459,7 @@ describe('VideoGenerationWorkspace', () => {
     expect(screen.queryByRole('group', { name: '参考模式' })).not.toBeInTheDocument();
   });
 
-  it('submits only one saved image from an older multi-reference draft', async () => {
+  it('submits all supported images from a saved draft and excludes non-image references', async () => {
     const image = { role: 'image', fileName: 'first.png', assetId: `ocasset_${'a'.repeat(48)}` };
     const extraImage = { role: 'image', fileName: 'second.png', assetId: `ocasset_${'b'.repeat(48)}` };
     const video = { role: 'video', fileName: 'clip.mp4', assetId: `ocasset_${'c'.repeat(48)}` };
@@ -470,12 +470,33 @@ describe('VideoGenerationWorkspace', () => {
         videoOptions: { profile: 'sd', maxImages: 4, maxVideos: 2, maxAudios: 1,
           firstLastFrames: true, framesExclusive: true, generateAudio: false } }] };
     const view = renderWorkspace(creatorJob({ state: { prompt: 'A city', size: '1280x720', duration: 5, videoServiceSource: 'gateway',
-      videoReferences: [image, extraImage, video] } }), { gatewayState });
-    expect(screen.getByText('1/1')).toBeInTheDocument();
+      videoReferences: [image, extraImage, video] } }), { gatewayState, uploadVideoReference: vi.fn() });
+    expect(screen.getByText('2/4')).toBeInTheDocument();
+    expect(screen.getByText('second.png')).toBeInTheDocument();
     expect(screen.queryByText('clip.mp4')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '生成' }));
     await waitFor(() => expect(view.applyAction.mock.calls.some(([, request]) => request.action === 'run-stage')).toBe(true));
-    expect(mergedSettingsPatch(view.applyAction.mock.calls)).toMatchObject({ videoReferences: [image] });
+    expect(mergedSettingsPatch(view.applyAction.mock.calls)).toMatchObject({ videoReferences: [image, extraImage] });
+  });
+
+  it('uploads multiple images in order for an official video model and allows individual removal', async () => {
+    const uploadVideoReference = vi.fn(async (file: File) => ({
+      assetId: 'ocasset_' + file.name[0]!.repeat(48), expiresAt: '2030-01-01T00:00:00Z'
+    }));
+    renderWorkspace(creatorJob({ state: { prompt: 'Unboxing', videoServiceSource: 'gateway' } }), {
+      gatewayState: { ...readyWanGatewayState(), selectedModels: { video: 'wan3.0-video' } }, uploadVideoReference
+    });
+    const upload = await screen.findByLabelText('上传参考图片');
+    expect(upload).toHaveAttribute('multiple');
+    expect(screen.queryByLabelText('上传参考视频')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: '参考模式' })).not.toBeInTheDocument();
+    const files = ['a.png', 'b.png'].map(name => new File(['image'], name, { type: 'image/png' }));
+    changeControl(upload, { target: { files } });
+    expect(await screen.findByText('2/10')).toBeInTheDocument();
+    expect(uploadVideoReference.mock.calls.map(([file]) => file.name)).toEqual(['a.png', 'b.png']);
+    fireEvent.click(screen.getByRole('button', { name: '移除 a.png' }));
+    expect(screen.getByText('1/10')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '移除 b.png' })).toBeInTheDocument();
   });
 
   it('uploads the selected image after sign-in before starting generation', async () => {
@@ -1800,6 +1821,7 @@ function renderWorkspace(
   initialJob: CreatorJob,
   overrides: {
     openArtifact?: (jobId: string, artifactId: string) => Promise<Response>;
+    uploadVideoReference?: (file: File) => Promise<{ assetId: string; expiresAt: string }>;
     uploadReferenceImage?: (jobId: string, input: { file: File; expectedRevision: number }) => Promise<unknown>;
     creatorServicesService?: { getConfig(): Promise<CreatorServicesConfigResponse> };
     language?: 'zh-CN' | 'en-US' | 'sv-SE';
@@ -1831,6 +1853,7 @@ function renderWorkspace(
           applyAction,
           openArtifact: options.openArtifact ?? vi.fn(),
           uploadReferenceImage: options.uploadReferenceImage,
+          uploadVideoReference: options.uploadVideoReference,
           runAgentTurn: vi.fn()
         } as never}
       >

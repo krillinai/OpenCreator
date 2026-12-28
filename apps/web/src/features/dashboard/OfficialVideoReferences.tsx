@@ -11,6 +11,12 @@ export function readVideoReferences(value: unknown): VideoGenerationReference[] 
     && typeof ref.assetId === 'string' && /^ocasset_[a-f0-9]{48}$/.test(ref.assetId) && typeof ref.fileName === 'string');
 }
 
+export function videoImageLimit(model: GatewayModel): number {
+  const options = model.videoOptions;
+  if (!options) return 1;
+  return options.profile === 'sd' ? Math.min(options.maxImages, 12) : options.maxImages;
+}
+
 export function videoReferenceIssue(model: GatewayModel | undefined, refs: VideoGenerationReference[], legacyImage = false): 'limits' | 'frames' | 'mixed' | 'audio' | undefined {
   const options = model?.videoOptions;
   if (!options) return refs.length ? 'limits' : undefined;
@@ -28,7 +34,7 @@ export function videoReferenceIssue(model: GatewayModel | undefined, refs: Video
 }
 
 export default function OfficialVideoReferences(props: {
-  model: GatewayModel; references: VideoGenerationReference[]; disabled: boolean;
+  model: GatewayModel; references: VideoGenerationReference[]; disabled: boolean; imagesOnly?: boolean;
   onBusyChange(busy: boolean): void; onError(message: string): void;
 }) {
   const l = useLocalizedCopy();
@@ -36,12 +42,15 @@ export default function OfficialVideoReferences(props: {
   const [uploading, setUploading] = useState(false);
   const options = props.model.videoOptions!;
   const imageAccept = options.profile === 'google' ? 'image/jpeg,image/png' : 'image/jpeg,image/png,image/webp';
-  const frames = !!options.firstLastFrames && session?.state.videoReferenceMode === 'frames' || props.references.some(ref => ref.role === 'firstFrame' || ref.role === 'lastFrame');
+  const frames = !props.imagesOnly && (
+    (options.firstLastFrames && session?.state.videoReferenceMode === 'frames')
+    || props.references.some(ref => ref.role === 'firstFrame' || ref.role === 'lastFrame')
+  );
   const roles: Array<{ role: VideoGenerationReference['role']; label: string; limit: number; accept: string; maxBytes: number }> = frames ? [
     { role: 'firstFrame', label: l('首帧', 'First frame'), limit: 1, accept: imageAccept, maxBytes: 5 * 1024 * 1024 },
     { role: 'lastFrame', label: l('尾帧', 'Last frame'), limit: 1, accept: imageAccept, maxBytes: 5 * 1024 * 1024 }
   ] : [
-    { role: 'image', label: l('参考图片', 'Reference images'), limit: options.maxImages, accept: imageAccept, maxBytes: 5 * 1024 * 1024 },
+    { role: 'image', label: l('参考图片', 'Reference images'), limit: videoImageLimit(props.model), accept: imageAccept, maxBytes: 5 * 1024 * 1024 },
     { role: 'video', label: l('参考视频', 'Reference videos'), limit: options.maxVideos, accept: 'video/mp4,video/webm,video/quicktime', maxBytes: 50_000_000 },
     { role: 'audio', label: l('参考音频', 'Reference audio'), limit: options.maxAudios, accept: 'audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac', maxBytes: 15_000_000 }
   ];
@@ -72,12 +81,12 @@ export default function OfficialVideoReferences(props: {
   }
 
   return <div className="official-video-references">
-    {options.firstLastFrames || frames ? <div className="official-video-modes" role="group" aria-label={l('参考模式', 'Reference mode')}>
+    {!props.imagesOnly && (options.firstLastFrames || frames) ? <div className="official-video-modes" role="group" aria-label={l('参考模式', 'Reference mode')}>
       <button type="button" aria-pressed={!frames} disabled={disabled} onClick={() => setMode(false)}>{l('参考素材', 'References')}</button>
       <button type="button" aria-pressed={frames} disabled={disabled || !options.firstLastFrames} onClick={() => setMode(true)}>{l('首尾帧', 'First and last frames')}</button>
     </div> : null}
     <div className="official-video-reference-fields">
-      {roles.filter(role => role.limit > 0 || props.references.some(ref => ref.role === role.role)).map(role => <div className="official-video-reference-field" key={role.role}>
+      {roles.filter(role => !props.imagesOnly || role.role === 'image').filter(role => role.limit > 0 || props.references.some(ref => ref.role === role.role)).map(role => <div className="official-video-reference-field" key={role.role}>
         <span>{role.label} <small>{props.references.filter(ref => ref.role === role.role).length}/{role.limit}</small></span>
         <ul>{props.references.filter(ref => ref.role === role.role).map(ref => <li key={ref.assetId}>
           <span title={ref.fileName}>{ref.fileName}</span>

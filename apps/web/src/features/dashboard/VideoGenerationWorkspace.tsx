@@ -40,7 +40,7 @@ import OfficialModelSelect, { compareGatewayModelsByName } from '../../component
 import { OfficialServicesContext, useOfficialServices } from './official-services.js';
 import { OfficialCreditGuardBanner, estimateOfficialVideoUnits, useOfficialCreditGuard } from './official-credit-guard.js';
 import { reconcileVideoGenerationSettings } from './video-generation-reconcile.js';
-import { readVideoReferences, videoReferenceIssue } from './OfficialVideoReferences.js';
+import OfficialVideoReferences, { readVideoReferences, videoReferenceIssue } from './OfficialVideoReferences.js';
 import type { CreatorServicesSettingsService } from '../../services/creator-services-service.js';
 import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
 import CreatorResultVersionMenu from './CreatorResultVersionMenu.js';
@@ -263,7 +263,8 @@ export default function VideoGenerationWorkspace(props: {
         && session.job.stages.some(stage => stage.id === request.stageRunId
           && stage.progress.videoGenerationResultId === latestStage.progress.videoGenerationResultId)) === true);
   const generating = latestStage?.status === 'queued' || latestStage?.status === 'running';
-  const busy = generating || submitting;
+  const [uploadingReferences, setUploadingReferences] = useState(false);
+  const busy = generating || submitting || uploadingReferences;
   const needsRecovery = !priceChangedRequest && recoveryFailureStageId !== latestStage?.id
     && (pendingVideoRequest !== undefined || (recoverableVideoStage && !previousRequestClosed
       && typeof latestStage?.progress.resumedFromStageRunId !== 'string'));
@@ -320,7 +321,9 @@ export default function VideoGenerationWorkspace(props: {
   );
   const savedVideoImage = referenceImageFile || activeReferenceArtifact
     ? undefined : videoReferences.find(ref => ref.role === 'image');
-  const selectedVideoReferences = savedVideoImage ? [savedVideoImage] : [];
+  const multipleImageModel = usingOfficial && referenceSupported && (official.model?.videoOptions?.maxImages ?? 0) > 1
+    && !referenceImageFile && !activeReferenceArtifact && (session?.uploadVideoReference || savedVideoImage)
+    ? official.model : undefined;
   const currentReferenceName = referenceImageFile?.name
     ?? readArtifactString(activeReferenceArtifact, 'fileName')
     ?? savedVideoImage?.fileName;
@@ -1107,7 +1110,16 @@ export default function VideoGenerationWorkspace(props: {
                 {props.embeddedTabs ?? <h2 id="video-prompt-title"><Clapperboard size={18} strokeWidth={1.7} aria-hidden="true" />{l('视频', 'Video')}</h2>}
                 {!props.embedded ? <span>{l('文字或参考图生成视频', 'Text or image to video')}</span> : null}
               </div>
-              <div className="video-generation-reference" data-loaded={Boolean(currentReferenceName)}>
+              {multipleImageModel ? (
+                <OfficialVideoReferences
+                  imagesOnly
+                  model={multipleImageModel}
+                  references={videoReferences}
+                  disabled={busy}
+                  onBusyChange={setUploadingReferences}
+                  onError={setError}
+                />
+              ) : <div className="video-generation-reference" data-loaded={Boolean(currentReferenceName)}>
                   <label className="video-generation-reference-upload" title={!referenceSupported ? l('当前模型不支持参考图', 'The selected model does not support reference images') : currentReferenceName ? l('更换参考图', 'Replace reference') : l('添加参考图', 'Add reference image')}>
                     <input
                       type="file"
@@ -1143,7 +1155,7 @@ export default function VideoGenerationWorkspace(props: {
                       <X size={15} strokeWidth={1.8} />
                     </button>
                   ) : null}
-              </div>
+              </div>}
               <label className="creator-tool-field video-generation-prompt-field">
                 <span className="video-generation-visually-hidden">{l('提示词', 'Prompt')}</span>
                 <textarea
