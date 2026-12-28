@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import NativeSelect from '../../components/forms/NativeSelect.js';
+import type { CreatorServicesSettingsService } from '../../services/creator-services-service.js';
 import type { CreatorWebService } from '../../services/creator-service.js';
 import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
 import type { VideoMetadataService } from '../../services/video-metadata-service.js';
@@ -87,6 +88,7 @@ type AutoClipWorkspaceProps = {
   startInResults?: boolean;
   forceComposer?: boolean;
   service?: CreatorWebService;
+  creatorServicesService?: CreatorServicesSettingsService | null;
   gatewayAccountService?: GatewayAccountSettingsService | null;
   onGenerated?(jobId?: string): void;
 };

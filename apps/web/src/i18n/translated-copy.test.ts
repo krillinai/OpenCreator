@@ -25,6 +25,16 @@ describe('additional language catalogs', () => {
     }
   });
 
+  it('localizes clip publishing in every additional language', () => {
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      for (const message of ['Publish to social platforms', 'Set up publishing', 'Confirm publishing', 'Publish…', 'Check again',
+        'The outcome of the previous upload is unknown. Check your accounts first: publishing again may create a duplicate post.']) {
+        expect(catalog?.[message], `${language}: ${message}`).toBeTruthy();
+        expect(translateEnglishCopy(language as AppLanguage, message), `${language}: ${message}`).not.toBe(message);
+      }
+    }
+  });
+
   it('covers immersive subtitle editing controls in every client language', () => {
     for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
       for (const key of ['Back to project', 'Subtitle editor', 'Undo', 'Redo', 'Agent Mode', 'Advanced editing',

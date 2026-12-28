@@ -1,5 +1,11 @@
 import { z } from 'zod/v3';
 import { openCreatorLanguages } from '@opencreator/protocol';
+import {
+  socialPublishAction,
+  socialPublishConfirmationInputSchema,
+  socialPublishStageId,
+  uploadPostPublishExecutorId
+} from '../publishing/social-publish.js';
 import type { CreatorTemplateDefinition } from './types.js';
 const record = z.record(z.string(), z.unknown()) as never;
 
@@ -143,13 +149,28 @@ export function createAutoClipTemplate(): CreatorTemplateDefinition {
       allowedJobStatuses: ['draft', 'running', 'completed', 'failed', 'needs_input'],
       inputArtifacts: [{ kind: 'source_video', selector: 'state-artifact-id', stateKey: 'sourceArtifactId', optional: true }],
       outputArtifacts: [{ kind: 'source_video', status: 'completed' }, { kind: 'clip_index', status: 'completed' }, { kind: 'auto_clip_video', status: 'completed' }]
+    }, {
+      // Never queued by the workflow: it runs only after a user-only
+      // `confirm-social-publish` and publishes that confirmation at most once.
+      // The clip comes from the confirmation, so any result version can be published.
+      id: socialPublishStageId,
+      executor: uploadPostPublishExecutorId,
+      dependsOn: ['clip'],
+      optional: true,
+      allowedJobStatuses: ['completed'],
+      jobCompletionPolicy: 'preserve',
+      resultVersionPolicy: 'none',
+      invalidateDependentArtifacts: false,
+      inputArtifacts: [],
+      outputArtifacts: [{ kind: 'social_publish_result', status: 'completed' }]
     }],
     actions: [
       { id: 'update-settings', inputSchema: record, allowedStages: ['clip'] },
-      { id: 'run-stage', inputSchema: record, allowedStages: ['clip'] },
+      { id: 'run-stage', inputSchema: record, allowedStages: ['clip', socialPublishStageId] },
+      { id: socialPublishAction, inputSchema: socialPublishConfirmationInputSchema as never, allowedStages: ['clip', socialPublishStageId] },
       { id: 'undo-action', inputSchema: record, allowedStages: ['clip'] }
     ],
     outputs: [{ kind: 'auto_clip_video', required: true }],
-    agentGuidance: '提交视频来源、切片数量和目标时长，运行 clip 阶段；KrillinAI 负责原文字幕、选片和视频切割。'
+    agentGuidance: '提交视频来源、切片数量和目标时长，运行 clip 阶段；KrillinAI 负责原文字幕、选片和视频切割。发布到社交平台只能由用户在切片结果页确认，Agent 不得确认或代替用户发布。'
   };
 }

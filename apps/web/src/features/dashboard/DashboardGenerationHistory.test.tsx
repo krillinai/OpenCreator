@@ -293,6 +293,23 @@ describe('DashboardGenerationHistory', () => {
       .toEqual(['00:08', '00:12', '01:00', '02:05']);
   });
 
+  it('keeps finished clips in the history while one of them is being published', async () => {
+    const clips = job('publishing', 'auto-clip', [artifact('publishing', 'clip', 'auto_clip_video', 'clip.mp4', '2026-11-20T10:00:00.000Z')]);
+    clips.stages = [{
+      id: 'stage_publish', jobId: clips.id, stageId: 'social-publish', executor: 'upload-post-publish', status: 'running', dispatchStatus: 'claimed',
+      claimOwner: null, claimExpiresAt: null, attempt: 1, idempotencyKey: null, scopeKey: null, inputFingerprint: null,
+      progress: { phase: 'publishing', percent: 40 }, errorCode: null, errorMessage: null, startedAt: clips.updatedAt, finishedAt: null
+    }];
+    render(<DashboardGenerationHistory projectId="project_1"
+      service={{ listJobs: vi.fn(async () => ({ jobs: [clips] })), openArtifact: vi.fn(async () => new Response(new Blob(['video']))) }}
+      onBackCreation={vi.fn()} onOpenJob={vi.fn()}
+    />);
+
+    expect(await screen.findByLabelText('打开 视频切片')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText('40%')).not.toBeInTheDocument();
+  });
+
   it.each([
     ['zh-CN', 'rendering_clips', '正在导出视频切片 1/3'],
     ['en-US', 'rendering_clips', 'Exporting video clips 1/3'],

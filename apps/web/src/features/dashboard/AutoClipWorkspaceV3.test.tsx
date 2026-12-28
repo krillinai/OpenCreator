@@ -3,6 +3,8 @@ import type { GatewayAccountState } from '@opencreator/protocol';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AutoClipWorkspaceV3, { clipFailureRecovery } from './AutoClipWorkspaceV3.js';
 import { OfficialServicesContext } from './official-services.js';
+import { ConfirmDialogProvider } from '../../components/dialogs/ConfirmDialogProvider.js';
+import type { CreatorServicesSettingsService } from '../../services/creator-services-service.js';
 import type { CreatorWebService } from '../../services/creator-service.js';
 import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
 import { createLocalizedCopy, type LocalizeCopy } from '../../i18n/localized-copy.js';
@@ -76,6 +78,41 @@ describe('KrillinAI auto clip workspace', () => {
       actor: 'user', action: 'run-stage', input: { stageId: 'clip' }
     }));
     expect(onGenerated).toHaveBeenCalledOnce();
+  });
+
+  it('publishes the selected clip only after the user confirms', async () => {
+    localize.mockImplementation(createLocalizedCopy('en-US'));
+    const clip = (id: string, start: number) => ({
+      id, jobId: 'job', kind: 'auto_clip_video', status: 'completed',
+      version: 1, sourceArtifactIds: [], metadata: { resultVersion: 1, start, end: start + 30 }
+    });
+    sessionRef.current = {
+      ...sessionRef.current,
+      state: { ...(sessionRef.current?.state as object), sourceFileName: 'RAG talk.mp4' },
+      job: { ...(sessionRef.current?.job as object), status: 'completed', stages: [], artifacts: [clip('clip-1', 0), clip('clip-2', 60)] }
+    };
+    const creatorServicesService = { getConfig: vi.fn(async () => ({
+      config: { publishing: { provider: 'upload-post', uploadPost: { apiKey: '', profile: 'my-brand' } } },
+      configuredCredentials: ['publishing.uploadPost.apiKey']
+    })) } as unknown as CreatorServicesSettingsService;
+    render(<ConfirmDialogProvider>
+      <AutoClipWorkspaceV3 creatorServicesService={creatorServicesService} onBack={() => undefined} />
+    </ConfirmDialogProvider>);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Clip 2/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'YouTube' }));
+    expect(screen.getByRole('textbox', { name: 'Title / caption' })).toHaveValue('RAG talk');
+    fireEvent.click(screen.getByRole('button', { name: 'Publish…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish' }));
+
+    await waitFor(() => expect(sessionRef.current?.applyAction).toHaveBeenCalledTimes(2));
+    expect(sessionRef.current?.applyAction).toHaveBeenNthCalledWith(1, {
+      actor: 'user', action: 'confirm-social-publish',
+      input: expect.objectContaining({ clipArtifactId: 'clip-2', platforms: ['youtube'], title: 'RAG talk', youtubePrivacy: 'private' })
+    });
+    expect(sessionRef.current?.applyAction).toHaveBeenNthCalledWith(2, {
+      actor: 'user', action: 'run-stage', input: { stageId: 'social-publish' }
+    });
   });
 
   it('only opens completed jobs in the result editor', async () => {

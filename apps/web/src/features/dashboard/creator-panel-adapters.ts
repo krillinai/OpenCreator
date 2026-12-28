@@ -778,6 +778,7 @@ export const autoClipPanelAdapter: CreatorPanelAdapter = {
     if (stageId === 'subtitle') return l('生成视频字幕', 'Generate video transcript');
     if (stageId === 'analyze') return l('识别高光片段', 'Find highlight clips');
     if (stageId === 'render') return l('导出视频切片', 'Export video clips');
+    if (stageId === 'social-publish') return l('发布到社交平台', 'Publish to social platforms');
     return l('视频切片任务', 'Video clips task');
   },
   phaseLabel(phase, l) {
@@ -800,6 +801,8 @@ export const autoClipPanelAdapter: CreatorPanelAdapter = {
       collecting_outputs: l('整理视频与字幕', 'Collecting video and captions'),
       analyzing_clips: l('分析高光与传播潜力', 'Analyzing highlights and social potential'),
       rendering_clips: l('生成独立视频切片', 'Rendering individual video clips'),
+      uploading: l('上传中', 'Uploading'),
+      publishing: l('发布', 'Publishing'),
       completed: l('视频切片已完成', 'Video clips completed')
     };
     return labels[phase] ?? genericPhaseLabel(phase, l);
@@ -818,7 +821,9 @@ export const autoClipPanelAdapter: CreatorPanelAdapter = {
         fields: []
       };
     }
-    return normalizeCommonActivity(activity, l, autoClipPanelAdapter, {}, autoClipFieldLabel);
+    return normalizeCommonActivity(activity, l, autoClipPanelAdapter, {
+      'confirm-social-publish': l('确认发布', 'Confirm publishing')
+    }, autoClipFieldLabel);
   },
   readStageProgress(stage, l) {
     const progress = readStandardProgress(stage);
@@ -835,6 +840,9 @@ export const autoClipPanelAdapter: CreatorPanelAdapter = {
     if (progress.total !== null && progress.total > 0 && progress.completed !== null && progress.phase === 'rendering_clips') {
       return l(`正在导出视频切片 ${progress.completed}/${progress.total}`, `Exporting video clips ${progress.completed}/${progress.total}`);
     }
+    if (progress.total !== null && progress.total > 0 && progress.completed !== null && progress.phase === 'publishing') {
+      return l(`发布中 ${progress.completed}/${progress.total}`, `Publishing ${progress.completed}/${progress.total}`);
+    }
     return progress.phase === null ? null : autoClipPanelAdapter.phaseLabel(progress.phase, l);
   },
   succeededProgressText(stage, l) {
@@ -844,6 +852,8 @@ export const autoClipPanelAdapter: CreatorPanelAdapter = {
     if (stage.stageId === 'subtitle') return l('视频字幕已生成', 'Video transcript generated');
     if (stage.stageId === 'analyze') return l('高光片段已识别', 'Highlight clips found');
     if (stage.stageId === 'render') return l('视频切片已导出', 'Video clips exported');
+    // The stage also succeeds when a platform rejected the post, so do not claim it was published.
+    if (stage.stageId === 'social-publish') return l('发布结果', 'Publishing results');
     return null;
   }
 };

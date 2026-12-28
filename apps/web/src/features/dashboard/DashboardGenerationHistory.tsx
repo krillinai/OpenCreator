@@ -595,7 +595,10 @@ function isPreviewableOutput(output: HistoryOutput): boolean {
     || (output.kind === 'video' && output.job.templateId !== 'video-translation'));
 }
 
-function processStageForJob(job: CreatorJob): CreatorJob['stages'][number] | undefined {
+function processStageForJob(source: CreatorJob): CreatorJob['stages'][number] | undefined {
+  // Publishing starts from finished clips; the task itself stays completed in the history.
+  const job = source.templateId === 'auto-clip'
+    ? { ...source, stages: source.stages.filter(stage => stage.stageId !== 'social-publish') } : source;
   const activeStage = job.stages.filter(stage => stage.status === 'queued' || stage.status === 'running' || stage.status === 'failed').at(-1);
   if (job.templateId === 'video-translation') {
     const foreground = job.stages.filter(stage => stage.progress.backgroundSourceDownload !== true

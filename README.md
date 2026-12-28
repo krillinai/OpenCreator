@@ -109,7 +109,7 @@ Available models depend on your OpenCreator account access, local Codex setup, o
 | Video | **Video Translation** | Local/public video or SRT-only translation; Whisper / FunASR transcription; LLM subtitle alignment and translation across **123 source languages and 124 target options (including Pinyin)**; bilingual subtitles, immersive waveform subtitle editor, AI dubbing or custom voice samples, and landscape / 9:16 portrait export. |
 | Video | **Video Downloader** | Analyze and download individual public videos from 10 platforms (YouTube, Bilibili, X / Twitter, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, Reddit) via `yt-dlp`; export MP4 video, MP3 audio, or platform SRT subtitles. Some sources may require cookies. |
 | Video | **Video Generation** | Text-to-video and image-to-video generation with Seedance, Kling, or Veo from prompts and reference media; preview, regenerate, and download each version. |
-| Video | **Video Clips** | AI highlight detection and auto-clipping to turn long-form videos into shareable short clips. |
+| Video | **Video Clips** | AI highlight detection and auto-clipping to turn long-form videos into shareable short clips; optionally [publish a clip to social platforms](./docs/social-publishing.md) after you confirm. |
 | Video / Audio | **Transcription** | Video and audio speech-to-text transcription with clean text and downloadable SRT subtitle export. |
 | Image | **Image Generation** | Text-to-image and image-to-image/reference generation with GPT Image, Seedream, Kling Image, or Gemini; configure aspect ratio, resolution, and count. |
 | Image | **Cover Generator** | Video thumbnail and cover generation from style presets or custom prompts with multilingual title controls. |
