@@ -16,8 +16,8 @@ import { randomBytes } from 'node:crypto';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { CreatorServicesConfig } from '@opencreator/protocol';
-import type { CreatorServicesConfigStore } from '../creator-services/config-store.js';
-import { createKlingAuthorization } from '../creator-services/kling-auth.js';
+import type { CreatorServicesConfigStore } from '../src/creator-services/config-store.js';
+import { createKlingAuthorization } from '../src/creator-services/kling-auth.js';
 import {
   appendEndpointPath,
   creatorProviderEndpoint,
@@ -25,10 +25,10 @@ import {
   creatorServiceFailureFacts,
   fetchCreatorService,
   isRecord
-} from '../creator-services/upstream-fetch.js';
-import { publicFactsFromFailure } from '../creator/public-error-facts.js';
-import type { GatewayCreatorBinding } from '../gateway/creator-service-source.js';
-import { writePrivateJsonFile } from '../config/private-json-file.js';
+} from '../src/creator-services/upstream-fetch.js';
+import { publicFactsFromFailure } from '../src/creator/public-error-facts.js';
+import type { GatewayCreatorBinding } from '../src/gateway/creator-service-source.js';
+import { writePrivateJsonFile } from '../src/config/private-json-file.js';
 
 const MAX_PROMPT_LENGTH = 4_000;
 const MAX_REFERENCE_IMAGE_BYTES = 5 * 1024 * 1024;

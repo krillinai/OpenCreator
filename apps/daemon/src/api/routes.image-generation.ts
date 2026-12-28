@@ -1,4 +1,3 @@
-import type { CreateImageGenerationRequest } from '@opencreator/protocol';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
   ImageGenerationError,
@@ -10,14 +9,6 @@ export async function registerImageGenerationRoutes(
   server: FastifyInstance,
   service: ImageGenerationService
 ): Promise<void> {
-  server.post<{ Body: CreateImageGenerationRequest }>('/image-generation/results', async (request, reply) => {
-    try {
-      return reply.code(201).send({ result: await service.generate(request.body) });
-    } catch (error) {
-      return sendError(reply, error);
-    }
-  });
-
   server.get<{ Params: { id: string } }>('/image-generation/results/:id', async (request, reply) => {
     try {
       return { result: await service.get(request.params.id) };

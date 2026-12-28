@@ -6,6 +6,7 @@ import { join, basename } from 'node:path';
 import { promisify } from 'node:util';
 import { buildKrillinSubtitleStyle } from './adapter.js';
 import { readKrillinRuntimeManifest, resolveInside } from './manifest.js';
+import { compileTitleCard, titleCardFrame } from './title-card.js';
 
 const execute = promisify(execFile);
 type Font = { family: string; file: string; sha256: string };
@@ -29,6 +30,9 @@ export function createSubtitleRenderService(input: {
     const cached = cache.get(hash);
     if (cached) { cache.delete(hash); cache.set(hash, cached); return cached; }
     const pending = (async () => {
+      if (request.titleCard !== undefined) {
+        return bundle(compileTitleCard({ ...request, titleCard: request.titleCard }), titleCardFrame, fontManifest);
+      }
       await mkdir(input.workRoot, { recursive: true });
       const workdir = await mkdtemp(join(input.workRoot, 'subtitle-compile-'));
       try {
@@ -50,11 +54,7 @@ export function createSubtitleRenderService(input: {
           throw cause;
         }
         const ass = await readFile(output, 'utf8');
-        // Load only families selected by the compiled track, including explicit
-        // script fallbacks. The native renderer reads the same TTF bytes.
-        const selected = fontManifest.filter(font => ass.includes(font.family));
-        return { schemaVersion: 1 as const, contentHash: createHash('sha256').update(ass).update(JSON.stringify(selected)).digest('hex'), ass, width: request.width, height: request.height,
-          fonts: selected.map(font => ({ id: font.sha256, family: font.family, sha256: font.sha256 })) };
+        return bundle(ass, request, fontManifest);
       } finally { await rm(workdir, { recursive: true, force: true }); }
     })();
     cache.set(hash, pending);
@@ -73,4 +73,11 @@ export function createSubtitleRenderService(input: {
       return data;
     }
   };
+}
+
+function bundle(ass: string, { width, height }: { width: number; height: number }, fonts: Font[]): CreatorSubtitleRenderBundle {
+  // Load only families selected by the track. FFmpeg uses the same TTF bytes.
+  const selected = fonts.filter(font => ass.includes(font.family));
+  return { schemaVersion: 1, contentHash: createHash('sha256').update(ass).update(JSON.stringify(selected)).digest('hex'), ass, width, height,
+    fonts: selected.map(font => ({ id: font.sha256, family: font.family, sha256: font.sha256 })) };
 }

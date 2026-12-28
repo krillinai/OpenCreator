@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   createCoverTemplate,
-  createImageGenerationTemplate,
   createCreatorTemplateRegistry,
   createSmartDubbingTemplate,
-  createShortVideoScriptTemplate,
   createXiaohongshuPostTemplate,
   createVideoDownloadTemplate,
-  createVideoGenerationTemplate,
   createDefaultCreatorTemplateRegistry,
   createVideoTranslationTemplate,
   createAutoClipTemplate
@@ -70,38 +67,6 @@ describe('creator template registry', () => {
     expect(template.inputSchema.parse({})).not.toHaveProperty('selectedCoverArtifactId');
   });
 
-  it('registers image generation as a persisted Creator Runtime template', () => {
-    const template = createImageGenerationTemplate();
-
-    expect(template).toMatchObject({
-      id: 'image-generation',
-      version: 2,
-      renderer: 'image-generation',
-      stages: [{
-        id: 'generate',
-        executor: 'image',
-        inputArtifacts: [{
-          kind: 'reference_image',
-          selector: 'state-artifact-id',
-          stateKey: 'referenceImageArtifactId',
-          optional: true
-        }],
-        outputArtifacts: [{ kind: 'generated_image', status: 'completed' }]
-      }],
-      outputs: [{ kind: 'generated_image', required: true }]
-    });
-    const defaultState = template.inputSchema.parse({});
-    expect(defaultState).toMatchObject({
-      size: '1024x1024',
-      quality: 'medium',
-      referenceImageArtifactId: null
-    });
-    expect(defaultState).not.toHaveProperty('provider');
-    expect(defaultState).not.toHaveProperty('candidateCount');
-    expect(template.inputSchema.parse({ provider: 'openai', candidateCount: 4 }))
-      .toMatchObject({ provider: 'openai', candidateCount: 4 });
-  });
-
   it('registers smart dubbing as a persisted TTS workflow', () => {
     const template = createSmartDubbingTemplate();
 
@@ -151,31 +116,6 @@ describe('creator template registry', () => {
     });
   });
 
-  it('registers short video script generation as a persisted text workflow', () => {
-    const template = createShortVideoScriptTemplate();
-
-    expect(template).toMatchObject({
-      id: 'short-video-script',
-      version: 1,
-      renderer: 'short-video-script',
-      stages: [{
-        id: 'generate',
-        executor: 'short-video-script',
-        outputArtifacts: [{ kind: 'short_video_script', status: 'completed' }]
-      }],
-      outputs: [{ kind: 'short_video_script', required: true }]
-    });
-    expect(template.inputSchema.parse({})).toMatchObject({
-      topic: '',
-      audience: '',
-      platform: 'douyin',
-      targetDurationSeconds: 60,
-      tone: 'natural',
-      extraRequirements: '',
-      currentStage: null
-    });
-  });
-
   it('registers video download v2 with a non-final probe and controlled choices', () => {
     const template = createVideoDownloadTemplate();
 
@@ -204,38 +144,10 @@ describe('creator template registry', () => {
     expect(template.inputSchema.parse({})).not.toHaveProperty('formatId');
   });
 
-  it('registers video generation as a persisted Creator Runtime template', () => {
-    const template = createVideoGenerationTemplate();
-
-    expect(template).toMatchObject({
-      id: 'video-generation',
-      version: 1,
-      renderer: 'video-generation',
-      stages: [{
-        id: 'generate',
-        executor: 'video',
-        inputArtifacts: [{
-          kind: 'reference_image',
-          selector: 'state-artifact-id',
-          stateKey: 'referenceImageArtifactId',
-          optional: true
-        }],
-        outputArtifacts: [{ kind: 'generated_video', status: 'completed' }]
-      }],
-      outputs: [{ kind: 'generated_video', required: true }]
-    });
-    expect(template.inputSchema.parse({})).toMatchObject({
-      prompt: '',
-      provider: 'seedance',
-      size: '1280x720',
-      duration: 5,
-      referenceImageArtifactId: null
-    });
-    expect(template.inputSchema.parse({
-      model: 'doubao-seedance-2-5-260628'
-    })).toMatchObject({
-      model: 'doubao-seedance-2-5-260628'
-    });
+  it.each(['image-generation', 'video-generation', 'short-video-script'])('excludes %s from the runtime registry', id => {
+    const production = createDefaultCreatorTemplateRegistry();
+    expect(production.list().some(template => template.id === id)).toBe(false);
+    expect(() => production.get(id)).toThrow(/unknown creator template/i);
   });
 
   it.each([1, 2])('resolves the video translation v%s stale graph from target subtitles only', version => {

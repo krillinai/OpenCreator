@@ -24,6 +24,9 @@ import {
 import { normalizeSimplifiedChineseSubtitleOutputs } from './subtitle-script.js';
 import type { YtDlpRuntime } from '../yt-dlp/runtime.js';
 import { embeddedYtDlpFailure } from '../yt-dlp/failure.js';
+import { creatorTitleCardSchema } from '../presets/module-schemas.js';
+import { validateSrtFile } from '../validators/srt.js';
+import { compileTitleCard, titleCardFrame } from './title-card.js';
 
 export type MaterializedKrillinArtifact = {
   id: string;
@@ -297,6 +300,10 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
     stylePath,
     input.source
   );
+  const card = args[0] === 'render-horizontal' && input.stage.job.templateId === 'video-translation'
+    && input.stage.job.state.videoFormat === 'horizontal'
+    ? creatorTitleCardSchema.nullish().parse(input.stage.job.state.titleCard) : undefined;
+  let cardTrack: string | undefined;
   if (args[0] === 'render-horizontal' || args[0] === 'render-vertical') {
     const kind = args[0] === 'render-vertical' && !booleanOption(input.options, 'dubbed', false)
       ? 'vertical_subtitle' : 'target_subtitle';
@@ -315,7 +322,13 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
       const originals = readCues(input.stage.inputArtifacts.find(artifact => artifact.kind === 'source_subtitle'));
       cues = cues.map((cue, index) => ({ ...cue, sourceText: cue.sourceText ?? originals[index]?.text }));
     }
-    if (cues.length > 0) {
+    if (card) {
+      const subtitle = artifactPath(input.artifacts, 'target_subtitle');
+      const compiledCues = args.includes('--no-subtitle') ? [] : cues.length > 0 ? normalizeSubtitleRenderCues({ cues })
+        : subtitle ? await validateSrtFile(subtitle, { allowOverlaps: true }) : [];
+      cardTrack = compileTitleCard({ titleCard: card, cues: compiledCues,
+        bilingual: booleanOption(input.options, 'bilingual', false), subtitlePosition: booleanOption(input.options, 'bilingualTop', true) ? 'top' : 'bottom' });
+    } else if (cues.length > 0) {
       const snapshot = source?.metadata.settingsSnapshot;
       const position = snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) && snapshot.subtitlePosition === 'bottom' ? 'bottom' : 'top';
       const sourceVideo = input.stage.inputArtifacts.find(artifact => artifact.kind === 'source_video');
@@ -344,7 +357,7 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
   try {
     let response: KrillinCliResponse;
     try {
-      response = await executeCli({
+      response = cardTrack !== undefined ? await renderTitleCard(input, args, launcherRoot, cardTrack) : await executeCli({
         executable: resolveInside(input.resourceRoot, cli.path),
         args,
         operation: `krillinai.${args[0]}`,
@@ -411,6 +424,33 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
   } finally {
     await removeLauncherRootBestEffort(launcherRoot);
   }
+}
+
+async function renderTitleCard(input: RunKrillinCliInput, args: string[], cwd: string, ass: string): Promise<KrillinCliResponse> {
+  const option = (flag: string) => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
+  const video = option('--video');
+  if (!video) throw new CreatorExecutorError('creator_stage_input_missing', 'Prepare the source video before exporting the 4:3 layout');
+  const ffmpeg = input.manifest.resources.find(resource => resource.kind === 'executable' && /(?:^|\/)ffmpeg(?:\.exe)?$/i.test(resource.path));
+  if (!ffmpeg) throw new CreatorExecutorError('dependency_not_packaged', 'Missing FFmpeg');
+  const { width, height, videoTop, videoHeight, background } = titleCardFrame;
+  const assFile = 'title-card.ass';
+  await writeFile(join(cwd, assFile), ass, { mode: 0o600 });
+  const output = join(input.stage.workdir, 'horizontal_title_card.mp4');
+  const audio = option('--audio');
+  input.stage.reportProgress({ phase: 'rendering_subtitles', providerStatus: 'running' });
+  try {
+    await runProcess({ executable: resolveInside(input.resourceRoot, ffmpeg.path), cwd, signal: input.stage.signal, args: [
+      '-y', '-i', video, ...(audio ? ['-i', audio] : []), '-map', '0:v:0', '-map', audio ? '1:a:0' : '0:a:0?',
+      '-vf', `scale=w='trunc(min(${width},${videoHeight}*dar)/2)*2':h='trunc(min(${videoHeight},${width}/dar)/2)*2',setsar=1,pad=${width}:${height}:(ow-iw)/2:${videoTop}+(${videoHeight}-ih)/2:color=0x${background},ass=${assFile}:fontsdir=fonts`,
+      '-c:v', 'libx264', '-preset', 'fast', '-crf', '20', '-pix_fmt', 'yuv420p',
+      ...(audio ? ['-af', 'apad', '-shortest'] : []), '-c:a', 'aac', '-movflags', '+faststart', output
+    ] });
+  } catch (error) {
+    await rm(output, { force: true });
+    if (error instanceof CreatorExecutorError) throw error;
+    throw new KrillinCliError('render_video_failed', 'Could not render the 4:3 layout', undefined, true, { cause: error });
+  }
+  return { ok: true, stage: 'render-horizontal', outputs: { horizontal_video: output } };
 }
 
 function stageConfig(

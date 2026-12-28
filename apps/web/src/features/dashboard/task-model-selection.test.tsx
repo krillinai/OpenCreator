@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '../../i18n/LanguageProvider.js';
 import AutoClipWorkspace from './AutoClipWorkspace.js';
 import CoverGeneratorWorkspace from './CoverGeneratorWorkspace.js';
-import ShortVideoScriptWorkspace from './ShortVideoScriptWorkspace.js';
 import WechatArticleWorkspace from './WechatArticleWorkspace.js';
 import XiaohongshuPostWorkspace from './XiaohongshuPostWorkspace.js';
 import { CreatorSessionProvider, useCreatorSession } from './creator-session-store.js';
@@ -48,7 +47,6 @@ function fixture(initial: CreatorJob, gateway = account()) {
 describe('task model selection audit', () => {
   it.each([
     { template: 'cover', Component: CoverGeneratorWorkspace, fields: ['text', 'image'] },
-    { template: 'short-video-script', Component: ShortVideoScriptWorkspace, fields: ['text'] },
     { template: 'xiaohongshu-post', Component: XiaohongshuPostWorkspace, fields: ['text'] },
     { template: 'wechat-article', Component: WechatArticleWorkspace, fields: ['text', 'image'] },
     { template: 'auto-clip', Component: AutoClipWorkspace, fields: ['text', 'transcription'] }

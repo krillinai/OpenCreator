@@ -9,7 +9,7 @@ import { createCreatorRepository } from '../../src/creator/repository.js';
 import { createCreatorService } from '../../src/creator/service.js';
 import { createCreatorStageRunner } from '../../src/creator/stage-runner.js';
 import { createDefaultCreatorTemplateRegistry } from '../../src/creator/templates/registry.js';
-import { createImageGenerationTemplate } from '../../src/creator/templates/image-generation.js';
+import { createImageGenerationTemplate } from '../fixtures/image-generation-template.js';
 import { createVideoDownloadTemplate } from '../../src/creator/templates/video-download.js';
 import { createCoverTemplate } from '../../src/creator/templates/cover.js';
 import { createSmartDubbingTemplate } from '../../src/creator/templates/smart-dubbing.js';

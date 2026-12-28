@@ -588,7 +588,7 @@ describe('CreatorServicesSettingsView', () => {
     expect(screen.getByRole('tab', { name: 'Transcription' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Voice' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Images' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Video' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Video' })).not.toBeInTheDocument();
   });
 
   it('configures image and video generation as separate services', async () => {
@@ -613,31 +613,7 @@ describe('CreatorServicesSettingsView', () => {
     expect(screen.getByLabelText('Access Key')).toHaveAttribute('type', 'password');
     expect(screen.getByLabelText('Secret Key')).toHaveAttribute('type', 'password');
 
-    await user.click(screen.getByRole('tab', { name: '视频生成' }));
-    expect(screen.getByRole('combobox', { name: '服务商' })).toHaveTextContent('Seedance');
-    expect(screen.getByLabelText('默认模型')).toHaveValue('doubao-seedance-2-5-260628');
-    await user.click(screen.getByRole('combobox', { name: '默认模型' }));
-    expect(screen.getByRole('option', { name: 'doubao-seedance-2-5-260628' })).toBeInTheDocument();
-    expect(screen.getByLabelText('API Key')).toHaveAttribute('type', 'password');
-    await user.click(screen.getByRole('combobox', { name: '服务商' }));
-    await user.click(screen.getByRole('option', { name: 'Gemini Omni Flash' }));
-    expect(screen.getByRole('status')).toHaveTextContent('gemini-omni-1.2-flash');
-    expect(screen.queryByLabelText('默认模型')).not.toBeInTheDocument();
-  });
-
-  it('loads and saves local video settings independently of the signed-in service', async () => {
-    const service = createService();
-    const local = createDefaultCreatorServicesConfig();
-    local.video.provider = 'veo';
-    service.getLocalVideoConfig = vi.fn(async () => ({ config: local, configuredCredentials: ['video.veo.apiKey' as const] }));
-    service.saveLocalVideoConfig = vi.fn(async video => ({ config: { ...local, video }, configuredCredentials: ['video.veo.apiKey' as const] }));
-    render(<LanguageProvider initialPreference="zh-CN"><CreatorServicesSettingsView connected service={service} initialSection="video" /></LanguageProvider>);
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '服务商' })).toHaveTextContent('Gemini Omni Flash'));
-    await userEvent.click(screen.getByRole('combobox', { name: '服务商' }));
-    await userEvent.click(screen.getByRole('option', { name: 'Seedance' }));
-    await userEvent.click(screen.getByRole('button', { name: '保存配置' }));
-    await waitFor(() => expect(service.saveLocalVideoConfig).toHaveBeenCalledWith(expect.objectContaining({ provider: 'seedance' }), []));
-    expect(service.saveConfig).not.toHaveBeenCalled();
+    expect(screen.queryByRole('tab', { name: '视频生成' })).not.toBeInTheDocument();
   });
 
   it('uses local Codex image generation by default without configuration fields', async () => {

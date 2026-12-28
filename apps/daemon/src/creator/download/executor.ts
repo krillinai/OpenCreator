@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type {
@@ -26,6 +26,7 @@ import { attachFailureDiagnostic, processFailureDiagnostic } from '../../telemet
 import { resolveCreatorProxy } from '../../gateway/system-proxy.js';
 import type { YtDlpRuntime } from '../yt-dlp/runtime.js';
 import { parseDownloadProbe } from './probe-parser.js';
+import { BILIBILI_SAMPLE_HEIGHT, BILIBILI_SAMPLE_WIDTH, bilibiliMovingWatermarkFilters, bilibiliWatermarkFilter, findBilibiliCornerLogo } from './bilibili-watermark.js';
 
 type DownloadExecutorOptions = {
   configStore: Pick<CreatorServicesConfigStore, 'read'>;
@@ -50,6 +51,8 @@ type PlaybackOutput = PlaybackCodecs & {
   path: string;
   fileName: string;
   normalizedForPlayback: boolean;
+  bilibiliCornerLogoRemoved?: boolean;
+  bilibiliMovingMarksProcessed?: boolean;
 };
 
 const YT_DLP_UTF8_ARGS = ['--encoding', 'utf-8'];
@@ -264,7 +267,8 @@ async function downloadSelectedOption(
         downloadedPath,
         input,
         stage,
-        probe.duration
+        probe.duration,
+        probe.platform === 'bilibili' ? probe.id : undefined
       )
     : {
         path: downloadedPath,
@@ -961,7 +965,11 @@ async function outputMetadata(
       ? {}
       : {
           playbackCompatible: isPlaybackCompatible(playback),
-          normalizedForPlayback: playback.normalizedForPlayback
+          normalizedForPlayback: playback.normalizedForPlayback,
+          ...(playback.bilibiliCornerLogoRemoved === undefined
+            ? {}
+            : { bilibiliCornerLogoRemoved: playback.bilibiliCornerLogoRemoved }),
+          ...(playback.bilibiliMovingMarksProcessed ? { bilibiliMovingMarksProcessed: true } : {})
         }),
     ...(option.width === undefined ? {} : { selectedWidth: option.width }),
     ...(option.height === undefined ? {} : { selectedHeight: option.height }),
@@ -989,15 +997,28 @@ async function normalizeVideoForPlayback(
   path: string,
   input: DownloadExecutorOptions,
   stage: CreatorExecutorInput,
-  duration: number | null
+  duration: number | null,
+  bilibiliSourceId?: string
 ): Promise<PlaybackOutput> {
   const fileName = basename(path);
   const codecs = await readPlaybackCodecs(path, input, stage);
-  if (isPlaybackCompatible(codecs)) {
+  const cornerFilter = bilibiliSourceId !== undefined && codecs.width && codecs.height
+    ? await inspectBilibiliWatermark(path, input, stage, duration, codecs.width, codecs.height)
+    : undefined;
+  const movingFilters = bilibiliSourceId !== undefined && codecs.width && codecs.height
+    ? bilibiliMovingWatermarkFilters(bilibiliSourceId, duration, codecs.width, codecs.height)
+    : [];
+  const filters = [...(cornerFilter === undefined ? [] : [cornerFilter]), ...movingFilters];
+  const watermarkMetadata = bilibiliSourceId === undefined ? {} : {
+    bilibiliCornerLogoRemoved: cornerFilter !== undefined,
+    bilibiliMovingMarksProcessed: movingFilters.length > 0
+  };
+  if (filters.length === 0 && isPlaybackCompatible(codecs)) {
     return {
       path,
       fileName,
       ...codecs,
+      ...watermarkMetadata,
       normalizedForPlayback: false
     };
   }
@@ -1018,7 +1039,7 @@ async function normalizeVideoForPlayback(
     message: 'Converting video for local playback'
   });
   const outputPath = playbackOutputPath(path);
-  const copyVideo = isH264Codec(codecs.videoCodec)
+  const copyVideo = filters.length === 0 && isH264Codec(codecs.videoCodec)
     && isCompatiblePixelFormat(codecs.pixelFormat);
   const args = [
     '-y',
@@ -1028,6 +1049,7 @@ async function normalizeVideoForPlayback(
     '0:v:0',
     '-map',
     '0:a:0?',
+    ...(filters.length === 0 ? [] : ['-vf', filters.join(',')]),
     ...(copyVideo
       ? ['-c:v', 'copy']
       : [
@@ -1073,11 +1095,42 @@ async function normalizeVideoForPlayback(
       path: outputPath,
       fileName,
       ...normalized,
+      ...watermarkMetadata,
       normalizedForPlayback: true
     };
   } catch (error) {
     await rm(outputPath, { force: true });
     throw error;
+  }
+}
+
+async function inspectBilibiliWatermark(
+  path: string,
+  input: DownloadExecutorOptions,
+  stage: CreatorExecutorInput,
+  duration: number | null,
+  width: number,
+  height: number
+): Promise<string | undefined> {
+  const length = duration ?? await readMediaDuration(path, input, stage);
+  if (length === null || length < 0.5 || width < 64 || height < 64) return undefined;
+  const scratch = await mkdtemp(join(stage.workdir, '.watermark-'));
+  const framePath = join(scratch, 'frame.gray');
+  try {
+    const samples: Uint8Array[] = [];
+    for (const time of [Math.min(1, length / 8), length / 3, 2 * length / 3]) {
+      await run(input.ffmpegPath, [
+        ...(input.ffmpegPrefixArgs ?? []), '-y', '-ss', time.toFixed(3), '-i', path,
+        '-map', '0:v:0', '-an', '-frames:v', '1',
+        '-vf', `scale=${BILIBILI_SAMPLE_WIDTH}:${BILIBILI_SAMPLE_HEIGHT}:flags=area,format=gray`,
+        '-threads', '1', '-f', 'rawvideo', framePath
+      ], stage);
+      samples.push(await readFile(framePath));
+    }
+    const match = findBilibiliCornerLogo(samples);
+    return match === undefined ? undefined : bilibiliWatermarkFilter(match, width, height);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
   }
 }
 
@@ -1134,13 +1187,13 @@ async function readPlaybackCodecs(
   path: string,
   input: DownloadExecutorOptions,
   stage: CreatorExecutorInput
-): Promise<PlaybackCodecs> {
+): Promise<PlaybackCodecs & { width?: number; height?: number }> {
   const stdout = await run(input.ffprobePath, [
     ...(input.ffprobePrefixArgs ?? []),
     '-v',
     'error',
     '-show_entries',
-    'stream=codec_type,codec_name,pix_fmt',
+    'stream=codec_type,codec_name,pix_fmt,width,height',
     '-of',
     'json',
     path
@@ -1151,6 +1204,8 @@ async function readPlaybackCodecs(
         codec_type?: string;
         codec_name?: string;
         pix_fmt?: string;
+        width?: number;
+        height?: number;
       }>;
     };
     const video = parsed.streams?.find(stream => stream.codec_type === 'video');
@@ -1158,7 +1213,9 @@ async function readPlaybackCodecs(
     return {
       videoCodec: normalizeCodec(video?.codec_name),
       audioCodec: normalizeCodec(audio?.codec_name),
-      pixelFormat: normalizeCodec(video?.pix_fmt)
+      pixelFormat: normalizeCodec(video?.pix_fmt),
+      width: video?.width,
+      height: video?.height
     };
   } catch {
     throw new CreatorExecutorError(

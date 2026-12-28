@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { normalizeVideoSourceUrl } from '../src/creator-download.js';
 import { parseBilibiliVideoSource, videoSourceIdentity } from '../src/video-metadata.js';
 
 describe('Bilibili video sources', () => {
+  it('accepts the localized Bilibili URL for download and metadata', () => {
+    const url = 'https://www.bilibili.com/zh-Hans/video/BV15ikQzZET6/?spm_id_from=333.1387.upload.video_card.click';
+    const canonical = 'https://www.bilibili.com/video/BV15ikQzZET6';
+    expect(normalizeVideoSourceUrl(url)).toBe(canonical);
+    expect(parseBilibiliVideoSource(url)).toEqual({ videoId: 'BV15ikQzZET6', url: canonical });
+    expect(videoSourceIdentity(url)).toBe('bilibili:BV15ikQzZET6:p1');
+    expect(normalizeVideoSourceUrl(url + '&p=3')).toBe(canonical + '?p=3');
+  });
+
   it('preserves the selected part while removing tracking parameters', () => {
     expect(parseBilibiliVideoSource('https://www.bilibili.com/video/BV18E421w7bf/?spm_id_from=share&vd_source=tracking&p=3'))
       .toEqual({ videoId: 'BV18E421w7bf', partIndex: 3, url: 'https://www.bilibili.com/video/BV18E421w7bf?p=3' });

@@ -1831,119 +1831,20 @@ test('火山引擎语音识别设置在 Browser/Desktop Bridge 下保持相同�
   ]));
 });
 
-test('短视频脚本在 Browser/Desktop Bridge 下保持相同界面、请求和持久状态', async ({
-  browser,
-  runtime
-}, testInfo) => {
-  test.skip(
-    testInfo.project.name !== 'chromium-desktop',
-    '一致性规格内部固定创建 Browser/Desktop Chromium 上下文'
-  );
-
-  const results: Array<{
-    text: string;
-    boxes: Record<string, { x: number; y: number; width: number; height: number }>;
-    requests: string[];
-    state: Record<string, unknown>;
-  }> = [];
-
+test('retired script creation opens the dashboard on Browser and Desktop Bridge', async ({ browser, runtime }) => {
   for (const platform of ['browser', 'desktop'] as const) {
-    const created = await runtime.api<{
-      job: { id: string };
-    }>('POST', '/creator/jobs', {
-      projectId: runtime.projectId,
-      templateId: 'short-video-script'
-    });
-    const context = await browser.newContext({
-      viewport: { width: 1280, height: 800 },
-      deviceScaleFactor: 1,
-      colorScheme: 'dark',
-      reducedMotion: 'reduce'
-    });
-    const page = await context.newPage();
-    if (platform === 'desktop') await installDesktopBridge(page);
-
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
     try {
+      const page = await context.newPage();
+      if (platform === 'desktop') await installDesktopBridge(page);
       await runtime.openApp(page);
-      const requests: string[] = [];
-      page.on('request', request => {
-        const url = new URL(request.url());
-        if (!url.pathname.includes('/creator/')) return;
-        requests.push(
-          `${request.method()} ${url.pathname
-            .replace('/.opencreator/runtime', '')
-            .replace(created.job.id, '{jobId}')}`
-        );
-      });
-      await page.goto(
-        `${runtime.origin}/#/workbench?tool=short-video-script`
-        + `&jobId=${encodeURIComponent(created.job.id)}`
-      );
-
-      const workspace = page.getByRole('region', { name: '短视频脚本生成器 操作区' });
-      const panel = page.getByRole('complementary', { name: 'OpenCreator' });
-      const topic = workspace.getByRole('textbox', { name: '短视频脚本主题或素材' });
-      const platformSelect = workspace.getByRole('combobox', { name: '发布平台或场景' });
-      const duration = workspace.getByRole('spinbutton', { name: '目标时长（秒）' });
-      const tone = workspace.getByRole('combobox', { name: '表达语气' });
-      await topic.fill('第一次参与开源项目的真实过程');
-      await selectChoice(platformSelect, 'bilibili');
-      await duration.fill('90');
-      await selectChoice(tone, 'professional');
-
-      await expect.poll(async () => (
-        await runtime.api<{
-          job: { state: Record<string, unknown> };
-        }>('GET', `/creator/jobs/${encodeURIComponent(created.job.id)}`)
-      ).job.state).toMatchObject({
-        topic: '第一次参与开源项目的真实过程',
-        platform: 'bilibili',
-        targetDurationSeconds: 90,
-        tone: 'professional'
-      });
-
-      const boxes: Record<
-        string,
-        { x: number; y: number; width: number; height: number }
-      > = {};
-      for (const [name, locator] of [
-        ['workspace', workspace],
-        ['panel', panel],
-        ['topic', topic],
-        ['platform', platformSelect],
-        ['duration', duration],
-        ['tone', tone]
-      ] as const) {
-        const box = await locator.boundingBox();
-        expect(box, `${platform} 缺少 ${name} 尺寸目标`).not.toBeNull();
-        boxes[name] = {
-          x: Math.round(box!.x),
-          y: Math.round(box!.y),
-          width: Math.round(box!.width),
-          height: Math.round(box!.height)
-        };
-      }
-      const persisted = await runtime.api<{
-        job: { state: Record<string, unknown> };
-      }>('GET', `/creator/jobs/${encodeURIComponent(created.job.id)}`);
-      results.push({
-        text: normalizeParityText(
-          `${await workspace.innerText()}\n${await panel.innerText()}`
-        ),
-        boxes,
-        requests,
-        state: persisted.job.state
-      });
+      await page.goto(runtime.origin + '/#/workbench?tool=short-video-script');
+      await expect(page.getByRole('form', { name: '视频翻译' })).toBeVisible();
+      await expect(page.getByRole('form', { name: '短视频脚本生成' })).toHaveCount(0);
     } finally {
       await context.close();
     }
   }
-
-  expect(results[1]!.text).toBe(results[0]!.text);
-  expect(results[1]!.boxes).toEqual(results[0]!.boxes);
-  expect(normalizeParityRequests(results[1]!.requests))
-    .toEqual(normalizeParityRequests(results[0]!.requests));
-  expect(results[1]!.state).toEqual(results[0]!.state);
 });
 
 test('视频切片在 Browser/Desktop Bridge 下保持相同界面、请求和持久状态', async ({

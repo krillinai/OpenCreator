@@ -700,6 +700,40 @@ describe('VideoTranslationResultWorkspace', () => {
     expect(screen.getByRole('separator', { name: '调整时间轴高度' })).toHaveAttribute('aria-valuenow', '220');
   });
 
+  it.each([
+    { artifactId: 'source', source: true },
+    { artifactId: 'dubbed', source: false, needsSubtitleOverlay: true }
+  ])('composes the 4:3 title card only on the immersive $artifactId preview', raw => {
+    const titleCard = { title: 'Film history', source: '' };
+    const settings = { style: null, voice: null, disabled: false, onOpen: vi.fn(),
+      previewFormat: 'horizontal' as const, subtitleEmbedMode: 'none' as const, previewTitleCard: titleCard };
+    const renderSubtitlePreview = vi.fn(() => <p>Live composition</p>);
+    const props = { ...baseProps, activeTab: 'subtitles' as const, immersive: true, editorSettings: settings,
+      videoOutputs: [{ artifactId: 'final', variant: 'horizontal' as const, artifactVersion: 1, src: 'blob:final' }],
+      subtitleVideoPreviews: { horizontal: { ...raw, src: 'blob:raw' } }, renderSubtitlePreview };
+    const { rerender } = render(<VideoTranslationResultWorkspace {...props} />);
+    const video = screen.getByLabelText('横屏字幕视频预览');
+    expect(video).toHaveAttribute('src', 'blob:raw');
+    const frame = video.closest<HTMLElement>('.video-result-player-frame');
+    expect(frame).toHaveAttribute('data-ratio', '4:3');
+    expect(frame?.style.getPropertyValue('--video-preview-ratio')).toBe('1280 / 960');
+    expect(renderSubtitlePreview).toHaveBeenLastCalledWith([], 1280, 960, expect.objectContaining({ current: video }), 'horizontal', 'none', titleCard);
+
+    renderSubtitlePreview.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '已生成成片' }));
+    expect(video).toHaveAttribute('src', 'blob:final');
+    expect(frame).not.toHaveAttribute('data-ratio', '4:3');
+    expect(renderSubtitlePreview).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '当前样式' }));
+    expect(frame).toHaveAttribute('data-ratio', '4:3');
+    rerender(<VideoTranslationResultWorkspace {...props} editorSettings={{ ...settings, previewFormat: 'vertical' }} />);
+    expect(frame).toHaveAttribute('data-ratio', '9:16');
+    expect(screen.queryByText('Live composition')).not.toBeInTheDocument();
+    rerender(<VideoTranslationResultWorkspace {...props} immersive={false} />);
+    expect(screen.queryByText('Live composition')).not.toBeInTheDocument();
+    expect(document.querySelector('.video-result-player-frame[data-ratio="4:3"]')).not.toBeInTheDocument();
+  });
+
   it('previews saved bilingual subtitles on the source throughout editing even when a rendered video exists', () => {
     const settings = { style: <p>Style settings</p>, voice: null, disabled: false, onOpen: vi.fn(),
       previewFormat: 'horizontal' as const, previewTitles: <p>Portrait title</p> };

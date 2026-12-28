@@ -12,6 +12,7 @@ import {
   writeFile
 } from 'node:fs/promises';
 import path from 'node:path';
+import { isRetiredCreatorTemplate } from '../templates/registry.js';
 import { ZodError } from 'zod/v3';
 import { creatorPresetModuleDefinitions, getCreatorPresetModuleDefinition } from './module-schemas.js';
 import { creatorPresetSourceManifestSchema, validatePresetPublicFields } from './schema.js';
@@ -55,6 +56,7 @@ export async function validateCreatorPresets(
 
   for (const entry of entries) {
     const manifest = await readSourceManifest(entry.file, entry.relativeFile);
+    if (isRetiredCreatorTemplate(manifest.runtimeTemplate.id)) continue;
     const definition = getCreatorPresetModuleDefinition(manifest.module, modules);
     validateDirectoryIdentity(entry.parts, manifest, entry.relativeFile);
     validateRuntimeBinding(definition, manifest, entry.relativeFile);

@@ -9,7 +9,7 @@ import type { GatewayAccountService } from '../../src/gateway/account-service.js
 import { createDirectTransport } from '../../src/gateway/direct-transport.js';
 import { createDirectRuntime } from '../../src/gateway/direct-runtime.js';
 import { registerCreatorServicesRoutes } from '../../src/api/routes.creator-services.js';
-import { createVideoGenerationService } from '../../src/video-generation/service.js';
+import { createVideoGenerationService } from '../../scripts/openrouter-video-verification-service.js';
 import { officialEventStream } from '../../src/gateway/official-stream.js';
 import { createKrillinTtsService } from '../../src/creator/krillin/tts-service.js';
 import { generateImageContents } from '../../src/image-generation/provider.js';

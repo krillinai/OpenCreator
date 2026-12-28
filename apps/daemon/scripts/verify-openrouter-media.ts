@@ -11,7 +11,7 @@ import { createDefaultCreatorServicesConfig, gatewayVideoSizes, type VideoGenera
 import { createGatewayCreatorSource } from '../src/gateway/creator-service-source.js';
 import { createDirectTransport, DIRECT_MEDIA_ADAPTER_VERSION } from '../src/gateway/direct-transport.js';
 import { generateImageContents } from '../src/image-generation/provider.js';
-import { createVideoGenerationService } from '../src/video-generation/service.js';
+import { createVideoGenerationService } from './openrouter-video-verification-service.js';
 import { validateMediaFile } from '../src/creator/validators/media.js';
 import { readPrivateJsonFile } from '../src/config/private-json-file.js';
 import { createOfficialFetch } from '../src/gateway/official-fetch.js';

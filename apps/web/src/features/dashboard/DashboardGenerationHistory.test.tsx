@@ -153,9 +153,7 @@ describe('DashboardGenerationHistory', () => {
     expect(screen.queryByRole('button', { name: '全部历史' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     expect(await screen.findByRole('img', { name: 'product.png' })).toHaveAttribute('src', 'blob:generation-preview');
-    fireEvent.click(screen.getByRole('button', { name: '打开项目编辑区 · 图像生成' }));
-    expect(onOpenJob).toHaveBeenCalledWith(generationJobs()[0]);
-
+    expect(screen.queryByRole('button', { name: '打开项目编辑区 · 图像生成' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'image' }));
     expect(screen.getByText(/product\.png/)).toBeInTheDocument();
     expect(screen.queryByText(/city\.mp4/)).not.toBeInTheDocument();

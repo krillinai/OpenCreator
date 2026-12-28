@@ -8,16 +8,10 @@ import {
   createVideoDownloadTemplate
 } from './video-download.js';
 import { createCoverTemplate, createLegacyCoverTemplate } from './cover.js';
-import {
-  createImageGenerationTemplate,
-  createLegacyImageGenerationTemplate
-} from './image-generation.js';
-import { createVideoGenerationTemplate } from './video-generation.js';
 import { createAutoClipTemplate, createAutoClipTemplateV2, createLegacyAutoClipTemplate } from './auto-clip.js';
 import { createSmartDubbingTemplate } from './smart-dubbing.js';
 import { createTranscriptionTemplate } from './transcription.js';
 import { createXiaohongshuPostTemplate } from './xiaohongshu-post.js';
-import { createShortVideoScriptTemplate } from './short-video-script.js';
 import { createWechatArticleTemplate } from './wechat-article.js';
 import type {
   CreatorTemplateDefinition,
@@ -30,19 +24,19 @@ export {
   createLegacyAutoClipTemplate,
   createCoverTemplate,
   createLegacyCoverTemplate,
-  createImageGenerationTemplate,
-  createLegacyImageGenerationTemplate,
-  createVideoGenerationTemplate,
   createSmartDubbingTemplate,
   createTranscriptionTemplate,
   createXiaohongshuPostTemplate,
-  createShortVideoScriptTemplate,
   createWechatArticleTemplate,
   createLegacyVideoDownloadTemplate,
   createVideoDownloadTemplate,
   createLegacyVideoTranslationTemplate,
   createVideoTranslationTemplate
 };
+
+export function isRetiredCreatorTemplate(id: string): boolean {
+  return id === 'image-generation' || id === 'video-generation' || id === 'short-video-script';
+}
 
 export function createDefaultCreatorTemplateRegistry(): CreatorTemplateRegistry {
   return createCreatorTemplateRegistry([
@@ -52,13 +46,9 @@ export function createDefaultCreatorTemplateRegistry(): CreatorTemplateRegistry 
     createVideoDownloadTemplate(),
     createLegacyCoverTemplate(),
     createCoverTemplate(),
-    createLegacyImageGenerationTemplate(),
-    createImageGenerationTemplate(),
     createSmartDubbingTemplate(),
     createTranscriptionTemplate(),
     createXiaohongshuPostTemplate(),
-    createVideoGenerationTemplate(),
-    createShortVideoScriptTemplate(),
     createWechatArticleTemplate(),
     createLegacyAutoClipTemplate(),
     createAutoClipTemplateV2(),

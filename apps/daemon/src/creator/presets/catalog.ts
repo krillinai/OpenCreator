@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isRetiredCreatorTemplate } from '../templates/registry.js';
 import type { CreatorTemplateRegistry } from '../templates/types.js';
 import { canonicalJson, sha256 } from './hash.js';
 import { creatorPresetSourceManifestSchema } from './schema.js';
@@ -79,7 +80,8 @@ export async function loadCreatorPresetCatalog(input: {
   if (sha256(canonicalJson(assetEntries)) !== manifest.assetSetHash) {
     throw new Error(`${manifestPath}: asset set hash does not match`);
   }
-  for (const preset of catalog.presets) {
+  const activePresets = catalog.presets.filter(preset => !isRetiredCreatorTemplate(preset.runtimeTemplate.id));
+  for (const preset of activePresets) {
     for (const [kind, asset] of [
       ['cover', preset.cover],
       ['preview', preset.preview],
@@ -100,7 +102,7 @@ export async function loadCreatorPresetCatalog(input: {
     }
   }
   return createCreatorPresetRegistry({
-    catalog,
+    catalog: { ...catalog, presets: activePresets },
     catalogHash
   });
 }

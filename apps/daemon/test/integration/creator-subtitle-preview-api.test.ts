@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import { describe, expect, it, vi } from 'vitest';
 import { registerCreatorRoutes } from '../../src/api/routes.creator.js';
 import type { CreatorSubtitleRenderRequest } from '@opencreator/protocol';
+import { compileTitleCard } from '../../src/creator/krillin/title-card.js';
 
 describe('subtitle preview API', () => {
   it('compiles full timelines and exposes only manifest font IDs', async () => {
@@ -27,6 +28,30 @@ describe('subtitle preview API', () => {
       expect((await server.inject({ method: 'GET', url: '/creator/subtitle-render/fonts/unknown' })).statusCode).toBe(404);
     } finally { await server.close(); }
   });
+  it('accepts the 4:3 card through the preview API and keeps timed subtitle text inert', async () => {
+    const server = Fastify();
+    const compile = async (request: CreatorSubtitleRenderRequest) => ({ schemaVersion: 1 as const,
+      ass: compileTitleCard({ ...request, titleCard: request.titleCard! }), width: 1280, height: 960, fonts: [], contentHash: 'card' });
+    await registerCreatorRoutes(server, {} as never, {} as never, {
+      jobsRoot: '/unused', dispatcher: {} as never, subtitleRenderService: { compile, font: async () => undefined }
+    });
+    const input = { width: 1280, height: 960, horizontal: true, bilingual: true, subtitlePosition: 'bottom', subtitleStyle: {},
+      titleCard: { title: 'Liêu Trai Chí Dị: Lục Phán', source: 'Bilibili · BV15ikQzZET6' },
+      cues: [{ startMs: 1125, endMs: 2375, text: 'Giữ nguyên dấu {\\an7}', sourceText: 'Original' }] };
+    try {
+      const request = (payload: unknown) => server.inject({ method: 'POST', url: '/creator/subtitle-render/prepare', payload: payload as typeof input });
+      const response = await request(input);
+      expect(response.statusCode).toBe(200);
+      const { ass } = response.json();
+      expect(ass).toContain('PlayResX: 1280\nPlayResY: 960');
+      expect(ass).toContain('{\\fnNoto Sans\\b1}Liêu Trai Chí Dị:{\\c&H57B5FF&} Lục Phán');
+      expect(ass).toContain(input.titleCard.source);
+      expect(ass).toMatch(/Dialogue: 1,0:00:01\.12,0:00:02\.37,Caption,.*Original\\N\{\\fnNoto Sans\\b1\}Giữ nguyên dấu ｛＼an7｝/);
+      expect(ass).not.toContain('{\\an7}');
+      expect((await request({ ...input, titleCard: { title: 'a'.repeat(81), source: '' } })).statusCode).toBe(400);
+    } finally { await server.close(); }
+  });
+
   it('validates preview options and returns rendered PNG data without creating a job', async () => {
     const server = Fastify();
     const render = vi.fn(async () => Buffer.from('png-data'));

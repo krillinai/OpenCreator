@@ -814,115 +814,6 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/，joshua$/);
   });
 
-  it.each(['signed_out', 'signed_in'] as const)('requires official sign-in before generating when %s with the current model source', async authState => {
-    const creatorService = createInMemoryCreatorService();
-    const createJob = vi.spyOn(creatorService, 'createJob');
-    const gatewayState: ComponentProps<typeof DashboardPageView>['gatewayState'] = {
-      source: authState === 'signed_in' ? 'manual' : 'gateway',
-      authState,
-      activationState: 'ready',
-      account: authState === 'signed_in' ? { id: 'user-1', email: 'local@example.test', verified: true } : null,
-      bindingVersion: null,
-      models: [],
-      activationError: null
-    };
-    render(<DashboardPage
-      onSelectPrompt={vi.fn()}
-      workspace="image-generation"
-      creatorService={creatorService}
-      gatewayState={gatewayState}
-      gatewayAccountService={{ getState: vi.fn(async () => gatewayState) } as unknown as ComponentProps<typeof DashboardPageView>['gatewayAccountService']}
-    />);
-
-    fireEvent.change(screen.getByRole('textbox', { name: '提示词' }), { target: { value: '需要登录后生成的画面' } });
-    fireEvent.click(screen.getByRole('button', { name: '开始生成' }));
-
-    const dialog = await screen.findByRole('dialog', { name: '登录后继续创作' });
-    expect(createJob).not.toHaveBeenCalled();
-    expect(within(dialog).getByRole('button', { name: authState === 'signed_in' ? '重新连接' : '登录 OpenCreator' })).toBeEnabled();
-    if (authState === 'signed_in') expect(dialog).toHaveTextContent('当前使用本地模型服务');
-  });
-
-  it('generates with a configured local image service while signed out', async () => {
-    const creatorService = createInMemoryCreatorService();
-    const applyAction = vi.spyOn(creatorService, 'applyAction');
-    const gatewayState: NonNullable<ComponentProps<typeof DashboardPageView>['gatewayState']> = {
-      source: 'manual', authState: 'signed_out', activationState: 'inactive', account: null,
-      bindingVersion: null, models: [], activationError: null
-    };
-    render(<DashboardPage
-      onSelectPrompt={vi.fn()}
-      workspace="image-generation"
-      creatorService={creatorService}
-      creatorServicesService={configuredImageService()}
-      gatewayState={gatewayState}
-      gatewayAccountService={{ getImageCatalog: vi.fn(async () => ({ models: [] })) } as unknown as ComponentProps<typeof DashboardPageView>['gatewayAccountService']}
-    />);
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '模型' })).toHaveValue('本地生图服务'));
-    fireEvent.change(screen.getByRole('textbox', { name: '提示词' }), { target: { value: '海边城市' } });
-    fireEvent.click(screen.getByRole('button', { name: '开始生成' }));
-    await waitFor(() => expect(applyAction).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ action: 'run-stage' })));
-    expect(await screen.findByRole('button', { name: 'image' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByRole('textbox', { name: '继续创作' })).toBeVisible();
-    expect(document.querySelector('.dashboard-generation-session-composer')).toBeInTheDocument();
-    expect(screen.queryByRole('dialog', { name: '登录后继续创作' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: '创作' }));
-    expect(await screen.findByRole('form', { name: '图像生成' })).toBeInTheDocument();
-  });
-
-  it.each([
-    { available: true, selected: 'Requested Image', notice: false },
-    { available: false, selected: 'Recommended Image', notice: true }
-  ])('validates a pending public image model after sign-in (available: $available)', async ({ available, selected, notice }) => {
-    const creatorService = createInMemoryCreatorService();
-    const applyAction = vi.spyOn(creatorService, 'applyAction');
-    const requested = { id: 'vendor/requested', name: 'Requested Image', vendor: 'Vendor', modality: 'image' as const, capabilities: [] };
-    const recommended = { id: 'vendor/recommended', name: 'Recommended Image', vendor: 'Vendor', modality: 'image' as const, capabilities: [], recommended: true };
-    const other = { id: 'vendor/other', name: 'Other Image', vendor: 'Vendor', modality: 'image' as const, capabilities: [] };
-    const signedOut: NonNullable<ComponentProps<typeof DashboardPageView>['gatewayState']> = {
-      source: 'manual', authState: 'signed_out', activationState: 'inactive', account: null,
-      bindingVersion: null, models: [], activationError: null
-    };
-    const signedIn: NonNullable<ComponentProps<typeof DashboardPageView>['gatewayState']> = {
-      source: 'gateway', authState: 'signed_in', activationState: 'ready',
-      account: { id: 'account-1', email: 'user@example.test', verified: true }, bindingVersion: 'account-1:1',
-      models: available ? [requested, recommended] : [recommended, other],
-      selectedModels: { image: recommended.id }, recommendedModels: { image: recommended.id }, activationError: null
-    };
-    let currentState = signedOut;
-    const gatewayAccountService = {
-      getImageCatalog: vi.fn(async () => ({ models: [requested, recommended], recommendedModelId: recommended.id })),
-      getState: vi.fn(async () => currentState)
-    } as unknown as NonNullable<ComponentProps<typeof DashboardPageView>['gatewayAccountService']>;
-    const common = { onSelectPrompt: vi.fn(), workspace: 'image-generation' as const, creatorService,
-      creatorServicesService: configuredImageService(), gatewayAccountService, onGatewayStateChange: vi.fn() };
-    const view = render(<DashboardPage {...common} gatewayState={signedOut} />);
-    fireEvent.change(screen.getByRole('textbox', { name: '提示词' }), { target: { value: '保留这段提示词' } });
-    const selector = screen.getByRole('combobox', { name: '模型' });
-    fireEvent.click(selector);
-    await waitFor(() => expect(gatewayAccountService.getImageCatalog).toHaveBeenCalled());
-    fireEvent.change(selector, { target: { value: 'Requested Image' } });
-    fireEvent.click(await screen.findByRole('option', { name: 'Requested Image' }));
-    expect(await screen.findByRole('dialog', { name: '登录后继续创作' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: '模型' })).toHaveValue('Requested Image');
-    expect(screen.getByRole('textbox', { name: '提示词' })).toHaveValue('保留这段提示词');
-    if (available) {
-      fireEvent.click(screen.getByRole('button', { name: '关闭登录窗口' }));
-      fireEvent.click(screen.getByRole('button', { name: '开始生成' }));
-      expect(screen.getByRole('dialog', { name: '登录后继续创作' })).toBeInTheDocument();
-      expect(applyAction.mock.calls.some(([, request]) => request.action === 'run-stage')).toBe(false);
-    }
-
-    currentState = signedIn;
-    view.rerender(<DashboardPage {...common} gatewayState={signedIn} />);
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '图片模型' })).toHaveValue(selected));
-    expect(gatewayAccountService.getState).toHaveBeenCalledWith({ refreshModels: true });
-    expect(screen.getByRole('textbox', { name: '提示词' })).toHaveValue('保留这段提示词');
-    if (notice) expect(screen.getByRole('status')).toHaveTextContent('所选模型当前账户不可用');
-    expect(applyAction.mock.calls.some(([, request]) => request.action === 'run-stage')).toBe(false);
-  });
-
   it('does not retry a deterministic job creation response', async () => {
     const error = new ApiClientError({
       status: 500,
@@ -1004,14 +895,11 @@ describe('DashboardPage', () => {
   });
 
   it.each([
-    ['video-translation', '视频翻译', '视频翻译', ['视频翻译', '视频生成', '视频转录', '视频下载免费', '视频切片实验性'], undefined],
-    ['transcription', '视频转录', '视频转录', ['视频翻译', '视频生成', '视频转录', '视频下载免费', '视频切片实验性'], undefined],
-    ['image-generation', '图像生成', '图像生成', ['图像生成'], undefined],
-    ['cover-generator', '封面生成', '封面生成', ['图像生成', '封面生成'], undefined],
-    ['video-generation', '视频生成', '视频生成', ['视频翻译', '视频生成', '视频转录', '视频下载免费', '视频切片实验性'], undefined],
-    ['auto-clips', '视频切片 实验性', '视频切片', ['视频翻译', '视频生成', '视频转录', '视频下载免费', '视频切片实验性'], undefined],
+    ['video-translation', '视频翻译', '视频翻译', ['视频翻译', '视频转录', '视频下载免费', '视频切片实验性'], undefined],
+    ['transcription', '视频转录', '视频转录', ['视频翻译', '视频转录', '视频下载免费', '视频切片实验性'], undefined],
+    ['cover-generator', '封面生成', '封面生成', ['封面生成'], undefined],
+    ['auto-clips', '视频切片 实验性', '视频切片', ['视频翻译', '视频转录', '视频下载免费', '视频切片实验性'], undefined],
     ['smart-dubbing', '文本转语音', '文本转语音', ['音频转录', '文本转语音'], undefined],
-    ['short-video-script', '短视频脚本生成', '短视频脚本生成', ['短视频脚本生成'], undefined],
     ['transcription', '音频转录', '视频转录', ['音频转录', '文本转语音'], 'audio-transcription']
   ] as const)('opens %s with only its creation-mode tabs and no default Agent', (workspace, tab, form, tabs, requestedMode) => {
     const onWorkspaceModeChange = vi.fn();
@@ -1037,13 +925,10 @@ describe('DashboardPage', () => {
   it.each([
     ['video-translation', '视频翻译'],
     ['transcription', '视频转录'],
-    ['image-generation', '图像生成'],
     ['cover-generator', '封面生成'],
-    ['video-generation', '视频生成'],
     ['video-download', '视频下载'],
     ['auto-clips', '视频切片'],
     ['smart-dubbing', '文本转语音'],
-    ['short-video-script', '短视频脚本生成'],
     ['xiaohongshu-post', '小红书帖子生成器'],
     ['wechat-article', '文章写作']
   ] as const)('does not save an untouched %s project after default models load', async (workspace, form) => {
@@ -1073,48 +958,19 @@ describe('DashboardPage', () => {
     expect(createJob).not.toHaveBeenCalled();
   });
 
-  it('creates a visible draft when the user only selects a video model', async () => {
-    const creatorService = createInMemoryCreatorService();
-    const createJob = vi.spyOn(creatorService, 'createJob');
-    const gatewayState: NonNullable<ComponentProps<typeof DashboardPageView>['gatewayState']> = {
-      source: 'gateway', authState: 'signed_in', activationState: 'ready',
-      account: { id: 'account-1', email: 'user@example.test', verified: true },
-      bindingVersion: 'account-1:1', activationError: null,
-      selectedModels: { video: 'video-first' },
-      models: [
-        { id: 'video-first', name: 'First Video', modality: 'video', capabilities: ['generate'] },
-        { id: 'video-second', name: 'Second Video', modality: 'video', capabilities: ['generate'] }
-      ]
-    };
-    render(<DashboardPage onSelectPrompt={vi.fn()} workspace="video-generation" creatorService={creatorService} gatewayState={gatewayState} />);
-
-    fireEvent.click(screen.getByRole('combobox', { name: '模型' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Second Video' }));
-
-    await waitFor(() => expect(createJob).toHaveBeenCalledOnce());
-    const { job } = await creatorService.getJob('creator_test_job_1');
-    expect(job.state).toMatchObject({
-      officialModels: { video: 'video-second' }, __creatorUserEdited: true, __creatorUserSelected: true
-    });
-    expect(isMeaningfulCreatorJob(job)).toBe(true);
-  });
-
   it.each([
     ['video-translation', '视频翻译'],
     ['transcription', '视频转录'],
-    ['image-generation', '图像生成'],
     ['cover-generator', '封面生成'],
-    ['video-generation', '视频生成'],
     ['video-download', '视频下载'],
     ['auto-clips', '视频切片'],
     ['smart-dubbing', '文本转语音'],
-    ['short-video-script', '短视频脚本生成']
   ] as const)('opens an existing %s job in the unified composer', async (workspace, form) => {
     const creatorService = createInMemoryCreatorService();
     const { job } = await creatorService.createJob({
       projectId: 'project_1',
       templateId: workspace === 'cover-generator' ? 'cover' : workspace === 'auto-clips' ? 'auto-clip' : workspace,
-      state: workspace === 'image-generation' ? { prompt: '来自模版的提示词' } : {}
+      state: {}
     });
     const createJob = vi.spyOn(creatorService, 'createJob');
     const getJob = vi.spyOn(creatorService, 'getJob');
@@ -1122,43 +978,15 @@ describe('DashboardPage', () => {
       onSelectPrompt={vi.fn()}
       workspace={workspace}
       jobId={job.id}
-      returnTo={workspace === 'video-generation' || workspace === 'video-translation' ? 'projects' : undefined}
+      returnTo={workspace === 'video-translation' ? 'projects' : undefined}
       creatorService={creatorService}
     />);
 
     expect(await screen.findByRole('form', { name: form })).toBeInTheDocument();
-    if (workspace === 'image-generation') {
-      expect(screen.getByRole('button', { name: '返回' })).toBeInTheDocument();
-      expect(screen.getByRole('complementary', { name: 'OpenCreator' })).toBeInTheDocument();
-    } else {
-      expect(screen.queryByRole('button', { name: '返回' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('complementary', { name: 'OpenCreator' })).not.toBeInTheDocument();
-    }
+    expect(screen.queryByRole('button', { name: '返回' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'OpenCreator' })).not.toBeInTheDocument();
     expect(getJob).toHaveBeenCalledWith(job.id, expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(createJob).not.toHaveBeenCalled();
-    if (workspace === 'image-generation') {
-      expect(screen.getByRole('textbox', { name: '提示词' })).toHaveValue('来自模版的提示词');
-    }
-  });
-
-  it('reopens a failed video generation job in its standalone workspace', async () => {
-    const baseService = createInMemoryCreatorService();
-    const { job } = await baseService.createJob({ projectId: 'project_1', templateId: 'video-generation', state: {
-      prompt: 'A city at sunrise'
-    } });
-    const failed: CreatorJob = { ...job, status: 'failed', stages: [{
-      id: 'stage_generate', jobId: job.id, stageId: 'generate', executor: 'generate', status: 'failed',
-      dispatchStatus: 'finished', claimOwner: null, claimExpiresAt: null, attempt: 1,
-      idempotencyKey: null, scopeKey: null, inputFingerprint: null, progress: {},
-      errorCode: 'video_upstream_error', errorMessage: 'Request failed',
-      startedAt: job.createdAt, finishedAt: job.createdAt
-    }] };
-    const service = withHistoryJobs(baseService, [failed]);
-    render(<DashboardPage onSelectPrompt={vi.fn()} workspace="video-generation" jobId={job.id} returnTo="projects" creatorService={service} />);
-
-    expect(await screen.findByRole('form', { name: '视频生成' })).toBeVisible();
-    await waitFor(() => expect(document.querySelector('.video-generation-workspace-page')).toBeInTheDocument());
-    expect(document.querySelector('.dashboard-unified-workspace-page')).not.toBeInTheDocument();
   });
 
   it('reopens a failed video translation job without results in its standalone workspace', async () => {
@@ -1204,32 +1032,6 @@ describe('DashboardPage', () => {
     expect(document.querySelector('.creator-task-progress-bar[data-state="running"]')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '终止当前任务' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /开始翻译|Start translation/ })).not.toBeInTheDocument();
-  });
-
-  it('returns to the video list after submitting a regeneration from a failed history job', async () => {
-    const baseService = createInMemoryCreatorService();
-    const { job } = await baseService.createJob({ projectId: 'project_1', templateId: 'video-generation', state: {
-      prompt: 'A city at sunrise', videoServiceSource: 'manual'
-    } });
-    const failed: CreatorJob = { ...job, status: 'failed', stages: [{
-      id: 'stage_generate', jobId: job.id, stageId: 'generate', executor: 'video', status: 'failed',
-      dispatchStatus: 'finished', claimOwner: null, claimExpiresAt: null, attempt: 1,
-      idempotencyKey: null, scopeKey: null, inputFingerprint: null, progress: {},
-      errorCode: 'creator_video_generation_failed', errorMessage: 'Generation failed',
-      startedAt: job.createdAt, finishedAt: job.createdAt
-    }] };
-    const service = withHistoryJobs(baseService, [failed]);
-    const applyAction = vi.spyOn(service, 'applyAction');
-    const onWorkspaceNavigate = vi.fn();
-    render(<DashboardPage onSelectPrompt={vi.fn()} workspace="video-generation" jobId={job.id}
-      returnTo="projects" creatorService={service} creatorServicesService={configuredVideoService('seedance')}
-      onWorkspaceNavigate={onWorkspaceNavigate} />);
-
-    const regenerate = await screen.findByRole('button', { name: '重新生成' });
-    await waitFor(() => expect(screen.getByRole('combobox', { name: /^模型$/ })).toHaveValue('本地视频服务'));
-    fireEvent.click(regenerate);
-    await waitFor(() => expect(applyAction).toHaveBeenCalledWith(job.id, expect.objectContaining({ action: 'run-stage' })));
-    await waitFor(() => expect(onWorkspaceNavigate).toHaveBeenCalledWith(null));
   });
 
   it('keeps dubbing and composition enabled when starting from Voiceover', async () => {
@@ -1344,7 +1146,7 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Good (morning|afternoon|evening), creator$/);
     expect(screen.getByText('What would you like to create?')).toBeInTheDocument();
     expect(screen.getByRole('tablist', { name: 'Generation type' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Image Generation' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Video Translation' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: /Video Downloader/ })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Featured apps' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Recommended' })).toHaveAttribute('aria-selected', 'true');
@@ -1354,12 +1156,8 @@ describe('DashboardPage', () => {
     expect(within(videoTranslationCard).getByText('120+ Languages')).toBeInTheDocument();
     expect(within(videoTranslationCard).getByText('Hollywood Subtitles')).toBeInTheDocument();
     expect(within(videoTranslationCard).queryByText('Cinematic subtitles & dubbing')).not.toBeInTheDocument();
-    const videoGenerationCard = screen.getByRole('button', { name: /Video Generation Seedance/ });
-    expect(within(videoGenerationCard).queryByText('Generate video clips from text or a reference image')).not.toBeInTheDocument();
-    for (const model of ['Seedance', 'Veo', 'Kling']) expect(within(videoGenerationCard).getByText(model)).toBeInTheDocument();
-    for (const model of ['GPT Images', 'Seedream', 'Nano Banana']) expect(screen.getByText(model)).toBeInTheDocument();
-    expect(screen.queryByText('Generate images and visual assets')).not.toBeInTheDocument();
-    expect(screen.getAllByText('Image Generation')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /Video Generation/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Image Generation' })).not.toBeInTheDocument();
     expect(screen.getByText('Free · Unlimited')).toBeInTheDocument();
     expect(screen.queryByText('Digital Avatar')).not.toBeInTheDocument();
   });
@@ -1482,7 +1280,7 @@ describe('DashboardPage', () => {
       getJob,
       subscribeJobEvents: vi.fn(() => ({ close() {} }))
     } as CreatorWebService;
-    render(<RoutedDashboardPage service={service} initialWorkspace="image-generation" />);
+    render(<RoutedDashboardPage service={service} initialWorkspace="video-translation" />);
 
     fireEvent.click(screen.getByRole('button', { name: '生成记录' }));
     fireEvent.click(screen.getByRole('button', { name: 'video' }));
@@ -1527,7 +1325,7 @@ describe('DashboardPage', () => {
     expect(applyAction).not.toHaveBeenCalled();
   });
 
-  it('returns to the dashboard home instead of the fallback image workspace', async () => {
+  it('returns to the dashboard home instead of the fallback translation workspace', async () => {
     const service = withHistoryJobs(createInMemoryCreatorService(), []);
     render(<RoutedDashboardPage service={service} />);
 
@@ -1548,13 +1346,12 @@ describe('DashboardPage', () => {
     expect(composer).toBeInTheDocument();
     expect(within(composer).getByRole('textbox', { name: '继续创作' })).toBeVisible();
     fireEvent.click(within(composer).getByRole('button', { name: '展开创作对话框' }));
-    expect(await within(composer).findByRole('form', { name: '图像生成' })).toBeVisible();
+    expect(await within(composer).findByRole('form', { name: '视频翻译' })).toBeVisible();
     expect(within(composer).getByRole('tab', { name: '视频翻译' })).toBeVisible();
 
     for (const [category, form] of [
-      ['image', '图像生成'],
-      ['video', '视频生成'],
-      ['text', '短视频脚本生成'],
+      ['image', '封面生成'],
+      ['video', '视频翻译'],
       ['audio', '文本转语音']
     ] as const) {
       fireEvent.click(screen.getByRole('button', { name: category }));
@@ -1638,23 +1435,7 @@ describe('DashboardPage', () => {
 
     view.rerender(<DashboardPage creatorService={service} workspace={undefined} onSelectPrompt={vi.fn()} />);
     expect(await screen.findByRole('heading', { name: /好，创作者$/ })).toBeVisible();
-    expect(screen.queryByRole('form', { name: '视频翻译' })).not.toBeInTheDocument();
-  });
-
-  it('starts with a fresh image composer after returning to the dashboard route', async () => {
-    const service = createInMemoryCreatorService();
-    const { job } = await service.createJob({ projectId: 'project_1', templateId: 'image-generation', state: { prompt: '之前的生图提示词' } });
-    const onSelectPrompt = vi.fn();
-    const creatorServicesService = configuredImageService();
-    const view = render(<DashboardPage creatorService={service} creatorServicesService={creatorServicesService}
-      workspace="image-generation" jobId={job.id} onSelectPrompt={onSelectPrompt} />);
-    await waitFor(() => expect(screen.getByRole('textbox', { name: '提示词' })).toHaveValue('之前的生图提示词'));
-
-    view.rerender(<DashboardPage creatorService={service} creatorServicesService={creatorServicesService}
-      onSelectPrompt={onSelectPrompt} />);
-    expect(await screen.findByRole('heading', { name: /好，创作者$/ })).toBeVisible();
-    await waitFor(() => expect(screen.getByRole('textbox', { name: '提示词' })).toHaveValue(''));
-    expect(screen.queryByRole('heading', { name: '图像生成' })).not.toBeInTheDocument();
+    expect(screen.getByRole('form', { name: '视频翻译' })).toBeInTheDocument();
   });
 
   it('shows completed image results from a direct workbench route and from history', async () => {
@@ -1672,17 +1453,30 @@ describe('DashboardPage', () => {
     } as CreatorWebService;
 
     const direct = render(<DashboardPage onSelectPrompt={vi.fn()} workspace="image-generation" jobId={job.id} creatorService={service} />);
-
-    expect(await screen.findByRole('heading', { name: '生成结果' })).toBeVisible();
-    expect(await screen.findByRole('img', { name: '生成图片 1' })).toBeVisible();
-    expect(document.querySelector('.image-generation-result-grid')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '预览 A red bicycle in a bright studio' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '下载 bicycle.png' })).toBeVisible();
+    expect(screen.queryByRole('form', { name: '图像生成' })).not.toBeInTheDocument();
 
     direct.unmount();
-    render(<RoutedDashboardPage service={service} initialWorkspace="image-generation" />);
+    render(<RoutedDashboardPage service={service} initialWorkspace="video-translation" />);
     fireEvent.click(screen.getByRole('button', { name: '生成记录' }));
-    fireEvent.click(await screen.findByRole('button', { name: '打开项目编辑区 · A red bicycle in a bright studio' }));
-    expect(await screen.findByRole('heading', { name: '生成结果' })).toBeVisible();
-    expect(await screen.findByRole('img', { name: '生成图片 1' })).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: 'image' }));
+    expect(await screen.findByRole('button', { name: '预览 A red bicycle in a bright studio' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '下载 bicycle.png' })).toBeVisible();
+  });
+
+  it('opens an old script as a download without starting another script job', async () => {
+    const base = createInMemoryCreatorService();
+    const { job } = await base.createJob({
+      projectId: 'project_1', templateId: 'short-video-script', state: { topic: 'Old script' }
+    });
+    const createJob = vi.spyOn(base, 'createJob');
+    const artifact = translationArtifact(job, { kind: 'short_video_script', version: 1, fileName: 'old.md' });
+    const service = withHistoryJobs(base, [{ ...job, artifacts: [artifact], status: 'completed' }]);
+    render(<DashboardPage onSelectPrompt={vi.fn()} workspace="short-video-script" jobId={job.id} creatorService={service} />);
+    expect(await screen.findByRole('button', { name: '下载 old.md' })).toBeVisible();
+    expect(screen.queryByRole('form', { name: '短视频脚本生成' })).not.toBeInTheDocument();
+    expect(createJob).not.toHaveBeenCalled();
   });
 
   it('opens one completed auto clip task from history with all clips and the Agent panel', async () => {
@@ -1720,14 +1514,9 @@ describe('DashboardPage', () => {
     expect(screen.queryByRole('heading', { name: '精选应用' })).not.toBeInTheDocument();
     expect(screen.queryAllByRole('button', { name: /打开.+/ })).toHaveLength(0);
     expect(screen.getByRole('tablist', { name: '生成类型' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: '图像生成' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: '视频生成' })).toHaveAttribute('aria-selected', 'false');
-    expect(screen.getByRole('tab', { name: '视频翻译' })).toHaveAttribute('aria-selected', 'false');
-    expect(screen.getByRole('textbox', { name: '提示词' })).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: '模型' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '图片设置' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '开始生成' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('请先描述需要生成的画面');
+    expect(screen.queryByRole('tab', { name: '图像生成' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '视频生成' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: '视频翻译' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('region', { name: '创作应用' })).toBeInTheDocument();
     expect(screen.queryByRole('searchbox', { name: '搜索应用' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '推荐' })).toHaveAttribute('aria-selected', 'true');
@@ -1735,34 +1524,11 @@ describe('DashboardPage', () => {
     expect(within(videoTranslationCard).getByText('120+ 语言互译')).toBeInTheDocument();
     expect(within(videoTranslationCard).getByText('影视级字幕')).toBeInTheDocument();
     expect(within(videoTranslationCard).queryByText('影视级字幕 · 配音 · 唇形同步')).not.toBeInTheDocument();
-    const videoGenerationCard = screen.getByRole('button', { name: /^视频生成/ });
-    expect(within(videoGenerationCard).queryByText('文字或参考图生成视频片段')).not.toBeInTheDocument();
-    for (const model of ['Seedance', 'Veo', 'Kling']) expect(within(videoGenerationCard).getByText(model)).toBeInTheDocument();
-    for (const model of ['GPT Images', 'Seedream', 'Nano Banana']) expect(screen.getByText(model)).toBeInTheDocument();
-    expect(screen.queryByText('生成创意图片与视觉素材')).not.toBeInTheDocument();
     const appCards = Array.from(container.querySelectorAll('.dashboard-app-card'));
-    expect(appCards).toHaveLength(4);
-    expect(appCards.map(card => card.querySelector('.dashboard-app-title strong')?.textContent)).toEqual([
-      '视频下载',
-      '视频翻译',
-      '视频生成',
-      '图像生成'
-    ]);
-    expect(appCards.map(card => card.querySelector('img')?.getAttribute('src'))).toEqual([
-      '/platforms/youtube.png',
-      undefined,
-      undefined,
-      '/dashboard/templates/image-generation/gpt-image.webp'
-    ]);
+    expect(appCards.map(card => card.querySelector('.dashboard-app-title strong')?.textContent)).toEqual(['视频下载', '视频翻译']);
     const videoDownloadCard = appCards[0] as HTMLElement;
     expect(videoDownloadCard.querySelectorAll('.dashboard-download-cover-sources img')).toHaveLength(12);
     expect(within(videoDownloadCard).getByText('免费 · 无限下载')).toBeInTheDocument();
-    const videoPreview = screen.getByLabelText('视频生成示例');
-    expect(videoPreview).toHaveAttribute('src', '/dashboard/templates/seedance-2.5-demo.mp4');
-    expect(videoPreview).toHaveProperty('autoplay', true);
-    expect(videoPreview).toHaveProperty('muted', true);
-    expect(videoPreview).toHaveProperty('loop', true);
-    expect(videoPreview).toHaveProperty('playsInline', true);
     const translationPreview = screen.getByLabelText('视频翻译示例');
     expect(translationPreview).toHaveAttribute('src', '/dashboard/templates/video-translation-demo.mp4');
     expect(translationPreview).toHaveAttribute('poster', '/dashboard/templates/video-translation-example.png');
@@ -1774,7 +1540,7 @@ describe('DashboardPage', () => {
       .not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^自动剪辑/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^文本转语音/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^视频生成/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^视频生成/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^文章写作/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^数字人口播/ })).not.toBeInTheDocument();
   });
@@ -1846,71 +1612,11 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('tab', { name: '生成记录' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('opens image and video workspaces after generating with the selected models and prompts', async () => {
-    const creatorService = createInMemoryCreatorService();
-    const creatorServicesService = configuredImageService('gemini', 'doubao-seedance-2-0-260128');
-    const view = render(<DashboardPage onSelectPrompt={vi.fn()} creatorService={creatorService} creatorServicesService={creatorServicesService} />);
-
-    fireEvent.change(screen.getByRole('textbox', { name: '提示词' }), {
-      target: { value: '晨光中的未来城市' }
-    });
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '模型' })).toHaveValue('本地生图服务'));
-    fireEvent.click(screen.getByRole('button', { name: '开始生成' }));
-    fireEvent.click(await screen.findByRole('button', { name: '展开创作对话框' }));
-    expect(screen.getByRole('tab', { name: '生成记录' })).toHaveAttribute('aria-selected', 'true');
-    await waitFor(() => expect(screen.getByRole('textbox', { name: '提示词' })).toHaveValue('晨光中的未来城市'));
-    expect(screen.getByRole('combobox', { name: '模型' })).toHaveValue('本地生图服务');
-
-    view.rerender(<DashboardPage onSelectPrompt={vi.fn()} creatorService={creatorService} creatorServicesService={creatorServicesService} workspace="video-generation" />);
-    fireEvent.click(await screen.findByRole('tab', { name: '视频生成' }));
-    const videoPrompt = screen.getByRole('textbox', { name: '提示词' });
-    expect(videoPrompt).toHaveValue('');
-    fireEvent.change(videoPrompt, { target: { value: '镜头穿过未来城市' } });
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '模型' })).toHaveValue('本地视频服务'));
-    fireEvent.click(screen.getByRole('button', { name: '生成' }));
-    fireEvent.click(await screen.findByRole('button', { name: '展开创作对话框' }));
-    expect(screen.getByRole('tab', { name: '生成记录' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('button', { name: 'video' })).toHaveAttribute('aria-pressed', 'true');
-    await waitFor(() => expect(screen.getByRole('textbox', { name: '提示词' })).toHaveValue('镜头穿过未来城市'));
-    expect(screen.getByRole('combobox', { name: '模型' })).toHaveValue('本地视频服务');
-    await waitFor(async () => expect((await creatorService.getJob('creator_test_job_2')).job.state).toMatchObject({ provider: 'seedance', model: 'doubao-seedance-2-0-260128' }));
-  });
-
-  it('uses the workspace prompt controls in the dashboard composer', () => {
-    render(<DashboardPage onSelectPrompt={vi.fn()} />);
-
-    const prompt = screen.getByRole('textbox', { name: '提示词' });
-    expect(prompt).toHaveAttribute('rows', '5');
-    expect(screen.queryByRole('button', { name: '展开编辑区' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '填入示例提示词' }));
-    expect(prompt).toHaveValue('一间通透的现代创意工作室，清晨自然光从落地窗照入，桌面有相机、手稿和绿植，真实摄影质感，构图干净，细节丰富');
-    fireEvent.click(screen.getByRole('button', { name: '清空提示词' }));
-    expect(prompt).toHaveValue('');
-    fireEvent.click(screen.getByRole('tab', { name: '视频生成' }));
-    fireEvent.click(screen.getByRole('button', { name: '填入示例提示词' }));
-    expect(screen.getByRole('textbox', { name: '提示词' })).toHaveValue('一辆复古红色跑车沿着海岸公路行驶，黄昏金色阳光，低机位跟拍，海风吹动路边植物，电影级真实质感，镜头运动平稳');
-  });
-
-  it('removes image and video settings headers from dashboard popovers', async () => {
-    render(<DashboardPage onSelectPrompt={vi.fn()} creatorServicesService={configuredImageService('openai', 'doubao-seedance-2-5-260628')} />);
-    for (const [tab, label] of [['图像生成', '图片设置'], ['视频生成', '视频设置']] as const) {
-      fireEvent.click(screen.getByRole('tab', { name: tab }));
-      await waitFor(() => expect(screen.getByRole('combobox', { name: '模型' })).toHaveValue(tab === '视频生成' ? '本地视频服务' : '本地生图服务'));
-      fireEvent.click(screen.getByRole('button', { name: label }));
-      const dialog = screen.getByRole('dialog', { name: label });
-      expect(dialog.querySelector('header')).toBeNull();
-      fireEvent.keyDown(document, { key: 'Escape' });
-      expect(screen.queryByRole('dialog', { name: label })).not.toBeInTheDocument();
-    }
-  });
-
   it('hides the All tab and keeps visible modules available through categories', () => {
     const { container } = render(<DashboardPage onSelectPrompt={vi.fn()} />);
     const titles: string[] = [];
     for (const [category, expected] of [
-      ['视频创作', ['视频生成']],
       ['视频编辑', ['视频下载', '视频翻译', '视频切片']],
-      ['图像创作', ['图像生成']],
       ['音频处理', ['文本转语音', '视频转录']]
     ] as const) {
       fireEvent.click(screen.getByRole('tab', { name: category }));
@@ -1923,7 +1629,7 @@ describe('DashboardPage', () => {
       titles.push(...current);
     }
     expect([...titles].sort()).toEqual([
-      '视频下载', '视频翻译', '视频生成', '图像生成',
+      '视频下载', '视频翻译',
       '视频切片', '文本转语音', '视频转录'
     ].sort());
     expect(screen.queryByRole('tab', { name: '全部' })).not.toBeInTheDocument();
@@ -1934,7 +1640,7 @@ describe('DashboardPage', () => {
     expect(screen.queryByRole('button', { name: /^短视频脚本/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: '推荐' }));
-    expect(container.querySelectorAll('.dashboard-app-card')).toHaveLength(4);
+    expect(container.querySelectorAll('.dashboard-app-card')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /^小红书帖子/ })).not.toBeInTheDocument();
   });
 
@@ -2985,12 +2691,12 @@ describe('DashboardPage', () => {
   it('filters apps by category without a search field', () => {
     render(<DashboardPage onSelectPrompt={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole('tab', { name: '图像创作' }));
+    expect(screen.queryByRole('tab', { name: '图像创作' })).not.toBeInTheDocument();
     const directory = screen.getByRole('region', { name: '创作应用' });
     expect(within(directory).queryByRole('button', { name: /^封面生成/ })).not.toBeInTheDocument();
-    expect(within(directory).getByRole('button', { name: /^图像生成/ })).toBeInTheDocument();
-    expect(directory.querySelectorAll('.dashboard-app-card')).toHaveLength(1);
-    expect(within(directory).queryByRole('button', { name: /^视频翻译/ })).not.toBeInTheDocument();
+    expect(within(directory).queryByRole('button', { name: /^图像生成/ })).not.toBeInTheDocument();
+    expect(directory.querySelectorAll('.dashboard-app-card')).toHaveLength(2);
+    expect(within(directory).getByRole('button', { name: /^视频翻译/ })).toBeInTheDocument();
     expect(screen.queryByRole('searchbox', { name: '搜索应用' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: '全部' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: '文案创作' })).not.toBeInTheDocument();
@@ -3127,478 +2833,6 @@ describe('DashboardPage', () => {
       .not.toHaveLength(0);
     expect(screen.getByRole('alert')).toHaveTextContent('请先在设置的配音服务中配置当前服务商的 API Key');
     expect(screen.queryByRole('complementary', { name: 'OpenCreator' })).not.toBeInTheDocument();
-  });
-
-  it('generates image assets through the Creator Runtime', async () => {
-    Object.defineProperty(URL, 'createObjectURL', {
-      configurable: true,
-      value: vi.fn((blob: Blob) => `blob:image-${blob.size}`)
-    });
-    Object.defineProperty(URL, 'revokeObjectURL', {
-      configurable: true,
-      value: vi.fn()
-    });
-    const prompt = '一间清晨的现代创意工作室';
-    const createdAt = '2026-08-26T00:00:00.000Z';
-    let job: CreatorJob = {
-      id: 'creator_image_job',
-      projectId: 'project_1',
-      templateId: 'image-generation',
-      templateVersion: 1,
-      status: 'draft',
-      revision: 0,
-      presetOrigin: null,
-      state: {
-        prompt: '',
-        provider: 'gemini',
-        size: '1024x1024',
-        quality: 'medium',
-        candidateCount: 2,
-        currentStage: null
-      },
-      agentThreadId: null,
-      stages: [],
-      artifacts: [],
-      providerRequests: [],
-      activities: [],
-      createdAt,
-      updatedAt: createdAt
-    };
-    const applyAction = vi.fn(async (_jobId: string, request: {
-      action: string;
-      input: Record<string, unknown>;
-    }) => {
-      if (request.action === 'update-settings') {
-        job = {
-          ...job,
-          revision: job.revision + 1,
-          state: {
-            ...job.state,
-            ...(request.input.patch as Record<string, string | number>)
-          }
-        };
-      } else {
-        const version = typeof job.state.latestResultVersion === 'number'
-          ? job.state.latestResultVersion + 1
-          : 1;
-        const artifacts: CreatorArtifact[] = [1, 2].map(candidate => ({
-          id: `image_artifact_v${version}_${candidate}`,
-          jobId: job.id,
-          kind: 'generated_image',
-          version,
-          status: 'completed',
-          path: `/tmp/image-${candidate}.png`,
-          scopeKey: null,
-          inputFingerprint: null,
-          sha256: null,
-          sourceArtifactIds: [],
-          metadata: {
-            provider: 'openai',
-            model: 'gpt-image-1',
-            candidate,
-            imageSize: '1536x1024',
-            quality: 'high',
-            mimeType: 'image/png',
-            bytes: candidate * 1024,
-            fileName: `image-${candidate}.png`,
-            resultVersion: version
-          },
-          createdAt
-        }));
-        job = {
-          ...job,
-          status: 'completed',
-          revision: job.revision + 2,
-          state: {
-            ...job.state,
-            currentStage: 'generate',
-            resultVersion: version,
-            latestResultVersion: version,
-            resultSnapshots: [
-              ...(Array.isArray(job.state.resultSnapshots) ? job.state.resultSnapshots : []),
-              {
-              version,
-              createdAt,
-              action: 'stage-succeeded',
-              stageId: 'generate',
-              description: '生成图片',
-              artifactRefs: { generated_image: artifacts.map(artifact => artifact.id) },
-              changedArtifactIds: artifacts.map(artifact => artifact.id),
-              staleArtifactIds: [],
-              state: {
-                prompt,
-                provider: 'openai',
-                size: '1536x1024',
-                quality: 'high',
-                candidateCount: 2
-              }
-            }]
-          },
-          stages: [{
-            id: 'stage_generate_1',
-            jobId: job.id,
-            stageId: 'generate',
-            executor: 'image',
-            status: 'succeeded',
-            dispatchStatus: 'finished',
-            claimOwner: null,
-            claimExpiresAt: null,
-            attempt: 1,
-            idempotencyKey: null,
-            scopeKey: null,
-            inputFingerprint: null,
-            progress: { status: 'succeeded' },
-            errorCode: null,
-            errorMessage: null,
-            startedAt: createdAt,
-            finishedAt: createdAt
-          }],
-          artifacts: [...job.artifacts, ...artifacts]
-        };
-      }
-      return {
-        job,
-        receipt: {
-          actor: 'user' as const,
-          action: request.action,
-          summary: request.action,
-          affectedArtifacts: [],
-          newRevision: job.revision,
-          createdAt
-        }
-      };
-    });
-    const openArtifact = vi.fn(async () => new Response(new Blob(['image'], { type: 'image/png' })));
-    const creatorService = {
-      createJob: vi.fn(async (request: { state?: Record<string, CreatorJson> }) => {
-        job = { ...job, state: { ...job.state, ...request.state } };
-        return { job };
-      }),
-      getJob: vi.fn(async () => ({ job })),
-      listJobs: vi.fn(async () => ({ jobs: [job] })),
-      applyAction,
-      openArtifact,
-      runAgentTurn: vi.fn()
-    } as unknown as CreatorWebService;
-    render(
-      <DashboardPage
-        onSelectPrompt={vi.fn()}
-        projectId="project_1"
-        creatorService={creatorService}
-        creatorServicesService={configuredImageService()}
-      />
-    );
-
-    openBlankWorkspace('图像生成', '空白图像生成');
-    expect(await screen.findByRole('form', { name: '图像生成' })).toBeInTheDocument();
-    expect(screen.queryByRole('complementary', { name: 'OpenCreator' })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('textbox', { name: '提示词' }), {
-      target: { value: prompt }
-    });
-    await waitFor(() => expect(screen.getByRole('combobox', { name: /^模型$/ })).toHaveValue('本地生图服务'));
-    fireEvent.click(screen.getByRole('button', { name: '图片设置' }));
-    fireEvent.click(screen.getByRole('radio', { name: '3:2' }));
-    fireEvent.click(screen.getByRole('radio', { name: '高清' }));
-
-    expect(screen.queryByLabelText('任务摘要')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '开始生成' }));
-
-    fireEvent.click((await screen.findAllByRole('button', { name: /^打开项目编辑区/ }))[0]!);
-    expect(await screen.findByRole('img', { name: '生成图片 1' })).toHaveAttribute('src', 'blob:image-13');
-    expect(screen.getByRole('img', { name: '生成图片 2' })).toBeInTheDocument();
-    expect(applyAction).toHaveBeenCalledWith(
-      job.id,
-      expect.objectContaining({
-        action: 'run-stage',
-        input: { stageId: 'generate' }
-      })
-    );
-    expect(openArtifact).toHaveBeenCalledWith(job.id, 'image_artifact_v1_1');
-    expect(openArtifact).toHaveBeenCalledWith(job.id, 'image_artifact_v1_2');
-    expect(screen.getByRole('textbox', { name: '提示词' })).toHaveValue(prompt);
-    const regenerate = screen.getByRole('button', { name: '重新生成' });
-    await waitFor(() => expect(regenerate).toBeEnabled());
-    fireEvent.click(regenerate);
-    await waitFor(() => {
-      expect(applyAction.mock.calls.filter(([, request]) => request.action === 'run-stage')).toHaveLength(2);
-    }, { timeout: 3000 });
-    expect(await screen.findByRole('button', { name: /项目 V2/ }, { timeout: 3000 })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /项目 V2/ }));
-    expect(screen.getByRole('menu')).toHaveTextContent('项目 V1');
-    expect(openArtifact).toHaveBeenCalledWith(job.id, 'image_artifact_v2_1');
-    expect(openArtifact).toHaveBeenCalledWith(job.id, 'image_artifact_v2_2');
-  });
-
-  it('keeps a selected video reference when prompt autosave creates the job', async () => {
-    const service = createInMemoryCreatorService();
-    const videoService = configuredVideoService();
-    const onJobCreated = vi.fn();
-    function VideoPage() {
-      const [, rerender] = useState(0);
-      return <DashboardPage
-        onSelectPrompt={vi.fn()}
-        workspace="video-generation"
-        creatorService={service}
-        creatorServicesService={videoService}
-        onJobCreated={job => {
-          onJobCreated(job);
-          rerender(value => value + 1);
-        }}
-      />;
-    }
-    render(<VideoPage />);
-
-    const file = new File(['reference'], 'reference.png', { type: 'image/png' });
-    changeControl(screen.getByLabelText('上传视频参考图'), { target: { files: [file] } });
-    expect(await screen.findByRole('img', { name: '视频参考图预览' })).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('textbox', { name: '提示词' }), {
-      target: { value: 'A coastline at dusk' }
-    });
-
-    await waitFor(() => expect(onJobCreated).toHaveBeenCalledOnce());
-    expect(screen.getByRole('img', { name: '视频参考图预览' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '移除参考图' })).toBeEnabled();
-    expect(screen.getByRole('textbox', { name: '提示词' })).toHaveValue('A coastline at dusk');
-  });
-
-  it('submits and previews a video generation result', async () => {
-    Object.defineProperty(URL, 'createObjectURL', {
-      configurable: true,
-      value: vi.fn(() => 'blob:generated-video')
-    });
-    Object.defineProperty(URL, 'revokeObjectURL', {
-      configurable: true,
-      value: vi.fn()
-    });
-    const prompt = '一辆红色跑车沿着海岸公路行驶';
-    const createdAt = '2026-09-07T00:00:00.000Z';
-    let job: CreatorJob = {
-      id: 'creator_video_job',
-      projectId: 'project_1',
-      templateId: 'video-generation',
-      templateVersion: 1,
-      status: 'draft',
-      revision: 0,
-      presetOrigin: null,
-      state: {
-        prompt: '',
-        provider: 'seedance',
-        size: '1280x720',
-        duration: 5,
-        referenceImageArtifactId: null,
-        currentStage: null
-      },
-      agentThreadId: null,
-      stages: [],
-      artifacts: [],
-      providerRequests: [],
-      activities: [],
-      createdAt,
-      updatedAt: createdAt
-    };
-    const applyAction = vi.fn(async (_jobId: string, request: CreatorActionRequest) => {
-      if (request.action === 'update-settings') {
-        job = {
-          ...job,
-          revision: job.revision + 1,
-          state: {
-            ...job.state,
-            ...(request.input.patch as Record<string, CreatorJson>)
-          }
-        };
-      } else if (request.action === 'run-stage') {
-        const version = 1;
-        const artifact: CreatorArtifact = {
-          id: 'generated_video_v1',
-          jobId: job.id,
-          kind: 'generated_video',
-          version,
-          status: 'completed',
-          path: '/tmp/generated-video-v1.mp4',
-          scopeKey: null,
-          inputFingerprint: null,
-          sha256: null,
-          sourceArtifactIds: job.artifacts
-            .filter(candidate => candidate.kind === 'reference_image')
-            .map(candidate => candidate.id),
-          metadata: {
-            provider: 'veo',
-            model: 'veo-3.1-generate-preview',
-            videoSize: '720x1280',
-            requestedDuration: 8,
-            duration: 8,
-            fileName: 'OpenCreator-video.mp4',
-            mimeType: 'video/mp4',
-            bytes: 4096,
-            resultVersion: version
-          },
-          createdAt
-        };
-        job = {
-          ...job,
-          status: 'completed',
-          revision: job.revision + 2,
-          state: {
-            ...job.state,
-            currentStage: 'generate',
-            resultVersion: version,
-            latestResultVersion: version,
-            resultSnapshots: [{
-              version,
-              createdAt,
-              action: 'stage-succeeded',
-              stageId: 'generate',
-              description: '生成视频',
-              artifactRefs: { generated_video: [artifact.id] },
-              changedArtifactIds: [artifact.id],
-              staleArtifactIds: [],
-              state: {
-                prompt,
-                provider: 'veo',
-                size: '720x1280',
-                duration: 8,
-                referenceImageArtifactId: 'reference_video_1'
-              }
-            }]
-          },
-          stages: [{
-            id: 'stage_video_generate_1',
-            jobId: job.id,
-            stageId: 'generate',
-            executor: 'video',
-            status: 'succeeded',
-            dispatchStatus: 'finished',
-            claimOwner: null,
-            claimExpiresAt: null,
-            attempt: 1,
-            idempotencyKey: null,
-            scopeKey: null,
-            inputFingerprint: null,
-            progress: { status: 'succeeded', phase: 'completed', percent: 100 },
-            errorCode: null,
-            errorMessage: null,
-            startedAt: createdAt,
-            finishedAt: createdAt
-          }],
-          artifacts: [...job.artifacts, artifact]
-        };
-      }
-      return {
-        job,
-        receipt: {
-          actor: 'user' as const,
-          action: request.action,
-          summary: request.action,
-          affectedArtifacts: [],
-          newRevision: job.revision,
-          createdAt
-        }
-      };
-    });
-    const uploadReferenceImage = vi.fn(async (_jobId: string, input: {
-      file: File;
-      expectedRevision: number;
-    }) => {
-      const artifact: CreatorArtifact = {
-        id: 'reference_video_1',
-        jobId: job.id,
-        kind: 'reference_image',
-        version: 1,
-        status: 'completed',
-        path: '/tmp/coast-reference.png',
-        scopeKey: null,
-        inputFingerprint: null,
-        sha256: null,
-        sourceArtifactIds: [],
-        metadata: {
-          fileName: input.file.name,
-          mimeType: input.file.type,
-          size: input.file.size,
-          lastModified: input.file.lastModified
-        },
-        createdAt
-      };
-      job = {
-        ...job,
-        revision: job.revision + 1,
-        state: {
-          ...job.state,
-          referenceImageArtifactId: artifact.id,
-          referenceImageFileName: input.file.name
-        },
-        artifacts: [...job.artifacts, artifact]
-      };
-      return { job, artifact, deduplicated: false };
-    });
-    const openArtifact = vi.fn(async () => new Response(
-      new Blob(['video'], { type: 'video/mp4' })
-    ));
-    const creatorService = {
-      createJob: vi.fn(async () => ({ job })),
-      getJob: vi.fn(async () => ({ job })),
-      listJobs: vi.fn(async () => ({ jobs: [job] })),
-      applyAction,
-      uploadReferenceImage,
-      openArtifact,
-      runAgentTurn: vi.fn()
-    } as unknown as CreatorWebService;
-    render(
-      <DashboardPage
-        onSelectPrompt={vi.fn()}
-        workspace="video-generation"
-        creatorService={creatorService}
-        creatorServicesService={configuredVideoService('veo')}
-      />
-    );
-
-    const promptInput = screen.getByRole('textbox', { name: '提示词' });
-    const referenceImageInput = screen.getByLabelText('上传视频参考图');
-    expect(referenceImageInput.compareDocumentPosition(promptInput) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    fireEvent.change(promptInput, {
-      target: { value: prompt }
-    });
-    const referenceImage = new File(['reference'], 'coast-reference.png', {
-      type: 'image/png'
-    });
-    changeControl(referenceImageInput, {
-      target: { files: [referenceImage] }
-    });
-    expect(await screen.findByRole('img', { name: '视频参考图预览' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '移除参考图' }));
-    expect(screen.queryByRole('img', { name: '视频参考图预览' })).not.toBeInTheDocument();
-    changeControl(referenceImageInput, {
-      target: { files: [referenceImage] }
-    });
-    const modelSelect = screen.getByRole('combobox', { name: /^模型$/ });
-    await waitFor(() => expect(modelSelect).toHaveValue('本地视频服务'));
-    fireEvent.click(screen.getByRole('button', { name: '视频设置' }));
-    const duration = screen.getByRole('slider', { name: '视频时长' });
-    expect(duration).toHaveAttribute('aria-valuetext', '4 秒');
-    fireEvent.click(screen.getByRole('radio', { name: '9:16' }));
-    fireEvent.change(duration, { target: { value: '2' } });
-    expect(duration).toHaveAttribute('aria-valuetext', '8 秒');
-    fireEvent.keyDown(document, { key: 'Escape' });
-
-    expect(screen.queryByLabelText('任务摘要')).not.toBeInTheDocument();
-    const generationActions = screen.getByRole('form', { name: '视频生成' });
-    const generateButton = within(generationActions).getByRole('button', { name: '生成' });
-    expect(generationActions).toContainElement(generateButton);
-    fireEvent.click(generateButton);
-
-    fireEvent.click((await screen.findAllByRole('button', { name: /^打开项目编辑区/ }))[0]!);
-    expect(await screen.findByLabelText('生成视频预览')).toHaveAttribute('src', 'blob:generated-video');
-    expect(uploadReferenceImage).toHaveBeenCalledWith(
-      job.id,
-      expect.objectContaining({ file: referenceImage })
-    );
-    expect(applyAction).toHaveBeenCalledWith(
-      job.id,
-      expect.objectContaining({
-        action: 'run-stage',
-        input: { stageId: 'generate' }
-      })
-    );
-    expect(openArtifact).toHaveBeenCalledWith(job.id, 'generated_video_v1');
   });
 
   it('builds and confirms a digital avatar production plan from a direct workspace', () => {

@@ -40,9 +40,7 @@ export const visibleCreatorWorkspaces = [
   'video-download',
   'auto-clips',
   'smart-dubbing',
-  'transcription',
-  'image-generation',
-  'video-generation'
+  'transcription'
 ] as const satisfies readonly CreatorWorkspace[];
 
 const templateByWorkspace: Record<CreatorRuntimeWorkspace, string> = {
@@ -82,6 +80,10 @@ export const creatorRuntimeWorkspaces = [
 ] as const satisfies readonly CreatorWorkspace[];
 
 export type CreatorRuntimeWorkspace = typeof creatorRuntimeWorkspaces[number];
+
+export function isRetiredCreatorWorkspace(workspace: string | undefined): boolean {
+  return workspace === 'image-generation' || workspace === 'video-generation' || workspace === 'short-video-script';
+}
 
 export function isCreatorWorkspace(value: string): value is CreatorWorkspace {
   return creatorWorkspaces.includes(value as CreatorWorkspace);

@@ -81,6 +81,22 @@ describe('video translation result artifact selection', () => {
     )).toBe('render-horizontal');
   });
 
+  it('restores a title card by version and only recomposes horizontal video when it changes', () => {
+    const subtitle = artifact({ id: 'target', kind: 'target_subtitle', version: 1 });
+    const titleCard = { title: 'History of film', source: '' };
+    const original = snapshot(1, { target_subtitle: [subtitle.id] }, [subtitle.id]);
+    const resultSnapshots = [original, { ...original, version: 2, state: { ...original.state, titleCard } }];
+    const versions = resultVersionsFromArtifacts([subtitle], { ...fallbackState(), titleCard, resultSnapshots });
+    expect(versions.map(version => version.settings.titleCard)).toEqual([null, titleCard]);
+
+    const settings = { ...versions[1]!.settings, composeVideo: true, dubbing: true };
+    const version = { ...versions[1]!, settings };
+    for (const edited of [{ ...titleCard, title: 'New title' }, { ...titleCard, source: 'Archive' }, null]) {
+      expect(videoTranslationRegenerationStage(version, { ...settings, titleCard: edited }, version.source, false)).toBe('render-horizontal');
+    }
+    expect(videoTranslationRegenerationStage(version, { ...settings, titleCard: { ...titleCard } }, version.source, false)).toBeUndefined();
+  });
+
   it('chooses the earliest stage affected by each translation setting change', () => {
     const version = resultVersion();
     const subtitleOnlyVersion = resultVersion({
@@ -741,7 +757,8 @@ function resultVersion(input: {
       composeVideo: settings.composeVideo,
       videoFormat: settings.videoFormat,
       verticalTitle: settings.verticalTitle,
-      verticalSubtitle: settings.verticalSubtitle
+      verticalSubtitle: settings.verticalSubtitle,
+      titleCard: null
     },
     subtitleCues: [],
     savedSubtitleSnapshot: '[]',

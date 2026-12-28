@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultCreatorServicesConfig } from '@opencreator/protocol';
-import { createVideoGenerationService, VideoGenerationError } from '../../src/video-generation/service.js';
+import { createVideoGenerationService, VideoGenerationError } from '../../scripts/openrouter-video-verification-service.js';
 
 let tempDir: string | undefined;
 

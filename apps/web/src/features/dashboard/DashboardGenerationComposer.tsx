@@ -3,13 +3,13 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import './DashboardGenerationComposer.css';
 
-export type DashboardGenerationMode = 'image' | 'image-edit' | 'cover' | 'video' | 'image-to-video' | 'translation' | 'translation-subtitles' | 'voiceover' | 'transcription' | 'audio-transcription' | 'download' | 'clips' | 'speech' | 'script';
-export type DashboardGenerationWorkspace = 'image-generation' | 'cover-generator' | 'video-generation' | 'video-translation' | 'transcription' | 'video-download' | 'auto-clips' | 'smart-dubbing' | 'short-video-script';
-export type DashboardGenerationGroup = 'video' | 'image' | 'audio' | 'text';
+export type DashboardGenerationMode = 'cover' | 'translation' | 'translation-subtitles' | 'voiceover' | 'transcription' | 'audio-transcription' | 'download' | 'clips' | 'speech';
+export type DashboardGenerationWorkspace = 'cover-generator' | 'video-translation' | 'transcription' | 'video-download' | 'auto-clips' | 'smart-dubbing';
+export type DashboardGenerationGroup = 'video' | 'image' | 'audio';
 
 const MODE_STORAGE_KEY = 'opencreator.dashboard-generation-mode';
 const MODE_EVENT = 'opencreator:select-generation-mode';
-const modes: DashboardGenerationMode[] = ['image', 'image-edit', 'cover', 'video', 'image-to-video', 'translation', 'translation-subtitles', 'voiceover', 'transcription', 'audio-transcription', 'download', 'clips', 'speech', 'script'];
+const modes: DashboardGenerationMode[] = ['cover', 'translation', 'translation-subtitles', 'voiceover', 'transcription', 'audio-transcription', 'download', 'clips', 'speech'];
 
 export function selectDashboardGenerationMode(mode: DashboardGenerationMode) {
   try {
@@ -34,18 +34,14 @@ function readDashboardGenerationMode(): DashboardGenerationMode {
   try {
     window.sessionStorage.removeItem(MODE_STORAGE_KEY);
   } catch {
-    // Use the default image workspace when storage is unavailable.
+    // Use the default workspace when storage is unavailable.
   }
-  return value ?? 'image';
+  return value ?? 'translation';
 }
 
 export function dashboardGenerationWorkspace(mode: DashboardGenerationMode): DashboardGenerationWorkspace {
   switch (mode) {
-    case 'image':
-    case 'image-edit': return 'image-generation';
     case 'cover': return 'cover-generator';
-    case 'video':
-    case 'image-to-video': return 'video-generation';
     case 'translation':
     case 'translation-subtitles':
     case 'voiceover': return 'video-translation';
@@ -53,15 +49,13 @@ export function dashboardGenerationWorkspace(mode: DashboardGenerationMode): Das
     case 'audio-transcription': return 'transcription';
     case 'speech': return 'smart-dubbing';
     case 'clips': return 'auto-clips';
-    case 'script': return 'short-video-script';
     default: return 'video-download';
   }
 }
 
 export function dashboardGenerationGroup(mode: DashboardGenerationMode): DashboardGenerationGroup {
-  if (mode === 'image' || mode === 'image-edit' || mode === 'cover') return 'image';
+  if (mode === 'cover') return 'image';
   if (mode === 'speech' || mode === 'audio-transcription') return 'audio';
-  if (mode === 'script') return 'text';
   return 'video';
 }
 
@@ -97,22 +91,8 @@ export default function DashboardGenerationComposer(props: {
   const showImageModes = props.modeGroup === undefined || props.modeGroup === 'image';
   const showVideoModes = props.modeGroup === undefined || props.modeGroup === 'video';
   const showAudioModes = props.modeGroup === 'audio';
-  const showTextModes = props.modeGroup === 'text';
   const tabs = (
     <div className="dashboard-generation-tabs" role="tablist" aria-label={l('生成类型', 'Generation type')}>
-      {showImageModes ? (
-        <button
-          id="dashboard-generation-image-tab"
-          type="button"
-          role="tab"
-          aria-selected={mode === 'image' || mode === 'image-edit'}
-          aria-controls="image-prompt-input"
-          onClick={() => setMode('image')}
-        >
-          <Image size={17} strokeWidth={1.8} aria-hidden="true" />
-          {l('图像生成', 'Image Generation')}
-        </button>
-      ) : null}
       {props.showExtendedModes && showImageModes && mode === 'cover' ? (
         <button
           id="dashboard-generation-cover-tab"
@@ -139,34 +119,6 @@ export default function DashboardGenerationComposer(props: {
           {props.showExtendedModes ? l('视频翻译', 'Video Translation') : l('视频翻译', 'Video Translation')}
         </button>
       ) : null}
-      {props.showExtendedModes && showVideoModes ? (
-        <>
-          <button
-            id="dashboard-generation-video-tab"
-            type="button"
-            role="tab"
-            aria-selected={mode === 'video' || mode === 'image-to-video'}
-            aria-controls="video-prompt-input"
-            onClick={() => setMode('video')}
-          >
-            <Clapperboard size={17} strokeWidth={1.8} aria-hidden="true" />
-            {l('视频生成', 'Video Generation')}
-          </button>
-        </>
-      ) : null}
-      {!props.showExtendedModes && showVideoModes ? (
-        <button
-          id="dashboard-generation-video-tab"
-          type="button"
-          role="tab"
-          aria-selected={mode === 'video'}
-          aria-controls="video-prompt-input"
-          onClick={() => setMode('video')}
-        >
-          <Clapperboard size={17} strokeWidth={1.8} aria-hidden="true" />
-          {l('视频生成', 'Video Generation')}
-        </button>
-      ) : null}
       {props.showExtendedModes && (showVideoModes || showAudioModes) ? (
         <button
           id="dashboard-generation-transcription-tab"
@@ -191,19 +143,6 @@ export default function DashboardGenerationComposer(props: {
         >
           <Mic2 size={17} strokeWidth={1.8} aria-hidden="true" />
           {l('文本转语音', 'Text to Speech')}
-        </button>
-      ) : null}
-      {props.showExtendedModes && showTextModes && mode === 'script' ? (
-        <button
-          id="dashboard-generation-script-tab"
-          type="button"
-          role="tab"
-          aria-selected={mode === 'script'}
-          aria-controls="short-video-script-topic-input"
-          onClick={() => setMode('script')}
-        >
-          <Captions size={17} strokeWidth={1.8} aria-hidden="true" />
-          {l('短视频脚本生成', 'Short Video Script')}
         </button>
       ) : null}
       {showVideoModes ? (

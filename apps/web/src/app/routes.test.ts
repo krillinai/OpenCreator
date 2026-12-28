@@ -19,6 +19,13 @@ describe('app routes', () => {
   it.each(['account', 'subscription'] as const)('opens the independent %s page for the old settings link', tab => {
     expect(parseRoute(`#/settings?tab=${tab}`)).toEqual({ view: tab });
   });
+  it.each(['image-generation', 'video-generation', 'short-video-script'])('blocks creating with %s and preserves old result links', tool => {
+    expect(parseRoute('#/workbench?tool='+tool)).toEqual({ view: 'dashboard' });
+    expect(parseRoute('#/workbench?tool='+tool+'&jobId=result_1')).toEqual({
+      view: 'workbench', tool, jobId: 'result_1'
+    });
+  });
+
   it('redirects removed stickman workspace links back to workbench', () => {
     for (const query of ['', '&jobId=', '&jobId=+', '&jobId=job_stickman&returnTo=projects']) {
       expect(parseRoute(`#/workbench?tool=stickman-video${query}`)).toEqual({ view: 'workbench' });

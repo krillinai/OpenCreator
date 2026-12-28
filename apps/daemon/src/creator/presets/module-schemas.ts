@@ -36,6 +36,11 @@ export const creatorSubtitleStyleSchema = z.object({
   }).strict().default({})
 }).strict().default({});
 
+export const creatorTitleCardSchema = z.object({
+  title: z.string().max(80),
+  source: z.string().max(140)
+}).strict();
+
 const videoTranslationDefaultsSchema = z.object({
   sourceLanguage: z.string().min(2).max(32).default('en'),
   targetLanguage: z.string().min(2).max(32).default('zh_cn'),

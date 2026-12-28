@@ -73,18 +73,15 @@ import {
   createFfmpegCoverImageNormalizer,
   createImageExecutor
 } from '../creator/image/executor.js';
-import { createVideoExecutor } from '../creator/video/executor.js';
 import { createClipExecutor } from '../creator/clip/executor.js';
 import { createSmartDubbingExecutor } from '../creator/smart-dubbing/executor.js';
 import { createXiaohongshuPostExecutor } from '../creator/xiaohongshu/executor.js';
-import { createShortVideoScriptExecutor } from '../creator/short-video-script/executor.js';
 import { createWechatArticleExecutor } from '../creator/article/executor.js';
 import { createArticleImageGenerator } from '../creator/article/image-generator.js';
 import { createArticleSourceExtractor } from '../creator/article/source-extractor.js';
 import { createWechatArticleModel } from '../creator/article/model.js';
 import { CreatorProviderRequestLedger, hasPendingPaidCreatorRequests } from '../creator/provider-requests.js';
 import { createCreatorProjectCoverService } from '../creator/project-cover.js';
-import { createVideoGenerationService } from '../video-generation/service.js';
 import { createImageGenerationService } from '../image-generation/service.js';
 import { inspectCodexImageRuntime } from '../image-generation/codex-runtime.js';
 import {
@@ -203,7 +200,7 @@ import {
 } from '../creator/presets/catalog.js';
 import { assertCreatorPresetStageRequirement } from '../creator/presets/requirements.js';
 import type { CreatorPresetRegistry } from '../creator/presets/types.js';
-import { createDefaultCreatorTemplateRegistry } from '../creator/templates/registry.js';
+import { createDefaultCreatorTemplateRegistry, isRetiredCreatorTemplate } from '../creator/templates/registry.js';
 import { createRunManager, type RunManager } from '../runs/manager.js';
 import { createPersistentAppServerExecutor } from '../runs/persistent-app-server-executor-2026-07-28.js';
 import {
@@ -566,7 +563,7 @@ export async function buildServer(input: BuildServerInput) {
     hasActiveTasks: () => [appServerRuntimeManager, creatorAppServerRuntimeManager]
       .some(manager => manager?.listScopes().some(scope => scope.active || scope.pending > 0))
       || creatorRepository.listJobs().some(job => job.status === 'running' || job.stages.some(stage => stage.status === 'queued')) || gatewayCreatorSource?.isBusy() === true,
-    hasPendingTasks: () => hasPendingPaidCreatorRequests(creatorRepository.listJobs()),
+    hasPendingTasks: () => hasPendingPaidCreatorRequests(creatorRepository.listJobs().filter(job => !isRetiredCreatorTemplate(job.templateId))),
     async closeRuntime() {
       await gatewayCreatorSource?.revoke();
       officialBindings?.beginLogout();
@@ -659,7 +656,7 @@ export async function buildServer(input: BuildServerInput) {
   const creatorTemplates = createDefaultCreatorTemplateRegistry();
   for (const stage of creatorRepository.listRecoveredInterruptedStageRuns?.() ?? []) {
     const job = creatorRepository.getJob(stage.jobId);
-    if (job === undefined) continue;
+    if (job === undefined || isRetiredCreatorTemplate(job.templateId)) continue;
     const template = creatorTemplates.get(job.templateId, job.templateVersion);
     creatorTelemetry.taskState(job);
     creatorTelemetry.stageFinished(job, stage, template.id, 'interrupted');
@@ -852,19 +849,10 @@ export async function buildServer(input: BuildServerInput) {
     dataDir,
     ttsService: krillinTtsService
   });
-  const videoGenerationService = createVideoGenerationService({
-    dataDir,
-    configStore: creatorServicesConfigStore,
-    gatewaySource: gatewayCreatorSource
-  });
   // Image generation follows the user's local Codex login, independently of Agent settings.
   const codexImageRuntime = { codexHome: localCodexHome, codexBin };
   const readCodexImageStatus = () => inspectCodexImageRuntime(codexImageRuntime);
-  const imageGenerationService = createImageGenerationService({
-    dataDir,
-    configStore: creatorServicesConfigStore,
-    codexNative: codexImageRuntime
-  });
+  const imageGenerationService = createImageGenerationService({ dataDir });
   const creatorExecutors: CreatorExecutor[] = input.creatorExecutors ?? [];
   let creatorFfmpegPath: string | undefined;
   let dubbingSegments: DubbingSegments | undefined;
@@ -998,9 +986,6 @@ export async function buildServer(input: BuildServerInput) {
     creatorExecutors.push(createXiaohongshuPostExecutor({
       configStore: creatorServicesConfigStore
     }));
-    creatorExecutors.push(createShortVideoScriptExecutor({
-      configStore: creatorServicesConfigStore
-    }));
     creatorExecutors.push(createSmartDubbingExecutor({
       ttsService: krillinTtsService,
       isOfficial: () => gatewayAccount.peekState().source === 'gateway'
@@ -1017,13 +1002,6 @@ export async function buildServer(input: BuildServerInput) {
             )
           })
     }));
-    if (creatorFfprobePath !== undefined) {
-      creatorExecutors.push(createVideoExecutor({
-        ledger: creatorProviderRequestLedger,
-        service: videoGenerationService,
-        probeVideo: path => validateMediaFile(path, creatorFfprobePath!)
-      }));
-    }
     creatorExecutors.push(createWechatArticleExecutor({
       sourceExtractor: createArticleSourceExtractor({
         configStore: creatorServicesConfigStore,

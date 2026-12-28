@@ -126,9 +126,9 @@ describe('OpenCreatorSidebar', () => {
   it('opens existing creator workspaces from hover menus and supports keyboard dismissal', async () => {
     const user = userEvent.setup();
     const onOpenWorkspace = vi.fn();
-    renderSidebar({ onOpenWorkspace, activeWorkspace: 'image-generation' });
+    renderSidebar({ onOpenWorkspace });
 
-    for (const label of ['视频', '图像', '音频']) {
+    for (const label of ['视频', '音频']) {
       expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-expanded', 'false');
       expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-haspopup', 'menu');
     }
@@ -139,7 +139,7 @@ describe('OpenCreatorSidebar', () => {
     await user.hover(video);
     expect(screen.getByRole('menu', { name: '视频' }).parentElement).toBe(document.body);
     expect(screen.getByRole('menu', { name: '视频' })).toHaveStyle({ left: '8px', top: '8px' });
-    for (const label of ['翻译', '生成', '处理']) {
+    for (const label of ['翻译', '处理']) {
       expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
     }
     expect(screen.getByRole('menuitem', { name: '视频翻译' }).querySelector('.sidebar-creation-child-icon svg'))
@@ -161,12 +161,8 @@ describe('OpenCreatorSidebar', () => {
     expect(onOpenWorkspace).toHaveBeenCalledWith('video-translation', undefined);
 
     await user.hover(video);
-    await user.click(screen.getByRole('menuitem', { name: '文生视频' }));
-    expect(onOpenWorkspace).toHaveBeenCalledWith('video-generation', undefined);
-    await user.hover(video);
-    await user.click(screen.getByRole('menuitem', { name: '图生视频' }));
-    expect(onOpenWorkspace).toHaveBeenCalledWith('video-generation', undefined);
-    await user.hover(video);
+    expect(screen.queryByRole('menuitem', { name: '文生视频' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: '图生视频' })).not.toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: '火柴人动画' })).not.toBeInTheDocument();
     const clipsItem = screen.getByRole('menuitem', { name: '视频切片 实验性' });
     expect(clipsItem.querySelector('[data-badge="experimental"]')).toHaveTextContent('实验性');
@@ -182,15 +178,7 @@ describe('OpenCreatorSidebar', () => {
     await user.click(screen.getByRole('menuitem', { name: '音频转录' }));
     expect(onOpenWorkspace).toHaveBeenCalledWith('transcription', 'audio-transcription');
 
-    await user.hover(screen.getByRole('button', { name: '图像' }));
-    expect(screen.getByRole('menuitem', { name: '文生图' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('menuitem', { name: '图生图' })).not.toHaveAttribute('aria-current');
-    expect(screen.queryByRole('menuitem', { name: '封面生成' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('menuitem', { name: '文生图' }));
-    expect(onOpenWorkspace).toHaveBeenCalledWith('image-generation', undefined);
-    await user.hover(screen.getByRole('button', { name: '图像' }));
-    await user.click(screen.getByRole('menuitem', { name: '图生图' }));
-    expect(onOpenWorkspace).toHaveBeenCalledWith('image-generation', undefined);
+    expect(screen.queryByRole('button', { name: '图像' })).not.toBeInTheDocument();
 
     await user.hover(video);
     expect(screen.getByRole('menu', { name: '视频' })).toBeInTheDocument();
@@ -204,7 +192,7 @@ describe('OpenCreatorSidebar', () => {
     renderSidebar({}, 'en-US');
 
     await user.hover(screen.getByRole('button', { name: 'Video' }));
-    for (const label of ['Translate', 'Generate', 'Process']) {
+    for (const label of ['Translate', 'Process']) {
       expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
     }
     expect(screen.getByRole('menuitem', { name: 'Video Clips Labs' })).toBeInTheDocument();
@@ -239,7 +227,7 @@ describe('OpenCreatorSidebar', () => {
     expect(screen.getByRole('button', { name: '工作台' })).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('button', { name: '音频' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('button', { name: '视频' })).not.toHaveAttribute('aria-current');
-    expect(screen.getByRole('button', { name: '图像' })).not.toHaveAttribute('aria-current');
+    expect(screen.queryByRole('button', { name: '图像' })).not.toBeInTheDocument();
     speech.unmount();
 
     const audioTranscription = renderSidebar({
@@ -340,12 +328,10 @@ describe('OpenCreatorSidebar', () => {
       .querySelector('.lucide-sliders-horizontal')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '视频' })
       .querySelector('.lucide-video')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '图像' })
-      .querySelector('.lucide-image')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '文本' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '音频' })
       .querySelector('.lucide-audio-lines')).toBeInTheDocument();
-    expect(view.container.querySelectorAll('.sidebar-nav-icon')).toHaveLength(7);
+    expect(view.container.querySelectorAll('.sidebar-nav-icon')).toHaveLength(6);
   });
 
   it('renders global navigation in the selected display language', () => {

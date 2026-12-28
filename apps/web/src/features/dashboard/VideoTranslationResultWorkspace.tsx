@@ -7,6 +7,7 @@ import {
   type RefObject,
   type ReactNode
 } from 'react';
+import type { CreatorSubtitleRenderRequest } from '@opencreator/protocol';
 import {
   Captions,
   Check,
@@ -230,9 +231,10 @@ export default function VideoTranslationResultWorkspace(props: {
     onSubtitleEmbedModeChange?(mode: 'target' | 'bilingual' | 'none'): void;
     canDisableSubtitles?: boolean;
     previewFormat?: SubtitleResultVariant; onPreviewFormatChange?(variant: SubtitleResultVariant): void; previewTitles?: ReactNode;
+    previewTitleCard?: CreatorSubtitleRenderRequest['titleCard'];
     disabled: boolean; onOpen(): void; onQuickEnableDubbing?(): void; onDismissVoiceSetup?(): void;
   };
-  renderSubtitlePreview?(cues: SubtitleCue[], width: number, height: number, videoRef: RefObject<HTMLVideoElement>, variant: SubtitleResultVariant, captionMode?: 'source' | 'target' | 'bilingual' | 'none'): ReactNode;
+  renderSubtitlePreview?(cues: SubtitleCue[], width: number, height: number, videoRef: RefObject<HTMLVideoElement>, variant: SubtitleResultVariant, captionMode?: 'source' | 'target' | 'bilingual' | 'none', titleCard?: CreatorSubtitleRenderRequest['titleCard']): ReactNode;
   onImmersiveChange?(value: boolean): void;
   onToggleAssistant?(): void;
   onSubtitleCuesChange?(variant: SubtitleResultVariant, cues: SubtitleCue[]): void;
@@ -464,8 +466,11 @@ export default function VideoTranslationResultWorkspace(props: {
         : activeSubtitleVariant;
   const sourceWidth = subtitleVideoSize.width <= 32 ? 1920 : subtitleVideoSize.width;
   const sourceHeight = subtitleVideoSize.height <= 32 ? 1080 : subtitleVideoSize.height;
+  const previewTitleCard = draftVideoPreview && activeSubtitleVideo?.src && videoPreviewVariant === 'horizontal'
+    ? props.editorSettings?.previewTitleCard : undefined;
   const convertedPreview = videoPreviewVariant === 'vertical' && sourceWidth > sourceHeight;
-  const subtitlePreviewSize = convertedPreview ? { width: 720, height: 1280 } : { width: sourceWidth, height: sourceHeight };
+  const subtitlePreviewSize = previewTitleCard ? { width: 1280, height: 960 }
+    : convertedPreview ? { width: 720, height: 1280 } : { width: sourceWidth, height: sourceHeight };
   const sourcePreviewStyle = convertedPreview ? { position: 'absolute', left: 0, top: `${250 / 1280 * 100}%`, width: '100%', height: `${Math.round(sourceHeight * 720 / sourceWidth / 2) * 2 / 1280 * 100}%`, objectFit: 'fill' } as CSSProperties : undefined;
   const playbackPositionRef = useRef(props.initialEditorContext?.time ?? 0);
   const contextRestoredRef = useRef<string>();
@@ -1197,7 +1202,7 @@ export default function VideoTranslationResultWorkspace(props: {
       <div
         ref={subtitleFrameRef}
         className="video-result-player-frame"
-        data-ratio={videoPreviewVariant === 'vertical' ? '9:16' : '16:9'}
+        data-ratio={previewTitleCard ? '4:3' : videoPreviewVariant === 'vertical' ? '9:16' : '16:9'}
         style={{ '--video-preview-ratio': `${subtitlePreviewSize.width} / ${subtitlePreviewSize.height}`, '--video-preview-aspect': subtitlePreviewSize.width / subtitlePreviewSize.height } as CSSProperties}
         data-preview-empty={activeSubtitleVideo?.src === undefined || undefined}
       >
@@ -1252,9 +1257,9 @@ export default function VideoTranslationResultWorkspace(props: {
                 `${subtitleVariantLabel(videoPreviewVariant ?? activeSubtitleOutput.variant, l)} video preview`
               )}
             />
-            {showLiveSubtitles && effectiveCaptionMode !== 'none' && props.renderSubtitlePreview ? <div className="subtitle-editor-styled-overlay" key={`${props.version}-${activeSubtitleVariant}-${activeSubtitleVideo.src}`}>
-              {props.renderSubtitlePreview(captionCues, subtitlePreviewSize.width, subtitlePreviewSize.height, subtitleVideoRef,
-                videoPreviewVariant ?? activeSubtitleOutput.variant, effectiveCaptionMode)}
+            {showLiveSubtitles && (previewTitleCard || effectiveCaptionMode !== 'none') && props.renderSubtitlePreview ? <div className="subtitle-editor-styled-overlay" key={`${props.version}-${activeSubtitleVariant}-${activeSubtitleVideo.src}-${Boolean(previewTitleCard)}`}>
+              {props.renderSubtitlePreview(effectiveCaptionMode === 'none' ? [] : captionCues, subtitlePreviewSize.width, subtitlePreviewSize.height, subtitleVideoRef,
+                videoPreviewVariant ?? activeSubtitleOutput.variant, effectiveCaptionMode, ...(previewTitleCard ? [previewTitleCard] as const : []))}
             </div> : showLiveSubtitles && effectiveCaptionMode !== 'none' && activeSubtitleCues.length > 0 ? (
               <div className="video-result-subtitle-overlay" aria-hidden="true">
                 {activeSubtitleCues.map(cue => (

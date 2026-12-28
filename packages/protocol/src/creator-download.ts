@@ -1,5 +1,37 @@
 export type DownloadPlatform = 'youtube' | 'bilibili' | 'x' | 'tiktok' | 'instagram' | 'douyin' | 'facebook' | 'xiaohongshu' | 'pinterest' | 'reddit';
 
+const BILIBILI_VIDEO_PATH = /^\/(?:zh-Hans\/)?video\/(BV[A-Za-z0-9]+|av\d+)\/?$/;
+
+export function parseBilibiliVideoSource(value: string): {
+  videoId: string;
+  partIndex?: number;
+  url: string;
+} | null {
+  try {
+    return parseBilibiliVideoUrl(new URL(value.trim()));
+  } catch {
+    return null;
+  }
+}
+
+function parseBilibiliVideoUrl(source: URL): ReturnType<typeof parseBilibiliVideoSource> {
+  const host = source.hostname.toLowerCase();
+  if ((source.protocol !== 'https:' && source.protocol !== 'http:')
+    || (host !== 'bilibili.com' && !host.endsWith('.bilibili.com'))) return null;
+  const videoId = source.pathname.match(BILIBILI_VIDEO_PATH)?.[1];
+  if (!videoId) return null;
+  const parts = source.searchParams.getAll('p');
+  if (parts.length > 1) return null;
+  const partIndex = parts.length === 0 ? undefined : Number(parts[0]);
+  if (partIndex !== undefined && (!/^[1-9]\d*$/.test(parts[0]!)
+    || !Number.isSafeInteger(partIndex))) return null;
+  return {
+    videoId,
+    ...(partIndex === undefined ? {} : { partIndex }),
+    url: `https://www.bilibili.com/video/${videoId}${partIndex === undefined ? '' : `?p=${partIndex}`}`
+  };
+}
+
 export function extractDouyinShareUrl(value: string): string {
   const trimmed = value.trim();
   if (/^https:\/\/\S+$/.test(trimmed)) return trimmed;
@@ -13,6 +45,9 @@ export function normalizeVideoSourceUrl(value: string): string {
     const url = new URL(trimmed);
     if (isDouyinFeaturedVideoUrl(url)) {
       return `https://www.douyin.com/video/${url.searchParams.get('modal_id')}`;
+    }
+    if (url.pathname.startsWith('/zh-Hans/video/')) {
+      return parseBilibiliVideoUrl(url)?.url ?? trimmed;
     }
   } catch {
     return trimmed;

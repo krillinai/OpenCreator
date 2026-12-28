@@ -11,8 +11,6 @@ import {
   Captions,
   Clapperboard,
   Download,
-  FilePenLine,
-  Image,
   ImagePlus,
   Languages,
   Mic2,
@@ -21,7 +19,6 @@ import {
   ServerOff,
   Sparkles,
   UserRound,
-  WandSparkles,
   type LucideIcon
 } from 'lucide-react';
 import './dashboard.css';
@@ -35,20 +32,18 @@ import DashboardGenerationComposer, {
   type DashboardGenerationMode,
   type DashboardGenerationWorkspace
 } from './DashboardGenerationComposer.js';
-import DashboardImageCarousel from './DashboardImageCarousel.js';
 import DashboardVideoDownloadCover from './DashboardVideoDownloadCover.js';
 import type { GenerationHistoryType, PendingDownloadProbe } from './DashboardGenerationHistory.js';
 import { generationHistoryTypeForWorkspace } from './generation-history-type.js';
+import DashboardGenerationHistory from './DashboardGenerationHistory.js';
 import DashboardGenerationSession from './DashboardGenerationSession.js';
-import ImageGenerationWorkspace from './ImageGenerationWorkspace.js';
-import ShortVideoScriptWorkspace from './ShortVideoScriptWorkspace.js';
+import './image-generation-workspace.css';
 import SmartDubbingWorkspace from './SmartDubbingWorkspace.js';
 import TranscriptionWorkspace from './TranscriptionWorkspace.js';
 import XiaohongshuPostWorkspace from './XiaohongshuPostWorkspace.js';
 import WechatArticleWorkspace from './WechatArticleWorkspace.js';
 import VideoDownloadBatchWorkspace from './VideoDownloadBatchWorkspace.js';
 import VideoTranslationWorkspace, { resultVersionsFromArtifacts } from './VideoTranslationWorkspace.js';
-import VideoGenerationWorkspace from './VideoGenerationWorkspace.js';
 import type { CreatorWebService } from '../../services/creator-service.js';
 import { ApiClientError } from '../../runtime/errors.js';
 import { createCreatorSnapshotSubscription, type CreatorConnectionState } from '../../runtime/creator-sse.js';
@@ -64,6 +59,7 @@ import {
   creatorTemplateForWorkspace,
   creatorTemplateVersionForWorkspace,
   creatorWorkspaceForTemplate,
+  isRetiredCreatorWorkspace,
   isVisibleCreatorWorkspace
 } from './creator-workspace.js';
 import type { VideoMetadataService } from '../../services/video-metadata-service.js';
@@ -104,22 +100,6 @@ const creatorTools: DashboardEntry[] = [
     workspace: 'video-translation'
   },
   {
-    title: '视频生成',
-    description: '文字或参考图生成视频片段',
-    prompt: '根据我的创意和参考素材生成一段 AI 视频，请先帮我梳理主体动作、镜头和画面风格。',
-    category: '视频创作',
-    icon: WandSparkles,
-    workspace: 'video-generation'
-  },
-  {
-    title: '图像生成',
-    description: '生成创意图片与视觉素材',
-    prompt: '根据我的创意生成一组图片，请先确认画面主体、风格、构图和使用场景。',
-    category: '图像创作',
-    icon: Image,
-    workspace: 'image-generation'
-  },
-  {
     title: '文章写作',
     description: '公众号、X 等平台文章',
     prompt: '帮我根据内容灵感写一篇适合公众号、X 等平台发布的文章，先给出选题和大纲，再完成正文。',
@@ -155,15 +135,6 @@ const creatorTools: DashboardEntry[] = [
     workspace: 'xiaohongshu-post'
   },
   {
-    title: '短视频脚本',
-    description: '生成分段口播与画面建议',
-    prompt: '帮我写一份短视频脚本，请先确认主题、目标受众、发布平台、时长和语气。',
-    category: '文案创作',
-    icon: FilePenLine,
-    badge: 'NEW',
-    workspace: 'short-video-script'
-  },
-  {
     title: '文本转语音',
     description: '自然音色与情绪表达',
     prompt: '帮我为这段内容制作配音，请根据使用场景优化文本、语速、停顿和情绪。',
@@ -194,28 +165,22 @@ const categories = ['推荐', '视频创作', '视频编辑', '图像创作', '�
 type CategoryFilter = typeof categories[number];
 const recommendedTabWorkspaces = new Set<CreatorWorkspace>([
   'video-download',
-  'video-translation',
-  'video-generation',
-  'image-generation'
+  'video-translation'
 ]);
 
-const creatorToolImages: Record<CreatorWorkspace, string> = {
+const creatorToolImages: Partial<Record<CreatorWorkspace, string>> = {
   'video-translation': '/dashboard/templates/video-translation-example.png',
   'video-download': '/dashboard/templates/video-download-cover.png',
   'auto-clips': '/dashboard/templates/intelligent-clipping-cover.png',
   'smart-dubbing': '/dashboard/templates/intelligent-clipping-cover.png',
   'transcription': '/dashboard/templates/video-localization.jpg',
   'xiaohongshu-post': '/dashboard/templates/image-generation-cover.png',
-  'short-video-script': '/skill-market/examples/seedance-2-video-ad.png',
   'wechat-article': '/dashboard/templates/animated-story.jpg',
   'digital-avatar': '/dashboard/templates/digital-presenter.jpg',
-  'cover-generator': '/dashboard/templates/peter-openclaw-cover.png',
-  'image-generation': '/dashboard/templates/image-generation-cover.png',
-  'video-generation': '/dashboard/templates/animated-story.jpg'
+  'cover-generator': '/dashboard/templates/peter-openclaw-cover.png'
 };
 
 const creatorToolVideos: Partial<Record<CreatorWorkspace, string>> = {
-  'video-generation': '/dashboard/templates/seedance-2.5-demo.mp4',
   'video-translation': '/dashboard/templates/video-translation-demo.mp4'
 };
 
@@ -269,7 +234,7 @@ export default function DashboardPage(props: {
   const greetingText = greetingWithNickname(t(`home.greeting.${greeting}`), accountNickname);
   const launchIssues = usePageIssueState('creator-launch');
   const [activeWorkspace, setActiveWorkspace] = useState<CreatorWorkspace | null>(
-    () => props.skillLaunch?.workspace ?? props.workspace ?? (props.historyView ? 'image-generation' : null)
+    () => props.skillLaunch?.workspace ?? props.workspace ?? (props.historyView ? 'video-translation' : null)
   );
   const [activePromptHint, setActivePromptHint] = useState(
     () => props.skillLaunch?.promptHint
@@ -278,7 +243,7 @@ export default function DashboardPage(props: {
     props.workspace && props.jobId ? { [props.workspace]: props.jobId } : {}
   );
   const [activeJobId, setActiveJobId] = useState(props.jobId);
-  const [generationResultActive, setGenerationResultActive] = useState(props.workspace === 'image-generation' && props.jobId !== undefined);
+  const [generationResultActive, setGenerationResultActive] = useState(false);
   const [generationHistoryActive, setGenerationHistoryActive] = useState(Boolean(props.historyView));
   const [generationSessionActive, setGenerationSessionActive] = useState(false);
   const [historySubmission, setHistorySubmission] = useState<{ type: GenerationHistoryType }>();
@@ -293,7 +258,7 @@ export default function DashboardPage(props: {
     type: GenerationHistoryType;
     visibleCount?: number;
   } | undefined>(props.historyView ? {
-    workspace: 'image-generation',
+    workspace: 'video-translation',
     creationWorkspace: null,
     type: props.historyView.initialType ?? 'all'
   } : undefined);
@@ -321,7 +286,7 @@ export default function DashboardPage(props: {
     return category === '推荐' ? recommendedTabWorkspaces.has(tool.workspace) : tool.category === category;
   }), [category]);
   const unifiedComposerActive = !generationResultActive && activeWorkspace !== null && [
-    'video-translation', 'transcription', 'image-generation', 'cover-generator', 'video-generation', 'video-download', 'auto-clips', 'smart-dubbing', 'short-video-script'
+    'video-translation', 'transcription', 'cover-generator', 'video-download', 'auto-clips', 'smart-dubbing'
   ].includes(activeWorkspace);
 
   useEffect(() => {
@@ -350,7 +315,7 @@ export default function DashboardPage(props: {
     }
     internalWorkspaceNavigationRef.current = undefined;
     setPendingDownloadProbe(undefined);
-    setGenerationResultActive(props.workspace === 'image-generation' && props.jobId !== undefined);
+    setGenerationResultActive(false);
     setGenerationHistoryActive(Boolean(props.historyView));
     setGenerationSessionActive(false);
     if (props.skillLaunch?.workspace !== undefined) {
@@ -360,7 +325,7 @@ export default function DashboardPage(props: {
       return;
     }
     setWorkspaceOrigin('dashboard');
-    setActiveWorkspace(props.workspace ?? (props.historyView ? 'image-generation' : null));
+    setActiveWorkspace(props.workspace ?? (props.historyView ? 'video-translation' : null));
   }, [props.historyView !== undefined, props.skillLaunch?.promptHint, props.skillLaunch?.workspace, props.workspace]);
 
   useEffect(() => {
@@ -375,7 +340,7 @@ export default function DashboardPage(props: {
 
   useEffect(() => {
     const clipWorkspace = props.workspace === 'auto-clips';
-    if ((!clipWorkspace && ((props.workspace !== 'video-generation' && props.workspace !== 'video-translation')
+    if ((!clipWorkspace && (props.workspace !== 'video-translation'
       || props.returnTo !== 'projects')) || !props.jobId || !props.creatorService) return;
     const controller = new AbortController();
     void props.creatorService.getJob(props.jobId, { signal: controller.signal }).then(({ job }) => {
@@ -392,9 +357,7 @@ export default function DashboardPage(props: {
       const hasActiveOrResumableTranslation = job.status === 'running'
         || job.stages.some(stage => ['subtitle', 'tts', 'render-horizontal', 'render-vertical'].includes(stage.stageId)
           && ['queued', 'running', 'canceled', 'interrupted'].includes(stage.status));
-      setGenerationResultActive(props.workspace === 'video-generation'
-        ? job.stages.some(stage => stage.stageId === 'generate')
-        : hasActiveOrResumableTranslation
+      setGenerationResultActive(hasActiveOrResumableTranslation
           || (job.status === 'failed' || job.status === 'needs_input')
             && job.stages.some(stage => stage.status === 'failed')
             && resultVersionsFromArtifacts(job.artifacts, job.state).length === 0);
@@ -479,7 +442,7 @@ export default function DashboardPage(props: {
   const openGenerationHistory = () => {
     setPendingDownloadProbe(undefined);
     setHistorySubmission(undefined);
-    const workspace = activeWorkspace ?? 'image-generation';
+    const workspace = activeWorkspace ?? 'video-translation';
     const jobId = generationJobIdsRef.current[workspace];
     generationHistoryOriginRef.current = {
       workspace,
@@ -562,30 +525,8 @@ export default function DashboardPage(props: {
       }
       openWorkspace(workspace, jobId ?? generationJobIdsRef.current[workspace], true);
     };
-    return renderCreatorWorkspace(workspace, workspace === 'image-generation' ? (
-      <ImageGenerationWorkspace
-        embedded
-        embeddedTabs={tabs}
-        forceComposer={generationSessionActive || generationHistoryActive}
-        onGenerated={onGenerated}
-        creatorServicesService={props.creatorServicesService}
-        gatewayAccountService={props.gatewayAccountService}
-        onGatewayStateChange={props.onGatewayStateChange}
-        onBack={closeWorkspace}
-      />
-    ) : workspace === 'cover-generator' ? (
+    return renderCreatorWorkspace(workspace, workspace === 'cover-generator' ? (
       <CoverGeneratorWorkspace
-        embedded
-        embeddedTabs={tabs}
-        forceComposer={generationSessionActive || generationHistoryActive}
-        onGenerated={onGenerated}
-        creatorServicesService={props.creatorServicesService}
-        gatewayAccountService={props.gatewayAccountService}
-        onGatewayStateChange={props.onGatewayStateChange}
-        onBack={closeWorkspace}
-      />
-    ) : workspace === 'video-generation' ? (
-      <VideoGenerationWorkspace
         embedded
         embeddedTabs={tabs}
         forceComposer={generationSessionActive || generationHistoryActive}
@@ -644,15 +585,6 @@ export default function DashboardPage(props: {
         videoMetadataService={props.videoMetadataService}
         onBack={closeWorkspace}
       />
-    ) : workspace === 'short-video-script' ? (
-      <ShortVideoScriptWorkspace
-        embedded
-        embeddedTabs={tabs}
-        forceComposer={generationSessionActive || generationHistoryActive}
-        onGenerated={onGenerated}
-        creatorServicesService={props.creatorServicesService}
-        onBack={closeWorkspace}
-      />
     ) : (
       <VideoDownloadBatchWorkspace
         embedded
@@ -685,13 +617,10 @@ export default function DashboardPage(props: {
   const unifiedGenerationModes: Partial<Record<CreatorWorkspace, DashboardGenerationMode>> = {
     'video-translation': 'translation',
     transcription: 'transcription',
-    'image-generation': 'image',
     'cover-generator': 'cover',
-    'video-generation': 'video',
     'video-download': 'download',
     'auto-clips': 'clips',
-    'smart-dubbing': 'speech',
-    'short-video-script': 'script'
+    'smart-dubbing': 'speech'
   };
   const pendingGenerationMode = unifiedComposerActive
     ? readPendingDashboardGenerationMode()
@@ -834,41 +763,15 @@ export default function DashboardPage(props: {
     ));
   }
 
-  if (activeWorkspace === 'short-video-script') {
-    return renderCreatorWorkspace('short-video-script', (
-      <ShortVideoScriptWorkspace
-        promptHint={activePromptHint}
-        onBack={closeWorkspace}
-      />
-    ));
-  }
-
-  if (activeWorkspace === 'image-generation') {
-    return renderCreatorWorkspace('image-generation', (
-      <ImageGenerationWorkspace
-        promptHint={activePromptHint}
-        creatorServicesService={props.creatorServicesService}
-        gatewayAccountService={props.gatewayAccountService}
-        onGatewayStateChange={props.onGatewayStateChange}
-        onBack={closeWorkspace}
-      />
-    ));
-  }
-
-  if (activeWorkspace === 'video-generation') {
-    return renderCreatorWorkspace('video-generation', (
-      <VideoGenerationWorkspace
-        promptHint={activePromptHint}
-        onGenerated={() => {
-          if (props.returnTo === 'projects') props.onWorkspaceNavigate?.(null);
-          else openGenerationHistory();
-        }}
-        creatorServicesService={props.creatorServicesService}
-        gatewayAccountService={props.gatewayAccountService}
-        onGatewayStateChange={props.onGatewayStateChange}
-        onBack={closeWorkspace}
-      />
-    ));
+  if (isRetiredCreatorWorkspace(activeWorkspace ?? undefined) && activeJobId && props.projectId && props.creatorService) {
+    return <DashboardGenerationHistory
+      key={activeJobId}
+      projectId={props.projectId}
+      jobId={activeJobId}
+      service={props.creatorService}
+      onBackCreation={closeWorkspace}
+      onOpenJob={closeWorkspace}
+    />;
   }
 
   if (activeWorkspace === 'digital-avatar') {
@@ -969,12 +872,10 @@ export default function DashboardPage(props: {
                         loop
                         playsInline
                         preload="metadata"
-                        aria-label={workspace === 'video-translation'
-                          ? l('视频翻译示例', 'Video translation example')
-                          : l('视频生成示例', 'Video generation example')}
+                        aria-label={l('视频翻译示例', 'Video translation example')}
                       />
                     </span>
-                  ) : workspace === 'video-download' ? <DashboardVideoDownloadCover /> : workspace === 'image-generation' ? <DashboardImageCarousel /> : image ? (
+                  ) : workspace === 'video-download' ? <DashboardVideoDownloadCover /> : image ? (
                     <span className="dashboard-app-media"><img src={image} alt="" /></span>
                   ) : (
                     <span className="dashboard-app-icon">
@@ -995,13 +896,7 @@ export default function DashboardPage(props: {
                         <span className="dashboard-app-badge">{l('120+ 语言互译', '120+ Languages')}</span>
                         <span className="dashboard-app-badge">{l('影视级字幕', 'Hollywood Subtitles')}</span>
                       </span>
-                      : workspace === 'video-generation' || workspace === 'image-generation' ? null : <span>{localize(description)}</span>}
-                    {workspace === 'video-generation' || workspace === 'image-generation' ? <span className="dashboard-app-badges">
-                      {(workspace === 'video-generation'
-                        ? ['Seedance', 'Veo', 'Kling']
-                        : ['GPT Images', 'Seedream', 'Nano Banana']
-                      ).map(model => <span className="dashboard-app-badge" key={model}>{model}</span>)}
-                    </span> : null}
+                      : <span>{localize(description)}</span>}
                   </span>
                 </button>
               );

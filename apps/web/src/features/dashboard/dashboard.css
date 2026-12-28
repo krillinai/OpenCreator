@@ -7670,7 +7670,6 @@
 }
 
 .xiaohongshu-post-fields,
-.short-video-script-fields,
 .xiaohongshu-post-control-group {
   display: grid;
   gap: 16px;
@@ -7696,31 +7695,18 @@
   min-height: 300px;
 }
 
-.short-video-script-options {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.short-video-script-result-panel textarea {
-  min-height: 360px;
-}
-
-.xiaohongshu-post-result-panel .creator-tool-panel-heading > small,
-.short-video-script-result-panel .creator-tool-panel-heading > small {
+.xiaohongshu-post-result-panel .creator-tool-panel-heading > small {
   min-width: 0;
   overflow: hidden;
   color: var(--subtle);
   text-overflow: ellipsis;
 }
 
-.xiaohongshu-post-result-actions,
-.short-video-script-result-actions {
+.xiaohongshu-post-result-actions {
   margin-top: 12px;
 }
 
-.xiaohongshu-post-empty,
-.short-video-script-empty {
+.xiaohongshu-post-empty {
   min-height: 300px;
   display: grid;
   place-items: center;
@@ -7733,8 +7719,7 @@
   font-size: 12px;
 }
 
-.xiaohongshu-post-error,
-.short-video-script-error {
+.xiaohongshu-post-error {
   min-height: 34px;
   display: flex;
   align-items: center;
@@ -7747,28 +7732,19 @@
   font-size: 12px;
 }
 
-.xiaohongshu-post-error a,
-.short-video-script-error a {
+.xiaohongshu-post-error a {
   flex: 0 0 auto;
   color: var(--accent);
   font-weight: 620;
   text-decoration: none;
 }
 
-.xiaohongshu-post-error a:hover,
-.short-video-script-error a:hover {
+.xiaohongshu-post-error a:hover {
   text-decoration: underline;
 }
 
-.xiaohongshu-post-spinner,
-.short-video-script-spinner {
+.xiaohongshu-post-spinner {
   animation: smart-dubbing-spin 0.9s linear infinite;
-}
-
-@media (max-width: 700px) {
-  .short-video-script-options {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 @media (max-width: 500px) {
@@ -7779,8 +7755,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .xiaohongshu-post-spinner,
-  .short-video-script-spinner { animation: none; }
+  .xiaohongshu-post-spinner { animation: none; }
 }
 
 .smart-dubbing-spinner {

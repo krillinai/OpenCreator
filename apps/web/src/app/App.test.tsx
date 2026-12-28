@@ -799,9 +799,10 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('textbox', { name: '继续创作' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '展开创作对话框' }));
-    expect(await screen.findByRole('form', { name: '图像生成' })).toBeVisible();
+    expect(await screen.findByRole('form', { name: '视频翻译' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'text' }));
-    expect(await screen.findByRole('form', { name: '短视频脚本生成' })).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: '继续创作' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: '短视频脚本生成' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '生成历史' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByLabelText('Projects and conversations')).not.toBeInTheDocument();
   });

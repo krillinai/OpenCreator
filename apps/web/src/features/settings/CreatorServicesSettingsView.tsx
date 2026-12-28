@@ -4,8 +4,6 @@ import {
   createDefaultCreatorServicesConfig,
   creatorProviderCatalogById,
   creatorProviderOfKind,
-  defaultVideoGenerationModels,
-  videoGenerationModelIds,
   type CodexProviderConfig,
   type AliyunOssConfig,
   type AliyunSpeechConfig,
@@ -25,7 +23,6 @@ import {
   Check,
   ChevronDown,
   CircleAlert,
-  Clapperboard,
   Cloud,
   Eye,
   EyeOff,
@@ -54,7 +51,7 @@ const CodexImageStatusNotice = lazy(async () => {
   return { default: module.CodexImageStatusNotice };
 });
 
-export type CreatorServicesSection = 'text' | 'transcription' | 'tts' | 'image' | 'video';
+export type CreatorServicesSection = 'text' | 'transcription' | 'tts' | 'image';
 type ModelSettingsService = Pick<ConnectionService, 'getCodexProvider' | 'updateCodexProvider'> & {
   getCodexModels?: ConnectionService['getCodexModels'];
 };
@@ -128,9 +125,8 @@ export function CreatorServicesSettingsView(props: {
         ?? Promise.reject(new Error('Model provider configuration is unavailable'))
       ,props.modelService?.getCodexModels?.()
         ?? Promise.reject(new Error('Model catalog is unavailable'))
-      ,props.service.getLocalVideoConfig?.() ?? Promise.resolve(undefined)
     ])
-      .then(([configResult, capabilitiesResult, providerResult, modelsResult, localVideoResult]) => {
+      .then(([configResult, capabilitiesResult, providerResult, modelsResult]) => {
         if (!active) return;
         if (configResult.status === 'rejected' || capabilitiesResult.status === 'rejected') {
           setConfig(undefined);
@@ -149,19 +145,14 @@ export function CreatorServicesSettingsView(props: {
         }
         pageIssues.resolveOperation('settings.creator-services.load');
         const response = configResult.value;
-        const localVideo = localVideoResult.status === 'fulfilled' ? localVideoResult.value : undefined;
-        const displayedConfig = localVideo ? { ...response.config, video: localVideo.config.video } : response.config;
         setRuntimeModelIds(modelsResult.status === 'fulfilled'
           ? modelsResult.value.models.map(model => model.model)
           : []);
-        setConfig(displayedConfig);
+        setConfig(response.config);
         setSavedImageProvider(response.config.image.provider);
         setTextModelMode(response.config.llm.source);
         setCapabilities(capabilitiesResult.value);
-        setConfiguredCredentials(new Set([
-          ...response.configuredCredentials.filter(field => !field.startsWith('video.')),
-          ...(localVideo?.configuredCredentials ?? response.configuredCredentials).filter(field => field.startsWith('video.'))
-        ]));
+        setConfiguredCredentials(new Set(response.configuredCredentials));
         setClearCredentials(new Set());
         setSavedTranscriptionSelection(transcriptionSelection(response.config));
         const useLegacyTextModel = response.config.llm.source === 'custom';
@@ -228,8 +219,7 @@ export function CreatorServicesSettingsView(props: {
     { id: 'text', label: l('模型服务', 'Models'), icon: Languages },
     { id: 'transcription', label: l('语音识别', 'Transcription'), icon: Mic2 },
     { id: 'tts', label: l('配音服务', 'Voice'), icon: AudioLines },
-    { id: 'image', label: l('图像生成', 'Images'), icon: Image },
-    { id: 'video', label: l('视频生成', 'Video'), icon: Clapperboard }
+    { id: 'image', label: l('图像生成', 'Images'), icon: Image }
   ];
 
   function updateConfig(mutator: (draft: CreatorServicesConfig) => void) {
@@ -312,18 +302,13 @@ export function CreatorServicesSettingsView(props: {
         }
       }
       const credentialsToClear = [...clearCredentials];
-      const response = activeSection === 'video' && props.service.saveLocalVideoConfig
-        ? await props.service.saveLocalVideoConfig(nextConfig.video, credentialsToClear.filter(field => field.startsWith('video.')))
-        : credentialsToClear.length === 0
-          ? await props.service.saveConfig(nextConfig)
-          : await props.service.saveConfig(nextConfig, credentialsToClear);
-      const savedConfig = activeSection === 'video' && props.service.saveLocalVideoConfig
-        ? { ...nextConfig, video: response.config.video } : response.config;
+      const response = credentialsToClear.length === 0
+        ? await props.service.saveConfig(nextConfig)
+        : await props.service.saveConfig(nextConfig, credentialsToClear);
+      const savedConfig = response.config;
       setConfig(savedConfig);
       setSavedImageProvider(savedConfig.image.provider);
-      setConfiguredCredentials(current => new Set(activeSection === 'video' && props.service?.saveLocalVideoConfig
-        ? [...[...current].filter(field => !field.startsWith('video.')), ...response.configuredCredentials.filter(field => field.startsWith('video.'))]
-        : response.configuredCredentials));
+      setConfiguredCredentials(new Set(response.configuredCredentials));
       setClearCredentials(new Set());
       setSavedTranscriptionSelection(transcriptionSelection(savedConfig));
       pageIssues.resolveOperation('settings.creator-services.save');
@@ -397,8 +382,8 @@ export function CreatorServicesSettingsView(props: {
         <div>
           <h1 id="creator-services-title">{l('AI 服务', 'AI Services')}</h1>
           <p>{l(
-            '配置文本、语音、图像和视频生成使用的模型服务。',
-            'Configure the model services used for text, speech, image, and video generation.'
+            '配置文本、语音和图像生成使用的模型服务。',
+            'Configure the model services used for text, speech, and image generation.'
           )}</p>
         </div>
       </header>
@@ -503,10 +488,6 @@ export function CreatorServicesSettingsView(props: {
           {activeSection === 'image' ? (
             <ImageSettings config={config} update={updateConfig} configuredCredentials={configuredCredentials} service={props.service} enabled={savedImageProvider === config.image.provider} />
           ) : null}
-          {activeSection === 'video' ? (
-            <VideoSettings config={config} update={updateConfig} configuredCredentials={configuredCredentials} />
-          ) : null}
-
           <footer className="creator-services-actions">
             <div aria-live="polite">
               {validationError ? <p className="settings-error" role="alert">{validationError}</p> : null}
@@ -1133,43 +1114,6 @@ function ImageSettings(props: SettingsGroupProps & {
       {provider === 'jimeng' ? <OpenAiFields id="image-jimeng" credential="image.jimeng.apiKey" configuredCredentials={props.configuredCredentials} value={props.config.image.jimeng} modelPlaceholder="doubao-seedream-4-0-250828" modelSuggestions={creatorProviderOfKind('image', 'jimeng')?.models.map(model => model.id)} baseUrlPlaceholder="https://ark.cn-beijing.volces.com/api/v3" onChange={value => props.update(config => { config.image.jimeng = value; })} /> : null}
       {provider === 'kling' ? <KlingFields id="image-kling" accessKeyCredential="image.kling.accessKey" secretKeyCredential="image.kling.secretKey" configuredCredentials={props.configuredCredentials} value={props.config.image.kling} modelPlaceholder="kling-v2-1" modelSuggestions={creatorProviderOfKind('image', 'kling')?.models.map(model => model.id)} onChange={value => props.update(config => { config.image.kling = value; })} /> : null}
       {provider === 'gemini' ? <OpenAiFields id="image-gemini" credential="image.gemini.apiKey" configuredCredentials={props.configuredCredentials} value={props.config.image.gemini} modelPlaceholder="gemini-2.5-flash-image" modelSuggestions={creatorProviderOfKind('image', 'gemini')?.models.map(model => model.id)} baseUrlPlaceholder="https://generativelanguage.googleapis.com/v1beta" onChange={value => props.update(config => { config.image.gemini = value; })} /> : null}
-    </SettingsFieldset>
-  );
-}
-
-function VideoSettings(props: SettingsGroupProps) {
-  const l = useLocalizedCopy();
-  const provider = props.config.video.provider;
-  return (
-    <SettingsFieldset
-      title={l('视频生成', 'Video generation')}
-      description={l(
-        '配置 Seedance、可灵或 Veo 视频生成服务，以及新任务使用的默认模型。',
-        'Configure Seedance, Kling, or Veo video generation and the default model for new tasks.'
-      )}
-    >
-      <SelectField
-        id="video-provider"
-        label={l('服务商', 'Provider')}
-        value={provider}
-        options={[
-          ['seedance', 'Seedance'],
-          ['kling', l('可灵', 'Kling')],
-          ['veo', 'Gemini Omni Flash']
-        ]}
-        onChange={value => props.update(config => {
-          const nextProvider = value as CreatorServicesConfig['video']['provider'];
-          config.video.provider = nextProvider;
-          const catalogId = nextProvider === 'kling' ? 'kling-video' : nextProvider;
-          const preset = creatorProviderOfKind('video', catalogId);
-          const target = config.video[nextProvider];
-          if (preset?.defaultBaseUrl !== undefined && !target.baseUrl) target.baseUrl = preset.defaultBaseUrl;
-          if (!target.model && preset?.models[0] !== undefined) target.model = preset.models[0].id;
-        })}
-      />
-      {provider === 'seedance' ? <OpenAiFields id="video-seedance" credential="video.seedance.apiKey" configuredCredentials={props.configuredCredentials} value={props.config.video.seedance} modelLabel={l('默认模型', 'Default model')} modelPlaceholder={defaultVideoGenerationModels.seedance} modelSuggestions={videoGenerationModelIds.seedance} baseUrlPlaceholder="https://ark.cn-beijing.volces.com/api/v3" onChange={value => props.update(config => { config.video.seedance = value; })} /> : null}
-      {provider === 'kling' ? <KlingFields id="video-kling" accessKeyCredential="video.kling.accessKey" secretKeyCredential="video.kling.secretKey" configuredCredentials={props.configuredCredentials} value={props.config.video.kling} modelLabel={l('默认模型', 'Default model')} modelPlaceholder={defaultVideoGenerationModels.kling} modelSuggestions={creatorProviderOfKind('video', 'kling-video')?.models.map(model => model.id)} onChange={value => props.update(config => { config.video.kling = value; })} /> : null}
-      {provider === 'veo' ? <OpenAiFields id="video-veo" credential="video.veo.apiKey" configuredCredentials={props.configuredCredentials} value={props.config.video.veo} modelLabel={l('默认模型', 'Default model')} modelPlaceholder={defaultVideoGenerationModels.veo} modelReadonly baseUrlPlaceholder="https://generativelanguage.googleapis.com/v1beta" onChange={value => props.update(config => { config.video.veo = { ...value, model: defaultVideoGenerationModels.veo }; })} /> : null}
     </SettingsFieldset>
   );
 }

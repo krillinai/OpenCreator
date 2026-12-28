@@ -13,10 +13,9 @@ import { createCreatorIssueService } from '../../src/creator/issues.js';
 import { createCreatorRepository } from '../../src/creator/repository.js';
 import { CreatorServiceError, createCreatorService } from '../../src/creator/service.js';
 import {
-  createCreatorTemplateRegistry,
-  createDefaultCreatorTemplateRegistry,
-  createImageGenerationTemplate
+  createCreatorTemplateRegistry
 } from '../../src/creator/templates/registry.js';
+import { createImageGenerationTemplate } from '../fixtures/image-generation-template.js';
 import { openRuntimeDatabase } from '../../src/storage/database.js';
 
 let tempDir = '';
@@ -176,7 +175,7 @@ describe('creator provider request ledger', () => {
     tempDir = mkdtempSync(join(tmpdir(), 'creator-image-recovery-'));
     const db = openRuntimeDatabase(join(tempDir, 'runtime.sqlite'));
     const repository = createCreatorRepository(db);
-    const service = createCreatorService({ repository, templates: createDefaultCreatorTemplateRegistry() });
+    const service = createCreatorService({ repository, templates: createCreatorTemplateRegistry([createImageGenerationTemplate()]) });
     const job = service.createJob({ projectId: 'project', templateId: 'image-generation', state: { prompt: 'test' } });
     const stage = repository.createStageRun({ jobId: job.id, stageId: 'generate', executor: 'image', status: 'failed' });
     const ledger = new CreatorProviderRequestLedger(repository);

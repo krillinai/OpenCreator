@@ -1,5 +1,6 @@
 import {
   isCreatorWorkspace,
+  isRetiredCreatorWorkspace,
   type CreatorWorkspace
 } from '../features/dashboard/creator-workspace.js';
 
@@ -35,7 +36,7 @@ export type AppRoute =
     }
   | { view: 'files'; threadId?: string; path?: string };
 
-export type AiServicesSection = 'text' | 'transcription' | 'tts' | 'image' | 'video';
+export type AiServicesSection = 'text' | 'transcription' | 'tts' | 'image';
 export type SettingsRouteTab = 'ai-services' | 'local-components' | 'platform-connections';
 
 export function parseRoute(hash: string): AppRoute {
@@ -62,6 +63,7 @@ export function parseRoute(hash: string): AppRoute {
     const jobId = params.get('jobId');
     const returnTo = params.get('returnTo');
     if (tool === null || !isCreatorWorkspace(tool)) return { view: 'workbench' };
+    if (isRetiredCreatorWorkspace(tool) && !jobId?.trim()) return { view: 'dashboard' };
     return {
       view: 'workbench',
       tool,
@@ -200,7 +202,6 @@ function parseAiServicesSection(value: string | null): AiServicesSection | undef
     || value === 'transcription'
     || value === 'tts'
     || value === 'image'
-    || value === 'video'
     ? value
     : undefined;
 }

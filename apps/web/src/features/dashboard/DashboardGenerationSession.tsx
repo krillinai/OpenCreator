@@ -15,11 +15,10 @@ export default function DashboardGenerationSession(props: {
   const [historyType, setHistoryType] = useState(props.history.initialType ?? 'all');
   const composerRef = useRef<HTMLDivElement>(null);
   const expandLabel = l('展开创作对话框', 'Expand composer');
-  const initialMode = historyType === 'all' ? 'image'
-    : historyType === 'image' ? props.composer.initialMode === 'cover' || props.composer.initialMode === 'image-edit' ? props.composer.initialMode : 'image'
-    : historyType === 'video' ? props.composer.initialMode && ['video', 'image-to-video', 'translation', 'translation-subtitles', 'voiceover', 'transcription', 'download', 'clips'].includes(props.composer.initialMode) ? props.composer.initialMode : 'video'
-    : historyType === 'text' ? 'script' : 'speech';
-  const modeGroup = historyType === 'all' ? undefined : historyType;
+  const initialMode = historyType === 'image' ? 'cover'
+    : historyType === 'video' ? props.composer.initialMode && ['translation', 'translation-subtitles', 'voiceover', 'transcription', 'download', 'clips'].includes(props.composer.initialMode) ? props.composer.initialMode : 'translation'
+    : historyType === 'audio' ? 'speech' : 'translation';
+  const modeGroup = historyType === 'all' || historyType === 'text' ? undefined : historyType;
 
   useEffect(() => {
     if (expanded && composerRef.current) composerRef.current.scrollTop = 0;
@@ -42,7 +41,7 @@ export default function DashboardGenerationSession(props: {
         props.history.onViewChange?.(view);
         setHistoryType(view.type);
       }} />
-      <div ref={composerRef} className={`dashboard-generation-session-composer${expanded ? ' is-expanded' : ''}`}>
+      {historyType !== 'text' ? <div ref={composerRef} className={`dashboard-generation-session-composer${expanded ? ' is-expanded' : ''}`}>
         {expanded ? (
           <div className="dashboard-generation-session-composer-inner">
             <div className="dashboard-generation-session-toolbar">
@@ -68,16 +67,13 @@ export default function DashboardGenerationSession(props: {
             </button>
           </div>
         )}
-      </div>
+      </div> : null}
     </div>
   );
 }
 
 function collapsedPlaceholder(mode: DashboardGenerationMode | undefined, l: LocalizeCopy): string {
-  if (mode === 'image' || mode === 'image-edit') return l('描述你想生成的画面…', 'Describe the image you want to generate…');
   if (mode === 'cover') return l('描述你想生成的封面…', 'Describe the cover you want to generate…');
-  if (mode === 'video' || mode === 'image-to-video') return l('描述你想生成的视频…', 'Describe the video you want to generate…');
   if (mode === 'speech') return l('输入要转换成语音的文本…', 'Enter text to convert to speech…');
-  if (mode === 'script') return l('描述你想创作的短视频…', 'Describe the short video you want to create…');
   return l('粘贴一个公开视频链接…', 'Paste a public video link…');
 }

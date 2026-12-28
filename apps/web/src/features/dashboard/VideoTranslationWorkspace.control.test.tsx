@@ -911,6 +911,73 @@ describe('VideoTranslationWorkspace task controls', () => {
     expect(readCreatorResultSnapshots(current.state.resultSnapshots)[0]?.state.composeVideo).toBe(false);
   });
 
+  it('opts into the title card only for horizontal output and persists its fields without running a stage', async () => {
+    const target = subtitleArtifact(1, 'Hello');
+    let current = job({ status: 'completed', revision: 1, stages: [], artifacts: [target], state: {
+      workspacePhase: 'result', resultVersion: 1
+    } });
+    const original = { version: 1, createdAt: target.createdAt, action: 'run-stage', stageId: 'subtitle',
+      description: 'Subtitles', artifactRefs: { target_subtitle: [target.id] }, changedArtifactIds: [target.id], staleArtifactIds: [], state: { ...current.state } };
+    current.state.resultSnapshots = [original];
+    const applyAction = vi.fn(async (_id: string, request: { action: string; input: { patch?: Record<string, CreatorJson> } }) => {
+      current = { ...current, revision: current.revision + 1, state: { ...current.state, ...request.input.patch } };
+      return { job: current };
+    });
+    render(<LanguageProvider initialPreference="zh-CN"><LanguageSwitchControls /><CreatorSessionProvider initialJob={current}
+      service={{ applyAction, runAgentTurn: vi.fn() } as never}>
+      <VideoTranslationWorkspace onBack={vi.fn()} />
+    </CreatorSessionProvider></LanguageProvider>);
+    fireEvent.click(screen.getByRole('button', { name: '视频输出' }));
+    const preset = () => screen.getByRole('switch', { name: '4:3 琥珀色标题卡' });
+    expect(screen.getByRole('radio', { name: '16:9 横屏' })).toBeChecked();
+    expect(preset()).not.toBeChecked();
+    expect(screen.queryByRole('textbox', { name: '标题' })).not.toBeInTheDocument();
+    fireEvent.click(preset());
+    expect(screen.getByRole('radio', { name: '4:3 横屏' })).toBeChecked();
+    const title = screen.getByRole('textbox', { name: '标题' });
+    const source = screen.getByRole('textbox', { name: '来源署名 选填' });
+    expect(title).toHaveAttribute('maxlength', '80');
+    expect(source).toHaveAttribute('maxlength', '140');
+    expect(source).toHaveValue('');
+    fireEvent.change(title, { target: { value: 'Film history' } });
+    await waitFor(() => expect(current.state.titleCard).toEqual({ title: 'Film history', source: '' }));
+    fireEvent.change(source, { target: { value: 'Archive' } });
+    await waitFor(() => expect(current.state.titleCard).toEqual({ title: 'Film history', source: 'Archive' }));
+    expect(screen.getByRole('button', { name: '下载原视频并预览' })).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'en-US' }));
+    expect(screen.getByRole('switch', { name: '4:3 amber title card' })).toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Film history');
+    expect(screen.getByRole('textbox', { name: 'Source credit Optional' })).toHaveValue('Archive');
+    expect(screen.getByText('Uses a fixed white subtitle style.')).toBeVisible();
+    expect(screen.getByText(/prepare the source before previewing or exporting/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'sv-SE' }));
+    expect(screen.getByRole('switch', { name: '4:3 titelkort i bärnsten' })).toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Titel' })).toHaveValue('Film history');
+    expect(screen.getByRole('textbox', { name: 'Källangivelse Valfritt' })).toHaveValue('Archive');
+    fireEvent.click(screen.getByRole('button', { name: 'vi-VN' }));
+    expect(screen.getByRole('switch', { name: '4:3 · Tiêu đề trên' })).toBeChecked();
+    expect(screen.getByRole('textbox', { name: 'Tiêu đề' })).toHaveValue('Film history');
+    expect(screen.getByRole('textbox', { name: 'Ghi nguồn Tùy chọn' })).toHaveValue('Archive');
+    expect(screen.getByText('Mẫu này dùng phụ đề màu trắng cố định.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'zh-CN' }));
+
+    fireEvent.click(screen.getByRole('radio', { name: '9:16 竖屏' }));
+    expect(screen.queryByRole('switch', { name: '4:3 琥珀色标题卡' })).not.toBeInTheDocument();
+    await waitFor(() => expect(current.state.titleCard).toBeNull());
+    fireEvent.click(screen.getByRole('radio', { name: '双画幅 全部' }));
+    expect(screen.queryByRole('switch', { name: '4:3 琥珀色标题卡' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: '16:9 横屏' }));
+    expect(preset()).not.toBeChecked();
+    fireEvent.click(preset());
+    await waitFor(() => expect(current.state.titleCard).toEqual({ title: '', source: '' }));
+    fireEvent.click(preset());
+    expect(screen.getByRole('radio', { name: '16:9 横屏' })).toBeChecked();
+    await waitFor(() => expect(current.state.titleCard).toBeNull());
+    expect(readCreatorResultSnapshots(current.state.resultSnapshots)[0]?.state.titleCard).toBeUndefined();
+    expect(applyAction.mock.calls.some(([, request]) => request.action === 'run-stage')).toBe(false);
+  });
+
   it('autosaves timing and split edits through the existing subtitle action', async () => {
     const target = subtitleArtifact(1, 'Hello world');
     target.metadata.cues = [{ id: 1, start: '00:00:00,000', end: '00:00:04,000', text: 'Hello world' }];

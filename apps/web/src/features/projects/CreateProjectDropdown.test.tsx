@@ -5,9 +5,9 @@ import { CreateProjectDropdown } from './CreateProjectDropdown.js';
 
 describe('CreateProjectDropdown', () => {
   it.each([
-    ['zh-CN', '新建项目', /^火柴人动画/, /^视频生成/],
-    ['en-US', 'New Project', /^Stick Figure Animation/, /^Video Generation/]
-  ] as const)('hides stick figure animation from project creation in %s', (language, trigger, hidden, visible) => {
+    ['zh-CN', '新建项目', /^(火柴人动画|视频生成|图像生成)/, /^视频翻译/],
+    ['en-US', 'New Project', /^(Stick Figure Animation|Video Generation|Image Generation)/, /^Video Translation/]
+  ] as const)('excludes retired workspaces from project creation in %s', (language, trigger, hidden, visible) => {
     render(
       <LanguageProvider initialPreference={language}>
         <CreateProjectDropdown onCreate={vi.fn()} />
@@ -31,11 +31,11 @@ describe('CreateProjectDropdown', () => {
     expect(screen.getByRole('menu', { name: '项目类型' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('menuitem', { name: /图像生成/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /视频翻译/ }));
 
     await waitFor(() => expect(onCreateProject).toHaveBeenCalledOnce());
     expect(onCreateProject).toHaveBeenCalledWith(
-      expect.objectContaining({ workspace: 'image-generation' })
+      expect.objectContaining({ workspace: 'video-translation' })
     );
     await waitFor(() => expect(screen.queryByRole('menu', { name: '项目类型' }))
       .not.toBeInTheDocument());
@@ -50,7 +50,7 @@ describe('CreateProjectDropdown', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: '新建项目' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: /图像生成/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /视频翻译/ }));
 
     await waitFor(() => expect(onCreateProject).toHaveBeenCalledOnce());
     expect(screen.getByRole('menu', { name: '项目类型' })).toBeInTheDocument();

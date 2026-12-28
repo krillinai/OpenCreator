@@ -32,6 +32,11 @@ describe('creator workspace contract', () => {
     expect(creatorWorkspaceForTemplate('cover')).toBe('cover-generator');
   });
 
+  it.each(['image-generation', 'video-generation'] as const)('keeps the %s history mapping without a creation entry', workspace => {
+    expect(isVisibleCreatorWorkspace(workspace)).toBe(false);
+    expect(creatorWorkspaceForTemplate(workspace)).toBe(workspace);
+  });
+
   it('hides cover-generator and short-video-script from visible new-task entries while preserving persisted workspace mappings', () => {
     expect(visibleCreatorWorkspaces).not.toContain('cover-generator');
     expect(visibleCreatorWorkspaces).not.toContain('short-video-script');

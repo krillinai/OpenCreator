@@ -833,6 +833,7 @@ export type CreatorSubtitleRenderRequest = {
   subtitleStyle: Record<string, CreatorJson>;
   majorTitle?: string;
   minorTitle?: string;
+  titleCard?: { title: string; source: string };
   cues: Array<{ startMs: number; endMs: number; text: string; sourceText?: string }>;
 };
 

@@ -31,7 +31,7 @@ import { basename, extname, resolve, sep } from 'node:path';
 import type { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z, ZodError } from 'zod/v3';
-import { creatorSubtitleStyleSchema } from '../creator/presets/module-schemas.js';
+import { creatorSubtitleStyleSchema, creatorTitleCardSchema } from '../creator/presets/module-schemas.js';
 import type { SubtitlePreviewService } from '../creator/krillin/subtitle-preview.js';
 import type { createSubtitleRenderService } from '../creator/krillin/subtitle-render.js';
 import type { CreatorEventHub } from '../creator/events.js';
@@ -89,6 +89,7 @@ import {
 } from '../creator/presets/catalog.js';
 import type { CreatorPresetRegistry } from '../creator/presets/types.js';
 import { createCreatorPresetDetails } from '../creator/presets/presentation.js';
+import { isRetiredCreatorTemplate } from '../creator/templates/registry.js';
 import { readCodexImageConfiguration } from '../image-generation/codex-runtime.js';
 import type { CodexNativeImageRuntime } from '../image-generation/provider.js';
 import type { CreatorIssueService } from '../creator/issues.js';
@@ -149,7 +150,8 @@ export async function registerCreatorRoutes(
       const input = z.object({
         width: z.number().int().min(32).max(8192), height: z.number().int().min(32).max(8192), horizontal: z.boolean(),
         bilingual: z.boolean(), subtitlePosition: z.enum(['top', 'bottom']), subtitleStyle: creatorSubtitleStyleSchema,
-        majorTitle: z.string().max(2000).optional(), minorTitle: z.string().max(2000).optional(), cues: z.array(cue).max(50_000)
+        majorTitle: z.string().max(2000).optional(), minorTitle: z.string().max(2000).optional(),
+        titleCard: creatorTitleCardSchema.optional(), cues: z.array(cue).max(50_000)
       }).strict().parse(request.body);
       if (!options.subtitleRenderService) return reply.code(503).send(apiError('creator_subtitle_style_unsupported', 'Subtitle renderer is unavailable'));
       return reply.header('Cache-Control', 'no-store').send(await options.subtitleRenderService.compile(input));
@@ -205,10 +207,14 @@ export async function registerCreatorRoutes(
     } catch {
       // Model details are optional; credentials must not prevent browsing templates.
     }
-    const published = presets.listPublished(locale);
+    const availableTemplates = service.templates.list();
+    const published = presets.listPublished(locale).filter(preset => {
+      const { id, version } = presets.get(preset).runtimeTemplate;
+      return availableTemplates.some(template => template.id === id && template.version === version);
+    });
     let codexImageModel: string | undefined;
     if (config !== undefined && options.codexImageRuntime !== undefined && published.some(preset => {
-      if (preset.module !== 'image-generation' && preset.module !== 'cover-generator') return false;
+      if (preset.module !== 'cover-generator') return false;
       const source = presets.get(preset);
       const provider = source.defaultsByLocale?.[locale]?.provider ?? source.defaults.provider ?? config.image.provider;
       return provider === 'codex-native';
@@ -835,6 +841,7 @@ export async function registerCreatorRoutes(
         );
       }
       let job = requireCreatorJob(service, id);
+      if (isRetiredCreatorTemplate(job.templateId)) resolveCreatorTemplate(service, job.templateId, job.templateVersion);
       const latest = jobControlStage(job);
       if (job.templateId === 'video-download' && latest) {
         const live = options.stageRunner.resumeDownload(latest.id);

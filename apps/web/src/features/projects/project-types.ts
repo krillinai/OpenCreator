@@ -52,31 +52,10 @@ export const creatorProjectTypes: readonly CreatorProjectType[] = [
     englishDescription: 'Turn topics and material into posts'
   },
   {
-    workspace: 'short-video-script',
-    title: '短视频脚本',
-    englishTitle: 'Short Video Script',
-    description: '生成分段口播与画面建议',
-    englishDescription: 'Generate narration and visual suggestions'
-  },
-  {
     workspace: 'cover-generator',
     title: '封面生成',
     englishTitle: 'Thumbnail Generator',
     description: '生成视频与内容封面',
     englishDescription: 'Create thumbnails for videos and content'
-  },
-  {
-    workspace: 'image-generation',
-    title: '图像生成',
-    englishTitle: 'Image Generation',
-    description: '生成创意图片与视觉素材',
-    englishDescription: 'Generate images and visual assets'
-  },
-  {
-    workspace: 'video-generation',
-    title: '视频生成',
-    englishTitle: 'Video Generation',
-    description: '文字或参考图生成视频片段',
-    englishDescription: 'Generate video from text or references'
   }
 ];

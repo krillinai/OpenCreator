@@ -4,7 +4,7 @@ import { LanguageProvider } from '../../i18n/LanguageProvider.js';
 import DashboardGenerationComposer from './DashboardGenerationComposer.js';
 
 describe('DashboardGenerationComposer', () => {
-  it('keeps the original homepage tabs and only shows extended modes in workspaces', () => {
+  it('defaults to translation and hides retired generation tabs and only shows extended modes in workspaces', () => {
     const renderWorkspace = vi.fn((workspace: string, tabs: React.ReactNode) => <div>{workspace}{tabs}</div>);
     const view = render(
       <LanguageProvider initialPreference="en-US">
@@ -12,9 +12,9 @@ describe('DashboardGenerationComposer', () => {
       </LanguageProvider>
     );
 
-    expect(screen.getByRole('tab', { name: 'Image Generation' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('tab', { name: 'Video Generation' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Video Translation' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Image Generation' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Video Generation' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Video Translation' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: /Video Downloader/ })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Image to Image' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Video Transcription' })).not.toBeInTheDocument();
@@ -55,11 +55,9 @@ describe('DashboardGenerationComposer', () => {
   });
 
   it.each([
-    { group: 'video', initialMode: 'translation', tabs: ['Video Translation', 'Video Generation', 'Video Transcription', 'Video DownloaderFree', 'Video ClipsLabs'] },
-    { group: 'image', initialMode: 'image', tabs: ['Image Generation'] },
-    { group: 'image', initialMode: 'cover', tabs: ['Image Generation', 'Cover Generator'] },
+    { group: 'video', initialMode: 'translation', tabs: ['Video Translation', 'Video Transcription', 'Video DownloaderFree', 'Video ClipsLabs'] },
+    { group: 'image', initialMode: 'cover', tabs: ['Cover Generator'] },
     { group: 'audio', initialMode: 'audio-transcription', tabs: ['Audio Transcription', 'Text to Speech'] },
-    { group: 'text', initialMode: 'script', tabs: ['Short Video Script'] }
   ] as const)('shows only $group creation tabs in a grouped workspace ($initialMode)', ({ group, initialMode, tabs }) => {
     render(
       <LanguageProvider initialPreference="en-US">

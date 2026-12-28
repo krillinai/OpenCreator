@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import { createDefaultCreatorServicesConfig, type GatewayModel } from '@opencreator/protocol';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as module from '../../src/gateway/creator-service-source.js';
-import { createVideoGenerationService } from '../../src/video-generation/service.js';
+import { createVideoGenerationService } from '../../scripts/openrouter-video-verification-service.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

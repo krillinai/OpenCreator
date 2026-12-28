@@ -4883,10 +4883,8 @@ export function AppController(props: AppControllerProps) {
             const generationMode = mode ?? (
               workspace === 'video-translation' ? 'translation'
                 : workspace === 'transcription' ? 'transcription'
-                  : workspace === 'image-generation' ? 'image'
-                    : workspace === 'video-generation' ? 'video'
-                      : workspace === 'video-download' ? 'download'
-                        : workspace === 'smart-dubbing' ? 'speech' : undefined
+                  : workspace === 'video-download' ? 'download'
+                    : workspace === 'smart-dubbing' ? 'speech' : undefined
             );
             if (generationMode !== undefined) selectDashboardGenerationMode(generationMode);
             dispatch({ type: 'set_active_view', activeView: 'dashboard' });

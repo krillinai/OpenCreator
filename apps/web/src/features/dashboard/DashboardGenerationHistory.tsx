@@ -51,8 +51,9 @@ type HistoryEntry =
 
 export default function DashboardGenerationHistory(props: {
   projectId: string;
+  jobId?: string;
   service: Pick<CreatorWebService, 'listJobs' | 'openArtifact'>
-    & Partial<Pick<CreatorWebService, 'deleteJob' | 'openProjectCover'>>;
+    & Partial<Pick<CreatorWebService, 'deleteJob' | 'getJob' | 'openProjectCover'>>;
   onBackCreation(): void;
   onOpenJob(job: CreatorJob): void;
   initialType?: GenerationHistoryType;
@@ -83,10 +84,13 @@ export default function DashboardGenerationHistory(props: {
     loadControllerRef.current = controller;
     const deadline = createRequestDeadline(15_000, controller.signal);
     try {
-      const response = await props.service.listJobs(props.projectId, { signal: deadline.signal });
+      const options = { signal: deadline.signal };
+      const jobs = props.jobId !== undefined && props.service.getJob !== undefined
+        ? [(await props.service.getJob(props.jobId, options)).job]
+        : (await props.service.listJobs(props.projectId, options)).jobs;
       if (controller.signal.aborted) return;
       deadline.signal.throwIfAborted();
-      setJobs(response.jobs);
+      setJobs(props.jobId === undefined ? jobs : jobs.filter(job => job.id === props.jobId));
       setError('');
     } catch {
       if (!controller.signal.aborted) {
@@ -99,7 +103,7 @@ export default function DashboardGenerationHistory(props: {
         setLoading(false);
       }
     }
-  }, [l, props.projectId, props.service]);
+  }, [l, props.jobId, props.projectId, props.service]);
 
   useEffect(() => {
     setJobs([]);
@@ -145,7 +149,7 @@ export default function DashboardGenerationHistory(props: {
       || generationHistoryTypeForWorkspace(creatorWorkspaceForTemplate(output.job.templateId)) === type)
     .sort((left, right) => historyOutputTime(right).localeCompare(historyOutputTime(left))),
   [jobs, l, type]);
-  const processJobs = jobs.filter(job => {
+  const processJobs = props.jobId !== undefined ? [] : jobs.filter(job => {
     const workspace = creatorWorkspaceForTemplate(job.templateId);
     return workspace !== undefined
       && (type === 'all' || generationHistoryTypeForWorkspace(workspace) === type)
@@ -348,9 +352,9 @@ export default function DashboardGenerationHistory(props: {
                 }
               const output = item.output;
               const clipTask = output.job.templateId === 'auto-clip';
-              const openable = [
+              const openable = props.jobId === undefined && [
                 'video-translation', 'transcription', 'video-download', 'cover', 'cover-generator',
-                'image-generation', 'video-generation', 'smart-dubbing', 'short-video-script', 'auto-clip'
+                'smart-dubbing', 'short-video-script', 'auto-clip'
               ].includes(output.job.templateId);
               const previewable = isPreviewableOutput(output);
               return <article

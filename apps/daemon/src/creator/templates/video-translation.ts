@@ -1,6 +1,6 @@
 import { z } from 'zod/v3';
 import type { CreatorTemplateDefinition } from './types.js';
-import { creatorSubtitleStyleSchema } from '../presets/module-schemas.js';
+import { creatorSubtitleStyleSchema, creatorTitleCardSchema } from '../presets/module-schemas.js';
 import { validateTranslationOutputLanguage } from '../output-validation.js';
 
 const jsonRecord = z.record(z.string(), z.unknown()) as never;
@@ -43,6 +43,7 @@ function createVideoTranslationTemplateDefinition(version: 1 | 2): CreatorTempla
       videoFormat: z.enum(['horizontal', 'vertical', 'all']).default('horizontal'),
       verticalTitle: z.string().max(80).default(''),
       verticalSubtitle: z.string().max(140).default(''),
+      titleCard: creatorTitleCardSchema.nullable().optional(),
       subtitleCues: z.array(z.object({
         id: z.union([z.string(), z.number()]),
         start: z.string(),

@@ -104,6 +104,7 @@ import {
   type GatewayModel,
   type GatewayModelCatalog,
   type CreatorSubtitlePreviewRequest,
+  type CreatorSubtitleRenderRequest,
   type CreatorTtsProvider,
   type VideoMetadataResponse
 } from '@opencreator/protocol';
@@ -114,6 +115,7 @@ type SubtitleFont = 'system' | 'sans' | 'serif' | 'rounded';
 type SubtitleWeight = 'regular' | 'medium' | 'bold';
 type SubtitleSize = 'small' | 'medium' | 'large';
 type VideoFormat = 'horizontal' | 'vertical' | 'all';
+type TitleCard = NonNullable<CreatorSubtitleRenderRequest['titleCard']>;
 type SubtitleEmbedMode = 'target' | 'bilingual' | 'none';
 type VideoOrientation = 'landscape' | 'portrait';
 type WizardStep = 0 | 1;
@@ -121,6 +123,8 @@ type WorkspacePhase = 'configure' | 'result';
 type ResultProposal = 'regenerate' | 'video' | 'voice';
 type TranslationStageId = 'subtitle' | 'tts' | 'render-horizontal' | 'render-vertical';
 const localTranslationModelId = '__local_text__';
+const titleCardTitleLimit = 80;
+const titleCardSourceLimit = 140;
 
 type TranslationSettingsSnapshot = {
   sourceLanguage: string;
@@ -152,6 +156,7 @@ type TranslationSettingsSnapshot = {
   videoFormat: VideoFormat;
   verticalTitle: string;
   verticalSubtitle: string;
+  titleCard: TitleCard | null;
 };
 
 type TranslationSpeechSettings = Pick<TranslationSettingsSnapshot, 'ttsProvider' | 'ttsModel' | 'voiceCode' | 'voiceName'>;
@@ -411,10 +416,10 @@ function ttsProviderLabel(provider: CreatorTtsProvider, l: LocalizeCopy): string
   return 'OpenAI TTS';
 }
 
-function outputLabelFor(settings: Pick<TranslationSettingsSnapshot, 'composeVideo' | 'videoFormat'>, l: LocalizeCopy) {
+function outputLabelFor(settings: Pick<TranslationSettingsSnapshot, 'composeVideo' | 'videoFormat' | 'titleCard'>, l: LocalizeCopy) {
   return settings.composeVideo
     ? ({
-        horizontal: l('横屏视频 16:9', 'Horizontal video 16:9'),
+        horizontal: settings.titleCard ? l('横屏视频 4:3', 'Horizontal video 4:3', 'Liggande video 4:3') : l('横屏视频 16:9', 'Horizontal video 16:9'),
         vertical: l('竖屏视频 9:16', 'Vertical video 9:16'),
         all: l('横屏与竖屏视频', 'Horizontal and vertical videos')
       } as const)[settings.videoFormat]
@@ -484,7 +489,12 @@ function sameSettings(left: TranslationSettingsSnapshot, right: TranslationSetti
     && left.composeVideo === right.composeVideo
     && left.videoFormat === right.videoFormat
     && left.verticalTitle === right.verticalTitle
-    && left.verticalSubtitle === right.verticalSubtitle;
+    && left.verticalSubtitle === right.verticalSubtitle
+    && sameTitleCard(left.titleCard, right.titleCard);
+}
+
+function sameTitleCard(left: TitleCard | null, right: TitleCard | null): boolean {
+  return left?.title === right?.title && left?.source === right?.source;
 }
 
 function sameSubtitleStyle(
@@ -542,7 +552,8 @@ function translationChanges(
     || version.settings.embedSubtitles !== settings.embedSubtitles
     || version.settings.videoFormat !== settings.videoFormat
     || version.settings.verticalTitle !== settings.verticalTitle
-    || version.settings.verticalSubtitle !== settings.verticalSubtitle;
+    || version.settings.verticalSubtitle !== settings.verticalSubtitle
+    || (settings.videoFormat === 'horizontal' && !sameTitleCard(version.settings.titleCard, settings.titleCard));
   return {
     subtitleInputsChanged,
     subtitleContentChanged: subtitleNeedsRegeneration,
@@ -740,7 +751,8 @@ function deserializeResultVersions(value: CreatorJson | undefined): TranslationR
         composeVideo: settingsRecord.composeVideo,
         videoFormat: settingsRecord.videoFormat,
         verticalTitle: settingsRecord.verticalTitle,
-        verticalSubtitle: settingsRecord.verticalSubtitle
+        verticalSubtitle: settingsRecord.verticalSubtitle,
+        titleCard: settingsRecord.videoFormat === 'horizontal' ? readTitleCard(settingsRecord.titleCard) : null
       },
       subtitleCues,
       savedSubtitleSnapshot: typeof version.savedSubtitleSnapshot === 'string'
@@ -1040,7 +1052,9 @@ function legacyResultVersionsFromArtifacts(
             : persisted?.settings.verticalTitle ?? '',
           verticalSubtitle: typeof sourceState.verticalSubtitle === 'string'
             ? sourceState.verticalSubtitle
-            : persisted?.settings.verticalSubtitle ?? ''
+            : persisted?.settings.verticalSubtitle ?? '',
+          titleCard: sourceState !== fallbackState && sourceState.titleCard !== undefined
+            ? sourceState.titleCard : persisted?.settings.titleCard ?? null
         },
         subtitleCues,
         savedSubtitleSnapshot: JSON.stringify(subtitleCues),
@@ -1151,7 +1165,8 @@ function resultVersionFromSnapshot(
               ? fallbackState.videoFormat
               : 'horizontal')),
       verticalTitle: readStringSetting(sourceState, fallbackState, persisted, 'verticalTitle', ''),
-      verticalSubtitle: readStringSetting(sourceState, fallbackState, persisted, 'verticalSubtitle', '')
+      verticalSubtitle: readStringSetting(sourceState, fallbackState, persisted, 'verticalSubtitle', ''),
+      titleCard: sourceState.titleCard ?? null
     },
     subtitleCues,
     savedSubtitleSnapshot: JSON.stringify(subtitleCues),
@@ -1307,6 +1322,14 @@ function readJsonRecord(value: CreatorJson | undefined): Record<string, CreatorJ
   return value !== null && value !== undefined && typeof value === 'object' && !Array.isArray(value)
     ? value
     : {};
+}
+
+function readTitleCard(value: CreatorJson | undefined): TitleCard | null {
+  const { title, source } = readJsonRecord(value);
+  return typeof title === 'string' && typeof source === 'string' ? {
+    title: title.slice(0, titleCardTitleLimit),
+    source: source.slice(0, titleCardSourceLimit)
+  } : null;
 }
 
 function isSubtitleFont(value: unknown): value is SubtitleFont {
@@ -2034,6 +2057,8 @@ export default function VideoTranslationWorkspace(props: {
   const composeVideo = !subtitleOnly && composeVideoRequested;
   const dubbing = !subtitleOnly && dubbingRequested;
   const [videoFormat, setVideoFormat] = useState<VideoFormat>('horizontal');
+  const [titleCard, setTitleCard] = useState<TitleCard | null>(null);
+  const activeTitleCard = videoFormat === 'horizontal' && !subtitleOnly ? titleCard : null;
   const outputFormatName = useId();
   const [sourceOrientation, setSourceOrientation] = useState<VideoOrientation>(() => (
     creatorSession?.state.sourceOrientation === 'portrait' ? 'portrait' : 'landscape'
@@ -2249,6 +2274,7 @@ export default function VideoTranslationWorkspace(props: {
     if (persisted.videoFormat === 'horizontal' || persisted.videoFormat === 'vertical' || persisted.videoFormat === 'all') {
       setVideoFormat(persisted.videoFormat);
     }
+    setTitleCard(readTitleCard(persisted.titleCard));
     const persistedOrientation = persisted.sourceOrientation === 'portrait' || persisted.sourceOrientation === 'landscape'
       ? persisted.sourceOrientation
       : undefined;
@@ -2388,7 +2414,8 @@ export default function VideoTranslationWorkspace(props: {
       dubbing,
       composeVideo,
       verticalTitle,
-      verticalSubtitle
+      verticalSubtitle,
+      titleCard: activeTitleCard
     } as const;
     // Compare against the restored controls, not the stored job. Older jobs can
     // omit defaults, and changing the result tab is not a settings edit.
@@ -2411,7 +2438,8 @@ export default function VideoTranslationWorkspace(props: {
       draftBaseVersion: draftBaseVersion ?? null
     } as const;
     const patch = Object.fromEntries(Object.entries(next).filter(([key, value]) => (
-      JSON.stringify(creatorSession.state[key]) !== JSON.stringify(value)
+      !(key === 'titleCard' && value === null && creatorSession.state[key] === undefined)
+        && JSON.stringify(creatorSession.state[key]) !== JSON.stringify(value)
     )));
     if (Object.keys(patch).length === 0) return;
     if (skipPersist) {
@@ -2422,6 +2450,7 @@ export default function VideoTranslationWorkspace(props: {
     }
     creatorSession.updateDraft(patch, { userEdited: edited });
   }, [
+    activeTitleCard,
     bilingual,
     composeVideo,
     creatorSession,
@@ -2470,6 +2499,7 @@ export default function VideoTranslationWorkspace(props: {
   useEffect(() => {
     if (sourceOrientation === 'portrait' && videoFormat !== 'vertical') {
       setVideoFormat('vertical');
+      setTitleCard(null);
     }
   }, [sourceOrientation, videoFormat]);
 
@@ -2655,7 +2685,7 @@ export default function VideoTranslationWorkspace(props: {
       'Same-language subtitles run directly without a translation LLM and bilingual mode is disabled (check again if you meant another target language)'
     )}`
     : '';
-  const outputLabel = outputLabelFor({ composeVideo: composeVideo && !initialTranslation, videoFormat }, l);
+  const outputLabel = outputLabelFor({ composeVideo: composeVideo && !initialTranslation, videoFormat, titleCard: activeTitleCard }, l);
   const subtitleStyleLabel = `${subtitleFontLabel(subtitleFont, l)} · ${subtitleWeightLabel(subtitleWeight, l)} · ${subtitleSizeLabel(subtitleSize, l)} · ${subtitleColor.toUpperCase()}`;
   const summaryItems = useMemo(() => [
     { label: l('翻译语言', 'Languages'), value: languageSummary },
@@ -3310,7 +3340,8 @@ export default function VideoTranslationWorkspace(props: {
       composeVideo,
       videoFormat,
       verticalTitle,
-      verticalSubtitle
+      verticalSubtitle,
+      titleCard: activeTitleCard
     };
   }
 
@@ -3357,6 +3388,7 @@ export default function VideoTranslationWorkspace(props: {
     setVideoFormat(settings.videoFormat);
     setVerticalTitle(settings.verticalTitle);
     setVerticalSubtitle(settings.verticalSubtitle);
+    setTitleCard(settings.titleCard);
   }
 
   function applySourceSnapshot(source: TranslationSourceSnapshot) {
@@ -4883,8 +4915,14 @@ export default function VideoTranslationWorkspace(props: {
     disabled={sourceType !== 'url'} onChange={setPreferPlatformCaptions}
   /> : null;
 
+  function selectOutputFormat(format: VideoFormat) {
+    setVideoFormat(format);
+    if (format !== 'horizontal') setTitleCard(null);
+    creatorSession?.updateDraft({ videoFormat: format, ...(format !== 'horizontal' && activeTitleCard ? { titleCard: null } : {}) });
+  }
+
   const outputFormatOptions = [
-    ['horizontal', '16:9', '横屏'],
+    ['horizontal', activeTitleCard ? '4:3' : '16:9', '横屏'],
     ['vertical', '9:16', '竖屏'],
     ['all', '双画幅', '全部']
   ] as const;
@@ -4901,7 +4939,7 @@ export default function VideoTranslationWorkspace(props: {
           <span>{value === 'all' ? l('双画幅', '16:9 + 9:16') : ratio} {localizeFormatLabel(label, l)}</span>
           <input type="radio" name={outputFormatName} value={value} checked={videoFormat === value}
             disabled={sourceOrientation === 'portrait' && value !== 'vertical'}
-            onChange={() => { setVideoFormat(value); creatorSession?.updateDraft({ videoFormat: value }); }} />
+            onChange={() => selectOutputFormat(value)} />
         </label>
       ))}
     </div>
@@ -4912,10 +4950,7 @@ export default function VideoTranslationWorkspace(props: {
         <AppSelect
           aria-label={l('输出画幅', 'Output format')}
           value={videoFormat}
-          onChange={event => {
-            setVideoFormat(event.target.value as VideoFormat);
-            creatorSession?.updateDraft({ videoFormat: event.target.value });
-          }}
+          onChange={event => selectOutputFormat(event.target.value as VideoFormat)}
         >
           {outputFormatOptions.map(([value, ratio, label]) => (
             <option
@@ -5029,6 +5064,30 @@ export default function VideoTranslationWorkspace(props: {
       </div>
     </>
   );
+
+  const titleCardControls = videoFormat === 'horizontal' ? <>
+    <Switch checked={activeTitleCard !== null}
+      label={l('4:3 琥珀色标题卡', '4:3 amber title card', '4:3 titelkort i bärnsten')}
+      description={l('使用固定的白色字幕样式。', 'Uses a fixed white subtitle style.', 'Använder en fast vit undertextstil.')}
+      onChange={checked => setTitleCard(checked ? { title: '', source: '' } : null)} />
+    {activeTitleCard ? <div className="video-translation-title-fields">
+      <label className="video-translation-field">
+        <span>{l('标题', 'Title', 'Titel')}</span>
+        <input value={activeTitleCard.title} maxLength={titleCardTitleLimit}
+          onChange={event => setTitleCard({ ...activeTitleCard, title: event.target.value.slice(0, titleCardTitleLimit) })} />
+      </label>
+      <label className="video-translation-field">
+        <span>{l('来源署名', 'Source credit', 'Källangivelse')} <small>{l('选填', 'Optional', 'Valfritt')}</small></span>
+        <input value={activeTitleCard.source} maxLength={titleCardSourceLimit}
+          onChange={event => setTitleCard({ ...activeTitleCard, source: event.target.value.slice(0, titleCardSourceLimit) })} />
+      </label>
+      {!selectedSourceVideoArtifact ? <p>{l(
+        '请先使用预览区的“下载原视频并预览”准备原视频，再预览或合成标题卡。',
+        'Use “Download source video and preview” to prepare the source before previewing or exporting the title card.',
+        'Förbered källvideon via förhandsgranskningen innan du förhandsgranskar eller exporterar titelkortet.'
+      )}</p> : null}
+    </div> : null}
+  </> : null;
 
   const verticalTitleControls = (
     videoFormat === 'vertical' || videoFormat === 'all' ? (
@@ -5694,13 +5753,14 @@ export default function VideoTranslationWorkspace(props: {
                   )}
                 </>,
                 voice: dubbingSettings,
-                output: <><p>{l('选择画幅后合成带字幕的视频，字幕和样式修改会用于本次合成。', 'Choose a format to export a video with your current subtitles and style.')}</p>{outputFormatControl}{verticalTitleControls}</>,
+                output: <><p>{l('选择画幅后合成带字幕的视频，字幕和样式修改会用于本次合成。', 'Choose a format to export a video with your current subtitles and style.')}</p>{outputFormatControl}{titleCardControls}{verticalTitleControls}</>,
                 subtitleEmbedMode: currentSubtitleEmbedMode,
                 onSubtitleEmbedModeChange: selectSubtitleEmbedMode,
                 canDisableSubtitles,
                 previewFormat: previewVerticalOutput ? 'vertical' : 'horizontal',
                 onPreviewFormatChange: videoFormat === 'all' ? setDualFormatPreview : undefined,
                 previewTitles: subtitlePreviewTitles,
+                previewTitleCard: activeTitleCard ?? undefined,
                 disabled: speechSyncing || submitting || subtitleSaving || subtitleImportPending || activeGenerationStage !== undefined,
                 onOpen: prepareEditorSettings,
                 onQuickEnableDubbing: () => {
@@ -5719,8 +5779,8 @@ export default function VideoTranslationWorkspace(props: {
                   }
                 }
               } : undefined}
-              renderSubtitlePreview={creatorSession?.prepareSubtitleRender && creatorSession.openSubtitleFont ? (cues, width, height, videoRef, variant, captionMode) => {
-                if (captionMode === 'none' || (!effectiveEmbedSubtitles && captionMode === undefined)) return null;
+              renderSubtitlePreview={creatorSession?.prepareSubtitleRender && creatorSession.openSubtitleFont ? (cues, width, height, videoRef, variant, captionMode, previewTitleCard) => {
+                if (!previewTitleCard && (captionMode === 'none' || (!effectiveEmbedSubtitles && captionMode === undefined))) return null;
                 const settings = subtitleImmersive ? undefined : selectedResultSettings;
                 const style = settings ? {
                   fontPreset: settings.subtitleFont, fontWeight: settings.subtitleWeight, fontSize: settings.subtitleSize,
@@ -5736,7 +5796,8 @@ export default function VideoTranslationWorkspace(props: {
                     subtitlePosition: settings?.subtitlePosition ?? subtitlePosition,
                     subtitleStyle: style, majorTitle: variant === 'vertical' ? settings?.verticalTitle ?? verticalTitle : '',
                     minorTitle: variant === 'vertical' ? settings?.verticalSubtitle ?? verticalSubtitle : '',
-                    cues: normalizeSubtitleRenderCues({ cues,
+                    ...(previewTitleCard ? { titleCard: previewTitleCard } : {}),
+                    cues: captionMode === 'none' ? [] : normalizeSubtitleRenderCues({ cues,
                       legacyMixed: captionMode === undefined && variant === 'vertical' && selectedVerticalSubtitleArtifact !== undefined && cues === displayedVerticalSubtitleCues && !Array.isArray(selectedVerticalSubtitleArtifact.metadata.renderCues),
                       targetPosition: readJsonRecord(selectedVerticalSubtitleArtifact?.metadata.settingsSnapshot).subtitlePosition === 'bottom' ? 'bottom' : 'top',
                       targetCues: selectedSubtitleCues })
