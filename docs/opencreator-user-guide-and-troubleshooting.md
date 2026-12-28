@@ -119,6 +119,27 @@ codex exec --json --skip-git-repo-check --sandbox read-only "Reply with OK only.
 
 出现 `401 token_expired` 或 `refresh_token_reused` 时，需要重新登录 Codex；不要通过删除 OpenCreator 数据规避登录问题。
 
+### 文本服务可用，但本地 Codex 请求 `/v1/responses` 返回 404
+
+1. 在「设置 → AI 服务」核对 Base URL 和模型 ID。使用本地 Codex 配置时，检查 `$CODEX_HOME/config.toml` 中 `model_provider` 对应的 `base_url`。能调用 `/chat/completions` 并不代表该地址支持 Codex 所需的 Responses API。
+2. 如果上游只支持 Chat Completions，可用本地适配器转换请求。例如，按 [GreenPT 的 LiteLLM 配置](https://docs.greenpt.ai/coding/codex-cli#alternative-litellm-translation-proxy)将所选模型映射到欧盟端点 `https://api.greenpt.ai/v1`。只监听 `127.0.0.1`，启用代理鉴权，上游密钥只交给适配器。
+3. 在用户级 Codex 配置中合并以下示例。前两行放在所有表头之前，端口和模型名须与适配器一致。若映射的是 `glm-5.4`，将 `model` 改为该值。
+
+```toml
+model = "deepseek-v4.1-flash-1214"
+model_provider = "local_adapter"
+
+[model_providers.local_adapter]
+name = "Local adapter"
+base_url = "http://127.0.0.1:4000/v1"
+env_key = "OPENCREATOR_PROXY_KEY"
+wire_api = "responses"
+```
+
+确保启动 Codex 和 OpenCreator 的进程都能读取环境变量 `OPENCREATOR_PROXY_KEY`，其值为代理访问密钥。不要把密钥写入项目文件或截图。
+
+先访问 `http://127.0.0.1:4000/health/liveliness`。[LiteLLM 存活检查](https://docs.litellm.ai/docs/proxy/health)返回 200 只表示代理进程可用。要验证模型，可在空目录中运行上面的 `codex exec` 命令（可能计费），收到回复后重启 OpenCreator。若返回 401，分别检查代理和上游的鉴权。
+
 ### 图片无法发送
 
 - 设置 -> 诊断中确认当前 Codex 支持图片输入。
