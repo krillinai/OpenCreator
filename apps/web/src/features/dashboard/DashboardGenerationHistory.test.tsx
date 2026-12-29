@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { CreatorArtifact, CreatorJob } from '@opencreator/protocol';
+import { writingTemplates } from '@opencreator/writing-templates';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '../../i18n/LanguageProvider.js';
 import { loadLanguageCatalog } from '../../i18n/translated-copy.js';
@@ -777,6 +778,39 @@ describe('DashboardGenerationHistory', () => {
     fireEvent.keyDown(downloadCard, { key: 'Enter' });
     expect(onOpenJob).toHaveBeenCalledTimes(2);
     expect(onOpenJob).toHaveBeenCalledWith(downloadJob);
+  });
+
+  it('keeps desktop article drafts with only a default template out of history', async () => {
+    const draft = job('article', 'wechat-article', []);
+    draft.status = 'draft';
+    draft.state.templatePrompt = writingTemplates[0]!.instructions;
+    render(<DashboardGenerationHistory
+      projectId="project_1"
+      service={{ listJobs: async () => ({ jobs: [draft] }), openArtifact: vi.fn() }}
+      onBackCreation={vi.fn()}
+      onOpenJob={vi.fn()}
+    />);
+    expect(await screen.findByText('还没有生成记录')).toBeVisible();
+  });
+
+  it('omits the local files option for browser history', async () => {
+    const video = job('job_video', 'video-generation', [
+      artifact('job_video', 'artifact_video', 'generated_video', 'result.mp4', '2026-11-10T04:52:40.505Z')
+    ]);
+    video.state.title = 'Translation';
+    const deleteJob = vi.fn(async () => undefined);
+    render(<DashboardGenerationHistory
+      hideDeleteFilesOption
+      projectId="project_1"
+      service={{ listJobs: async () => ({ jobs: [video] }), openArtifact: async () => new Response(new Blob(['video'])), deleteJob }}
+      onBackCreation={vi.fn()}
+      onOpenJob={vi.fn()}
+    />);
+    fireEvent.click((await screen.findAllByRole('button', { name: /^删除项目 / }))[0]!);
+    expect(screen.getByRole('alertdialog')).not.toHaveTextContent('同时删除上传素材');
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    await waitFor(() => expect(deleteJob).toHaveBeenCalledWith('job_video', { deleteFiles: true }));
   });
 
   it('downloads a project artifact and deletes its project after confirmation', async () => {

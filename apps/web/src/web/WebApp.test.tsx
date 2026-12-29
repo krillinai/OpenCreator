@@ -1,0 +1,90 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { AppCapabilitiesContext } from '../app/app-capabilities.js';
+import CreatorToolShell from '../features/dashboard/CreatorToolShell.js';
+import { languagePreferenceStorageKey } from '../i18n/language.js';
+import { finishAuthPopup } from './adapters/web-adapters.js';
+import { webCapabilities } from './capabilities.js';
+import { WebApp } from './WebApp.js';
+
+afterEach(() => {
+  window.history.replaceState(null, '', '/');
+  sessionStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('notifies the opener and closes the redirected login popup before mounting', async () => {
+  window.history.replaceState(null, '', '/app?auth_popup=1#/workbench?tool=video-translation');
+  const postMessage = vi.fn();
+  const close = vi.fn();
+  const channel = vi.fn(() => ({ postMessage, close }));
+  vi.stubGlobal('BroadcastChannel', channel);
+  const closeWindow = vi.spyOn(window, 'close').mockImplementation(vi.fn());
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  await import('./main.js');
+  expect(channel).toHaveBeenCalledWith('opencreator-auth');
+  expect(postMessage).toHaveBeenCalledWith({ type: 'auth-complete' });
+  expect(close).toHaveBeenCalledOnce();
+  expect(closeWindow).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
+  window.history.replaceState(null, '', '/app#/account?auth_popup=1');
+  expect(finishAuthPopup()).toBe(false);
+});
+
+it('keeps disabled tools out of stored modes, deep links, tabs and navigation', async () => {
+  window.history.replaceState(null, '', '/app#/workbench?tool=video-download');
+  sessionStorage.setItem('opencreator.dashboard-generation-mode', 'download');
+  render(<WebApp />);
+  expect(screen.getByText('图像生成暂不可用。')).toBeVisible();
+  expect(screen.queryByText('视频下载')).toBeNull();
+  expect(screen.queryByText('视频切片')).toBeNull();
+  expect(screen.queryByText('定时任务')).toBeNull();
+  fireEvent.mouseEnter(screen.getByRole('button', { name: '视频' }));
+  const menu = within(await screen.findByRole('menu', { name: '视频' }));
+  expect(menu.queryByText('处理')).toBeNull();
+  expect(menu.queryByText('视频下载')).toBeNull();
+  fireEvent.click(menu.getByRole('menuitem', { name: '视频翻译' }));
+  expect(await screen.findByText('视频翻译暂不可用。')).toBeVisible();
+  expect(location.hash).toBe('#/workbench?tool=video-translation');
+  expect(screen.queryByRole('tab', { name: /视频切片|视频转录|视频下载/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '生成记录' }));
+  expect(await screen.findByText('生成历史暂不可用。')).toBeVisible();
+});
+
+it('keeps image job links in the browser workspace', () => {
+  window.history.replaceState(null, '', '/app#/workbench?tool=image-generation&jobId=generated');
+  localStorage.setItem(languagePreferenceStorageKey, 'en-US');
+  render(<WebApp />);
+  expect(screen.getByText('Image generation is currently unavailable.')).toBeVisible();
+});
+
+it('falls back to English and limits settings to usable preferences and Web version', async () => {
+  localStorage.setItem(languagePreferenceStorageKey, 'ja-JP');
+  window.history.replaceState(null, '', '/app#/settings?tab=ai-services');
+  render(<WebApp />);
+  expect(screen.getByRole('heading', { name: 'General' })).toBeVisible();
+  expect(screen.queryByText(/Proxy|Menu bar|Default permission|Open files with|AI Services/)).toBeNull();
+  fireEvent.click(screen.getByRole('combobox', { name: 'Display language' }));
+  const options = await screen.findAllByRole('option');
+  expect(options.map(item => item.dataset.value).sort()).toEqual(['en-US', 'system', 'zh-CN']);
+  fireEvent.click(screen.getByRole('option', { name: /^简体中文/ }));
+  expect(screen.getByRole('heading', { name: '常规' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '关于 OpenCreator' }));
+  expect(screen.getByText(/^Web\b/)).toBeVisible();
+  expect(screen.queryByText(/CODEX_HOME|Codex CLI|Runtime 版本|数据目录/)).toBeNull();
+});
+
+it('forbids the collaboration panel even when a result explicitly requests it', () => {
+  const { container } = render(<AppCapabilitiesContext.Provider value={webCapabilities}>
+    <CreatorToolShell title="Video" subtitle="Preview" context="Video" placeholder="Ask" showAgentPanel
+      onBack={vi.fn()} suggestions={['Ask agent']} currentIssue="Failed">
+      <p>Result</p>
+    </CreatorToolShell>
+  </AppCapabilitiesContext.Provider>);
+  expect(screen.getByText('Result')).toBeVisible();
+  expect(screen.getByText('Failed')).toBeVisible();
+  expect(container.querySelector('.creator-workspace-layout')).toBeNull();
+  expect(screen.queryByText('Ask agent')).toBeNull();
+});

@@ -1,6 +1,7 @@
 import { Captions, Clapperboard, Download, History, Image, Languages, Mic2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
+import { useAppCapabilities } from '../../app/app-capabilities.js';
 import './DashboardGenerationComposer.css';
 
 export type DashboardGenerationMode = 'image' | 'image-edit' | 'cover' | 'video' | 'image-to-video' | 'translation' | 'translation-subtitles' | 'voiceover' | 'transcription' | 'audio-transcription' | 'download' | 'clips' | 'speech' | 'script';
@@ -78,12 +79,16 @@ export default function DashboardGenerationComposer(props: {
   ): ReactNode;
 }) {
   const l = useLocalizedCopy();
-  const [mode, setMode] = useState<DashboardGenerationMode>(() => {
+  const { allowedWorkspaces } = useAppCapabilities();
+  const allowed = (workspace: DashboardGenerationWorkspace) => allowedWorkspaces?.includes(workspace) ?? true;
+  const [selectedMode, setMode] = useState<DashboardGenerationMode>(() => {
     const storedMode = readDashboardGenerationMode();
     return props.initialMode ?? storedMode;
   });
+  const mode = allowed(dashboardGenerationWorkspace(selectedMode))
+    ? selectedMode : modes.find(candidate => allowed(dashboardGenerationWorkspace(candidate)));
   useEffect(() => {
-    props.onModeChange?.(mode);
+    if (mode) props.onModeChange?.(mode);
   }, [mode, props.onModeChange]);
   useEffect(() => {
     const update = () => setMode(readDashboardGenerationMode());
@@ -93,6 +98,7 @@ export default function DashboardGenerationComposer(props: {
   useEffect(() => {
     if (props.initialMode !== undefined) setMode(props.initialMode);
   }, [props.initialMode]);
+  if (!mode) return null;
   const workspace = dashboardGenerationWorkspace(mode);
   const showImageModes = props.modeGroup === undefined || props.modeGroup === 'image';
   const showVideoModes = props.modeGroup === undefined || props.modeGroup === 'video';
@@ -100,7 +106,7 @@ export default function DashboardGenerationComposer(props: {
   const showTextModes = props.modeGroup === 'text';
   const tabs = (
     <div className="dashboard-generation-tabs" role="tablist" aria-label={l('生成类型', 'Generation type')}>
-      {showImageModes ? (
+      {showImageModes && allowed('image-generation') ? (
         <button
           id="dashboard-generation-image-tab"
           type="button"
@@ -126,7 +132,7 @@ export default function DashboardGenerationComposer(props: {
           {l('封面生成', 'Cover Generator')}
         </button>
       ) : null}
-      {showVideoModes ? (
+      {showVideoModes && allowed('video-translation') ? (
         <button
           id="dashboard-generation-translation-tab"
           type="button"
@@ -139,7 +145,7 @@ export default function DashboardGenerationComposer(props: {
           {props.showExtendedModes ? l('视频翻译', 'Video Translation') : l('视频翻译', 'Video Translation')}
         </button>
       ) : null}
-      {props.showExtendedModes && showVideoModes ? (
+      {props.showExtendedModes && showVideoModes && allowed('video-generation') ? (
         <>
           <button
             id="dashboard-generation-video-tab"
@@ -154,7 +160,7 @@ export default function DashboardGenerationComposer(props: {
           </button>
         </>
       ) : null}
-      {!props.showExtendedModes && showVideoModes ? (
+      {!props.showExtendedModes && showVideoModes && allowed('video-generation') ? (
         <button
           id="dashboard-generation-video-tab"
           type="button"
@@ -167,7 +173,7 @@ export default function DashboardGenerationComposer(props: {
           {l('视频生成', 'Video Generation')}
         </button>
       ) : null}
-      {props.showExtendedModes && (showVideoModes || showAudioModes) ? (
+      {props.showExtendedModes && (showVideoModes || showAudioModes) && allowed('transcription') ? (
         <button
           id="dashboard-generation-transcription-tab"
           type="button"
@@ -180,7 +186,7 @@ export default function DashboardGenerationComposer(props: {
           {showAudioModes ? l('音频转录', 'Audio Transcription') : l('视频转录', 'Video Transcription')}
         </button>
       ) : null}
-      {props.showExtendedModes && (props.modeGroup === undefined || showAudioModes) ? (
+      {props.showExtendedModes && (props.modeGroup === undefined || showAudioModes) && allowed('smart-dubbing') ? (
         <button
           id="dashboard-generation-speech-tab"
           type="button"
@@ -206,7 +212,7 @@ export default function DashboardGenerationComposer(props: {
           {l('短视频脚本生成', 'Short Video Script')}
         </button>
       ) : null}
-      {showVideoModes ? (
+      {showVideoModes && allowed('video-download') ? (
         <button
           id="dashboard-generation-download-tab"
           type="button"
@@ -220,7 +226,7 @@ export default function DashboardGenerationComposer(props: {
           <span className="dashboard-generation-free-badge">{l('免费', 'Free', 'Gratis')}</span>
         </button>
       ) : null}
-      {props.showExtendedModes && showVideoModes ? (
+      {props.showExtendedModes && showVideoModes && allowed('auto-clips') ? (
         <button
           id="dashboard-generation-clips-tab"
           type="button"

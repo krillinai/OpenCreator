@@ -16,6 +16,7 @@ import {
   type AppLanguagePreference
 } from './language.js';
 import { hasLanguageCatalog, loadLanguageCatalog, translateEnglishCopy } from './translated-copy.js';
+import { useAppCapabilities } from '../app/app-capabilities.js';
 
 const messages = {
   'zh-CN': {
@@ -556,11 +557,14 @@ const LanguageContext = createContext<LanguageContextValue>(defaultContext);
 export function LanguageProvider(props: PropsWithChildren<{
   initialPreference?: AppLanguagePreference;
 }>) {
-  const [preference, setPreferenceState] = useState<AppLanguagePreference>(
+  const { allowedLanguages } = useAppCapabilities();
+  const [storedPreference, setPreferenceState] = useState<AppLanguagePreference>(
     () => props.initialPreference ?? readLanguagePreference()
   );
+  const preference = allowedLanguages && !allowedLanguages.includes(storedPreference) ? 'en-US' : storedPreference;
   const [systemLanguage, setSystemLanguage] = useState(() => resolveAppLanguage('system'));
-  const language = preference === 'system' ? systemLanguage : preference;
+  const requestedLanguage = preference === 'system' ? systemLanguage : preference;
+  const language = allowedLanguages && !allowedLanguages.includes(requestedLanguage) ? 'en-US' : requestedLanguage;
   const [loadedLanguage, setLoadedLanguage] = useState<AppLanguage>();
 
   useEffect(() => {

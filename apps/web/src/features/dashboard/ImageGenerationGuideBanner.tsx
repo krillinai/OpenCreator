@@ -1,3 +1,4 @@
+import { publicAssetUrl } from '../../app/public-asset-url.js';
 import { ArrowRight, Sparkles, X } from 'lucide-react';
 import { useState } from 'react';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
@@ -34,7 +35,7 @@ export default function ImageGenerationGuideBanner(props: { onUseSample(): void 
           {l('使用示例', 'Use example')}<ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
         </button>
       </div>
-      <img src="/dashboard/templates/image-generation-cover.png" alt={l('电影感图像示例', 'Cinematic image example')} />
+      <img src={publicAssetUrl('dashboard/templates/image-generation-cover.png')} alt={l('电影感图像示例', 'Cinematic image example')} />
       <button type="button" className="image-generation-guide-dismiss" aria-label={l('关闭引导图', 'Dismiss guide')} title={l('关闭', 'Dismiss')} onClick={dismiss}>
         <X size={15} strokeWidth={1.8} aria-hidden="true" />
       </button>

@@ -7,12 +7,13 @@ import type { CreatorWebService } from '../../services/creator-service.js';
 import { createRequestDeadline } from '../../runtime/request-deadline.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { useLocalizedCopy, type LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
-import { isMeaningfulCreatorJob, ProjectCoverImage, projectCover, youtubeThumbnailUrls } from '../projects/ProjectsPage.js';
+import { isMeaningfulCreatorJob, ProjectCoverImage, projectCover, youtubeThumbnailUrls } from '../projects/creator-job-presentation.js';
+import { writingPrompts } from '../projects/writing-prompts.js';
 import { isYtDlpCaptionConnectionRefused, isYtDlpCaptionTimeout, isYtDlpPreviewConnectionRefused, isYtDlpPreviewTimeout } from '../issues/issue-catalog.js';
 import { generationHistoryTypeForWorkspace, type GenerationHistoryType } from './generation-history-type.js';
 import { creatorWorkspaceForTemplate } from './creator-workspace.js';
 import { autoClipPanelAdapter, creatorPanelAdapterFor } from './creator-panel-adapters.js';
-import { formatDuration, hasDownloadFormats } from './VideoDownloadWorkspace.js';
+import { formatDuration, hasDownloadFormats } from './download-probe.js';
 import { translationStartupFailureMessage, translationStartupIssue } from './translation-startup-issue.js';
 import './DashboardGenerationHistory.css';
 
@@ -50,6 +51,7 @@ type HistoryEntry =
   | { kind: 'output'; output: HistoryOutput; createdAt: string };
 
 export default function DashboardGenerationHistory(props: {
+  hideDeleteFilesOption?: boolean;
   projectId: string;
   service: Pick<CreatorWebService, 'listJobs' | 'openArtifact'>
     & Partial<Pick<CreatorWebService, 'deleteJob' | 'openProjectCover'>>;
@@ -149,7 +151,7 @@ export default function DashboardGenerationHistory(props: {
     const workspace = creatorWorkspaceForTemplate(job.templateId);
     return workspace !== undefined
       && (type === 'all' || generationHistoryTypeForWorkspace(workspace) === type)
-      && isMeaningfulCreatorJob(job)
+      && isMeaningfulCreatorJob(job, writingPrompts)
       && processStageForJob(job) !== undefined;
   });
   const historyGroups = useMemo(() => {
@@ -220,7 +222,7 @@ export default function DashboardGenerationHistory(props: {
     if (!jobPendingDeletion || !props.service.deleteJob || deleting) return;
     setDeleting(true);
     try {
-      await props.service.deleteJob(jobPendingDeletion.id, { deleteFiles });
+      await props.service.deleteJob(jobPendingDeletion.id, { deleteFiles: props.hideDeleteFilesOption || deleteFiles });
       setJobs(current => current.filter(job => job.id !== jobPendingDeletion.id));
       setJobPendingDeletion(undefined);
       setDeleteFiles(false);
@@ -395,7 +397,7 @@ export default function DashboardGenerationHistory(props: {
         title={l('删除项目', 'Delete project')}
         description={<span className="dashboard-generation-delete-description">
           <span>{jobPendingDeletion ? l(`确认永久删除“${resultTitle(jobPendingDeletion, l)}”？项目记录及创作历史将无法恢复。`, `Permanently delete "${resultTitle(jobPendingDeletion, l)}"? Its project record and creation history cannot be restored.`) : ''}</span>
-          <label className="dashboard-generation-delete-files"><input type="checkbox" aria-label={l('同时删除项目文件', 'Also delete project files')} checked={deleteFiles} disabled={deleting} onChange={event => setDeleteFiles(event.target.checked)} /><span>{l('同时删除上传素材、生成结果和缓存文件', 'Also delete uploads, generated results, and cached files')}</span></label>
+          {props.hideDeleteFilesOption ? null : <label className="dashboard-generation-delete-files"><input type="checkbox" aria-label={l('同时删除项目文件', 'Also delete project files')} checked={deleteFiles} disabled={deleting} onChange={event => setDeleteFiles(event.target.checked)} /><span>{l('同时删除上传素材、生成结果和缓存文件', 'Also delete uploads, generated results, and cached files')}</span></label>}
         </span>}
         confirmLabel={l('删除', 'Delete')}
         destructive

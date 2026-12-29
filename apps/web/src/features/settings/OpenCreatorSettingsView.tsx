@@ -1,4 +1,5 @@
 import AppSelect from '../../components/forms/Select.js';
+import { useAppCapabilities } from '../../app/app-capabilities.js';
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, CircleCheck, CircleAlert, FolderOpen, LogIn, Moon, Save, Sun, UserRound } from 'lucide-react';
 import type {
@@ -126,7 +127,9 @@ type SettingsTab =
   | 'about';
 
 export function OpenCreatorSettingsView(props: OpenCreatorSettingsViewProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTab>(() => props.initialTab ?? 'general');
+  const { showDesktopSettings } = useAppCapabilities();
+  const [selectedTab, setActiveTab] = useState<SettingsTab>(() => props.initialTab ?? 'general');
+  const activeTab = showDesktopSettings || selectedTab === 'about' ? selectedTab : 'general';
   const [agentSettingsExpanded, setAgentSettingsExpanded] = useState(false);
   const [gatewayState, setGatewayState] = useState<GatewayAccountState>();
   const { t } = useAppLanguage();
@@ -178,7 +181,7 @@ export function OpenCreatorSettingsView(props: OpenCreatorSettingsViewProps) {
           {t('settings.back')}
         </button>
         <nav className="settings-nav" aria-label={t('settings.categories')}>
-          {tabs.map(tab => (
+          {tabs.filter(tab => showDesktopSettings || tab.id === 'general' || tab.id === 'about').map(tab => (
             <button
               key={tab.id}
               type="button"
@@ -208,7 +211,7 @@ export function OpenCreatorSettingsView(props: OpenCreatorSettingsViewProps) {
             creatorServicesService={props.creatorServicesService}
             connected={props.runtimeStatus.connected}
             defaultPermission={props.defaultPermission ?? 'follow-project'}
-            defaultPermissionError={props.defaultPermissionError}
+            defaultPermissionError={showDesktopSettings ? props.defaultPermissionError : undefined}
             onDefaultPermissionChange={props.onDefaultPermissionChange}
             colorMode={props.colorMode ?? 'dark'}
             onColorModeChange={props.onColorModeChange}
@@ -220,7 +223,7 @@ export function OpenCreatorSettingsView(props: OpenCreatorSettingsViewProps) {
             onDesktopCloseBehaviorChange={props.onDesktopCloseBehaviorChange}
             desktopTelemetryEnabled={props.desktopTelemetryEnabled}
             onDesktopTelemetryEnabledChange={props.onDesktopTelemetryEnabledChange}
-            storageSettingsService={props.storageSettingsService}
+            storageSettingsService={showDesktopSettings ? props.storageSettingsService : undefined}
             onSelectStorageDirectory={props.onSelectStorageDirectory}
           />
         ) : null}
@@ -337,6 +340,7 @@ function GeneralSettings(props: {
   onSelectStorageDirectory?(purpose: 'default-project-root' | 'output-root'): Promise<string | null>;
 }) {
   const { preference, setPreference, t } = useAppLanguage();
+  const { allowedLanguages, showDesktopSettings } = useAppCapabilities();
   const confirm = useConfirmDialog();
   const l = useLocalizedCopy();
   const [storage, setStorage] = useState<OpenCreatorStorageSettings>();
@@ -447,16 +451,18 @@ function GeneralSettings(props: {
     { value: 'workspace-write', label: t('settings.permission.approval') },
     { value: 'danger-full-access', label: t('settings.permission.fullAccess') }
   ];
-  const languageName = appLanguageOptions.find(option => option.value === resolveSystemLanguage())?.label ?? 'English';
+  const systemLanguage = resolveSystemLanguage();
+  const languageName = appLanguageOptions.find(option => option.value === systemLanguage
+    && (allowedLanguages?.includes(option.value) ?? true))?.label ?? 'English';
 
   return (
     <section className="settings-section" aria-labelledby="settings-general-title">
       <header>
         <h1 id="settings-general-title">{t('settings.tab.general')}</h1>
-        <p>{t('settings.general.description')}</p>
+        {showDesktopSettings ? <p>{t('settings.general.description')}</p> : null}
       </header>
       <div className="settings-card">
-        <NetworkSettings service={props.creatorServicesService} connected={props.connected} />
+        {showDesktopSettings ? <NetworkSettings service={props.creatorServicesService} connected={props.connected} /> : null}
         {storage === undefined || storageDraft === undefined ? null : (
           <>
             <StorageDirectoryRow
@@ -499,7 +505,7 @@ function GeneralSettings(props: {
           onChange={(color) => props.onAccentColorChange?.(color)}
           onCustomColorChange={(color) => props.onCustomAccentColorChange?.(color)}
         />
-        <SettingsSelectRow
+        {showDesktopSettings ? <SettingsSelectRow
           id="settings-default-permission"
           label={t('settings.permission')}
           value={props.defaultPermission}
@@ -518,15 +524,16 @@ function GeneralSettings(props: {
             }
             props.onDefaultPermissionChange?.(permission);
           }}
-        />
-        <SettingsRow label={t('settings.defaultFileApp')} value={t('settings.systemDefaultApp')} />
+        /> : null}
+        {showDesktopSettings ? <SettingsRow label={t('settings.defaultFileApp')} value={t('settings.systemDefaultApp')} /> : null}
         <div className="settings-row settings-control-row settings-language-row">
           <label htmlFor="settings-display-language">{t('settings.language')}</label>
           <LanguageSelect id="settings-display-language" label={t('settings.language')}
+            allowedLanguages={allowedLanguages}
             value={preference} systemLabel={t('settings.language.system', { language: languageName })}
             onChange={setPreference} />
         </div>
-        {props.desktopCloseBehavior === undefined ? (
+        {!showDesktopSettings ? null : props.desktopCloseBehavior === undefined ? (
           <SettingsRow label={t('settings.menuBar')} value={t('settings.browserMode')} />
         ) : (
           <label className="settings-row settings-control-row" htmlFor="settings-desktop-close-behavior">
@@ -544,7 +551,7 @@ function GeneralSettings(props: {
             </AppSelect>
           </label>
         )}
-        {props.desktopTelemetryEnabled === undefined ? null : (
+        {!showDesktopSettings || props.desktopTelemetryEnabled === undefined ? null : (
           <label className="settings-row settings-control-row" htmlFor="settings-desktop-telemetry">
             <span>
               {t('settings.telemetry')}
@@ -823,6 +830,7 @@ function PluginSettings(props: { runtimeStatus: RuntimeStatus }) {
 
 function AboutSettings(props: { runtimeStatus: RuntimeStatus }) {
   const { t } = useAppLanguage();
+  const { showDesktopSettings } = useAppCapabilities();
   const runtimeStatusText = props.runtimeStatus.connected
     ? t('settings.status.normal')
     : t('settings.status.disconnected');
@@ -831,24 +839,28 @@ function AboutSettings(props: { runtimeStatus: RuntimeStatus }) {
     <section className="settings-section" aria-labelledby="settings-about-title">
       <header>
         <h1 id="settings-about-title">{t('settings.tab.about')}</h1>
-        <p>{t('settings.about.description')}</p>
+        {showDesktopSettings ? <p>{t('settings.about.description')}</p> : null}
       </header>
       <div className="settings-card">
         <SettingsRow
           label={t('settings.about.version')}
           value={props.runtimeStatus.appVersion ?? t('settings.unknown')}
         />
-        <SettingsRow
-          label={t('settings.about.runtimeVersion')}
-          value={props.runtimeStatus.runtimeVersion ?? t('settings.unknown')}
-        />
-        <SettingsRow
-          label={t('settings.about.dataDirectory')}
-          value={props.runtimeStatus.codexHome ?? t('settings.notSet')}
-        />
-        <SettingsRow label={t('settings.about.checkUpdates')} value={t('settings.about.updateLater')} />
+        {showDesktopSettings ? (
+          <>
+            <SettingsRow
+              label={t('settings.about.runtimeVersion')}
+              value={props.runtimeStatus.runtimeVersion ?? t('settings.unknown')}
+            />
+            <SettingsRow
+              label={t('settings.about.dataDirectory')}
+              value={props.runtimeStatus.codexHome ?? t('settings.notSet')}
+            />
+            <SettingsRow label={t('settings.about.checkUpdates')} value={t('settings.about.updateLater')} />
+          </>
+        ) : null}
       </div>
-      <section className="settings-card settings-advanced" aria-label={t('settings.about.advanced')}>
+      {showDesktopSettings ? <section className="settings-card settings-advanced" aria-label={t('settings.about.advanced')}>
         <h2>{t('settings.about.advanced')}</h2>
         <SettingsRow
           label={t('settings.about.codexVersion')}
@@ -864,7 +876,7 @@ function AboutSettings(props: { runtimeStatus: RuntimeStatus }) {
           label={t('settings.lastCheckDetail')}
           value={props.runtimeStatus.lastCheckedAt ?? t('settings.notChecked')}
         />
-      </section>
+      </section> : null}
     </section>
   );
 }

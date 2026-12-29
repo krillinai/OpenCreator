@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react';
+import { useAppCapabilities } from '../../app/app-capabilities.js';
 import { ArrowLeft } from 'lucide-react';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { IssueNotice, type IssueNoticeProps } from '../issues/IssuePresenter.js';
@@ -38,7 +39,8 @@ export default function CreatorToolShell(props: {
   const l = useLocalizedCopy();
   const session = useOptionalCreatorSession();
   const adapter = creatorPanelAdapterFor(session?.job.templateId ?? '');
-  const workspaceIssue = props.workspaceIssue ?? (props.showAgentPanel === false && props.currentIssue
+  const showAgentPanel = useAppCapabilities().showAgentPanel && props.showAgentPanel !== false;
+  const workspaceIssue = props.workspaceIssue ?? (!showAgentPanel && props.currentIssue
     ? { title: props.currentIssue }
     : undefined);
   const quickActions = props.quickActions ?? props.suggestions.map((suggestion, index) => ({
@@ -71,7 +73,7 @@ export default function CreatorToolShell(props: {
 
   return (
     <main className={`creator-workspace-page${props.pageClassName ? ` ${props.pageClassName}` : ''}`} data-fill-workspace={props.fillWorkspace || undefined}>
-      {props.showAgentPanel === false ? workspace : <CreatorResizableLayout
+      {!showAgentPanel ? workspace : <CreatorResizableLayout
         className="creator-workspace-layout"
         workspace={workspace}
         agentPanel={<CreatorCollaborationPanel

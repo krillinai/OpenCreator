@@ -1,0 +1,23 @@
+import { createContext, useContext } from 'react';
+import type { CreatorWorkspace } from '../features/dashboard/creator-workspace.js';
+import type { AppLanguagePreference } from '../i18n/language.js';
+
+export type AppCapabilities = {
+  showAgentPanel: boolean;
+  showDesktopSettings: boolean;
+  showProjectTree: boolean;
+  allowedLanguages?: readonly AppLanguagePreference[];
+  allowedWorkspaces?: readonly CreatorWorkspace[];
+  imageMaxUploadBytes: number;
+};
+
+export const AppCapabilitiesContext = createContext<AppCapabilities>({
+  showAgentPanel: true,
+  showDesktopSettings: true,
+  showProjectTree: true,
+  imageMaxUploadBytes: 20 * 1024 * 1024
+});
+
+export function useAppCapabilities() {
+  return useContext(AppCapabilitiesContext);
+}

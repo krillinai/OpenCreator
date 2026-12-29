@@ -1,15 +1,16 @@
+import { publicAssetUrl } from '../../app/public-asset-url.js';
 import { useEffect, useState } from 'react';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 
 const slides = [
-  '/dashboard/templates/image-generation/gpt-image.webp',
-  '/dashboard/templates/image-generation/seedream-local.webp',
-  '/dashboard/templates/image-generation/nano-local.webp',
-  '/dashboard/templates/image-generation/local-unnamed.webp',
-  '/dashboard/templates/image-generation/gpt-image-25.webp',
-  '/dashboard/templates/image-generation/local-unnamed-1.webp',
-  '/dashboard/templates/image-generation/gpt-image-2501.webp',
-  '/dashboard/templates/image-generation/local-unnamed-2.webp'
+  publicAssetUrl('dashboard/templates/image-generation/gpt-image.webp'),
+  publicAssetUrl('dashboard/templates/image-generation/seedream-local.webp'),
+  publicAssetUrl('dashboard/templates/image-generation/nano-local.webp'),
+  publicAssetUrl('dashboard/templates/image-generation/local-unnamed.webp'),
+  publicAssetUrl('dashboard/templates/image-generation/gpt-image-25.webp'),
+  publicAssetUrl('dashboard/templates/image-generation/local-unnamed-1.webp'),
+  publicAssetUrl('dashboard/templates/image-generation/gpt-image-2501.webp'),
+  publicAssetUrl('dashboard/templates/image-generation/local-unnamed-2.webp')
 ];
 
 export default function DashboardImageCarousel() {

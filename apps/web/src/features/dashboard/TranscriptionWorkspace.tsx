@@ -1,3 +1,4 @@
+import { publicAssetUrl } from '../../app/public-asset-url.js';
 import {
   creatorLanguages,
   creatorTranscriptionModel,
@@ -48,12 +49,12 @@ import './transcription-workspace.css';
 const sourceLanguages = creatorLanguages.filter(language => language.speech)
   .sort((left, right) => Number(right.sourcePreferred) - Number(left.sourcePreferred));
 const transcriptionProviderLogos: Partial<Record<CreatorTranscriptionProvider, string>> = {
-  openai: '/model-brands/openai.svg',
+  openai: publicAssetUrl('model-brands/openai.svg'),
   'faster-whisper': '/components/faster-whisper.png',
   whisperkit: '/components/whisperkit.png',
   'whisper.cpp': '/components/whisper-cpp.png',
-  aliyun: '/model-brands/alibaba-color.svg',
-  volcengine: '/model-brands/bytedance-color.svg'
+  aliyun: publicAssetUrl('model-brands/alibaba-color.svg'),
+  volcengine: publicAssetUrl('model-brands/bytedance-color.svg')
 };
 
 function transcriptionModelIcon(value: string) {

@@ -1,0 +1,18 @@
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { finishAuthPopup } from './adapters/web-adapters.js';
+import { applyAccentColor, readAccentColorPreference, readCustomAccentColorPreference } from '../styles/accent-color.js';
+import { applyColorMode, readColorModePreference } from '../styles/color-mode.js';
+import { installAutoHidingScrollbars } from '../styles/scrollbar-visibility.js';
+import { installWindowResizeStability } from '../styles/window-resize-stability.js';
+import '../styles/app.css';
+
+if (!finishAuthPopup()) {
+  applyColorMode(readColorModePreference());
+  applyAccentColor(readAccentColorPreference(), readCustomAccentColorPreference());
+  installAutoHidingScrollbars();
+  installWindowResizeStability();
+  void import('./WebApp.js').then(({ WebApp }) => {
+    createRoot(document.getElementById('root')!).render(<StrictMode><WebApp /></StrictMode>);
+  });
+}

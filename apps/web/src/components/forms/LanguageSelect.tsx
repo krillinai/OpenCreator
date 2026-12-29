@@ -14,6 +14,7 @@ export default function LanguageSelect(props: {
   label: string;
   value: AppLanguagePreference;
   systemLabel: string;
+  allowedLanguages?: readonly AppLanguagePreference[];
   onChange(value: AppLanguagePreference): void;
 }) {
   const { language } = useAppLanguage();
@@ -35,8 +36,8 @@ export default function LanguageSelect(props: {
       ...appLanguageOptions.map(option => ({ ...option,
         search: normalize([option.label, option.englishName, option.value,
           localizedNames.of(option.value), chineseNames.of(option.value)].join(' ')) }))
-    ];
-  }, [language, props.systemLabel]);
+    ].filter(option => props.allowedLanguages?.includes(option.value) ?? true);
+  }, [language, props.systemLabel, props.allowedLanguages]);
   const filtered = useMemo(() => {
     const term = normalize(query);
     if (!term) return options;
@@ -46,8 +47,8 @@ export default function LanguageSelect(props: {
     if (codeMatches.length) return codeMatches;
     return options.filter(option => term.split(/\s+/).every(word => option.search.includes(word)));
   }, [options, query]);
-  const selected = options.find(option => option.value === props.value)!;
-  const displayName = selected.label === selected.englishName || selected.value === 'system'
+  const selected = options.find(option => option.value === props.value);
+  const displayName = !selected ? '' : selected.label === selected.englishName || selected.value === 'system'
     ? selected.label : `${selected.label} · ${selected.englishName}`;
   const currentIndex = Math.min(activeIndex, filtered.length - 1);
   const optionId = (index: number) => `${listId}-${index}`;

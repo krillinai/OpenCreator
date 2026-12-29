@@ -1,3 +1,5 @@
+import { publicAssetUrl } from '../../app/public-asset-url.js';
+import { useAppCapabilities } from '../../app/app-capabilities.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CreatorJob, CreatorJson, GatewayAccountState, OpenCreatorIssue } from '@opencreator/protocol';
 import { OfficialModelMemoryContext, OfficialServicesContext } from './official-services.js';
@@ -200,23 +202,23 @@ const recommendedTabWorkspaces = new Set<CreatorWorkspace>([
 ]);
 
 const creatorToolImages: Record<CreatorWorkspace, string> = {
-  'video-translation': '/dashboard/templates/video-translation-example.png',
-  'video-download': '/dashboard/templates/video-download-cover.png',
-  'auto-clips': '/dashboard/templates/intelligent-clipping-cover.png',
-  'smart-dubbing': '/dashboard/templates/intelligent-clipping-cover.png',
-  'transcription': '/dashboard/templates/video-localization.jpg',
-  'xiaohongshu-post': '/dashboard/templates/image-generation-cover.png',
-  'short-video-script': '/skill-market/examples/seedance-2-video-ad.png',
-  'wechat-article': '/dashboard/templates/animated-story.jpg',
-  'digital-avatar': '/dashboard/templates/digital-presenter.jpg',
-  'cover-generator': '/dashboard/templates/peter-openclaw-cover.png',
-  'image-generation': '/dashboard/templates/image-generation-cover.png',
-  'video-generation': '/dashboard/templates/animated-story.jpg'
+  'video-translation': publicAssetUrl('dashboard/templates/video-translation-example.png'),
+  'video-download': publicAssetUrl('dashboard/templates/video-download-cover.png'),
+  'auto-clips': publicAssetUrl('dashboard/templates/intelligent-clipping-cover.png'),
+  'smart-dubbing': publicAssetUrl('dashboard/templates/intelligent-clipping-cover.png'),
+  'transcription': publicAssetUrl('dashboard/templates/video-localization.jpg'),
+  'xiaohongshu-post': publicAssetUrl('dashboard/templates/image-generation-cover.png'),
+  'short-video-script': publicAssetUrl('skill-market/examples/seedance-2-video-ad.png'),
+  'wechat-article': publicAssetUrl('dashboard/templates/animated-story.jpg'),
+  'digital-avatar': publicAssetUrl('dashboard/templates/digital-presenter.jpg'),
+  'cover-generator': publicAssetUrl('dashboard/templates/peter-openclaw-cover.png'),
+  'image-generation': publicAssetUrl('dashboard/templates/image-generation-cover.png'),
+  'video-generation': publicAssetUrl('dashboard/templates/animated-story.jpg')
 };
 
 const creatorToolVideos: Partial<Record<CreatorWorkspace, string>> = {
-  'video-generation': '/dashboard/templates/seedance-2.5-demo.mp4',
-  'video-translation': '/dashboard/templates/video-translation-demo.mp4'
+  'video-generation': publicAssetUrl('dashboard/templates/seedance-2.5-demo.mp4'),
+  'video-translation': publicAssetUrl('dashboard/templates/video-translation-demo.mp4')
 };
 
 const CREATOR_JOB_CREATE_ATTEMPT_TIMEOUT_MS = 4_000;
@@ -225,7 +227,8 @@ const CREATOR_JOB_CREATE_RECOVERY_TIMEOUT_MS = 30_000;
 const CREATOR_JOB_CREATION_STORAGE_PREFIX = 'opencreator.creator.pending-job:';
 
 export default function DashboardPage(props: {
-  onSelectPrompt(prompt: string): void;
+  onSelectPrompt?(prompt: string): void;
+  renderStandaloneWorkspace?(workspace: DashboardGenerationWorkspace, tabs: ReactNode, mode: DashboardGenerationMode): ReactNode;
   onBackToHome?(): void;
   onWorkspaceModeChange?(active: boolean): void;
   onGenerationModeChange?(mode: DashboardGenerationMode): void;
@@ -261,6 +264,9 @@ export default function DashboardPage(props: {
   ): void;
 }) {
   const { language, t } = useAppLanguage();
+  const { allowedWorkspaces } = useAppCapabilities();
+  const allowed = useCallback((workspace: CreatorWorkspace) =>
+    allowedWorkspaces?.includes(workspace) ?? true, [allowedWorkspaces]);
   const l = useLocalizedCopy();
   const greeting = timePeriodGreeting(new Date());
   const accountNickname = props.gatewayState?.authState === 'signed_in'
@@ -268,9 +274,10 @@ export default function DashboardPage(props: {
     : undefined;
   const greetingText = greetingWithNickname(t(`home.greeting.${greeting}`), accountNickname);
   const launchIssues = usePageIssueState('creator-launch');
-  const [activeWorkspace, setActiveWorkspace] = useState<CreatorWorkspace | null>(
+  const [selectedWorkspace, setActiveWorkspace] = useState<CreatorWorkspace | null>(
     () => props.skillLaunch?.workspace ?? props.workspace ?? (props.historyView ? 'image-generation' : null)
   );
+  const activeWorkspace = selectedWorkspace && allowed(selectedWorkspace) ? selectedWorkspace : null;
   const [activePromptHint, setActivePromptHint] = useState(
     () => props.skillLaunch?.promptHint
   );
@@ -278,7 +285,8 @@ export default function DashboardPage(props: {
     props.workspace && props.jobId ? { [props.workspace]: props.jobId } : {}
   );
   const [activeJobId, setActiveJobId] = useState(props.jobId);
-  const [generationResultActive, setGenerationResultActive] = useState(props.workspace === 'image-generation' && props.jobId !== undefined);
+  const [showGenerationResult, setGenerationResultActive] = useState(props.workspace === 'image-generation' && props.jobId !== undefined);
+  const generationResultActive = !props.renderStandaloneWorkspace && showGenerationResult;
   const [generationHistoryActive, setGenerationHistoryActive] = useState(Boolean(props.historyView));
   const [generationSessionActive, setGenerationSessionActive] = useState(false);
   const [historySubmission, setHistorySubmission] = useState<{ type: GenerationHistoryType }>();
@@ -308,18 +316,20 @@ export default function DashboardPage(props: {
       ? creatorTools.some(tool => (
           tool.workspace !== undefined
           && isVisibleCreatorWorkspace(tool.workspace)
+          && allowed(tool.workspace)
           && recommendedTabWorkspaces.has(tool.workspace)
         ))
       : creatorTools.some(tool => (
           tool.workspace !== undefined
           && isVisibleCreatorWorkspace(tool.workspace)
+          && allowed(tool.workspace)
           && tool.category === item
         ))
-  )), []);
+  )), [allowed]);
   const visibleTools = useMemo(() => creatorTools.filter(tool => {
-    if (tool.workspace === undefined || !isVisibleCreatorWorkspace(tool.workspace)) return false;
+    if (tool.workspace === undefined || !isVisibleCreatorWorkspace(tool.workspace) || !allowed(tool.workspace)) return false;
     return category === '推荐' ? recommendedTabWorkspaces.has(tool.workspace) : tool.category === category;
-  }), [category]);
+  }), [category, allowed]);
   const unifiedComposerActive = !generationResultActive && activeWorkspace !== null && [
     'video-translation', 'transcription', 'image-generation', 'cover-generator', 'video-generation', 'video-download', 'auto-clips', 'smart-dubbing', 'short-video-script'
   ].includes(activeWorkspace);
@@ -451,6 +461,7 @@ export default function DashboardPage(props: {
   };
 
   const openWorkspace = (workspace: CreatorWorkspace, jobId?: string, generated = false, historyJob?: CreatorJob) => {
+    if (!allowed(workspace)) return;
     setPendingDownloadProbe(undefined);
     historyJobRef.current = historyJob;
     setWorkspaceOrigin('dashboard');
@@ -477,6 +488,10 @@ export default function DashboardPage(props: {
   };
 
   const openGenerationHistory = () => {
+    if (props.renderStandaloneWorkspace && props.onOpenGenerationHistory) {
+      props.onOpenGenerationHistory();
+      return;
+    }
     setPendingDownloadProbe(undefined);
     setHistorySubmission(undefined);
     const workspace = activeWorkspace ?? 'image-generation';
@@ -554,6 +569,7 @@ export default function DashboardPage(props: {
     tabs: ReactNode,
     mode: DashboardGenerationMode
   ) => {
+    if (props.renderStandaloneWorkspace) return props.renderStandaloneWorkspace(workspace, tabs, mode);
     const onGenerated = (jobId?: string) => {
       if (jobId) generationJobIdsRef.current[workspace] = jobId;
       if (generationHistoryActive && !generationResultActive) {
@@ -957,7 +973,7 @@ export default function DashboardPage(props: {
                   data-has-image={image ? 'true' : 'false'}
                   type="button"
                   key={title}
-                  onClick={() => workspace ? openWorkspace(workspace) : props.onSelectPrompt(prompt)}
+                  onClick={() => workspace ? openWorkspace(workspace) : props.onSelectPrompt?.(prompt)}
                 >
                   {video ? (
                     <span className="dashboard-app-media">

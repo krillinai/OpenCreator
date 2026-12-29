@@ -6,11 +6,13 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
-  statSync
+  statSync,
+  writeFileSync
 } from 'node:fs';
 import { request as httpRequest } from 'node:http';
-import { spawn, spawnSync, type ChildProcessByStdio } from 'node:child_process';
+import { execFileSync, spawn, spawnSync, type ChildProcessByStdio } from 'node:child_process';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -45,14 +47,47 @@ const creatorSubtitleFontRoot = join(
   '../../assets/creator-subtitle-fonts/web'
 );
 
+const webTarget = process.env.VITE_APP_TARGET === 'web';
+const webEntry = resolve(webDir, 'index.web.html');
+const emptyLocales = resolve(webDir, 'src/web/shims/empty-locales.ts');
+
 export default defineConfig({
   worker: { format: 'es' },
+  ...(webTarget ? {
+    base: '/app/',
+    publicDir: false as const,
+    define: { 'import.meta.env.WEB_VERSION': JSON.stringify(process.env.npm_package_version) },
+    resolve: {
+      alias: [
+        {
+          find: /(?:^|\/)translated-copy(?:\.js|\.ts)?$/,
+          replacement: emptyLocales,
+          // A suffix match alone would retain the importer's relative prefix.
+          customResolver: () => emptyLocales
+        },
+        {
+          find: /^(?:.*\/)?writing-prompts(?:\.[jt]s)?$/,
+          replacement: resolve(webDir, 'src/web/shims/empty-writing-prompts.ts')
+        },
+        {
+          find: /^(?:.*\/)?VideoTranslationWorkspace(?:\.[jt]sx?)?$/,
+          replacement: resolve(webDir, 'src/web/workspaces/WebVideoTranslationWorkspace.tsx')
+        },
+        {
+          find: /^(?:.*\/)?(?:WechatArticle|AutoClip|VideoDownload(?:Batch)?|CoverGenerator|XiaohongshuPost|ShortVideoScript|DigitalAvatar|SmartDubbing|Transcription)Workspace(?:\.[jt]sx?)?$/,
+          replacement: resolve(webDir, 'src/web/shims/null-workspace.tsx')
+        }
+      ]
+    }
+  } : {}),
   plugins: [
     react(),
-    opencreatorStaticResourcesPlugin(),
-    opencreatorRuntimeDevPlugin()
+    ...(webTarget ? [webResourcesPlugin()] : [opencreatorStaticResourcesPlugin(), opencreatorRuntimeDevPlugin()])
   ],
-  build: {
+  build: webTarget ? {
+    outDir: 'dist-web',
+    rollupOptions: { input: webEntry }
+  } : {
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -71,6 +106,63 @@ export default defineConfig({
     port: 4173
   }
 });
+
+function webResourcesPlugin(): Plugin {
+  const files = [
+    'opencreator-icon.png',
+    'model-brands',
+    'skill-market/examples/gpt-image-2-info-poster.png',
+    'skill-market/examples/nano-banana-pro-product-visual.png',
+    ...[
+      'video-translation-example.png', 'image-generation-cover.png', 'animated-story.jpg',
+      'digital-presenter.jpg', 'seedance-2.5-demo.mp4', 'video-translation-demo.mp4',
+      'image-generation-project-cover.png', 'video-translation-project-cover.png', 'video-download-project-cover.png',
+      'seedream-showcase.webp', 'retrofuturism.webp', 'nb21-mountain-hut.webp', 'nb21-wheat-field.webp',
+      'image-generation/gpt-image.webp', 'image-generation/seedream-local.webp', 'image-generation/nano-local.webp',
+      'image-generation/local-unnamed.webp', 'image-generation/gpt-image-25.webp', 'image-generation/local-unnamed-1.webp',
+      'image-generation/gpt-image-2501.webp', 'image-generation/local-unnamed-2.webp'
+    ].map(file => `dashboard/templates/${file}`)
+  ];
+  let outputDir: string;
+  let entry: string | undefined;
+  return {
+    name: 'opencreator-web-resources',
+    apply: 'build',
+    configResolved(config) {
+      outputDir = resolve(config.root, config.build.outDir);
+    },
+    generateBundle(_, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk') continue;
+        for (const id of chunk.moduleIds) {
+          if (/\/(?:@codemirror|jassub|writing-templates|skill-market|i18n\/locales)\//.test(id)) {
+            this.error(`Unexpected desktop module in web build: ${id}`);
+          }
+        }
+      }
+    },
+    writeBundle(_, bundle) {
+      const chunk = Object.values(bundle).find(item => item.type === 'chunk' && item.isEntry && item.facadeModuleId === webEntry);
+      if (!chunk) this.error('Missing Web entry chunk');
+      entry = chunk.fileName;
+    },
+    closeBundle() {
+      if (!entry) return;
+      for (const file of files) {
+        cpSync(join(webDir, 'public', file), join(outputDir, file), { recursive: true });
+      }
+      renameSync(join(outputDir, 'index.web.html'), join(outputDir, 'index.html'));
+      const manifest = {
+        gitCommit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: webDir, encoding: 'utf8' }).trim(),
+        builtAt: new Date().toISOString(),
+        target: 'web',
+        entry,
+        entryHash: createHash('sha256').update(readFileSync(join(outputDir, entry))).digest('hex')
+      };
+      writeFileSync(join(outputDir, 'web-build-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    }
+  };
+}
 
 function opencreatorStaticResourcesPlugin(): Plugin {
   const presetAssetsRoot = join(creatorPresetCatalogRoot, 'assets');

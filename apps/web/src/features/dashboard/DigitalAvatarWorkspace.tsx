@@ -1,3 +1,4 @@
+import { publicAssetUrl } from '../../app/public-asset-url.js';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Captions,
@@ -29,7 +30,7 @@ type AvatarTone = 'natural' | 'professional' | 'warm' | 'energetic';
 
 const sampleScriptZh = '大家好，今天我想用一分钟介绍一个更高效的内容创作方法。先明确目标，再整理素材，最后让每一步都围绕最终表达服务。';
 const sampleScriptEn = 'Hello. In the next minute, I will show you a more efficient way to create content. Start with the goal, organize the material, and keep every step focused on the final message.';
-const presetAvatarImage = '/dashboard/templates/digital-presenter.jpg';
+const presetAvatarImage = publicAssetUrl('dashboard/templates/digital-presenter.jpg');
 
 const voices: Array<{ value: AvatarVoice; zh: string; en: string }> = [
   { value: 'nova', zh: '星语', en: 'Nova' },

@@ -24,10 +24,12 @@ import { isMeaningfulCreatorJob } from '../projects/ProjectsPage.js';
 import { normalizePageIssue } from '../issues/page-issue-state.js';
 
 function DashboardPage(props: ComponentProps<typeof DashboardPageView>) {
+  const [services] = useState(() => createTtsServices().service);
   return (
     <DashboardPageView
       projectId="project_1"
       creatorService={createInMemoryCreatorService()}
+      creatorServicesService={services}
       {...props}
     />
   );
@@ -395,10 +397,11 @@ function createTtsServices(options?: {
   const config = createDefaultCreatorServicesConfig();
   const voiceId = options?.voiceId ?? config.tts.openai.defaultVoiceId;
   const voiceName = options?.voiceName ?? 'Marin';
+  config.llm = { ...config.llm, source: 'custom', baseUrl: 'https://example.test/v1', model: 'local-text' };
   config.tts.openai.defaultVoiceId = voiceId;
   const getConfig = vi.fn(async () => ({
     config: structuredClone(config),
-    configuredCredentials: ['tts.openai.apiKey']
+    configuredCredentials: ['tts.openai.apiKey', 'llm.apiKey']
   }));
   const getTtsVoices = vi.fn(async () => ({
     provider: 'openai' as const,
@@ -773,7 +776,7 @@ async function startVideoTranslation() {
     fireEvent.click(screen.getByRole('button', { name: '翻译设置' }));
   }
   const composer = screen.getByRole('form', { name: '视频翻译' });
-  fireEvent.click(within(composer).getByRole('button', { name: '开始翻译' }));
+  fireEvent.click(await within(composer).findByRole('button', { name: '开始翻译' }));
   const results = await screen.findAllByRole('link', { name: /^打开 / });
   fireEvent.click(results[0]!);
   await screen.findByRole('textbox', { name: '横屏字幕 1' });
@@ -1247,7 +1250,7 @@ describe('DashboardPage', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '视频链接' }), {
       target: { value: 'https://www.youtube.com/watch?v=voiceover-entry' }
     });
-    fireEvent.click(screen.getByRole('button', { name: '开始翻译' }));
+    fireEvent.click(await screen.findByRole('button', { name: '开始翻译' }));
 
     await waitFor(() => expect(createJob).toHaveBeenCalled());
     const { job } = await creatorService.getJob('creator_test_job_1');
@@ -1623,7 +1626,7 @@ describe('DashboardPage', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '视频链接' }), {
       target: { value: 'https://www.youtube.com/watch?v=history-translation' }
     });
-    fireEvent.click(screen.getByRole('button', { name: '开始翻译' }));
+    fireEvent.click(await screen.findByRole('button', { name: '开始翻译' }));
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'video' })).toHaveAttribute('aria-pressed', 'true'));
     expect(await screen.findByText(/目标字幕-V1\.srt/)).toBeInTheDocument();
@@ -2066,7 +2069,7 @@ describe('DashboardPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '翻译设置' }));
     expect(screen.getByRole('combobox', { name: '翻译为' })).toHaveValue('ja');
     fireEvent.click(screen.getByRole('button', { name: '翻译设置' }));
-    expect(within(screen.getByRole('form', { name: '视频翻译' })).getByRole('button', { name: '开始翻译' })).toBeEnabled();
+    expect(await within(screen.getByRole('form', { name: '视频翻译' })).findByRole('button', { name: '开始翻译' })).toBeEnabled();
   });
 
   it('preserves style and output settings when switching editor panels', async () => {
@@ -2252,7 +2255,7 @@ describe('DashboardPage', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '视频链接' }), {
       target: { value: 'https://www.youtube.com/watch?v=translation-start-test' }
     });
-    fireEvent.click(screen.getByRole('button', { name: '开始翻译' }));
+    fireEvent.click(await screen.findByRole('button', { name: '开始翻译' }));
     const failed = await screen.findByRole('link', { name: /^生成失败/ });
     expect(screen.getByRole('tab', { name: '生成记录' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(failed);
@@ -2910,10 +2913,10 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('radio', { name: /9:16/ })).toBeChecked();
   });
 
-  it('requires a source before starting translation in the unified composer', () => {
+  it('requires a source before starting translation in the unified composer', async () => {
     render(<DashboardPage onSelectPrompt={vi.fn()} />);
     openBlankWorkspace('视频翻译', '空白视频翻译');
-    fireEvent.click(screen.getByRole('button', { name: '开始翻译' }));
+    fireEvent.click(await screen.findByRole('button', { name: '开始翻译' }));
 
     expect(screen.getByRole('alert')).toHaveTextContent('请先上传视频、字幕或填写一个视频链接');
     expect(screen.getByRole('alert')).toHaveClass('dashboard-translation-message', 'is-error');

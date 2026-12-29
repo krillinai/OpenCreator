@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import type { ActiveView } from '../../app/app-state.js';
 import type { CreatorWorkspace } from '../dashboard/creator-workspace.js';
+import { useAppCapabilities } from '../../app/app-capabilities.js';
 import type { DashboardGenerationMode } from '../dashboard/DashboardGenerationComposer.js';
 import type { GatewayAccountState } from '@opencreator/protocol';
 import { AccountAvatar } from '../account/AccountAvatar.js';
@@ -79,11 +80,11 @@ export function OpenCreatorSidebar(props: {
   collapsed?: boolean;
   autoCollapsed?: boolean;
   colorMode?: ColorMode;
-  onNewConversation(projectId?: string): void;
-  onOpenHome(): void;
-  onSelectProject(projectId: string): void;
-  onSelectConversation(conversationId: string): void;
-  onSelectTask(threadId: string): void;
+  onNewConversation?(projectId?: string): void;
+  onOpenHome?(): void;
+  onSelectProject?(projectId: string): void;
+  onSelectConversation?(conversationId: string): void;
+  onSelectTask?(threadId: string): void;
   onOpenView(view: ActiveView): void;
   onOpenWorkspace?(workspace: CreatorWorkspace, mode?: DashboardGenerationMode): void;
   onOpenSettings(): void;
@@ -103,6 +104,9 @@ export function OpenCreatorSidebar(props: {
   onDeleteTask?(task: SidebarTaskSummary): void | Promise<void>;
 }) {
   const { t } = useAppLanguage();
+  const { allowedWorkspaces, showProjectTree } = useAppCapabilities();
+  const tree = showProjectTree && props.projectNavigationMode === 'tree'
+    && Boolean(props.onSelectProject && props.onNewConversation && props.onSelectConversation && props.onSelectTask);
   const l = useLocalizedCopy();
   const accountEmail = props.gatewayAccountState?.authState === 'signed_in' ? props.gatewayAccountState.account?.email : undefined;
   const [expandedProjectId, setExpandedProjectId] = useState<string | undefined>(props.currentProjectId);
@@ -168,7 +172,7 @@ export function OpenCreatorSidebar(props: {
       onClick: props.onOpenSettings
     }
   ];
-  if (props.projectNavigationMode === 'tree') {
+  if (tree) {
     globalActions.push({
       label: t('nav.schedules'),
       icon: Clock3,
@@ -185,7 +189,7 @@ export function OpenCreatorSidebar(props: {
   const creationTriggerRef = useRef<HTMLButtonElement | null>(null);
   const creationCloseTimerRef = useRef<number | undefined>(undefined);
   const restoreCreationFocusRef = useRef(false);
-  const creationGroups: Array<{
+  const allCreationGroups: Array<{
     id: string;
     label: string;
     icon: LucideIcon;
@@ -238,6 +242,11 @@ export function OpenCreatorSidebar(props: {
       ]
     }
   ];
+  const creationGroups = allowedWorkspaces === undefined ? allCreationGroups : allCreationGroups.map(group => {
+    const children = group.children.filter(child => allowedWorkspaces.includes(child.workspace));
+    const sections = group.sections?.filter(section => children.some(child => child.section === section.id));
+    return { ...group, children, sections };
+  }).filter(group => group.children.length > 0);
   const activeCreationGroup = creationGroups.find(group => group.id === creationMenu?.id);
   const creationChildActive = (child: (typeof creationGroups)[number]['children'][number]) => {
     const activeMode = ['video-translation', 'transcription', 'image-generation', 'cover-generator', 'video-generation', 'video-download', 'auto-clips', 'smart-dubbing', 'short-video-script'].includes(child.workspace)
@@ -581,7 +590,7 @@ export function OpenCreatorSidebar(props: {
         })}
       </div>
 
-      {collapsed || props.projectNavigationMode !== 'tree' ? null : (
+      {collapsed || !tree ? null : (
         <section className="sidebar-section" aria-labelledby="opencreator-projects-heading">
           <div className="sidebar-section-heading">
             <h2 id="opencreator-projects-heading">{l("项目", "Projects")}</h2>
@@ -635,7 +644,7 @@ export function OpenCreatorSidebar(props: {
                         }
                         setExpandedProjectId(project.id);
                         if (projectConversations.length === 0) {
-                          props.onSelectProject(project.id);
+                          props.onSelectProject?.(project.id);
                         }
                       }}
                     >
@@ -651,7 +660,7 @@ export function OpenCreatorSidebar(props: {
                         className="sidebar-project-new-conversation"
                         aria-label={l(`在 ${project.name} 中新建会话`, `New conversation in ${project.name}`)}
                         title={l("新建会话", "New conversation")}
-                        onClick={() => props.onNewConversation(project.id)}
+                        onClick={() => props.onNewConversation?.(project.id)}
                       >
                         <SquarePen size={16} strokeWidth={1.9} aria-hidden="true" />
                       </button>
@@ -778,7 +787,7 @@ export function OpenCreatorSidebar(props: {
                                   ? 'page'
                                   : undefined
                               }
-                              onClick={() => props.onSelectConversation(conversation.id)}
+                              onClick={() => props.onSelectConversation?.(conversation.id)}
                             >
                               <strong>
                                 <span className="conversation-title-default">{conversation.title}</span>
@@ -926,7 +935,7 @@ export function OpenCreatorSidebar(props: {
         </section>
       )}
 
-      {collapsed || props.projectNavigationMode !== 'tree' ? null : (
+      {collapsed || !tree ? null : (
         <section
           className="sidebar-section sidebar-task-section"
           aria-labelledby="opencreator-tasks-heading"
@@ -997,7 +1006,7 @@ export function OpenCreatorSidebar(props: {
                       }
                       disabled={disabled}
                       onClick={() => {
-                        if (task.threadId !== undefined) props.onSelectTask(task.threadId);
+                        if (task.threadId !== undefined) props.onSelectTask?.(task.threadId);
                       }}
                     >
                       <StatusIcon

@@ -1,3 +1,4 @@
+import { publicAssetUrl } from '../../app/public-asset-url.js';
 import {
   wechatArticleLayoutStyles,
   wechatArticleSourceLimit,
@@ -139,12 +140,12 @@ const articleImageStyleOptions: ReadonlyArray<{
   descriptionEn: string;
   previewSrc: string;
 }> = [
-  { id: 'editorial', zh: '杂志视觉', en: 'Editorial', descriptionZh: '克制、有重点的编辑配图', descriptionEn: 'Polished editorial composition', previewSrc: '/dashboard/wechat-article/image-styles/editorial-v2.webp' },
-  { id: 'minimal', zh: '极简概念', en: 'Minimal', descriptionZh: '留白与视觉隐喻', descriptionEn: 'Negative space and visual metaphor', previewSrc: '/dashboard/wechat-article/image-styles/minimal-v2.webp' },
-  { id: 'documentary', zh: '纪实摄影', en: 'Documentary', descriptionZh: '真实场景与自然光线', descriptionEn: 'Natural, credible real-world scenes', previewSrc: '/dashboard/wechat-article/image-styles/documentary-v2.webp' },
-  { id: 'illustration', zh: '现代插画', en: 'Illustration', descriptionZh: '叙事感与印刷质感', descriptionEn: 'Narrative editorial illustration', previewSrc: '/dashboard/wechat-article/image-styles/illustration.webp' },
-  { id: 'three-dimensional', zh: '3D 视觉', en: '3D Visual', descriptionZh: '材质、空间与柔和光影', descriptionEn: 'Tactile materials and soft lighting', previewSrc: '/dashboard/wechat-article/image-styles/three-dimensional-v2.webp' },
-  { id: 'infographic', zh: '数据图解', en: 'Infographic', descriptionZh: '结构清晰的信息可视化', descriptionEn: 'Structured information visualization', previewSrc: '/dashboard/wechat-article/image-styles/infographic.webp' }
+  { id: 'editorial', zh: '杂志视觉', en: 'Editorial', descriptionZh: '克制、有重点的编辑配图', descriptionEn: 'Polished editorial composition', previewSrc: publicAssetUrl('dashboard/wechat-article/image-styles/editorial-v2.webp') },
+  { id: 'minimal', zh: '极简概念', en: 'Minimal', descriptionZh: '留白与视觉隐喻', descriptionEn: 'Negative space and visual metaphor', previewSrc: publicAssetUrl('dashboard/wechat-article/image-styles/minimal-v2.webp') },
+  { id: 'documentary', zh: '纪实摄影', en: 'Documentary', descriptionZh: '真实场景与自然光线', descriptionEn: 'Natural, credible real-world scenes', previewSrc: publicAssetUrl('dashboard/wechat-article/image-styles/documentary-v2.webp') },
+  { id: 'illustration', zh: '现代插画', en: 'Illustration', descriptionZh: '叙事感与印刷质感', descriptionEn: 'Narrative editorial illustration', previewSrc: publicAssetUrl('dashboard/wechat-article/image-styles/illustration.webp') },
+  { id: 'three-dimensional', zh: '3D 视觉', en: '3D Visual', descriptionZh: '材质、空间与柔和光影', descriptionEn: 'Tactile materials and soft lighting', previewSrc: publicAssetUrl('dashboard/wechat-article/image-styles/three-dimensional-v2.webp') },
+  { id: 'infographic', zh: '数据图解', en: 'Infographic', descriptionZh: '结构清晰的信息可视化', descriptionEn: 'Structured information visualization', previewSrc: publicAssetUrl('dashboard/wechat-article/image-styles/infographic.webp') }
 ];
 
 export default function WechatArticleWorkspace(props: {

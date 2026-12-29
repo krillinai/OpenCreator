@@ -1,3 +1,4 @@
+import { publicAssetUrl } from '../../app/public-asset-url.js';
 import { Box, HardDrive } from 'lucide-react';
 import { useState } from 'react';
 import type { GatewayModel } from '@opencreator/protocol';
@@ -28,7 +29,7 @@ export function modelBrand(model: ModelIdentity) {
 export default function ModelBrandIcon(props: { model: ModelIdentity; className?: string }) {
   const local = props.model.id === '__local_image__' || props.model.id === '__local_video__' || props.model.id === '__local_text__';
   const brand = modelBrand(props.model);
-  const src = brand ? `/model-brands/${brand.asset}` : undefined;
+  const src = brand ? publicAssetUrl(`model-brands/${brand.asset}`) : undefined;
   const [failedAsset, setFailedAsset] = useState<string>();
   return <span className={`model-brand-icon${props.className ? ` ${props.className}` : ''}`} data-brand={brand?.id ?? 'generic'} aria-hidden="true">
     {src && failedAsset !== src ? <img

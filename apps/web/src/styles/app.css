@@ -5942,13 +5942,15 @@ a.creator-template-author-avatar:focus-visible {
 
 .sidebar-creation-sections {
   display: grid;
-  grid-template-columns: repeat(3, 220px);
+  grid-auto-flow: column;
+  grid-auto-columns: 220px;
   align-items: start;
   gap: 8px;
 }
 
 @media (max-width: 760px) {
   .sidebar-creation-sections {
+    grid-auto-flow: row;
     grid-template-columns: minmax(0, 1fr);
   }
 }
