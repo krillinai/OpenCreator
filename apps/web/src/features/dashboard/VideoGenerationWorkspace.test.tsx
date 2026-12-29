@@ -880,6 +880,27 @@ describe('VideoGenerationWorkspace', () => {
     );
   });
 
+  it.each([true, false])('uploads a replacement with matching metadata only when picked (picked: %s)', async picked => {
+    const reference = { ...videoArtifact(1), id: 'reference_image', kind: 'reference_image',
+      metadata: { fileName: 'frame.png', mimeType: 'image/png', size: 3, lastModified: 1234 } };
+    const job = creatorJob({ artifacts: [reference], state: { prompt: 'A city', provider: 'seedance',
+      size: '1280x720', duration: 5, referenceImageArtifactId: reference.id } });
+    const uploadReferenceImage = vi.fn(async (_jobId: string, input: { file: File }) => ({
+      job: { ...job, revision: 3, state: { ...job.state, referenceImageArtifactId: 'replacement' } },
+      receipt: {}
+    }));
+    const view = renderWorkspace(job, { uploadReferenceImage,
+      openArtifact: async () => new Response(new Blob(['old'], { type: 'image/png' })) });
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '模型' })).toHaveValue('本地视频服务'));
+    const image = new File(['new'], 'frame.png', { type: 'image/png', lastModified: 1234 });
+    if (picked) changeControl(screen.getByLabelText('上传视频参考图'), { target: { files: [image] } });
+    fireEvent.click(screen.getByRole('button', { name: '生成' }));
+
+    await waitFor(() => expect(view.applyAction.mock.calls.some(([, request]) => request.action === 'run-stage')).toBe(true));
+    expect(uploadReferenceImage).toHaveBeenCalledTimes(picked ? 1 : 0);
+    if (picked) expect(uploadReferenceImage.mock.calls[0]![1].file).toBe(image);
+  });
+
   it('does not reload the reference image when session callbacks change', async () => {
     const reference = { ...videoArtifact(1), id: 'reference_image', kind: 'reference_image' };
     const job = creatorJob({ artifacts: [reference], state: { referenceImageArtifactId: reference.id } });
