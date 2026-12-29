@@ -816,11 +816,7 @@ export default function VideoGenerationWorkspace(props: {
         ...(usingOfficial ? official.draftPatch : {})
       }, { semantic: true });
       await session.flush();
-      if (
-        !reconciled.clearReferenceImage
-        && referenceImageFile !== undefined
-        && !artifactMatchesFile(activeReferenceArtifact, referenceImageFile)
-      ) {
+      if (!reconciled.clearReferenceImage && referenceImageFile !== undefined) {
         setNotice(l('正在上传参考图...', 'Uploading the reference image...'));
         await session.uploadReferenceImage(referenceImageFile);
         setReferenceImageFile(undefined);
@@ -1486,13 +1482,6 @@ function findArtifact(
         && artifact.status === 'completed'
       ))
     : undefined;
-}
-
-function artifactMatchesFile(artifact: CreatorArtifact | undefined, file: File): boolean {
-  return artifact !== undefined
-    && artifact.metadata.fileName === file.name
-    && artifact.metadata.size === file.size
-    && artifact.metadata.lastModified === file.lastModified;
 }
 
 function readArtifactString(
