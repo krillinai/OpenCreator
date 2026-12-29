@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { GatewayAccountState } from '@opencreator/protocol';
 import { AppProviders } from '../app/AppProviders.js';
@@ -63,6 +63,14 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
   const { account, history, telemetry } = adapters;
   const [billingRevision, setBillingRevision] = useState(0);
   const lastWorkspace = useRef<CreatorWorkspace>();
+  // Enter the dedicated composer before the user attaches a File. Changing
+  // the dashboard layout when a job starts would unmount the running session.
+  const selectMode = useCallback((next: DashboardGenerationMode) => {
+    setMode(next);
+    if (next === 'translation' && !workspace) {
+      navigate(formatRoute({ view: 'workbench', tool: 'video-translation' }).slice(1));
+    }
+  }, [navigate, workspace]);
 
   useEffect(() => {
     if (lastWorkspace.current === workspace) return;
@@ -154,6 +162,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
       break;
     default:
       main = <DashboardPage
+        key={workspace ?? 'home'}
         workspace={workspace}
         jobId={jobId}
         gatewayState={accountState}
@@ -161,7 +170,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
         onGatewayStateChange={setAccountState}
         onOpenGenerationHistory={openHistory}
         onWorkspaceNavigate={openWorkspace}
-        onGenerationModeChange={setMode}
+        onGenerationModeChange={selectMode}
         renderStandaloneWorkspace={(tool, tabs, activeMode) => tool === 'video-translation'
           ? <WebVideoTranslationWorkspace
               adapters={adapters}

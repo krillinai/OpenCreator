@@ -4,6 +4,7 @@ import type { CueItem, TranslationBrief, TranslationTerm } from '../types.js';
 export interface TranslationOptions extends ModelOptions {
   targetLanguage: string;
   onBatch?: (translated: CueItem[]) => void | Promise<void>;
+  request?: typeof chatJson;
 }
 
 // krillinai/internal/service/translation_terminology.go
@@ -77,7 +78,7 @@ export async function extractTranslationBrief(cues: CueItem[], options: Translat
   let guide: TranslationBrief['guide'];
   try {
     for (const text of sourceChunks(cues)) {
-      const result = await chatJson(options, terminologyPrompt, {
+      const result = await (options.request ?? chatJson)(options, terminologyPrompt, {
         target_language: language, source_text: text
       }, 2048) as TranslationBrief;
       const field = (value: unknown, max: number) => {
@@ -100,6 +101,7 @@ export async function extractTranslationBrief(cues: CueItem[], options: Translat
     }
   } catch (err) {
     options.signal?.throwIfAborted();
+    if ((err as Error)?.name === 'AbortError') throw err;
     if (err instanceof GatewayError && [401, 402].includes(err.status)) throw err;
     return { terms: [] };
   }
@@ -134,7 +136,7 @@ export async function translateCueBatches(
       };
       let reply;
       try {
-        reply = await chatJson(options, translationPrompt, input, 4096) as { items?: { id: string; target: string }[] };
+        reply = await (options.request ?? chatJson)(options, translationPrompt, input, 4096) as { items?: { id: string; target: string }[] };
       } catch (err) {
         if (!(err instanceof SyntaxError) || round) throw err;
         continue;

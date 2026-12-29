@@ -1,0 +1,212 @@
+import { Blob as NativeBlob, File as NativeFile } from 'node:buffer';
+import { StrictMode } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { LanguageProvider } from '../../i18n/LanguageProvider.js';
+import { createWebAdapters, type WebAdapters } from '../adapters/web-adapters.js';
+import { clearCsrfToken } from '../adapters/web-gateway-http.js';
+import { fingerprintKey, WebJobStore } from '../adapters/web-job-store.js';
+import * as engine from '../engine/index.js';
+import WebVideoTranslationWorkspace from './WebVideoTranslationWorkspace.js';
+
+let adapters: WebAdapters;
+const created = vi.fn();
+const original = new NativeFile(['original'], 'original.mp4', { lastModified: 10 }) as unknown as File;
+const inspect = vi.fn(async () => ({
+  hasVideo: false, hasAudio: true, firstAudioPtsSec: 0.25, durationSec: 6, estimatedFps: 30,
+  target: engine.computeTargetDimensions({}), videoCodec: undefined, decoderCodec: undefined, hdr: false
+}));
+
+beforeEach(() => {
+  vi.stubGlobal('Blob', NativeBlob);
+  vi.stubGlobal('File', NativeFile);
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ models: [] })));
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => 'blob:local');
+    static revokeObjectURL = vi.fn();
+  });
+  adapters = createWebAdapters();
+  const store = new WebJobStore(crypto.randomUUID());
+  adapters.history.jobStore = adapters.history.service = store;
+  adapters.loadEngine = async () => ({ ...engine, inspectMediaFile: inspect });
+  adapters.ttsPreview = {
+    getTtsVoices: vi.fn(async () => ({ provider: 'openai' as const, model: 'grok-tts',
+      voices: [{ id: 'eve', name: 'Eve', provider: 'openai' as const, previewLanguages: ['en'] }] })),
+    previewTtsVoice: vi.fn()
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  adapters.dispose();
+  clearCsrfToken();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('stops before translation when sign-in during glossary extraction is canceled', async () => {
+  let calls = 0;
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
+    if (path.endsWith('/csrf')) return Response.json({ csrfToken: 'csrf' });
+    if (path.endsWith('/summary')) return Response.json({ balance: { availableUnits: 500_000_000 } });
+    if (path.endsWith('/completions')) {
+      calls++;
+      return new Response(null, { status: 401 });
+    }
+    return Response.json({ models: [] });
+  }));
+  show();
+  choose(new File(['1\n00:00:00,100 --> 00:00:01,000\nHello'], 'source.srt'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.getByText('Resume translation')).toBeEnabled());
+  expect(calls).toBe(1);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+function show(jobId?: string, language: 'en-US' | 'zh-CN' = 'en-US') {
+  return render(<StrictMode><LanguageProvider initialPreference={language}>
+    <WebVideoTranslationWorkspace adapters={adapters} jobId={jobId} onJobCreated={created} onBack={vi.fn()} />
+  </LanguageProvider></StrictMode>);
+}
+
+function choose(file: File) {
+  fireEvent.change(screen.getByLabelText('Choose local file'), { target: { files: [file] } });
+  fireEvent.click(screen.getByText('Start translation'));
+}
+
+it('shows the bilingual modes and the shared voice library in Chinese', async () => {
+  const { container } = show(undefined, 'zh-CN');
+  expect(screen.getByText('选择本地文件')).toBeVisible();
+  expect(screen.getByText('体验前 180 秒')).toBeInTheDocument();
+  expect(screen.queryByText('配音设置')).toBeNull();
+  fireEvent.click(screen.getByText('双语字幕 + AI 配音'));
+  expect(screen.getByText('配音设置')).toBeVisible();
+  expect(screen.getByText('免费试听')).toBeVisible();
+  expect(screen.getByLabelText('翻译完成后自动配音（不暂停）')).not.toBeChecked();
+  await waitFor(() => expect(container.querySelector('.tts-voice-library-trigger')).toHaveTextContent('Eve'));
+  fireEvent.click(container.querySelector('.tts-voice-library-trigger')!);
+  expect(await screen.findByRole('dialog')).toBeVisible();
+  expect(adapters.ttsPreview.getTtsVoices).toHaveBeenCalledWith('openai', 'grok-tts');
+});
+
+it.each([['text-only', /Only subtitles are available locally/], ['unavailable', /Local storage unavailable/]] as const)(
+  'warns about %s storage without blocking SRT export', async (result, warning) => {
+    vi.spyOn(adapters.history.jobStore, 'saveProject').mockResolvedValue(result);
+    show();
+    choose(new File(['1\n00:00:00,000 --> 00:00:01,000\nOne\nUno'], 'lines.srt'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(warning);
+    expect(screen.getByText('Export SRT')).toBeEnabled();
+  });
+
+async function seed() {
+  const project = engine.createProject(fingerprintKey(original), 'en');
+  project.firstAudioPtsSec = 0.25;
+  project.cues = [{ id: '1', startSec: 0, endSec: 2, sourceText: 'Hola', targetText: 'Hello' }];
+  await adapters.history.jobStore.saveProject(project, [], { jobId: 'local' });
+}
+
+it('restores text in StrictMode, rejects mismatches until confirmed and reattaches without a gateway call', async () => {
+  await seed();
+  const { container } = show('local');
+  expect(await screen.findByDisplayValue('Hello')).toBeVisible();
+  expect(screen.getByText('Export SRT')).toBeEnabled();
+  const input = screen.getByLabelText('Reselect original file');
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  const mismatch = new File(['different'], 'other.mp4');
+  fireEvent.change(input, { target: { files: [mismatch] } });
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('File fingerprint mismatch'));
+  expect(inspect).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { files: [mismatch] } });
+  await waitFor(() => expect(container.querySelector('video')).toHaveAttribute('src', 'blob:local'));
+  expect(inspect).toHaveBeenCalledOnce();
+  expect(created).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('accepts matching drag and drop and serializes the latest edit with the media timestamp in history', async () => {
+  await seed();
+  const { container } = show('local');
+  const confirm = vi.spyOn(window, 'confirm');
+  fireEvent.drop(await screen.findByText(/Reselect the original media/), { dataTransfer: { files: [original] } });
+  await waitFor(() => expect(container.querySelector('video')).toBeInTheDocument());
+  expect(confirm).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Translation 1'), { target: { value: 'New text' } });
+  fireEvent.change(screen.getByLabelText('Translation 1'), { target: { value: 'Final line' } });
+  await screen.findByText('Saved locally');
+  const { jobs } = await adapters.history.service.listJobs('web');
+  expect(jobs).toHaveLength(1);
+  const response = await adapters.history.service.openArtifact('local', 'local:subtitle');
+  expect(await response.text()).toContain('00:00:00,250 --> 00:00:02,250\nFinal line\nHola');
+});
+
+it.each([401, 402])('opens a popup synchronously for %s and resumes only the rejected translation batch', async status => {
+  const keys: string[] = [];
+  const open = vi.spyOn(window, 'open').mockReturnValue({
+    close: vi.fn(), location: { replace: vi.fn() }
+  } as unknown as Window);
+  let briefCalls = 0;
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
+    if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
+    if (path.endsWith('/csrf')) return Response.json({ csrfToken: 'csrf' });
+    if (path.endsWith('/summary')) return Response.json({ balance: { availableUnits: 500_000_000 } });
+    if (path.endsWith('/plans')) return Response.json({ plans: [{ id: 'starter', currency: 'usd', amountUnits: 500, creditUnits: 200_000_000 }] });
+    if (path.endsWith('/checkout')) return Response.json({ orderId: 'order1', url: 'https://checkout.stripe.com/pay' });
+    if (path.endsWith('/orders/order1')) return Response.json({ order: { id: 'order1', status: 'completed' } });
+    if (!path.endsWith('/completions')) return Response.json({ models: [] });
+    const input = JSON.parse(JSON.parse(String(init.body)).messages[1].content);
+    if (input.items) {
+      keys.push(new Headers(init.headers).get('Idempotency-Key') ?? '');
+      if (keys.length === 2) return new Response(null, { status });
+    } else briefCalls++;
+    const value = input.items ? { items: input.items.map(({ id }: { id: string }) => ({ id, target: 'Line ' + id })) } : { terms: [] };
+    return Response.json({ choices: [{ message: { content: JSON.stringify(value) } }] });
+  }));
+  show();
+  const lines = Array.from({ length: 25 }, (_, i) =>
+    `${i + 1}\n${engine.formatSrtTimestamp(i)} --> ${engine.formatSrtTimestamp(i + 1)}\nSource ${i}`).join('\n\n');
+  choose(new File([lines], 'source.srt'));
+  const dialog = await screen.findByRole('dialog', {}, { timeout: 3500 });
+  const action = await within(dialog).findByRole('button', { name: status === 401 ? /Sign in again/ : /Buy Starter/ });
+  fireEvent.click(action);
+  expect(open).toHaveBeenCalledWith(status === 401 ? '/auth?returnTo=%2Fapp%3Fauth_popup%3D1' : 'about:blank', '_blank');
+  if (status === 402) await screen.findByText(/Waiting for payment/);
+  const channel = new BroadcastChannel(status === 401 ? 'opencreator-auth' : 'opencreator-billing');
+  channel.postMessage(status === 401 ? { type: 'auth-complete' } : { type: 'order_completed', orderId: 'order1' });
+  channel.close();
+  await screen.findByText('Bilingual subtitles ready');
+  expect(keys).toHaveLength(3);
+  expect(keys[0]).not.toEqual(keys[1]);
+  expect(keys[2]).toEqual(keys[1]);
+  expect(briefCalls).toBe(1);
+  expect(created).toHaveBeenCalledOnce();
+  const restored = await adapters.history.jobStore.loadProject(created.mock.calls[0]?.[0]);
+  expect(restored.project?.cues[24]?.targetText).toBe('Line cue-25');
+});
+
+it('keeps completed takes while an interrupted speech request resumes in the same queue', async () => {
+  const calls: string[] = [];
+  const wav = engine.encodeMonoWav(new Float32Array(24000), 24000);
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
+    if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
+    if (path.endsWith('/csrf')) return Response.json({ csrfToken: 'csrf' });
+    if (path.endsWith('/summary')) return Response.json({ balance: { availableUnits: 500_000_000 } });
+    if (!path.endsWith('/speech')) return Response.json({ models: [] });
+    const { input } = JSON.parse(String(init.body));
+    calls.push(input);
+    if (input === 'Two' && calls.filter(text => text === input).length === 1) return new Response(null, { status: 401 });
+    return new Response(wav);
+  }));
+  show();
+  fireEvent.click(screen.getByText('Bilingual subtitles + AI dubbing'));
+  fireEvent.click(screen.getByLabelText('Dub automatically after translation'));
+  choose(new File(['1\n00:00:00,000 --> 00:00:01,000\nOne\nUno\n\n2\n00:00:01,000 --> 00:00:02,000\nTwo\nDos'], 'lines.srt'));
+  const verify = await screen.findByRole('button', { name: 'Verify sign-in' });
+  await waitFor(() => expect(screen.getByText(/Generate dubbing 1\/2/)).toBeInTheDocument());
+  fireEvent.click(verify);
+  await screen.findByText('Dubbing ready');
+  expect(calls.sort()).toEqual(['One', 'Two', 'Two']);
+  const saved = await adapters.history.jobStore.loadProject(created.mock.calls[0]?.[0]);
+  expect(saved.audioTakes).toHaveLength(2);
+});

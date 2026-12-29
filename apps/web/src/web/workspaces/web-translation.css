@@ -1,0 +1,106 @@
+.dashboard-unified-workspace-content:has(.wt-result) {
+  width: 100%;
+  max-width: none;
+  justify-content: flex-start;
+  padding: 32px 24px;
+}
+.dashboard-generation:has(.wt-result) { width: 100%; max-width: none; }
+.wt, .wt-dialog {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  accent-color: var(--accent);
+}
+.wt, .wt-stack, .wt-voice, .wt-drop, .wt-editor, .wt-lines, .wt-lines article {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 12px;
+}
+.wt:not(.wt-result), .wt-dialog {
+  border: 1px solid var(--border-hairline);
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+}
+.wt-row, .wt label, .wt strong, .wt-dialog :is(header, footer), .web-plans {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wt-between, .wt-dialog header { justify-content: space-between; }
+.wt :is(strong, small) { overflow-wrap: anywhere; }
+.wt small { color: var(--muted); font-size: 12px; }
+.wt p { margin: 0; }
+.wt progress { flex: 1; min-width: 64px; height: 7px; }
+.wt-heading { padding-right: 110px; }
+.wt-heading strong { max-width: 70%; }
+.wt-button, .wt-dialog button, .wt select, .wt-search input, .wt-lines textarea {
+  color: inherit;
+  background: var(--surface-input);
+  border: 1px solid var(--border-hairline);
+  border-radius: 7px;
+  font: inherit;
+  padding: 6px 10px;
+  min-height: 32px;
+  max-width: 100%;
+}
+.wt-button, .wt-dialog button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.wt-button:disabled, .wt-dialog button:disabled { opacity: .5; cursor: not-allowed; }
+.wt-button:hover:enabled, .wt-dialog button:hover:enabled, .wt-lines textarea:focus { border-color: var(--accent); }
+.wt-button[aria-pressed=true], .wt-dialog button[aria-pressed=true], .wt-drop[data-drag=true] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border-color: var(--accent);
+}
+.wt-button.primary, .wt-dialog .primary { background: var(--accent); color: var(--on-accent); }
+.wt-drop {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 25px 12px;
+  border: 1px dashed var(--border-hairline);
+  border-radius: 8px;
+  background: var(--surface-2);
+  gap: 7px;
+}
+.wt-drop > svg, .wt-selected > svg { color: var(--accent); }
+.wt-selected { padding-block: 24px; }
+.wt-voice, .wt-exports { padding-top: 12px; border-top: 1px solid var(--border-hairline); }
+.wt .tts-voice-picker { min-width: 150px; max-width: 100%; flex: 1; }
+.wt-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(340px, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+.wt-video { position: relative; aspect-ratio: 16 / 9; background: #101010; border-radius: 8px; overflow: hidden; }
+.wt-video video { width: 100%; height: 100%; display: block; object-fit: contain; }
+.wt-video[data-audio=true] { height: 90px; aspect-ratio: auto; }
+.wt input[type=range] { width: 88px; }
+.wt-editor { max-height: calc(100dvh - 165px); }
+.wt-search input { flex: 1; width: 0; min-width: 76px; }
+.wt-lines { overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+.wt-lines article { padding: 10px; border-left: 2px solid var(--border-hairline); gap: 6px; }
+.wt-lines article[data-active=true] { background: var(--surface-2); border-color: var(--accent); }
+.wt-lines textarea { resize: vertical; width: 100%; }
+.wt-lines textarea:first-of-type, .wt .wt-time { background: transparent; border-color: transparent; color: var(--muted); }
+.wt .wt-time { padding: 0; font-variant-numeric: tabular-nums; font-size: 12px; }
+.wt-dialog { width: min(480px, 94vw); box-shadow: var(--shadow-dialog); margin: auto; }
+.wt-dialog::backdrop { background: rgb(0 0 0 / 42%); }
+.wt-dialog h2 { font-size: 16px; margin: 0; }
+.wt-dialog header { margin-bottom: 16px; }
+.wt-dialog footer { justify-content: flex-end; margin-top: 20px; }
+.web-plans { margin-block: 12px; }
+.web-plans button { flex: 1; flex-direction: column; }
+@media (max-width: 1050px) {
+  .wt-grid { grid-template-columns: minmax(0, 1fr); }
+  .wt-video { max-height: 46dvh; }
+  .wt-editor { max-height: none; }
+}

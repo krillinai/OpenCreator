@@ -44,6 +44,9 @@ export interface FittedDubbingSegment {
 
 export interface ProjectState {
   fingerprintKey: string;
+  firstAudioPtsSec?: number;
+  durationSec?: number;
+  dubbing?: boolean;
   cues: CueItem[];
   brief: TranslationBrief;
   targetLanguage: string;

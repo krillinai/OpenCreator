@@ -15,6 +15,7 @@ export function synthesizeSpeech(input: string, voice: VoiceChoice, options: Mod
 }
 
 interface QueueOptions {
+  signal?: AbortSignal;
   accountId: string;
   voice: VoiceChoice;
   targetLanguage: string;
@@ -43,9 +44,12 @@ export class DubbingQueue {
 
   private async request<T>(execute: () => Promise<T>): Promise<T> {
     for (;;) {
+      this.options.signal?.throwIfAborted();
       while (this.gate) await this.gate;
+      this.options.signal?.throwIfAborted();
       try { return await execute(); }
       catch (err) {
+        this.options.signal?.throwIfAborted();
         if (!(err instanceof GatewayError) || ![401, 402].includes(err.status)) throw err;
         if (!this.paused) {
           this.pause();
@@ -56,9 +60,9 @@ export class DubbingQueue {
   }
 
   private async dub(cue: CueItem, nextCue?: CueItem, previous?: CueItem) {
-    const { accountId, voice, targetLanguage } = this.options;
+    const { accountId, voice, targetLanguage, signal } = this.options;
     const text = cue.targetText.trim() || cue.sourceText;
-    const speech = (line: string) => this.request(() => synthesizeSpeech(line, voice, { accountId }));
+    const speech = (line: string) => this.request(() => synthesizeSpeech(line, voice, { accountId, signal }));
     const wav = await speech(text);
     return fitDubbingSegment({
       cue, nextCue, text, wav,
@@ -66,7 +70,7 @@ export class DubbingQueue {
         const shortened = await this.request(() => rewriteDubbingDialogue({
           translation: text, currentText: text, targetLanguage, sourceText: cue.sourceText,
           naturalDurationMs, windowMs, previous: previous?.targetText, next: nextCue?.targetText
-        }, { accountId }));
+        }, { accountId, signal }));
         if (shortened === text) return;
         return { text: shortened, wav: await speech(shortened) };
       }
@@ -86,6 +90,7 @@ export class DubbingQueue {
           const cue = cues[i];
           if (!cue || (selectedIds && !selectedIds.has(cue.id))) continue;
           const segment = await this.dub(cue, cues[i + 1], cues[i - 1]);
+          this.options.signal?.throwIfAborted();
           results[i] = segment;
           await this.options.onSegment?.(segment);
         }
@@ -94,11 +99,17 @@ export class DubbingQueue {
         throw err;
       }
     };
+    const unblock = () => this.resume();
+    this.options.signal?.addEventListener('abort', unblock, { once: true });
     try {
+      this.options.signal?.throwIfAborted();
       const settled = await Promise.allSettled([lane(), lane(), lane()]);
       const failed = settled.find(item => item.status === 'rejected');
       if (failed) throw failed.reason;
       return results.filter(Boolean);
-    } finally { this.running = false; }
+    } finally {
+      this.options.signal?.removeEventListener('abort', unblock);
+      this.running = false;
+    }
   }
 }

@@ -1,7 +1,7 @@
 import { sha256Hex, validateWav } from './web-gateway-http.js';
 import type { FittedDubbingSegment, ProjectState } from '../engine/types.js';
 import type { CreatorArtifact, CreatorJob } from '@opencreator/protocol';
-import { serializeSrtVariant } from '../engine/subtitle/srt.js';
+import { projectTimeline, serializeSrtVariant } from '../engine/subtitle/srt.js';
 
 export const webProjectId = 'web';
 type Metadata = { job: CreatorJob; accessed: number; sizes: Record<string, number> };
@@ -82,6 +82,7 @@ function draftRecord(project: ProjectState): ProjectState {
   const guide = brief.guide;
   return {
     fingerprintKey, targetLanguage, voiceModel, voiceId, clipLimitSec, originalVolume, updatedAt: Date.now(),
+    firstAudioPtsSec: project.firstAudioPtsSec, durationSec: project.durationSec, dubbing: project.dubbing,
     style: { bilingual, fontScale, bottomMarginPct, backdropMode, primaryColor, secondaryColor },
     cues: cues.map(({ id, startSec, endSec, sourceText, targetText }) => ({ id, startSec, endSec, sourceText, targetText })),
     brief: {
@@ -181,7 +182,7 @@ export class WebJobStore {
     const subtitleId = `${jobId}:subtitle`;
     if (draft.cues.length) {
       text.push({ artifactId: subtitleId, jobId,
-        blob: new Blob([serializeSrtVariant(draft.cues, 'bilingual')], { type: 'application/x-subrip' }) });
+        blob: new Blob([serializeSrtVariant(projectTimeline(draft), 'bilingual')], { type: 'application/x-subrip' }) });
       artifacts.push({ id: subtitleId, jobId, kind: 'bilingual_subtitle', version: 1, status: 'completed',
         path: 'subtitles.srt', scopeKey: null, inputFingerprint: null, sha256: null,
         sourceArtifactIds: [], metadata: {}, createdAt: now });

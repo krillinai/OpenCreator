@@ -13,17 +13,25 @@ export class LiveAudioPlayer {
   private anchor = 0;
   private next = 0;
   private active = new Set<AudioBufferSourceNode>();
+  private readonly listeners = new AbortController();
 
   constructor(private video: HTMLVideoElement, private draw: (time: number) => void,
               private reachedEnd: () => void) {
-    for (const event of ['pause', 'waiting', 'seeking', 'ended', 'emptied']) video.addEventListener(event, this.stop);
-    for (const event of ['playing', 'ratechange', 'seeked']) video.addEventListener(event, this.sync);
-    video.addEventListener('timeupdate', () => this.checkTime());
+    const options = { signal: this.listeners.signal };
+    for (const event of ['pause', 'waiting', 'seeking', 'ended', 'emptied']) video.addEventListener(event, this.stop, options);
+    for (const event of ['playing', 'ratechange', 'seeked']) video.addEventListener(event, this.sync, options);
+    video.addEventListener('timeupdate', () => this.checkTime(), options);
     video.addEventListener('play', () => {
       if (video.currentTime >= this.limit) video.currentTime = 0;
       void this.context?.resume();
-    });
-    video.addEventListener('volumechange', () => this.setVolume(this.volume));
+    }, options);
+    video.addEventListener('volumechange', () => this.setVolume(this.volume), options);
+  }
+
+  dispose() {
+    this.listeners.abort();
+    this.stop();
+    void this.context?.close();
   }
 
   // Called synchronously from a user gesture, including native media controls.

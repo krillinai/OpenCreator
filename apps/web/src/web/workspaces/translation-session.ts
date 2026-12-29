@@ -1,0 +1,438 @@
+import { publicAssetUrl } from '../../app/public-asset-url.js';
+import type { LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
+import type { WebAdapters } from '../adapters/web-adapters.js';
+import type { PricingReference } from '../adapters/web-billing.js';
+import { chatJson, sha256Hex } from '../adapters/web-gateway-http.js';
+import { fingerprintKey, makeAudioTake, withWakeLock, type AudioTake, type SaveResult } from '../adapters/web-job-store.js';
+import type { PaywallOptions, Stage } from '../adapters/web-paywall-bridge.js';
+import type { SourceMediaInfo, Capabilities, Container } from '../engine/media/exporter.js';
+import { parseSrt, projectTimeline, serializeSrtVariant, toRenderCue } from '../engine/subtitle/srt.js';
+import { budgetClipLimitSec, createProject, effectiveDurationSec, type CueItem,
+  type ExportMode, type FittedDubbingSegment, type ProjectState } from '../engine/types.js';
+import { availableCredits, estimateSpeech, estimateTranslation } from '../engine/ui/budget-gate.js';
+
+type Engine = Awaited<ReturnType<WebAdapters['loadEngine']>>;
+type Step = Stage | 'reading' | 'extract' | 'export' | 'restore';
+type Variant = Parameters<typeof serializeSrtVariant>[1];
+export const mediaTypes = '.mp4,.mov,.webm,.mp3,.m4a,.wav';
+
+function download(blob: Blob, filename: string) {
+  const link = document.createElement('a');
+  link.download = filename;
+  const url = link.href = URL.createObjectURL(blob);
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+// One session owns the source, audio buffers and pending writes across route
+// updates and access dialogs. Never put those objects into a project draft.
+export class TranslationSession {
+  project: ProjectState;
+  id?: string;
+  source?: File;
+  media?: SourceMediaInfo;
+  url?: string;
+  engine?: Engine;
+  caps: Capabilities = { aac: false, avc: false, opus: false };
+  autoDub = false;
+  step?: Step;
+  progress?: number;
+  error?: unknown;
+  completed?: 'export' | 'dubbing' | 'translate';
+  storage?: SaveResult | 'pending';
+  segments = new Map<string, FittedDubbingSegment>();
+  private controller?: AbortController;
+  private owner = '';
+  private pricing?: PricingReference;
+  private credits?: number;
+  private saves = Promise.resolve();
+  private saveTimer?: number;
+  private textOnly = false;
+
+  constructor(readonly adapters: WebAdapters, readonly render: () => void, language: string, dub = false) {
+    this.project = createProject('', language);
+    this.project.dubbing = dub;
+  }
+
+  get title() { return this.project.fingerprintKey.replace(/:\d+:\d+$/, ''); }
+  get isSrt() { return /\.srt$/i.test(this.title); }
+  get pending() { return this.project.cues.filter(c => !c.targetText.trim()); }
+  get duration() {
+    const seconds = this.project.durationSec ?? this.project.cues.reduce((end, c) => Math.max(end, c.endSec), 0);
+    return effectiveDurationSec(seconds, this.project.clipLimitSec);
+  }
+  get estimate() {
+    const chars = this.project.cues.reduce((n, cue) =>
+      n + (this.segments.has(cue.id) ? 0 : [...(cue.targetText || cue.sourceText)].length), 0);
+    return estimateSpeech(this.pricing, this.project.voiceModel, chars);
+  }
+
+  private status(step: Step, progress?: number) {
+    this.step = step;
+    this.progress = progress;
+    this.render();
+  }
+
+  private async run(step: Step, work: (engine: Engine, signal: AbortSignal) => Promise<void>) {
+    if (this.controller) return;
+    const controller = this.controller = new AbortController();
+    const { signal } = controller;
+    this.error = this.completed = undefined;
+    this.status(step);
+    try {
+      await withWakeLock(async () => {
+        const engine = this.engine ??= await this.adapters.loadEngine();
+        signal.throwIfAborted();
+        await work(engine, signal);
+      });
+    } catch (error) {
+      if (!signal.aborted && (error as Error)?.name !== 'AbortError') this.error = error;
+    } finally {
+      if (this.controller === controller) {
+        this.controller = undefined;
+        this.step = this.progress = undefined;
+        this.render();
+      }
+    }
+  }
+
+  cancel = () => {
+    this.controller?.abort();
+    this.adapters.paywall.getSnapshot()?.cancel();
+  };
+
+  private save(takes: AudioTake[] = []) {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    const jobId = this.id;
+    if (!jobId) return this.saves;
+    const snapshot = structuredClone(this.project);
+    const status = !snapshot.cues.length || this.pending.length ? 'needs_input' : 'completed';
+    this.storage = 'pending';
+    const write = this.saves.then(async () => {
+      const result = await this.adapters.history.jobStore.saveProject(snapshot, takes, { jobId, status })
+        .catch(() => 'unavailable' as const);
+      if (result === 'text-only') this.textOnly = true;
+      if (write === this.saves && !this.saveTimer) {
+        this.storage = result === 'saved' && this.textOnly ? 'text-only' : result;
+        this.render();
+      }
+    });
+    this.saves = write;
+    return write;
+  }
+
+  flush = () => this.saveTimer ? this.save() : this.saves;
+
+  change(patch: Partial<Pick<ProjectState, 'voiceModel' | 'voiceId' | 'dubbing' | 'targetLanguage' |
+    'style' | 'originalVolume' | 'clipLimitSec' | 'cues'>>) {
+    if (patch.voiceModel && patch.voiceModel !== this.project.voiceModel ||
+        patch.voiceId !== undefined && patch.voiceId !== this.project.voiceId) this.segments.clear();
+    if (patch.cues) {
+      for (const cue of patch.cues) {
+        if (this.segments.get(cue.id)?.text !== cue.targetText.trim()) this.segments.delete(cue.id);
+      }
+      if (this.id) this.adapters.telemetry.trackEvent(this.id, 'web_subtitle_edited', 'text');
+    }
+    this.project = { ...this.project, ...patch };
+    this.completed = undefined;
+    if (this.id) {
+      this.storage = 'pending';
+      clearTimeout(this.saveTimer);
+      this.saveTimer = window.setTimeout(() => void this.save(), 250);
+    }
+    this.render();
+  }
+
+  dispose() {
+    this.cancel();
+    this.controller = undefined;
+    void this.flush();
+    if (this.url) URL.revokeObjectURL(this.url);
+  }
+
+  restore(id: string) {
+    return this.run('restore', async (engine, signal) => {
+      const { project, audioTakes } = await this.adapters.history.jobStore.loadProject(id);
+      signal.throwIfAborted();
+      if (!project) throw new Error('missing_project');
+      this.project = project;
+      this.id = id;
+      this.storage = 'saved';
+      this.render();
+      const takes = new Map(audioTakes.filter(take => take.voiceId === project.voiceId)
+        .map(take => [`${take.cueId}:${take.textHash}`, take]));
+      if (!takes.size) return;
+      for (const [index, cue] of project.cues.entries()) {
+        const text = cue.targetText.trim() || cue.sourceText;
+        const take = takes.get(`${cue.id}:${await sha256Hex(text)}`);
+        if (!take) continue;
+        signal.throwIfAborted();
+        try {
+          const segment = await engine.fitDubbingSegment({ cue, nextCue: project.cues[index + 1], text, wav: take.wav });
+          this.segments.set(cue.id, segment);
+        } catch { this.storage = 'text-only'; }
+      }
+    });
+  }
+
+  private async attach(file: File, engine: Engine, signal: AbortSignal) {
+    if (!/\.(mp4|mov|webm|mp3|m4a|wav)$/i.test(file.name)) throw new Error('unsupported_file');
+    const media = await engine.inspectMediaFile(file);
+    if (!media.hasAudio && !this.project.cues.length) throw new Error('no_audio_track');
+    if (media.hasVideo) this.caps = await engine.probeWebCodecsSupport(media.target.width, media.target.height);
+    signal.throwIfAborted();
+    this.media = media;
+    this.project.durationSec = media.durationSec;
+    this.project.firstAudioPtsSec ??= media.firstAudioPtsSec;
+    this.source = file;
+    this.url = URL.createObjectURL(file);
+  }
+
+  reattach(file: File, l: LocalizeCopy) {
+    if (this.project.fingerprintKey !== fingerprintKey(file) &&
+        !window.confirm(l('文件指纹不匹配，字幕和配音可能不同步。仍使用这个文件？',
+          'File fingerprint mismatch. Subtitles and audio may be out of sync. Use this file anyway?'))) return;
+    return this.run('reading', (engine, signal) => this.attach(file, engine, signal));
+  }
+
+  start(file: File | undefined, created: (id: string) => void) {
+    return this.run('reading', async (engine, signal) => {
+      if (!file) {
+        const response = await fetch(publicAssetUrl('/dashboard/templates/video-translation-demo.mp4'), { signal, credentials: 'omit' });
+        if (!response.ok) throw new Error('unsupported_sample');
+        file = await engine.sampleVideo(await response.blob());
+      }
+      const srt = /\.srt$/i.test(file.name);
+      if (srt) {
+        const cues = parseSrt(await file.text());
+        if (!cues.length) throw new Error('invalid_srt');
+        this.project.cues = cues.map(({ id, startSec, endSec, primary, secondary }) =>
+          ({ id, startSec, endSec, sourceText: secondary || primary, targetText: secondary ? primary : '' }));
+      } else await this.attach(file, engine, signal);
+      signal.throwIfAborted();
+      if (srt || (this.media?.durationSec ?? 0) <= budgetClipLimitSec) this.project.clipLimitSec = null;
+      this.project.fingerprintKey = fingerprintKey(file);
+      const id = this.id = crypto.randomUUID();
+      this.adapters.telemetry.trackEvent(id, 'web_file_selected', srt ? 'srt' : this.media?.hasVideo ? 'video' : 'audio');
+      const saved = this.save();
+      created(id);
+      await saved;
+      signal.throwIfAborted();
+      await this.translate(engine, signal);
+    });
+  }
+
+  private options(stage: Stage, signal: AbortSignal): PaywallOptions {
+    return {
+      accountId: this.owner, taskId: this.id!, stage, unitScale: Number(this.pricing?.unitScale),
+      flush: async () => { await this.flush(); signal.throwIfAborted(); },
+      onBalance: summary => { this.credits = availableCredits(summary, this.pricing); }
+    };
+  }
+
+  private async identify(signal: AbortSignal) {
+    const state = await this.adapters.account.getState({ checkAuthorization: true });
+    signal.throwIfAborted();
+    const account = state.account?.id ?? await this.adapters.paywall.requireLogin(this.owner, this.options('preflight', signal).flush);
+    if (this.owner && this.owner !== account) throw new Error('account_changed');
+    this.owner = account;
+    const opts = this.options('preflight', signal);
+    this.pricing = await this.adapters.paywall.resume(this.adapters.fetchPricingReference, opts);
+    const summary = await this.adapters.paywall.resume(() => this.adapters.account.getSummary(), opts);
+    this.credits = availableCredits(summary, this.pricing);
+    signal.throwIfAborted();
+  }
+
+  resume(full = false) {
+    return this.run('preflight', (engine, signal) => this.translate(engine, signal, full));
+  }
+
+  private async translate(engine: Engine, signal: AbortSignal, full = false) {
+    const { paywall, telemetry } = this.adapters;
+    const id = this.id!;
+    const project = this.project;
+    const transcribe = !!this.source && (full || !project.cues.length);
+    if (transcribe || this.pending.length) {
+      this.status('preflight');
+      await this.identify(signal);
+      const cost = estimateTranslation(this.pricing, full ? this.media!.durationSec : this.duration,
+        transcribe ? undefined : this.pending.reduce((sum, cue) => sum + cue.sourceText.length, 0));
+      if (this.credits !== undefined && this.credits < cost.total) {
+        const answer = await paywall.showPaywall({ ...this.options('preflight', signal), credits: this.credits,
+          estimate: cost.total, allowClip: transcribe && !full && this.duration > budgetClipLimitSec });
+        if (answer === 'clip') project.clipLimitSec = budgetClipLimitSec;
+      }
+    }
+    if (transcribe && this.source) {
+      const limit = full ? undefined : project.clipLimitSec ?? undefined;
+      this.status('extract', 0);
+      const audio = await engine.extractAudio({ file: this.source, signal, maxDurationSec: limit,
+        onProgress: ratio => this.status('extract', ratio) });
+      const chunks = audio.chunks.filter(chunk => !chunk.skippedSilent);
+      telemetry.trackEvent(id, 'web_audio_extracted', limit ? 'budget_3min' : chunks[0]?.format ?? 'wav');
+      if (!chunks.length) throw new Error('no_speech');
+      const model = limit ? 'budget_3min' : 'whisper-1';
+      telemetry.trackEvent(id, 'web_transcribe_start', model);
+      const results = [];
+      for (const chunk of chunks) {
+        this.status('transcribe', results.length / chunks.length);
+        results.push(await paywall.resume(accountId => engine.transcribeChunk(chunk, { accountId, signal }),
+          this.options('transcribe', signal)));
+      }
+      const cues = engine.segmentWhisper(results);
+      if (!cues.length) throw new Error('no_speech');
+      project.firstAudioPtsSec = audio.firstAudioPtsSec;
+      project.cues = cues;
+      project.brief = { terms: [] };
+      if (full) project.clipLimitSec = null;
+      this.segments.clear();
+      telemetry.trackEvent(id, 'web_transcribe_done', model);
+      await this.save();
+    }
+    if (this.pending.length) {
+      this.status('translate', 0);
+      const opts = this.options('translate', signal);
+      const { targetLanguage } = project;
+      // Keep context_before, retry IDs and the idempotency key intact across pauses.
+      const request: typeof chatJson = (_, prompt, input, tokens) => paywall.resume(accountId =>
+        chatJson({ accountId, signal }, prompt, input, tokens), opts);
+      const options = { accountId: this.owner, targetLanguage, signal, request };
+      project.brief = await engine.extractTranslationBrief(project.cues, options);
+      await engine.translateCueBatches(this.pending, {
+        ...options, onBatch: async batch => {
+          const translated = new Map(batch.map(c => [c.id, c]));
+          project.cues = project.cues.map(cue => translated.get(cue.id) ?? cue);
+          this.status('translate', 1 - this.pending.length / project.cues.length);
+          await this.save();
+        }
+      }, project.brief);
+    }
+    telemetry.trackEvent(id, 'web_translate_done', this.isSrt ? 'srt' : 'deepseek-v4_1-flash');
+    if (project.dubbing && this.autoDub) await this.dub(engine, signal);
+    else this.completed = 'translate';
+  }
+
+  generate(cue?: CueItem, shorten = false) {
+    return this.run('preflight', (engine, signal) => this.dub(engine, signal, cue, shorten));
+  }
+
+  private async dub(engine: Engine, signal: AbortSignal, one?: CueItem, shorten = false) {
+    const { paywall, telemetry, ttsPreview } = this.adapters;
+    const project = this.project;
+    const { targetLanguage } = project;
+    const pending = one ? [one] : project.cues.filter(c => !this.segments.has(c.id));
+    if (!pending.length) return;
+    if (pending.some(c => !c.targetText.trim() && !c.sourceText.trim())) throw new Error('empty_line');
+    if (!project.voiceId) {
+      const models = project.voiceModel === 'grok-tts' ? ['grok-tts', 'tts-1'] as const : ['tts-1'] as const;
+      for (const model of models) {
+        const result = await ttsPreview.getTtsVoices('openai', model).catch(() => undefined);
+        const voices = result?.voices ?? [];
+        const voice = voices.find(v => v.previewLanguages?.includes(targetLanguage)) ?? voices.find(v => v.recommended) ?? voices[0];
+        if (voice) {
+          project.voiceId = voice.id;
+          project.voiceModel = model;
+          break;
+        }
+      }
+      if (!project.voiceId) throw new Error('no_voice');
+    }
+    await this.identify(signal);
+    const opts = this.options('dubbing', signal);
+    const estimate = estimateSpeech(this.pricing, project.voiceModel,
+      pending.reduce((sum, c) => sum + [...(c.targetText || c.sourceText)].length, 0));
+    if (estimate && this.credits !== undefined && this.credits < estimate) {
+      await paywall.showPaywall({ ...opts, credits: this.credits, estimate });
+    }
+    const voice = { model: project.voiceModel, voiceId: project.voiceId, language: targetLanguage };
+    this.status('dubbing', 0);
+    if (one) telemetry.trackEvent(this.id!, 'web_segment_redub', shorten ? 'shorten' : voice.model);
+    if (one && shorten) {
+      const take = this.segments.get(one.id);
+      const text = one.targetText || one.sourceText;
+      const i = project.cues.indexOf(one);
+      const replacement = await paywall.resume(accountId => engine.rewriteDubbingDialogue({
+        sourceText: one.sourceText, translation: text, currentText: text, targetLanguage,
+        windowMs: take?.borrowedWindowMs ?? (one.endSec - one.startSec) * 1000,
+        naturalDurationMs: take?.naturalDurationMs, previous: project.cues[i - 1]?.targetText,
+        next: project.cues[i + 1]?.targetText
+      }, { accountId, signal }), opts);
+      if (text === replacement) throw new Error('no_shorter_line');
+      project.cues = project.cues.map(c => c === one ? { ...c, targetText: replacement } : c);
+      this.segments.delete(one.id);
+      await this.save();
+    }
+    let finished = 0;
+    const queue = new engine.DubbingQueue({
+      accountId: this.owner, voice, targetLanguage, signal,
+      onPause: error => {
+        const unlock = error.status === 401 ? paywall.requireLogin(this.owner, opts.flush) : paywall.showPaywall(opts);
+        void unlock.then(() => queue.resume(), reason => {
+          if (reason?.name !== 'AbortError') this.error = reason;
+          this.controller?.abort();
+        });
+      },
+      onSegment: async take => {
+        project.cues = project.cues.map(cue => cue.id === take.cueId ? { ...cue, targetText: take.text } : cue);
+        this.segments.set(take.cueId, take);
+        this.status('dubbing', ++finished / pending.length);
+        await this.save([await makeAudioTake(project, take)]);
+      }
+    });
+    await queue.run(project.cues, new Set(pending.map(c => c.id)));
+    this.completed = 'dubbing';
+  }
+
+  private get basename() { return this.title.replace(/\.[^.]+$/, ''); }
+
+  subtitles(variant: Variant) {
+    const text = serializeSrtVariant(projectTimeline(this.project), variant);
+    download(new Blob([text], { type: 'application/x-subrip' }), `${this.basename}-${variant}.srt`);
+    this.adapters.telemetry.trackEvent(this.id!, 'web_export_srt', variant);
+  }
+
+  container(mode: ExportMode): Container {
+    return this.engine?.chooseContainer(mode, this.media, this.caps) ?? 'wav';
+  }
+
+  export(mode: ExportMode) {
+    const { engine, source: file, media, project, id } = this;
+    if (!id || !engine || this.step) return;
+    const container = this.container(mode);
+    const name = `${this.basename}-${mode}.${container}`;
+    // File System Access consumes transient activation before any awaits.
+    const picker = file && container !== 'wav'
+      ? engine.pickOutput(file, name)?.then(handle => ({ handle }), reason => ({ reason })) : undefined;
+    return this.run('export', async (_, signal) => {
+      const { trackEvent } = this.adapters.telemetry;
+      try {
+        const picked = await picker;
+        if (picked && 'reason' in picked) throw picked.reason;
+        const effectiveDurationSec = this.duration;
+        const { channels, sampleRate } = await engine.mixDubbedAudioTrack({
+          file, effectiveDurationSec, segments: [...this.segments.values()],
+          sourceAudioOffsetSec: project.firstAudioPtsSec ?? 0, originalVolume: project.originalVolume, signal
+        });
+        signal.throwIfAborted();
+        if (container === 'wav' || !file || !media) {
+          download(engine.encodePlanarFloat32ToWav(channels, sampleRate), name);
+          trackEvent(id, 'web_export_mp4', 'wav_fallback');
+        } else {
+          const blob = await engine.exportVideo({
+            file, fileHandle: picked?.handle, mode, container, effectiveDurationSec, estimatedFps: media.estimatedFps,
+            cues: projectTimeline(project).map(toRenderCue), style: project.style, channels
+          }, signal, ({ ratio }) => this.status('export', ratio));
+          signal.throwIfAborted();
+          if (blob) download(blob, name);
+          trackEvent(id, 'web_export_mp4', mode === 'burn-in-dub' ? 'burnin_mp4' :
+            container === 'mp4' ? 'copy_mp4' : 'copy_webm');
+        }
+        this.completed = 'export';
+      } catch (error) {
+        if (!signal.aborted && (error as Error)?.name !== 'AbortError') trackEvent(id, 'web_export_mp4', 'failed');
+        throw error;
+      }
+    });
+  }
+}

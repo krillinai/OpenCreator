@@ -1,4 +1,12 @@
-import type { CueItem } from '../types.js';
+import type { CueItem, ProjectState } from '../types.js';
+
+export function projectTimeline(project: ProjectState): CueItem[] {
+  const offset = project.firstAudioPtsSec ?? 0;
+  const limit = Math.min(project.durationSec ?? Infinity, project.clipLimitSec ?? Infinity);
+  return project.cues.map(cue => ({
+    ...cue, startSec: Math.max(0, cue.startSec + offset), endSec: Math.min(limit, cue.endSec + offset)
+  })).filter(cue => cue.endSec > cue.startSec);
+}
 
 export interface SubtitleCue {
   id: string;

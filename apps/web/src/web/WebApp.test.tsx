@@ -56,11 +56,22 @@ it('keeps disabled tools out of stored modes, deep links, tabs and navigation', 
   expect(menu.queryByText('处理')).toBeNull();
   expect(menu.queryByText('视频下载')).toBeNull();
   fireEvent.click(menu.getByRole('menuitem', { name: '视频翻译' }));
-  expect(await screen.findByText('视频翻译暂不可用。')).toBeVisible();
+  expect(await screen.findByText('选择本地文件')).toBeVisible();
   expect(location.hash).toBe('#/workbench?tool=video-translation');
   expect(screen.queryByRole('tab', { name: /视频切片|视频转录|视频下载/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '生成记录' }));
   expect(await screen.findByText('生成历史')).toBeVisible();
+});
+
+it('opens the dedicated composer from the root tab before selecting a local file', async () => {
+  window.history.replaceState(null, '', '/app');
+  renderApp();
+  fireEvent.click(screen.getByRole('tab', { name: '视频翻译' }));
+  await vi.waitFor(() => expect(location.hash).toBe('#/workbench?tool=video-translation'));
+  expect(screen.getByText('选择本地文件')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+  await vi.waitFor(() => expect(location.hash).toBe('#/dashboard'));
+  expect(screen.getByRole('tab', { name: '图像生成' })).toBeVisible();
 });
 
 it('keeps image job links in the browser workspace', () => {
