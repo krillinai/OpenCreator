@@ -74,17 +74,17 @@ function VoiceSettings({ session }: { session: TranslationSession }) {
     return () => { active = false; };
   }, [session, adapters, voiceId, voiceModel, targetLanguage, session.step]);
   return <div className="wt-voice">
-    <div className="wt-row">
+    <div className="wt-row wt-voice-header">
       <strong><Mic2 size={15} />{l('配音设置', 'Dubbing settings')}</strong>
       <select aria-label={l('语音模型', 'Speech model')} disabled={!!session.step} value={voiceModel}
         onChange={event => session.change({ voiceModel: event.target.value === 'tts-1' ? 'tts-1' : 'grok-tts', voiceId: '' })}>
         <option value="grok-tts">Grok TTS</option><option value="tts-1">TTS-1</option>
       </select>
-      <TtsVoicePicker id="web-translation-voice" provider="openai" model={voiceModel} value={voiceId}
-        service={adapters.ttsPreview} presentation="library" allowPreviewLanguage disabled={!!session.step}
-        onChange={value => session.change({ voiceId: value })} />
       <small>{l('免费试听', 'Free preview')}</small>
     </div>
+    <TtsVoicePicker id="web-translation-voice" provider="openai" model={voiceModel} value={voiceId}
+      service={adapters.ttsPreview} presentation="library" allowPreviewLanguage disabled={!!session.step}
+      onChange={value => session.change({ voiceId: value })} />
     {!session.id && <label><input type="checkbox" checked={session.autoDub} disabled={!!session.step}
       onChange={event => { session.autoDub = event.target.checked; session.render(); }} />
       {l('翻译完成后自动配音（不暂停）', 'Dub automatically after translation')}</label>}

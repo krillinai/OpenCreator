@@ -264,7 +264,7 @@ export default function DashboardPage(props: {
   ): void;
 }) {
   const { language, t } = useAppLanguage();
-  const { allowedWorkspaces } = useAppCapabilities();
+  const { allowedWorkspaces, defaultComposerWorkspace } = useAppCapabilities();
   const allowed = useCallback((workspace: CreatorWorkspace) =>
     allowedWorkspaces?.includes(workspace) ?? true, [allowedWorkspaces]);
   const l = useLocalizedCopy();
@@ -936,6 +936,8 @@ export default function DashboardPage(props: {
           <IssueList issues={launchIssues.issues} onDismiss={launchIssues.dismissIssue} />
 
           <DashboardGenerationComposer
+            initialMode={defaultComposerWorkspace && allowed(defaultComposerWorkspace)
+              ? unifiedGenerationModes[defaultComposerWorkspace] : undefined}
             onModeChange={props.onGenerationModeChange}
             onOpenHistory={openGenerationHistory}
             renderWorkspace={renderEmbeddedGenerationWorkspace}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { GatewayAccountState } from '@opencreator/protocol';
 import { AppProviders } from '../app/AppProviders.js';
@@ -63,14 +63,13 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
   const { account, history, telemetry } = adapters;
   const [billingRevision, setBillingRevision] = useState(0);
   const lastWorkspace = useRef<CreatorWorkspace>();
-  // Enter the dedicated composer before the user attaches a File. Changing
-  // the dashboard layout when a job starts would unmount the running session.
-  const selectMode = useCallback((next: DashboardGenerationMode) => {
-    setMode(next);
-    if (next === 'translation' && !workspace) {
-      navigate(formatRoute({ view: 'workbench', tool: 'video-translation' }).slice(1));
-    }
-  }, [navigate, workspace]);
+  // Keep the originating composer mounted when the new job gets a URL.
+  // Remounting here would discard the local File and abort the running queue.
+  const inlineJob = useRef<{ id: string; workspace?: CreatorWorkspace }>();
+  const composerWorkspace = jobId && inlineJob.current?.id === jobId ? inlineJob.current.workspace : workspace;
+  useEffect(() => {
+    if (inlineJob.current?.id !== jobId) inlineJob.current = undefined;
+  }, [jobId]);
 
   useEffect(() => {
     if (lastWorkspace.current === workspace) return;
@@ -162,15 +161,15 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
       break;
     default:
       main = <DashboardPage
-        key={workspace ?? 'home'}
-        workspace={workspace}
+        key={composerWorkspace ?? 'home'}
+        workspace={composerWorkspace}
         jobId={jobId}
         gatewayState={accountState}
         gatewayAccountService={account}
         onGatewayStateChange={setAccountState}
         onOpenGenerationHistory={openHistory}
         onWorkspaceNavigate={openWorkspace}
-        onGenerationModeChange={selectMode}
+        onGenerationModeChange={setMode}
         renderStandaloneWorkspace={(tool, tabs, activeMode) => tool === 'video-translation'
           ? <WebVideoTranslationWorkspace
               adapters={adapters}
@@ -178,13 +177,16 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
               jobId={workspace === tool ? jobId : undefined}
               initialDubbing={activeMode === 'voiceover' ? true : activeMode === 'translation-subtitles' ? false : undefined}
               onBack={dashboard}
-              onJobCreated={id => openWorkspace(tool, id, { replace: true })}
+              onJobCreated={id => {
+                inlineJob.current = { id, workspace: composerWorkspace };
+                openWorkspace(tool, id, { replace: true });
+              }}
             />
           : <div className="creator-tool-embedded">
               {tabs}
               <p role="status">{tool === 'image-generation'
-                ? l('图像生成暂不可用。', 'Image generation is currently unavailable.')
-                : l('视频生成暂不可用。', 'Video generation is currently unavailable.')}</p>
+                ? l('图像生成网页版即将上线。', 'Image generation is coming soon on Web.')
+                : l('视频生成网页版即将上线。', 'Video generation is coming soon on Web.')}</p>
             </div>}
       />;
   }

@@ -47,7 +47,7 @@ it('keeps disabled tools out of stored modes, deep links, tabs and navigation', 
   window.history.replaceState(null, '', '/app#/workbench?tool=video-download');
   sessionStorage.setItem('opencreator.dashboard-generation-mode', 'download');
   renderApp();
-  expect(screen.getByText('图像生成暂不可用。')).toBeVisible();
+  expect(screen.getByText('选择本地文件')).toBeVisible();
   expect(screen.queryByText('视频下载')).toBeNull();
   expect(screen.queryByText('视频切片')).toBeNull();
   expect(screen.queryByText('定时任务')).toBeNull();
@@ -63,22 +63,44 @@ it('keeps disabled tools out of stored modes, deep links, tabs and navigation', 
   expect(await screen.findByText('生成历史')).toBeVisible();
 });
 
-it('opens the dedicated composer from the root tab before selecting a local file', async () => {
+it('keeps the translation shortcut on the dashboard and opens the dedicated tool from its card', async () => {
   window.history.replaceState(null, '', '/app');
   renderApp();
-  fireEvent.click(screen.getByRole('tab', { name: '视频翻译' }));
+  expect(screen.getByRole('tab', { name: '视频翻译' })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.click(screen.getByRole('button', { name: /^视频翻译/ }));
   await vi.waitFor(() => expect(location.hash).toBe('#/workbench?tool=video-translation'));
   expect(screen.getByText('选择本地文件')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '工作台' }));
   await vi.waitFor(() => expect(location.hash).toBe('#/dashboard'));
   expect(screen.getByRole('tab', { name: '图像生成' })).toBeVisible();
+  expect(screen.getByRole('tab', { name: '视频翻译' })).toHaveAttribute('aria-selected', 'true');
+});
+
+it.each([
+  ['zh-CN', '视频翻译', '选择本地文件', '图像生成', '图像生成网页版即将上线。', '视频生成', '视频生成网页版即将上线。'],
+  ['en-US', 'Video Translation', 'Choose local file', 'Image Generation', 'Image generation is coming soon on Web.',
+    'Video Generation', 'Video generation is coming soon on Web.']
+] as const)('defaults to translation on the %s dashboard and labels upcoming tools', (language, translation, choose, image, imageCopy, video, videoCopy) => {
+  window.history.replaceState(null, '', '/app#/dashboard');
+  localStorage.setItem(languagePreferenceStorageKey, language);
+  renderApp();
+  expect(screen.getByRole('tab', { name: translation })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByText(choose)).toBeVisible();
+  expect(screen.getByRole('heading', { level: 1 })).toBeVisible();
+  expect(location.hash).toBe('#/dashboard');
+  fireEvent.click(screen.getByRole('tab', { name: image }));
+  expect(screen.getByText(imageCopy)).toBeVisible();
+  fireEvent.click(screen.getByRole('tab', { name: video }));
+  expect(screen.getByText(videoCopy)).toBeVisible();
+  fireEvent.click(screen.getByRole('tab', { name: translation }));
+  expect(screen.getByText(choose)).toBeVisible();
 });
 
 it('keeps image job links in the browser workspace', () => {
   window.history.replaceState(null, '', '/app#/workbench?tool=image-generation&jobId=generated');
   localStorage.setItem(languagePreferenceStorageKey, 'en-US');
   renderApp();
-  expect(screen.getByText('Image generation is currently unavailable.')).toBeVisible();
+  expect(screen.getByText('Image generation is coming soon on Web.')).toBeVisible();
   expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/v1/site-events')).toEqual([
     ['/api/v1/site-events', expect.objectContaining({ credentials: 'omit',
       body: JSON.stringify({ event: 'web_workspace_open', page: '/app', target: 'image' }) })]

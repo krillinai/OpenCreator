@@ -1714,7 +1714,7 @@ describe('DashboardPage', () => {
     expect(await screen.findAllByRole('link', { name: '打开 YouTube clips' })).toHaveLength(1);
   });
 
-  it('renders the generation composer and searchable creator app directory', () => {
+  it('defaults to image generation on desktop and renders the searchable creator app directory', () => {
     const { container } = render(<DashboardPage onSelectPrompt={vi.fn()} />);
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/好，创作者$/);

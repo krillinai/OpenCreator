@@ -1,9 +1,11 @@
-.dashboard-unified-workspace-content:has(.wt-result) {
+.creator-tools-page-inner:has(.wt-result) {
   width: 100%;
   max-width: none;
   justify-content: flex-start;
   padding: 32px 24px;
 }
+.dashboard-primary:has(.wt-result) > .creator-tools-page-header,
+.dashboard-primary:has(.wt-result) + .dashboard-directory { display: none; }
 .dashboard-generation:has(.wt-result) { width: 100%; max-width: none; }
 .wt, .wt-dialog {
   color: var(--text);
@@ -73,7 +75,9 @@
 .wt-drop > svg, .wt-selected > svg { color: var(--accent); }
 .wt-selected { padding-block: 24px; }
 .wt-voice, .wt-exports { padding-top: 12px; border-top: 1px solid var(--border-hairline); }
-.wt .tts-voice-picker { min-width: 150px; max-width: 100%; flex: 1; }
+.wt-voice { gap: 8px; }
+.wt-voice-header small { margin-inline-start: auto; }
+.wt-voice > .tts-voice-picker { min-width: 0; width: 100%; }
 .wt-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(340px, 1fr);

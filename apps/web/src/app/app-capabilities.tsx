@@ -8,6 +8,7 @@ export type AppCapabilities = {
   showProjectTree: boolean;
   allowedLanguages?: readonly AppLanguagePreference[];
   allowedWorkspaces?: readonly CreatorWorkspace[];
+  defaultComposerWorkspace?: 'image-generation' | 'video-translation' | 'video-generation';
   imageMaxUploadBytes: number;
 };
 

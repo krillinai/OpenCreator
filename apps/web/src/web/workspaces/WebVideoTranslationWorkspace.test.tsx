@@ -84,6 +84,10 @@ it('shows the bilingual modes and the shared voice library in Chinese', async ()
   fireEvent.click(screen.getByText('双语字幕 + AI 配音'));
   expect(screen.getByText('配音设置')).toBeVisible();
   expect(screen.getByText('免费试听')).toBeVisible();
+  const heading = screen.getByText('配音设置').parentElement!;
+  expect(heading).toContainElement(screen.getByLabelText('语音模型'));
+  expect(heading).toContainElement(screen.getByText('免费试听'));
+  expect(heading.nextElementSibling).toHaveClass('tts-voice-picker');
   expect(screen.getByLabelText('翻译完成后自动配音（不暂停）')).not.toBeChecked();
   await waitFor(() => expect(container.querySelector('.tts-voice-library-trigger')).toHaveTextContent('Eve'));
   fireEvent.click(container.querySelector('.tts-voice-library-trigger')!);
