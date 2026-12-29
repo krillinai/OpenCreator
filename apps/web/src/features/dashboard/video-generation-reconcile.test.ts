@@ -1,5 +1,6 @@
 import type { GatewayModel, VideoGenerationReference } from '@opencreator/protocol';
 import { describe, expect, it } from 'vitest';
+import { videoReferenceIssue } from './OfficialVideoReferences.js';
 import { reconcileVideoGenerationSettings } from './video-generation-reconcile.js';
 
 const imageRef: VideoGenerationReference = {
@@ -86,7 +87,7 @@ describe('reconcileVideoGenerationSettings', () => {
     expect(result.generateAudio).toBeNull();
   });
 
-  it('keeps the first valid image reference when the target official model supports image_to_video', () => {
+  it('keeps images up to the target model limit and applies reference duration', () => {
     const model: GatewayModel = {
       id: 'vendor/i2v',
       modality: 'video',
@@ -111,17 +112,17 @@ describe('reconcileVideoGenerationSettings', () => {
       size: '1280x720',
       duration: 8,
       hasLegacyReferenceImage: false,
-      videoReferences: [imageRef, extraImageRef, videoRef],
+      videoReferences: [imageRef, extraImageRef, { ...imageRef, assetId: 'ocasset_' + 'd'.repeat(48) }, videoRef],
       generateAudio: undefined
     });
     expect(result.size).toBe('720p@16:9');
     expect(result.duration).toBe(5);
-    expect(result.videoReferences).toEqual([imageRef]);
+    expect(result.videoReferences).toEqual([imageRef, extraImageRef]);
     expect(result.clearReferenceImage).toBe(false);
     expect(result.generateAudio).toBe(true);
   });
 
-  it('drops extra images and non-image references even when the official model supports multi-reference inputs', () => {
+  it('keeps ordered images and drops non-image references for official video models', () => {
     const model: GatewayModel = {
       id: 'vendor/omni',
       modality: 'video',
@@ -148,8 +149,30 @@ describe('reconcileVideoGenerationSettings', () => {
       videoReferences: [imageRef, extraImageRef, videoRef],
       generateAudio: null
     });
-    expect(result.videoReferences).toEqual([imageRef]);
+    expect(result.videoReferences).toEqual([imageRef, extraImageRef]);
     expect(result.clearReferenceImage).toBe(false);
     expect(result.adjustedFields).toEqual(['references']);
+  });
+
+  it('keeps one image that passes videoReferenceIssue when an i2v model omits videoOptions', () => {
+    const model: GatewayModel = {
+      id: 'vendor/legacy-i2v',
+      modality: 'video',
+      capabilities: ['generate', 'image_to_video'],
+      sizes: ['1280x720'],
+      durations: [5]
+    };
+    const result = reconcileVideoGenerationSettings({
+      usingOfficial: true,
+      provider: 'seedance',
+      officialModel: model,
+      size: '1280x720',
+      duration: 5,
+      hasLegacyReferenceImage: false,
+      videoReferences: [imageRef, extraImageRef, videoRef],
+      generateAudio: null
+    });
+    expect(result.videoReferences).toEqual([imageRef]);
+    expect(videoReferenceIssue(model, result.videoReferences, false)).toBeUndefined();
   });
 });

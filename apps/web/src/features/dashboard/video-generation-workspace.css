@@ -487,7 +487,7 @@
 
 .video-generation-editor .official-video-references {
   grid-column: 1 / -1;
-  margin: 0 18px 16px;
+  margin: 14px 18px 0;
   padding: 0;
   border: 0;
 }
@@ -497,6 +497,16 @@
   border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border));
   border-radius: 6px;
   background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+}
+
+.video-generation-editor .official-video-reference-field ul {
+  max-height: 150px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.video-generation-editor .official-video-reference-field ul:empty {
+  display: none;
 }
 
 .video-generation-editor .official-video-reference-field:focus-within {
@@ -601,7 +611,7 @@
   }
 
   .video-generation-editor .official-video-references {
-    margin-inline: 14px;
+    margin: 12px 14px 0;
   }
 }
 

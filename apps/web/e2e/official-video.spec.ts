@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures/runtime.js';
 import type { CreatorJob, GatewayAccountState } from '@opencreator/protocol';
 
-test('official video settings and single image input fit the workspace', async ({ page, runtime }, testInfo) => {
+test('official video settings and multi-image input fit the workspace', async ({ page, runtime }, testInfo) => {
   const model = { id: 'seedance-2.5官方版', modality: 'video' as const, name: 'Seedance 2.5', capabilities: ['generate', 'image_to_video'], status: 'ready' as const,
     durations: Array.from({ length: 20 }, (_, index) => index + 4), resolutions: ['720p', '1080p'], aspectRatios: ['16:9', '9:16', '1:1'],
     price: { version: 'video-v1', videoUnitsPerSecond: { '720p': 200_000_000 } },
@@ -19,9 +19,11 @@ test('official video settings and single image input fit the workspace', async (
   await expect(page.getByRole('combobox', { name: '模型' })).toBeVisible();
   await expect(page.getByText(/本次消耗|This generation costs/)).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('official-video-settings.png'), fullPage: true });
-  await expect(page.getByLabel('上传视频参考图')).toBeAttached();
-  await expect(page.locator('.video-generation-reference-count')).toHaveText('0/1');
-  await expect(page.getByLabel('上传视频参考图')).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
+  const imageUpload = page.getByLabel('上传参考图片');
+  await expect(imageUpload).toBeAttached();
+  await expect(imageUpload).toHaveAttribute('multiple', '');
+  await expect(imageUpload).toHaveAttribute('accept', 'image/jpeg,image/png,image/webp');
+  await expect(page.locator('.official-video-reference-field small')).toHaveText('0/30');
   await expect(page.getByLabel('上传参考视频')).toHaveCount(0);
   await expect(page.getByLabel('上传参考音频')).toHaveCount(0);
   await expect(page.getByRole('group', { name: '参考模式' })).toHaveCount(0);
@@ -34,16 +36,16 @@ test('official video settings and single image input fit the workspace', async (
   expect(await settings.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('official-video-settings-open.png'), fullPage: true });
   await page.keyboard.press('Escape');
-  const reference = await page.locator('.video-generation-reference').boundingBox();
+  const reference = await page.locator('.official-video-references').boundingBox();
   const prompt = await page.getByRole('textbox', { name: '提示词' }).boundingBox();
   const actionBar = await page.locator('.video-generation-action-bar').boundingBox();
   const composer = await page.locator('.creator-tool-embedded .video-generation-composer').boundingBox();
   expect(reference && prompt && actionBar).toBeTruthy();
   if (testInfo.project.name === 'chromium-desktop') expect(composer?.height).toBe(248);
   else expect(composer!.height).toBeGreaterThan(248);
-  expect(reference!.height).toBeGreaterThan(50);
+  expect(reference!.height).toBeGreaterThan(24);
   expect(prompt!.height).toBeGreaterThan(50);
-  expect(reference!.y + reference!.height).toBeLessThanOrEqual(actionBar!.y + 1);
+  expect(reference!.y + reference!.height).toBeLessThanOrEqual(prompt!.y + 1);
   expect(prompt!.y + prompt!.height).toBeLessThanOrEqual(actionBar!.y + 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const overlap = await page.locator('.video-generation-settings-grid label').evaluateAll(elements => elements.some(element => element.scrollWidth > element.clientWidth + 1));

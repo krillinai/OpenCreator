@@ -459,7 +459,7 @@ describe('VideoGenerationWorkspace', () => {
     expect(screen.queryByRole('group', { name: '参考模式' })).not.toBeInTheDocument();
   });
 
-  it('submits only one saved image from an older multi-reference draft', async () => {
+  it('submits all supported images from a saved draft and excludes non-image references', async () => {
     const image = { role: 'image', fileName: 'first.png', assetId: `ocasset_${'a'.repeat(48)}` };
     const extraImage = { role: 'image', fileName: 'second.png', assetId: `ocasset_${'b'.repeat(48)}` };
     const video = { role: 'video', fileName: 'clip.mp4', assetId: `ocasset_${'c'.repeat(48)}` };
@@ -470,9 +470,104 @@ describe('VideoGenerationWorkspace', () => {
         videoOptions: { profile: 'sd', maxImages: 4, maxVideos: 2, maxAudios: 1,
           firstLastFrames: true, framesExclusive: true, generateAudio: false } }] };
     const view = renderWorkspace(creatorJob({ state: { prompt: 'A city', size: '1280x720', duration: 5, videoServiceSource: 'gateway',
-      videoReferences: [image, extraImage, video] } }), { gatewayState });
-    expect(screen.getByText('1/1')).toBeInTheDocument();
+      videoReferences: [image, extraImage, video] } }), { gatewayState, uploadVideoReference: vi.fn() });
+    expect(screen.getByText('2/4')).toBeInTheDocument();
+    expect(screen.getByText('second.png')).toBeInTheDocument();
     expect(screen.queryByText('clip.mp4')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '生成' }));
+    await waitFor(() => expect(view.applyAction.mock.calls.some(([, request]) => request.action === 'run-stage')).toBe(true));
+    expect(mergedSettingsPatch(view.applyAction.mock.calls)).toMatchObject({ videoReferences: [image, extraImage] });
+  });
+
+  it('uploads multiple images in order for an official video model and allows individual removal', async () => {
+    const uploadVideoReference = vi.fn(async (file: File) => ({
+      assetId: 'ocasset_' + file.name[0]!.repeat(48), expiresAt: '2030-01-01T00:00:00Z'
+    }));
+    renderWorkspace(creatorJob({ state: { prompt: 'Unboxing', videoServiceSource: 'gateway' } }), {
+      gatewayState: { ...readyWanGatewayState(), selectedModels: { video: 'wan3.0-video' } }, uploadVideoReference
+    });
+    const upload = await screen.findByLabelText('上传参考图片');
+    expect(upload).toHaveAttribute('multiple');
+    expect(screen.queryByLabelText('上传参考视频')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: '参考模式' })).not.toBeInTheDocument();
+    const files = ['a.png', 'b.png'].map(name => new File(['image'], name, { type: 'image/png' }));
+    changeControl(upload, { target: { files } });
+    expect(await screen.findByText('2/10')).toBeInTheDocument();
+    expect(uploadVideoReference.mock.calls.map(([file]) => file.name)).toEqual(['a.png', 'b.png']);
+    fireEvent.click(screen.getByRole('button', { name: '移除 a.png' }));
+    expect(screen.getByText('1/10')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '移除 b.png' })).toBeInTheDocument();
+  });
+
+  it('keeps the single-image slot when uploadVideoReference is unavailable even with saved images', () => {
+    const image = { role: 'image', fileName: 'saved.png', assetId: `ocasset_${'a'.repeat(48)}` };
+    renderWorkspace(creatorJob({ state: { prompt: 'A city', size: '720p@16:9', duration: 5, videoServiceSource: 'gateway',
+      officialModels: { video: 'wan3.0-video' }, videoReferences: [image] } }), {
+      gatewayState: { ...readyWanGatewayState(), selectedModels: { video: 'wan3.0-video' } }
+    });
+    expect(screen.queryByLabelText('上传参考图片')).not.toBeInTheDocument();
+    const upload = screen.getByLabelText('上传视频参考图');
+    expect(upload).toBeEnabled();
+    expect(within(upload.closest('.video-generation-reference') as HTMLElement).getByText('saved.png')).toBeInTheDocument();
+  });
+
+  it.each([
+    { language: 'zh-CN' as const, expected: '2 张参考图（a.png 等）' },
+    { language: 'en-US' as const, expected: '2 reference images (a.png, ...)' }
+  ])('summarizes multiple uploaded reference images in the task summary in $language', ({ language, expected }) => {
+    const refs = [
+      { role: 'image', fileName: 'a.png', assetId: `ocasset_${'a'.repeat(48)}` },
+      { role: 'image', fileName: 'b.png', assetId: `ocasset_${'b'.repeat(48)}` }
+    ];
+    renderWorkspace(creatorJob({ state: { prompt: 'Unboxing', size: '720p@16:9', duration: 5, videoServiceSource: 'gateway',
+      officialModels: { video: 'wan3.0-video' }, videoReferences: refs } }), {
+      language,
+      gatewayState: { ...readyWanGatewayState(), selectedModels: { video: 'wan3.0-video' } },
+      uploadVideoReference: vi.fn()
+    });
+    expect(screen.getByRole('complementary', { name: 'OpenCreator' })).toHaveTextContent(expected);
+  });
+
+  it('shows the preserved uploaded filename when switching from a multi-image model to a single-image official model', async () => {
+    const refs = [
+      { role: 'image', fileName: 'kept.png', assetId: `ocasset_${'a'.repeat(48)}` },
+      { role: 'image', fileName: 'dropped.png', assetId: `ocasset_${'b'.repeat(48)}` }
+    ];
+    const gatewayState: GatewayAccountState = {
+      source: 'gateway', transport: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'a', email: 'a@test', verified: true }, bindingVersion: '1',
+      selectedModels: { video: 'vendor/multi' }, activationError: null,
+      models: [
+        { id: 'vendor/multi', name: 'Multi Video', modality: 'video', capabilities: ['generate', 'image_to_video'],
+          sizes: ['720p@16:9'], durations: [5],
+          videoOptions: { profile: 'wan', maxImages: 10, maxVideos: 0, maxAudios: 0, firstLastFrames: false, framesExclusive: false, generateAudio: false } },
+        { id: 'vendor/single', name: 'Single Video', modality: 'video', capabilities: ['generate', 'image_to_video'],
+          sizes: ['720p@16:9'], durations: [5],
+          videoOptions: { profile: 'grok', maxImages: 1, maxVideos: 0, maxAudios: 0, firstLastFrames: false, framesExclusive: false, generateAudio: false } }
+      ]
+    };
+    renderWorkspace(creatorJob({ state: { prompt: 'City', size: '720p@16:9', duration: 5, videoServiceSource: 'gateway',
+      officialModels: { video: 'vendor/multi' }, videoReferences: refs } }), {
+      gatewayState, uploadVideoReference: vi.fn()
+    });
+    expect(screen.getByText('2/10')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('combobox', { name: '模型' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Single Video' }));
+    await waitFor(() => expect(screen.getByLabelText('上传视频参考图')).toBeInTheDocument());
+    expect(within(screen.getByLabelText('上传视频参考图').closest('.video-generation-reference') as HTMLElement).getByText('kept.png')).toBeInTheDocument();
+  });
+
+  it('submits one saved reference image when an i2v official model omits videoOptions', async () => {
+    const image = { role: 'image', fileName: 'first.png', assetId: `ocasset_${'a'.repeat(48)}` };
+    const extraImage = { role: 'image', fileName: 'second.png', assetId: `ocasset_${'b'.repeat(48)}` };
+    const gatewayState: GatewayAccountState = {
+      source: 'gateway', transport: 'gateway', authState: 'signed_in', activationState: 'ready',
+      account: { id: 'a', email: 'a@test', verified: true }, bindingVersion: '1',
+      selectedModels: { video: 'vendor/legacy-i2v' }, activationError: null,
+      models: [{ id: 'vendor/legacy-i2v', modality: 'video', capabilities: ['generate', 'image_to_video'], sizes: ['1280x720'], durations: [5] }]
+    };
+    const view = renderWorkspace(creatorJob({ state: { prompt: 'A city', size: '1280x720', duration: 5, videoServiceSource: 'gateway',
+      officialModels: { video: 'vendor/legacy-i2v' }, videoReferences: [image, extraImage] } }), { gatewayState });
     fireEvent.click(screen.getByRole('button', { name: '生成' }));
     await waitFor(() => expect(view.applyAction.mock.calls.some(([, request]) => request.action === 'run-stage')).toBe(true));
     expect(mergedSettingsPatch(view.applyAction.mock.calls)).toMatchObject({ videoReferences: [image] });
@@ -1821,6 +1916,7 @@ function renderWorkspace(
   initialJob: CreatorJob,
   overrides: {
     openArtifact?: (jobId: string, artifactId: string) => Promise<Response>;
+    uploadVideoReference?: (file: File) => Promise<{ assetId: string; expiresAt: string }>;
     uploadReferenceImage?: (jobId: string, input: { file: File; expectedRevision: number }) => Promise<unknown>;
     creatorServicesService?: { getConfig(): Promise<CreatorServicesConfigResponse> };
     language?: 'zh-CN' | 'en-US' | 'sv-SE';
@@ -1852,6 +1948,7 @@ function renderWorkspace(
           applyAction,
           openArtifact: options.openArtifact ?? vi.fn(),
           uploadReferenceImage: options.uploadReferenceImage,
+          uploadVideoReference: options.uploadVideoReference,
           runAgentTurn: vi.fn()
         } as never}
       >
