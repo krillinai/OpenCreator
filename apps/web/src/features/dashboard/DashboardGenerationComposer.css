@@ -208,6 +208,91 @@
   min-height: 0;
 }
 
+.creator-tool-embedded .video-generation-editor:has(.official-video-references) {
+  grid-template-rows: 48px auto minmax(0, 1fr) auto;
+  align-content: stretch;
+  overflow: hidden;
+}
+
+.creator-tool-embedded .video-generation-editor .official-video-references {
+  margin: 2px 16px 0;
+  gap: 6px;
+}
+
+.creator-tool-embedded .video-generation-editor .official-video-reference-field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  box-sizing: border-box;
+}
+
+.creator-tool-embedded .video-generation-editor .official-video-reference-field > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.creator-tool-embedded .video-generation-editor .official-video-reference-field ul {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  max-height: 48px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  gap: 4px;
+}
+
+.creator-tool-embedded .video-generation-editor .official-video-reference-field ul:empty {
+  display: block;
+  min-height: 0;
+  max-height: 0;
+  overflow: hidden;
+}
+
+.creator-tool-embedded .video-generation-editor .official-video-reference-field li {
+  max-width: 148px;
+  height: 22px;
+  padding: 0 2px 0 7px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 11px;
+  box-sizing: border-box;
+}
+
+.creator-tool-embedded .video-generation-editor .official-video-reference-field li button {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+}
+
+.creator-tool-embedded .video-generation-editor .official-video-reference-add {
+  min-height: 22px;
+  padding: 2px 8px;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.creator-tool-embedded .video-generation-editor:has(.official-video-references) .video-generation-prompt-field {
+  padding: 6px 24px 2px;
+}
+
+.creator-tool-embedded .video-generation-editor:has(.official-video-references) .video-generation-prompt-field textarea {
+  padding: 4px 0;
+  line-height: 1.55;
+}
+
+.creator-tool-embedded .video-generation-editor:has(.official-video-references) .video-generation-prompt-tools {
+  padding: 0 14px 4px;
+}
+
 @container video-generation (max-width: 520px) {
   .creator-tool-embedded .video-generation-composer {
     height: auto;
@@ -224,6 +309,20 @@
   .creator-tool-embedded .video-generation-editor {
     min-height: 190px;
     overflow: visible;
+  }
+
+  .creator-tool-embedded .video-generation-editor:has(.official-video-references) {
+    grid-template-rows: auto;
+    overflow: visible;
+  }
+
+  .creator-tool-embedded .video-generation-editor .official-video-reference-field {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .creator-tool-embedded .video-generation-editor .official-video-reference-field ul {
+    grid-column: 1 / -1;
+    max-height: 84px;
   }
 
   .creator-tool-embedded .video-generation-editor .video-generation-prompt-field {

@@ -63,7 +63,7 @@ function reconcileOfficialReferences(
 
   // Preserve upload order when moving to a model with fewer image slots.
   const images = references.filter(ref => ref.role === 'image').slice(0, videoImageLimit(model));
-  if (options && videoReferenceIssue(model, images) !== undefined) {
+  if (videoReferenceIssue(model, images) !== undefined) {
     return { references: [], clearLegacyImage };
   }
   return { references: images, clearLegacyImage };

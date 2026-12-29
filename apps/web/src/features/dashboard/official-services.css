@@ -47,15 +47,16 @@
 .official-video-reference-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 14px; }
 .official-video-reference-field { display: grid; align-content: start; gap: 8px; min-width: 0; font-size: 12px; }
 .official-video-reference-field > span { display: flex; justify-content: space-between; gap: 8px; }
-.official-video-reference-field small { color: var(--text-muted); }
+.official-video-reference-field small { color: var(--text-muted, var(--muted)); }
 .official-video-reference-field ul { list-style: none; display: grid; gap: 5px; margin: 0; padding: 0; }
 .official-video-reference-field li { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .official-video-reference-field li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.official-video-reference-field li button { display: grid; place-items: center; flex: 0 0 26px; width: 26px; height: 26px; border: 0; background: transparent; color: var(--text-muted); }
+.official-video-reference-field li button { display: grid; place-items: center; flex: 0 0 26px; width: 26px; height: 26px; border: 0; background: transparent; color: var(--text-muted, var(--muted)); cursor: pointer; }
+.official-video-reference-field li button:hover:enabled { color: var(--text); }
 .official-video-reference-add { display: inline-flex; align-items: center; justify-self: start; position: relative; gap: 6px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
 .official-video-reference-add input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .official-video-reference-add[aria-disabled="true"] { opacity: .5; cursor: default; }
-.official-video-reference-add:focus-within { outline: 2px solid var(--text-muted); outline-offset: 2px; }
+.official-video-reference-add:focus-within { outline: 2px solid var(--text-muted, var(--muted)); outline-offset: 2px; }
 .official-video-quote { color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
 .official-video-audio { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
 

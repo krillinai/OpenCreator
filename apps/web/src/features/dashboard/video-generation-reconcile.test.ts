@@ -1,5 +1,6 @@
 import type { GatewayModel, VideoGenerationReference } from '@opencreator/protocol';
 import { describe, expect, it } from 'vitest';
+import { videoReferenceIssue } from './OfficialVideoReferences.js';
 import { reconcileVideoGenerationSettings } from './video-generation-reconcile.js';
 
 const imageRef: VideoGenerationReference = {
@@ -151,5 +152,27 @@ describe('reconcileVideoGenerationSettings', () => {
     expect(result.videoReferences).toEqual([imageRef, extraImageRef]);
     expect(result.clearReferenceImage).toBe(false);
     expect(result.adjustedFields).toEqual(['references']);
+  });
+
+  it('keeps one image that passes videoReferenceIssue when an i2v model omits videoOptions', () => {
+    const model: GatewayModel = {
+      id: 'vendor/legacy-i2v',
+      modality: 'video',
+      capabilities: ['generate', 'image_to_video'],
+      sizes: ['1280x720'],
+      durations: [5]
+    };
+    const result = reconcileVideoGenerationSettings({
+      usingOfficial: true,
+      provider: 'seedance',
+      officialModel: model,
+      size: '1280x720',
+      duration: 5,
+      hasLegacyReferenceImage: false,
+      videoReferences: [imageRef, extraImageRef, videoRef],
+      generateAudio: null
+    });
+    expect(result.videoReferences).toEqual([imageRef]);
+    expect(videoReferenceIssue(model, result.videoReferences, false)).toBeUndefined();
   });
 });

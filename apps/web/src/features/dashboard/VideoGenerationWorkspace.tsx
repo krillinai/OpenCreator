@@ -179,6 +179,7 @@ export default function VideoGenerationWorkspace(props: {
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const videoReferences = readVideoReferences(session?.state.videoReferences);
+  const videoImageReferences = videoReferences.filter(ref => ref.role === 'image');
   const [taskControlPending, setTaskControlPending] = useState<'canceling' | 'resuming'>();
   const [recoveryFailureStageId, setRecoveryFailureStageId] = useState<string>();
   const recoveryInFlight = useRef(false);
@@ -220,7 +221,7 @@ export default function VideoGenerationWorkspace(props: {
   const availableRatios = [...new Set(availableSizes.map(item => item.ratio))];
   const resolutionSizes = availableSizes.filter(item => item.ratio === selectedSize.ratio);
   const referenceDuration = official.model?.videoOptions?.referenceDuration;
-  const hasReferenceImage = !!referenceImageFile || (session?.job.artifacts ?? []).some(artifact => artifact.id === session?.state.referenceImageArtifactId && artifact.kind === 'reference_image') || videoReferences.some(ref => ref.role === 'image');
+  const hasReferenceImage = !!referenceImageFile || (session?.job.artifacts ?? []).some(artifact => artifact.id === session?.state.referenceImageArtifactId && artifact.kind === 'reference_image') || videoImageReferences.length > 0;
   const referenceSupported = !usingOfficial || official.model?.capabilities.includes('image_to_video') === true;
   const durations = usingOfficial ? (official.model?.durations ?? []).filter(value => !referenceDuration || !hasReferenceImage || value === referenceDuration) : providerDurations[provider];
   const serviceReady = (usingOfficial
@@ -320,13 +321,22 @@ export default function VideoGenerationWorkspace(props: {
     'reference_image'
   );
   const savedVideoImage = referenceImageFile || activeReferenceArtifact
-    ? undefined : videoReferences.find(ref => ref.role === 'image');
+    ? undefined : videoImageReferences[0];
   const multipleImageModel = usingOfficial && referenceSupported && (official.model?.videoOptions?.maxImages ?? 0) > 1
-    && !referenceImageFile && !activeReferenceArtifact && (session?.uploadVideoReference || savedVideoImage)
+    && !referenceImageFile && !activeReferenceArtifact && Boolean(session?.uploadVideoReference)
     ? official.model : undefined;
   const currentReferenceName = referenceImageFile?.name
     ?? readArtifactString(activeReferenceArtifact, 'fileName')
     ?? savedVideoImage?.fileName;
+  const referenceSummaryValue = referenceImageFile?.name
+    ?? readArtifactString(activeReferenceArtifact, 'fileName')
+    ?? (videoImageReferences.length > 1
+      ? l(
+          `${videoImageReferences.length} 张参考图（${videoImageReferences[0]!.fileName} 等）`,
+          `${videoImageReferences.length} reference images (${videoImageReferences[0]!.fileName}, ...)`,
+          `${videoImageReferences.length} referensbilder (${videoImageReferences[0]!.fileName}, ...)`
+        )
+      : savedVideoImage?.fileName);
   const referencePreviewArtifactId = referenceImageFile === undefined
     ? activeReferenceArtifact?.id
     : undefined;
@@ -1052,8 +1062,8 @@ export default function VideoGenerationWorkspace(props: {
           { label: l('时长', 'Duration'), value: l(`${resultDuration} 秒`, `${resultDuration} seconds`, `${resultDuration} sekunder`) },
           { label: l('当前版本', 'Version'), value: `V${selectedResult.value}` }
         ] : [
-          ...(currentReferenceName
-            ? [{ label: l('参考图', 'Reference image'), value: currentReferenceName }]
+          ...(referenceSummaryValue
+            ? [{ label: l('参考图', 'Reference image'), value: referenceSummaryValue }]
             : []),
           { label: l('视频服务', 'Provider'), value: l(selectedProvider.zh, selectedProvider.en) },
           { label: l('模型版本', 'Model version'), value: selectedModelLabel },
@@ -1114,7 +1124,7 @@ export default function VideoGenerationWorkspace(props: {
                 <OfficialVideoReferences
                   imagesOnly
                   model={multipleImageModel}
-                  references={videoReferences}
+                  references={videoImageReferences}
                   disabled={busy}
                   onBusyChange={setUploadingReferences}
                   onError={setError}
@@ -1140,6 +1150,8 @@ export default function VideoGenerationWorkspace(props: {
                       <span><strong>{l('参考图', 'Reference', 'Referens')}</strong>
                         <small>{l('选填', 'Optional')}</small></span>
                       <small>{l('支持 JPG、PNG、WebP，最大 5MB', 'JPG, PNG, or WebP, up to 5 MB')}</small>
+                    </span> : savedVideoImage && !referenceImageUrl ? <span className="video-generation-reference-copy">
+                      <strong title={savedVideoImage.fileName}>{savedVideoImage.fileName}</strong>
                     </span> : null}
                     <span className="video-generation-reference-count">{currentReferenceName ? 1 : 0}/1</span>
                   </label>
