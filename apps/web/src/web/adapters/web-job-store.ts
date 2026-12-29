@@ -1,0 +1,270 @@
+import { sha256Hex, validateWav } from './web-gateway-http.js';
+import type { FittedDubbingSegment, ProjectState } from '../engine/types.js';
+import type { CreatorArtifact, CreatorJob } from '@opencreator/protocol';
+import { serializeSrtVariant } from '../engine/subtitle/srt.js';
+
+export const webProjectId = 'web';
+type Metadata = { job: CreatorJob; accessed: number; sizes: Record<string, number> };
+type Binary = { artifactId: string; jobId: string; blob: Blob; take?: Omit<AudioTake, 'wav'> };
+export type SaveOptions = {
+  jobId?: string; title?: string; status?: CreatorJob['status'];
+  stageId?: string; percent?: number; errorCode?: string;
+};
+
+export interface AudioTake {
+  takeKey: string;
+  fingerprintKey: string;
+  cueId: string;
+  textHash: string;
+  voiceId: string;
+  wav: Blob;
+  naturalDurationMs: number;
+  speedFactor: number;
+}
+
+export function fingerprintKey({ name, size, lastModified }: Pick<File, 'name' | 'size' | 'lastModified'>) {
+  return `${name}:${size}:${lastModified}`;
+}
+
+export async function makeAudioTake(
+  project: ProjectState,
+  { cueId, text, wav, naturalDurationMs, speedFactor }: FittedDubbingSegment
+): Promise<AudioTake> {
+  const { fingerprintKey, voiceId } = project;
+  const textHash = await sha256Hex(text);
+  return {
+    takeKey: `${fingerprintKey}:${cueId}:${textHash}:${voiceId}`,
+    fingerprintKey, cueId, textHash, voiceId, wav, naturalDurationMs, speedFactor
+  };
+}
+
+function openDatabase(database: string): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(database, 1);
+    open.onupgradeneeded = () => {
+      const db = open.result;
+      db.createObjectStore('jobs', { keyPath: 'job.id' });
+      db.createObjectStore('blobs', { keyPath: 'artifactId' }).createIndex('jobId', 'jobId');
+    };
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  });
+}
+
+function read<T>(request: IDBRequest<T>) {
+  return new Promise<T>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function remove(tx: IDBTransaction, id: string) {
+  const blobs = tx.objectStore('blobs');
+  const keys = await read(blobs.index('jobId').getAllKeys(id));
+  for (const key of keys) blobs.delete(key);
+  tx.objectStore('jobs').delete(id);
+}
+
+function bytes(row: Metadata) {
+  return Object.values(row.sizes).reduce((sum, size) => sum + size, 0);
+}
+
+async function others(tx: IDBTransaction, id: string) {
+  const rows: Metadata[] = await read(tx.objectStore('jobs').getAll());
+  return rows.filter(row => row.job.id !== id).sort((a, b) => a.accessed - b.accessed);
+}
+
+// Explicitly project the text fields. UI state can also carry a source File,
+// temporary URLs, decoded audio and in-flight request metadata.
+function draftRecord(project: ProjectState): ProjectState {
+  const { fingerprintKey, cues, brief, targetLanguage, voiceModel, voiceId, style, clipLimitSec, originalVolume } = project;
+  const { bilingual, fontScale, bottomMarginPct, backdropMode, primaryColor, secondaryColor } = style;
+  const guide = brief.guide;
+  return {
+    fingerprintKey, targetLanguage, voiceModel, voiceId, clipLimitSec, originalVolume, updatedAt: Date.now(),
+    style: { bilingual, fontScale, bottomMarginPct, backdropMode, primaryColor, secondaryColor },
+    cues: cues.map(({ id, startSec, endSec, sourceText, targetText }) => ({ id, startSec, endSec, sourceText, targetText })),
+    brief: {
+      terms: brief.terms.map(({ src, tgt, note }) => ({ src, tgt, note })),
+      guide: guide && { tone: guide.tone, register: guide.register, context: guide.context }
+    }
+  };
+}
+
+export type SaveResult = 'saved' | 'text-only' | 'unavailable';
+
+export class WebJobStore {
+  constructor(private readonly database = 'opencreator-web-jobs', private readonly limit = 150 * 1024 * 1024) {}
+
+  // Keep all awaits inside work restricted to IndexedDB requests. Resolve after commit,
+  // since a successful put can still be followed by a quota abort.
+  private async transaction<T>(mode: 'list' | 'write', work: (tx: IDBTransaction) => Promise<T>) {
+    const db = await openDatabase(this.database);
+    try {
+      const tx = mode === 'list' ? db.transaction('jobs') : db.transaction(['jobs', 'blobs'], 'readwrite');
+      const committed = new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error ?? new Error('transaction_aborted'));
+      });
+      try {
+        const result = await work(tx);
+        await committed;
+        return result;
+      } catch (error) {
+        try { tx.abort(); } catch { /* Already aborted by IndexedDB. */ }
+        await committed.catch(() => undefined);
+        throw error;
+      }
+    } finally { db.close(); }
+  }
+
+  listJobs(projectId?: string, options?: { signal?: AbortSignal }) {
+    return this.transaction('list', async tx => {
+      options?.signal?.throwIfAborted();
+      const rows: Metadata[] = await read(tx.objectStore('jobs').getAll());
+      options?.signal?.throwIfAborted();
+      return { jobs: rows.map(row => row.job).filter(job => !projectId || job.projectId === projectId)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) };
+    });
+  }
+
+  deleteJob(jobId: string, _options?: { deleteFiles?: boolean }) {
+    return this.transaction('write', tx => remove(tx, jobId));
+  }
+
+  private async touch(tx: IDBTransaction, id: string) {
+    const jobs = tx.objectStore('jobs');
+    const row: Metadata | undefined = await read(jobs.get(id));
+    if (row) jobs.put({ ...row, accessed: Date.now() });
+    return row;
+  }
+
+  async openArtifact(jobId: string, artifactId: string) {
+    const blob = await this.transaction('write', async tx => {
+      const row = await this.touch(tx, jobId);
+      if (!row?.job.artifacts.some(item => item.id === artifactId)) return;
+      const record: Binary | undefined = await read(tx.objectStore('blobs').get(artifactId));
+      if (record?.jobId === jobId) return record.blob;
+    });
+    if (!blob) throw new Error('artifact_unavailable');
+    return new Response(blob);
+  }
+
+  async loadProject(jobId: string) {
+    const records = await this.transaction('write', async tx => {
+      if (!await this.touch(tx, jobId)) return [];
+      return read<Binary[]>(tx.objectStore('blobs').index('jobId').getAll(jobId));
+    });
+    const json = records.find(item => item.artifactId === `${jobId}:draft`);
+    const project: ProjectState | undefined = json && JSON.parse(await json.blob.text());
+    const audioTakes = records.flatMap(record => record.take ? [{ ...record.take, wav: record.blob }] : []);
+    await Promise.all(audioTakes.map(take => validateWav(take.wav)));
+    return { project, audioTakes };
+  }
+
+  async saveProject(project: ProjectState, newTakes: AudioTake[] = [], options: SaveOptions = {}): Promise<SaveResult> {
+    const draft = draftRecord(project);
+    const jobId = options.jobId ?? draft.fingerprintKey;
+    const { fingerprintKey } = draft;
+    const takes = await Promise.all(newTakes.map(async take => {
+      const { cueId, voiceId, textHash, wav, naturalDurationMs, speedFactor } = take;
+      if (take.fingerprintKey !== fingerprintKey || wav instanceof File) throw new Error('invalid_audio_take');
+      await validateWav(wav);
+      const takeKey = `${fingerprintKey}:${cueId}:${textHash}:${voiceId}`;
+      return { jobId, artifactId: `${jobId}:take:${takeKey}`, blob: wav,
+        take: { takeKey, fingerprintKey, cueId, voiceId, textHash, naturalDurationMs, speedFactor } };
+    }));
+    const text: Binary[] = [{ artifactId: `${jobId}:draft`, jobId,
+      blob: new Blob([JSON.stringify(draft)], { type: 'application/json' }) }];
+    const now = new Date().toISOString();
+    const artifacts: CreatorArtifact[] = [];
+    const subtitleId = `${jobId}:subtitle`;
+    if (draft.cues.length) {
+      text.push({ artifactId: subtitleId, jobId,
+        blob: new Blob([serializeSrtVariant(draft.cues, 'bilingual')], { type: 'application/x-subrip' }) });
+      artifacts.push({ id: subtitleId, jobId, kind: 'bilingual_subtitle', version: 1, status: 'completed',
+        path: 'subtitles.srt', scopeKey: null, inputFingerprint: null, sha256: null,
+        sourceArtifactIds: [], metadata: {}, createdAt: now });
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const textOnly = attempt === 2;
+      try {
+        await this.transaction('write', async tx => {
+          const jobs = tx.objectStore('jobs');
+          const blobs = tx.objectStore('blobs');
+          const previous: Metadata | undefined = await read(jobs.get(jobId));
+          const status = options.status ?? (artifacts.length ? 'completed' : 'draft');
+          const job: CreatorJob = {
+            id: jobId, projectId: webProjectId, templateId: 'video-translation', templateVersion: 1,
+            revision: (previous?.job.revision ?? 0) + 1, status,
+            state: { sourceFileName: options.title ?? previous?.job.state.sourceFileName ?? fingerprintKey.replace(/:\d+:\d+$/, ''),
+              targetLanguage: draft.targetLanguage, fingerprintKey },
+            agentThreadId: null, artifacts, activities: [], providerRequests: [],
+            stages: status === 'running' || status === 'failed' ? [{
+              id: `${jobId}:stage`, jobId, stageId: options.stageId ?? 'subtitle', executor: 'web', status,
+              dispatchStatus: status === 'failed' ? 'finished' : 'claimed', attempt: 1,
+              claimOwner: null, claimExpiresAt: null, idempotencyKey: null, scopeKey: null, inputFingerprint: null,
+              progress: { percent: options.percent ?? 0 }, errorCode: options.errorCode ?? null, errorMessage: null,
+              startedAt: previous?.job.stages[0]?.startedAt ?? now, finishedAt: status === 'failed' ? now : null
+            }] : [],
+            createdAt: previous?.job.createdAt ?? now, updatedAt: now
+          };
+          const replace = textOnly || previous?.job.state.fingerprintKey !== fingerprintKey;
+          const sizes = replace ? {} : { ...previous?.sizes };
+          if (replace) await remove(tx, jobId);
+          if (!artifacts.length) {
+            delete sizes[subtitleId];
+            blobs.delete(subtitleId);
+          }
+          for (const record of textOnly ? text : [...text, ...takes]) {
+            sizes[record.artifactId] = record.blob.size;
+            blobs.put(record);
+          }
+          const row: Metadata = { job, accessed: Date.now(), sizes };
+          if (bytes(row) > this.limit) throw new DOMException('job_too_large', 'QuotaExceededError');
+          const older = await others(tx, jobId);
+          let total = older.reduce((sum, item) => sum + bytes(item), bytes(row));
+          for (const item of older) {
+            if (total <= this.limit) break;
+            await remove(tx, item.job.id);
+            total -= bytes(item);
+          }
+          jobs.put(row);
+        });
+        return textOnly ? 'text-only' : 'saved';
+      } catch (error) {
+        if ((error as DOMException)?.name !== 'QuotaExceededError') throw error;
+        if (error instanceof DOMException && error.message === 'job_too_large') {
+          attempt = Math.max(attempt, 1);
+        } else if (attempt === 0) {
+          await this.transaction('write', async tx => {
+            const [oldest] = await others(tx, jobId);
+            if (oldest) await remove(tx, oldest.job.id);
+          });
+        }
+      }
+    }
+    return 'unavailable';
+  }
+}
+
+export function guardBeforeUnload() {
+  const prevent = (event: BeforeUnloadEvent) => {
+    event.preventDefault();
+    event.returnValue = true;
+  };
+  window.addEventListener('beforeunload', prevent);
+  return () => window.removeEventListener('beforeunload', prevent);
+}
+
+export async function withWakeLock<T>(work: () => Promise<T>): Promise<T> {
+  const remove = guardBeforeUnload();
+  let lock: WakeLockSentinel | undefined;
+  try {
+    try { lock = await navigator.wakeLock?.request('screen'); } catch { /* Optional in background tabs. */ }
+    return await work();
+  } finally {
+    remove();
+    await lock?.release().catch(() => undefined);
+  }
+}

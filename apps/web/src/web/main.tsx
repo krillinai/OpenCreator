@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { finishAuthPopup } from './adapters/web-adapters.js';
+import { createWebAdapters, finishAuthPopup } from './adapters/web-adapters.js';
 import { applyAccentColor, readAccentColorPreference, readCustomAccentColorPreference } from '../styles/accent-color.js';
 import { applyColorMode, readColorModePreference } from '../styles/color-mode.js';
 import { installAutoHidingScrollbars } from '../styles/scrollbar-visibility.js';
@@ -13,6 +13,9 @@ if (!finishAuthPopup()) {
   installAutoHidingScrollbars();
   installWindowResizeStability();
   void import('./WebApp.js').then(({ WebApp }) => {
-    createRoot(document.getElementById('root')!).render(<StrictMode><WebApp /></StrictMode>);
+    const adapters = createWebAdapters();
+    adapters.telemetry.trackPageView();
+    createRoot(document.getElementById('root')!).render(<StrictMode><WebApp adapters={adapters} /></StrictMode>);
+    import.meta.hot?.dispose(() => adapters.dispose());
   });
 }

@@ -1,0 +1,68 @@
+import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle } from './subtitle/subtitle-renderer.js';
+
+export interface CueItem {
+  id: string;
+  startSec: number;
+  endSec: number;
+  sourceText: string;
+  targetText: string;
+}
+
+export interface TranslationTerm {
+  src: string;
+  tgt: string;
+  note: string;
+}
+
+export interface TranslationBrief {
+  terms: TranslationTerm[];
+  guide?: { tone: string; register: string; context: string };
+}
+
+export type VoiceModel = 'grok-tts' | 'tts-1';
+export interface VoiceChoice {
+  model: VoiceModel;
+  voiceId: string;
+  language: string;
+}
+
+export type ExportMode = 'stream-copy-dub' | 'burn-in-dub';
+export const budgetClipLimitSec = 180;
+
+export interface FittedDubbingSegment {
+  cueId: string;
+  text: string;
+  wav: Blob;
+  samples: Float32Array;
+  sampleRate: number;
+  actualStartSec: number;
+  naturalDurationMs: number;
+  borrowedWindowMs: number;
+  speedFactor: number;
+  status: 'ok' | 'needs_shorten';
+}
+
+export interface ProjectState {
+  fingerprintKey: string;
+  cues: CueItem[];
+  brief: TranslationBrief;
+  targetLanguage: string;
+  voiceModel: VoiceModel;
+  voiceId: string;
+  style: SubtitleStyle;
+  clipLimitSec: number | null;
+  originalVolume: 0.15 | 0 | 1;
+  updatedAt: number;
+}
+
+export function createProject(fingerprintKey: string, targetLanguage: string): ProjectState {
+  return {
+    fingerprintKey, cues: [], brief: { terms: [] }, targetLanguage,
+    voiceModel: 'grok-tts', voiceId: '', style: { ...DEFAULT_SUBTITLE_STYLE },
+    clipLimitSec: null, originalVolume: 0.15, updatedAt: Date.now()
+  };
+}
+
+export function effectiveDurationSec(durationSec: number, clipLimitSec: number | null): number {
+  return Math.min(durationSec, clipLimitSec ?? Infinity);
+}

@@ -1,0 +1,137 @@
+import { Blob as NativeBlob, File as NativeFile } from 'node:buffer';
+import { beforeEach as beforeBinaryTest } from 'vitest';
+beforeBinaryTest(() => {
+  vi.stubGlobal('Blob', NativeBlob);
+  vi.stubGlobal('File', NativeFile);
+});
+import { afterEach, expect, it, vi } from 'vitest';
+import { decodeWavMonoFloat32, detectSpeechBoundsFloat32, fitDubbingSegment } from './audio-fit.js';
+import { encodeMonoWav } from './extract-audio.js';
+import { wsola } from '../workers/wsola-worker.js';
+import * as gateway from '../../adapters/web-gateway-http.js';
+import { DubbingQueue } from '../pipeline/dubbing-queue.js';
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+const cue = { id: 'a', sourceText: 'hi', targetText: '你好', startSec: 1, endSec: 2 };
+const tone = (rate: number, seconds: number) => Float32Array.from({ length: Math.round(rate * seconds) },
+  (_, i) => 0.5 * Math.sin(2 * Math.PI * i * 237 / rate));
+const wav = (duration: number) => encodeMonoWav(tone(24000, duration), 24000);
+
+it('reads padded RIFF chunks and mixes float32 stereo', async () => {
+  const bytes = new Uint8Array(62);
+  bytes.set(new Uint8Array(await encodeMonoWav(new Float32Array(4), 48000).arrayBuffer()).slice(0, 36));
+  bytes.set(new TextEncoder().encode('JUNK'), 36);
+  bytes[40] = 1;
+  bytes.set(new TextEncoder().encode('data'), 46);
+  bytes[50] = 8;
+  bytes[4] = 54;
+  bytes[20] = 3;
+  bytes[22] = 2;
+  bytes[32] = 8;
+  bytes[34] = 32;
+  const view = new DataView(bytes.buffer);
+  view.setFloat32(54, -0.25, true);
+  view.setFloat32(58, 0.75, true);
+  expect(decodeWavMonoFloat32(bytes.buffer).samples[0]).toBe(0.25);
+  expect(() => decodeWavMonoFloat32(bytes.buffer.slice(0, 60))).toThrow();
+});
+
+it.each([24000, 44100, 48000])('trims by milliseconds at %i Hz and keeps 25ms padding', rate => {
+  const samples = new Float32Array(rate);
+  samples.fill(0.2, rate / 10, rate * 0.9);
+  const bounds = detectSpeechBoundsFloat32(samples, rate);
+  expect(bounds.trimmed).toBe(true);
+  expect(Math.abs(bounds.startSample / rate - 0.075)).toBeLessThan(0.005);
+  expect(Math.abs(bounds.endSample / rate - 0.925)).toBeLessThan(0.005);
+  expect(detectSpeechBoundsFloat32(new Float32Array(rate), rate).trimmed).toBe(false);
+});
+
+it.each([[24000, 0.92], [44100, 1.12], [48000, 1.2], [22050, 1.06]])(
+  'preserves tone within 1.5%% and duration within 15ms at %i Hz x %f', (sampleRate, tempo) => {
+    const samples = tone(sampleRate, 1.27);
+    const out = wsola({ samples, sampleRate, tempo });
+    let crossings = 0;
+    for (let i = 1; i < out.length; i++) if ((out[i - 1] ?? 0) <= 0 && (out[i] ?? 0) > 0) crossings++;
+    expect(Math.abs(crossings * sampleRate / out.length / 237 - 1)).toBeLessThan(0.015);
+    expect(Math.abs(out.length / sampleRate - 1.27 / tempo)).toBeLessThanOrEqual(0.015);
+    expect(Math.abs(out[0] ?? NaN) + Math.abs(out.at(-1)!)).toBe(0);
+  }
+);
+
+it('drains an impulse near the end, clamps extremes and skips changes below the threshold', () => {
+  const samples = new Float32Array(24000);
+  samples.fill(0.8, -250);
+  const out = wsola({ samples, sampleRate: 24000, tempo: 5 });
+  expect(out.length).toBe(20000);
+  expect(out.at(-150)).toBeGreaterThan(0.75);
+  expect(wsola({ samples, sampleRate: 24000, tempo: 1.01 }).length).toBe(24000);
+});
+
+it('only borrows trailing silence, capped at 250ms and leaving the next start untouched', async () => {
+  for (const gap of [0, 0.2, 0.5]) {
+    const nextCue = { ...cue, startSec: 2 + gap, endSec: 3 };
+    const result = await fitDubbingSegment({ cue, nextCue, text: 'x', wav: wav(1.1) });
+    expect(result.actualStartSec).toBe(1);
+    expect(result.borrowedWindowMs).toBeCloseTo(1000 + Math.min(250, Math.max(0, gap * 1000 - 120)));
+    expect(result.actualStartSec + result.samples.length / result.sampleRate).toBeLessThanOrEqual(2 + Math.max(0, gap - 0.12));
+  }
+});
+
+it('redubs at most once and flags excess speed without failing the project', async () => {
+  const rewriteAndRedub = vi.fn(async () => ({ text: 'short', wav: wav(1.3) }));
+  const result = await fitDubbingSegment({ cue, text: 'x', wav: wav(1.6), rewriteAndRedub });
+  expect(rewriteAndRedub).toHaveBeenCalledOnce();
+  expect(result).toMatchObject({ text: 'short', status: 'needs_shorten', speedFactor: 1.2 });
+});
+
+it('transfers only the trimmed independent PCM buffer to the Worker and closes it', async () => {
+  const terminate = vi.fn();
+  const pcm = new Float32Array(31200);
+  pcm.fill(0.3, 2400, 28800);
+  vi.stubGlobal('Worker', class {
+    terminate = terminate;
+    onmessage!: (event: { data: Float32Array }) => void;
+    postMessage(request: Parameters<typeof wsola>[0], transfer: ArrayBuffer[]) {
+      expect(request.samples.byteOffset).toBe(0);
+      expect(request.samples.buffer.byteLength).toBe(27600 * 4);
+      expect(transfer[0]).toBe(request.samples.buffer);
+      const clone = structuredClone(request, { transfer });
+      expect(request.samples.byteLength).toBe(0);
+      this.onmessage({ data: wsola(clone) });
+    }
+  });
+  const segment = await fitDubbingSegment({ cue, text: 'hi', wav: encodeMonoWav(pcm, 24000) });
+  expect(segment.samples.length).toBe(24000);
+  expect(terminate).toHaveBeenCalledOnce();
+});
+
+it.each([401, 402])('pauses three concurrent lanes on %i and replays only the interrupted line', async status => {
+  const voice = { model: 'tts-1', voiceId: 'a', language: 'zh' } as const;
+  const calls: string[] = [];
+  const pending: ((value: Blob) => void)[] = [];
+  vi.spyOn(gateway, 'idempotentCall').mockImplementation(async options => {
+    const body = JSON.parse(options.canonicalPayload);
+    expect(body.speed).toBe(1);
+    calls.push(body.input);
+    if (calls.length === 1) throw new gateway.GatewayError('pause', status, 'pause');
+    if (calls.length <= 3) return new Promise<Blob>(resolve => pending.push(resolve));
+    return wav(1);
+  });
+  const onSegment = vi.fn();
+  const queue = new DubbingQueue({ accountId: 'a', voice, targetLanguage: 'zh', onSegment });
+  const work = queue.run(Array.from({ length: 5 }, (_, i) => ({
+    ...cue, id: String(i), targetText: `line${i}`, startSec: i, endSec: i + 1
+  })));
+  await vi.waitFor(() => expect(queue.paused).toBe(true));
+  expect(calls).toHaveLength(3);
+  for (const resolve of pending) resolve(wav(1));
+  await vi.waitFor(() => expect(onSegment).toHaveBeenCalledTimes(2));
+  expect(calls).toHaveLength(3);
+  queue.resume();
+  expect(await work).toHaveLength(5);
+  expect(calls).toHaveLength(6);
+  expect(calls.filter(line => line === 'line0')).toHaveLength(2);
+});

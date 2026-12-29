@@ -1,0 +1,104 @@
+import { GatewayError, idempotentCall, type ModelOptions } from '../../adapters/web-gateway-http.js';
+import { fitDubbingSegment } from '../media/audio-fit.js';
+import type { CueItem, FittedDubbingSegment, VoiceChoice } from '../types.js';
+import { rewriteDubbingDialogue } from './rewriter.js';
+
+export function synthesizeSpeech(input: string, voice: VoiceChoice, options: ModelOptions) {
+  const body = JSON.stringify({
+    model: voice.model, voice: voice.voiceId, input, response_format: 'wav', speed: 1.0
+  });
+  return idempotentCall({
+    accountId: options.accountId, signal: options.signal, operation: 'audio/speech', canonicalPayload: body,
+    buildRequest: () => ({ url: '/v1/audio/speech', body, headers: { 'Content-Type': 'application/json' } }),
+    parseResponse: res => res.blob()
+  });
+}
+
+interface QueueOptions {
+  accountId: string;
+  voice: VoiceChoice;
+  targetLanguage: string;
+  onPause?: (error: GatewayError) => void;
+  onSegment?: (segment: FittedDubbingSegment) => void | Promise<void>;
+}
+
+export class DubbingQueue {
+  private gate?: Promise<void>;
+  private release?: () => void;
+  private running = false;
+
+  constructor(private readonly options: QueueOptions) {}
+
+  get paused() { return !!this.gate; }
+
+  pause() {
+    this.gate ??= new Promise<void>(resolve => { this.release = resolve; });
+  }
+
+  resume() {
+    this.gate = undefined;
+    this.release?.();
+    this.release = undefined;
+  }
+
+  private async request<T>(execute: () => Promise<T>): Promise<T> {
+    for (;;) {
+      while (this.gate) await this.gate;
+      try { return await execute(); }
+      catch (err) {
+        if (!(err instanceof GatewayError) || ![401, 402].includes(err.status)) throw err;
+        if (!this.paused) {
+          this.pause();
+          this.options.onPause?.(err);
+        }
+      }
+    }
+  }
+
+  private async dub(cue: CueItem, nextCue?: CueItem, previous?: CueItem) {
+    const { accountId, voice, targetLanguage } = this.options;
+    const text = cue.targetText.trim() || cue.sourceText;
+    const speech = (line: string) => this.request(() => synthesizeSpeech(line, voice, { accountId }));
+    const wav = await speech(text);
+    return fitDubbingSegment({
+      cue, nextCue, text, wav,
+      rewriteAndRedub: async (naturalDurationMs, windowMs) => {
+        const shortened = await this.request(() => rewriteDubbingDialogue({
+          translation: text, currentText: text, targetLanguage, sourceText: cue.sourceText,
+          naturalDurationMs, windowMs, previous: previous?.targetText, next: nextCue?.targetText
+        }, { accountId }));
+        if (shortened === text) return;
+        return { text: shortened, wav: await speech(shortened) };
+      }
+    });
+  }
+
+  async run(cues: CueItem[], selectedIds?: ReadonlySet<string>) {
+    if (this.running) throw new Error('queue_running');
+    this.running = true;
+    const results: FittedDubbingSegment[] = [];
+    let cursor = 0;
+    let stopped = false;
+    const lane = async () => {
+      try {
+        while (!stopped && cursor < cues.length) {
+          const i = cursor++;
+          const cue = cues[i];
+          if (!cue || (selectedIds && !selectedIds.has(cue.id))) continue;
+          const segment = await this.dub(cue, cues[i + 1], cues[i - 1]);
+          results[i] = segment;
+          await this.options.onSegment?.(segment);
+        }
+      } catch (err) {
+        stopped = true;
+        throw err;
+      }
+    };
+    try {
+      const settled = await Promise.allSettled([lane(), lane(), lane()]);
+      const failed = settled.find(item => item.status === 'rejected');
+      if (failed) throw failed.reason;
+      return results.filter(Boolean);
+    } finally { this.running = false; }
+  }
+}

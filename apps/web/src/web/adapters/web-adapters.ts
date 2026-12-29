@@ -1,13 +1,23 @@
-import type { ComponentProps } from 'react';
-import type DashboardGenerationHistory from '../../features/dashboard/DashboardGenerationHistory.js';
-import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
+import { createWebGatewayAccount } from './web-gateway-account.js';
+import { webProjectId, WebJobStore } from './web-job-store.js';
+import { webTtsPreviewService } from './web-tts-preview-service.js';
+import { createPaywallBridge } from './web-paywall-bridge.js';
+import { fetchPricingReference } from './web-billing.js';
+import * as telemetry from '../engine/ui/telemetry.js';
 
-export type WebJobStore = ComponentProps<typeof DashboardGenerationHistory>['service'];
+export type WebAdapters = ReturnType<typeof createWebAdapters>;
 
-export type WebAdapters = {
-  account?: GatewayAccountSettingsService;
-  history?: { projectId: string; service: WebJobStore };
-};
+export function createWebAdapters() {
+  const account = createWebGatewayAccount();
+  const paywall = createPaywallBridge();
+  const jobStore = new WebJobStore();
+  return {
+    account, history: { projectId: webProjectId, service: jobStore, jobStore },
+    ttsPreview: webTtsPreviewService, paywall, telemetry, fetchPricingReference,
+    loadEngine: () => import('../engine/index.js'),
+    dispose() { account.dispose(); paywall.dispose(); }
+  };
+}
 
 export function finishAuthPopup(): boolean {
   if (new URLSearchParams(window.location.search).get('auth_popup') !== '1') return false;

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { GatewayAccountState } from '@opencreator/protocol';
 import { AppProviders } from '../app/AppProviders.js';
@@ -6,6 +6,8 @@ import { AppCapabilitiesContext } from '../app/app-capabilities.js';
 import { formatRoute, parseRoute, type AppRoute } from '../app/routes.js';
 import { AppLayout } from '../components/layout/AppLayout.js';
 import PersonalCenterPage from '../features/account/PersonalCenterPage.js';
+import { BillingRechargeProvider } from '../features/account/billing-recharge.js';
+import type { ExternalNavigation } from '../host/bridge.js';
 import DashboardGenerationHistory from '../features/dashboard/DashboardGenerationHistory.js';
 import DashboardPage from '../features/dashboard/DashboardPage.js';
 import { creatorWorkspaceForTemplate, type CreatorWorkspace } from '../features/dashboard/creator-workspace.js';
@@ -19,10 +21,25 @@ import {
 } from '../styles/accent-color.js';
 import { applyColorMode, readColorModePreference, writeColorModePreference } from '../styles/color-mode.js';
 import type { WebAdapters } from './adapters/web-adapters.js';
+import { billingReturnUrl } from './adapters/web-billing.js';
 import { webCapabilities } from './capabilities.js';
 import WebVideoTranslationWorkspace from './workspaces/WebVideoTranslationWorkspace.js';
 
-export function WebApp({ adapters = {} }: { adapters?: WebAdapters }) {
+function prepareBillingNavigation(): ExternalNavigation {
+  const popup = window.open('about:blank', '_blank');
+  if (!popup) throw new Error('popup_blocked');
+  popup.opener = null;
+  return {
+    navigate(url) {
+      const dest = new URL(url);
+      if (!['/pricing', '/account'].includes(dest.pathname)) throw new Error('invalid_navigation');
+      popup.location.replace(`${window.location.origin}${dest.pathname}${dest.search}${dest.hash}`);
+    },
+    close: () => popup.close()
+  };
+}
+
+export function WebApp({ adapters }: { adapters: WebAdapters }) {
   return <AppCapabilitiesContext.Provider value={webCapabilities}>
     <AppProviders><WebShell adapters={adapters} /></AppProviders>
   </AppCapabilitiesContext.Provider>;
@@ -43,24 +60,31 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
   const [accent, setAccent] = useState(readAccentColorPreference);
   const [customAccent, setCustomAccent] = useState(readCustomAccentColorPreference);
   const [accountState, setAccountState] = useState<GatewayAccountState>();
-  const { account, history } = adapters;
+  const { account, history, telemetry } = adapters;
+  const [billingRevision, setBillingRevision] = useState(0);
+  const lastWorkspace = useRef<CreatorWorkspace>();
 
   useEffect(() => {
-    if (!account) return;
+    if (lastWorkspace.current === workspace) return;
+    lastWorkspace.current = workspace;
+    if (workspace) telemetry.trackEvent('route', 'web_workspace_open',
+      workspace === 'video-translation' ? 'translation' : workspace === 'image-generation' ? 'image' : 'video');
+  }, [workspace, telemetry]);
+
+  useEffect(() => {
     let active = true;
-    const update = () => {
-      void account.getState().then(state => {
-        if (active) setAccountState(state);
-      }).catch(() => {
-        if (active) setAccountState(undefined);
-      });
-    };
-    update();
-    const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('opencreator-billing') : undefined;
-    channel?.addEventListener('message', update);
+    const unsubscribe = account.subscribe((state, reason) => {
+      setAccountState(state);
+      if (reason === 'billing') setBillingRevision(value => value + 1);
+    });
+    void account.getState().then(state => {
+      if (active) setAccountState(state);
+    }).catch(() => {
+      if (active) setAccountState(undefined);
+    });
     return () => {
       active = false;
-      channel?.close();
+      unsubscribe();
     };
   }, [account]);
 
@@ -108,9 +132,11 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
     case 'subscription':
     case 'account':
       main = <PersonalCenterPage
-        service={account ?? null}
+        key={billingRevision}
+        service={account}
         view={route.view}
-        billingReturnUrl={`${window.location.origin}/app#/account?billing=return`}
+        billingReturnUrl={billingReturnUrl()}
+        prepareExternalNavigation={prepareBillingNavigation}
         billingOrderId={route.view === 'account' ? route.billingOrderId : undefined}
         accountState={accountState}
         onStateChange={setAccountState}
@@ -118,15 +144,13 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
       />;
       break;
     case 'projects':
-      main = history ? <DashboardGenerationHistory
-        {...history}
-        hideDeleteFilesOption
+      main = <DashboardGenerationHistory
+        service={history.service}
+        projectId={history.projectId}
+        hideDeleteFilesOption={true}
         onBackCreation={dashboard}
         onOpenJob={job => openWorkspace(creatorWorkspaceForTemplate(job.templateId) ?? null, job.id)}
-      /> : <main className="opencreator-scroll-page dashboard-generation-history">
-        <h1>{l('生成历史', 'Generation History')}</h1>
-        <p role="status">{l('生成历史暂不可用。', 'Generation history is currently unavailable.')}</p>
-      </main>;
+      />;
       break;
     default:
       main = <DashboardPage
@@ -157,7 +181,10 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
   }
 
   return <AppLayout
-    main={main}
+    main={<BillingRechargeProvider gatewayAccountService={account} gatewayState={accountState}
+      billingReturnUrl={billingReturnUrl()} prepareExternalNavigation={prepareBillingNavigation}>
+      {main}
+    </BillingRechargeProvider>}
     sidebarCollapsed={collapsed}
     mobileSidebarOpen={mobileOpen}
     onOpenMobileSidebar={() => setMobileOpen(true)}

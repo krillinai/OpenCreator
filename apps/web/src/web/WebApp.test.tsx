@@ -1,13 +1,23 @@
+import { StrictMode } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AppCapabilitiesContext } from '../app/app-capabilities.js';
 import CreatorToolShell from '../features/dashboard/CreatorToolShell.js';
 import { languagePreferenceStorageKey } from '../i18n/language.js';
-import { finishAuthPopup } from './adapters/web-adapters.js';
+import { createWebAdapters, finishAuthPopup, type WebAdapters } from './adapters/web-adapters.js';
 import { webCapabilities } from './capabilities.js';
 import { WebApp } from './WebApp.js';
 
+let adapters: WebAdapters | undefined;
+function renderApp() {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/v1/me'
+    ? new Response(null, { status: 401 }) : Response.json({ models: [] })));
+  adapters = createWebAdapters();
+  render(<StrictMode><WebApp adapters={adapters} /></StrictMode>);
+  return adapters;
+}
 afterEach(() => {
+  adapters?.dispose();
   window.history.replaceState(null, '', '/');
   sessionStorage.clear();
   vi.restoreAllMocks();
@@ -36,7 +46,7 @@ it('notifies the opener and closes the redirected login popup before mounting', 
 it('keeps disabled tools out of stored modes, deep links, tabs and navigation', async () => {
   window.history.replaceState(null, '', '/app#/workbench?tool=video-download');
   sessionStorage.setItem('opencreator.dashboard-generation-mode', 'download');
-  render(<WebApp />);
+  renderApp();
   expect(screen.getByText('图像生成暂不可用。')).toBeVisible();
   expect(screen.queryByText('视频下载')).toBeNull();
   expect(screen.queryByText('视频切片')).toBeNull();
@@ -50,20 +60,24 @@ it('keeps disabled tools out of stored modes, deep links, tabs and navigation', 
   expect(location.hash).toBe('#/workbench?tool=video-translation');
   expect(screen.queryByRole('tab', { name: /视频切片|视频转录|视频下载/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '生成记录' }));
-  expect(await screen.findByText('生成历史暂不可用。')).toBeVisible();
+  expect(await screen.findByText('生成历史')).toBeVisible();
 });
 
 it('keeps image job links in the browser workspace', () => {
   window.history.replaceState(null, '', '/app#/workbench?tool=image-generation&jobId=generated');
   localStorage.setItem(languagePreferenceStorageKey, 'en-US');
-  render(<WebApp />);
+  renderApp();
   expect(screen.getByText('Image generation is currently unavailable.')).toBeVisible();
+  expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/v1/site-events')).toEqual([
+    ['/api/v1/site-events', expect.objectContaining({ credentials: 'omit',
+      body: JSON.stringify({ event: 'web_workspace_open', page: '/app', target: 'image' }) })]
+  ]);
 });
 
 it('falls back to English and limits settings to usable preferences and Web version', async () => {
   localStorage.setItem(languagePreferenceStorageKey, 'ja-JP');
   window.history.replaceState(null, '', '/app#/settings?tab=ai-services');
-  render(<WebApp />);
+  renderApp();
   expect(screen.getByRole('heading', { name: 'General' })).toBeVisible();
   expect(screen.queryByText(/Proxy|Menu bar|Default permission|Open files with|AI Services/)).toBeNull();
   fireEvent.click(screen.getByRole('combobox', { name: 'Display language' }));
