@@ -6,7 +6,7 @@ type Audio = { numberOfFrames: number; timestamp: number; data: Float32Array };
 type Video = { packet?: Packet; meta?: { decoderConfig: { codec: string } }; timestamp?: number; duration?: number };
 type Target = { stream: WritableStream };
 const fixture = vi.hoisted(() => ({
-  track: { getCodec: (): string => 'avc' }, audioCodec: '', fastStart: '',
+  track: { getCodec: (): string => 'avc' }, audioCodec: '', bitrate: 0, fastStart: '',
   packets: [] as Packet[], frames: [] as Frame[], video: [] as Video[], audio: [] as Audio[],
   range: [] as number[], canvas: { width: 0, height: 0 },
   writable: { close: vi.fn(), write: vi.fn(), abort: vi.fn() },
@@ -22,7 +22,7 @@ vi.mock('mediabunny', () => ({
     close() { fixture.closed(); }
   },
   AudioSampleSource: class {
-    constructor(config: { codec: string }) { fixture.audioCodec = config.codec; }
+    constructor(config: { codec: string; bitrate: number }) { fixture.audioCodec = config.codec; fixture.bitrate = config.bitrate; }
     async add(sample: { data: Audio }) { fixture.audio.push(sample.data); }
     close = vi.fn();
   },
@@ -109,6 +109,7 @@ it('clips the last video packet, sends decoder config once and encodes stereo pl
   expect(fixture.video[1]?.meta).toBeUndefined();
   expect(fixture.video[1]?.packet?.duration).toBeCloseTo(0.005);
   expect(fixture.audioCodec).toBe('aac');
+  expect(fixture.bitrate).toBe(192_000);
   expect(fixture.audio.map(a => [a.numberOfFrames, a.timestamp])).toEqual([[1024, 0], [176, 21333]]);
   expect(fixture.audio[1]?.data[175]).toBe(1);
   expect(fixture.audio[1]?.data[176]).toBe(-1);
@@ -119,8 +120,9 @@ it('clips the last video packet, sends decoder config once and encodes stereo pl
   expect(fixture.disposed).toHaveBeenCalled();
 });
 
-it('burns rotated frames at even dimensions and releases the boundary frame without drawing it', async () => {
-  expect((await run({ mode: 'burn-in-dub' })).type).toBe('done');
+it('burns rotated frames at even dimensions and honors the lower supported bitrate', async () => {
+  expect((await run({ mode: 'burn-in-dub', aacBitrate: 128_000 })).type).toBe('done');
+  expect(fixture.bitrate).toBe(128_000);
   expect(fixture.range).toEqual([0, 0.025]);
   expect(fixture.canvas.height).toBe(1920);
   expect(fixture.canvas.width % 2).toBe(0);

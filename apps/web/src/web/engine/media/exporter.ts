@@ -51,17 +51,24 @@ export async function inspectMediaFile(file: File) {
 
 export type SourceMediaInfo = Awaited<ReturnType<typeof inspectMediaFile>>;
 export type Container = 'mp4' | 'webm' | 'wav';
-export interface Capabilities { aac: boolean; opus: boolean; avc: boolean }
+type AacBitrate = 192_000 | 128_000;
+export interface Capabilities { aac: boolean; aacBitrate?: AacBitrate; opus: boolean; avc: boolean }
+
+export async function probeAacBitrate(supported: (bitrate: AacBitrate) => Promise<boolean> | boolean) {
+  for (const bitrate of [192_000, 128_000] as const) {
+    if (await supported(bitrate)) return bitrate;
+  }
+}
 
 export async function probeWebCodecsSupport(width: number, height: number): Promise<Capabilities> {
-  const audio = (codec: 'opus' | 'aac') => typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined'
-    && canEncodeAudio(codec, { sampleRate: 48000, numberOfChannels: 2, bitrate: 128000 }).catch(() => false);
-  const [aac, opus, avc] = await Promise.all([
-    audio('aac'), audio('opus'),
+  const audio = (codec: 'opus' | 'aac', bitrate: number) => typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined'
+    && canEncodeAudio(codec, { sampleRate: 48000, numberOfChannels: 2, bitrate }).catch(() => false);
+  const [aacBitrate, opus, avc] = await Promise.all([
+    probeAacBitrate(rate => audio('aac', rate)), audio('opus', 128_000),
     typeof OffscreenCanvas !== 'undefined' && typeof VideoDecoder !== 'undefined' &&
       canEncodeVideo('avc', { width, height, quality: new Quality('high') }).catch(() => false)
   ]);
-  return { aac, opus, avc };
+  return { aac: !!aacBitrate, aacBitrate, opus, avc };
 }
 
 export function copyContainer(codec?: string | null, decoderCodec?: string) {
@@ -91,6 +98,7 @@ export function pickOutput(file: Pick<File, 'size'>, suggestedName: string) {
 }
 
 export interface ExportJob {
+  aacBitrate?: AacBitrate;
   file: File;
   fileHandle?: FileSystemFileHandle;
   mode: ExportMode;

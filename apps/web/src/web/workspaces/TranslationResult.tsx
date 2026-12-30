@@ -21,6 +21,7 @@ export function TranslationResult({ session, recovery }: {
   const [activeId, setActiveId] = useState<string>();
   const [playbackError, setPlaybackError] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [reviewTarget, setReviewTarget] = useState<CueItem>();
   const [width, setWidth] = useState(42);
   const resize = (value: number) => setWidth(Math.max(35, Math.min(65, value)));
   const timeline = useMemo(() => projectTimeline(project), [project.cues, project.durationSec, firstAudioPtsSec, project.clipLimitSec]);
@@ -57,7 +58,8 @@ export function TranslationResult({ session, recovery }: {
   }
   return <section className="video-result-workspace" data-immersive="true" data-workbench="true">
     <div ref={layout} className="video-result-subtitle-preview-layout" style={{ '--subtitle-editor-width': `${width}%` } as CSSProperties}>
-      <WebSubtitleEditorPane session={session} activeId={activeId} seek={seek} />
+      <WebSubtitleEditorPane session={session} activeId={activeId} seek={seek} reviewTarget={reviewTarget}
+        pauseVideo={() => { if (video.current && !video.current.paused) video.current.pause(); }} />
       <div className="subtitle-editor-divider" role="separator" aria-orientation="vertical" tabIndex={0}
         aria-label={l('调整字幕和预览宽度', 'Resize subtitles and preview')} aria-valuemin={35} aria-valuemax={65} aria-valuenow={Math.round(width)}
         onKeyDown={event => {
@@ -72,6 +74,7 @@ export function TranslationResult({ session, recovery }: {
         unlock={() => player.current?.unlock()} playbackError={playbackError} onError={() => setPlaybackError(true)}
         openExport={() => setExporting(true)} />
     </div>
-    {exporting && <WebExportDialog session={session} close={() => setExporting(false)} />}
+    {exporting && <WebExportDialog session={session} close={() => setExporting(false)}
+      review={cue => { setExporting(false); setReviewTarget({ ...cue }); }} />}
   </section>;
 }

@@ -37,6 +37,10 @@ export function captionHash(project: ProjectState, ids: string[]) {
   })));
 }
 
+function originalKey(jobId: string, takeKey: string, model: string, spokenHash: string) {
+  return `${jobId}:original:${takeKey}:${model}:${spokenHash}`;
+}
+
 export async function makeAudioTake(project: ProjectState, segment: FittedDubbingSegment): Promise<AudioTake> {
   const { cueId, text, wav, naturalDurationMs, speedFactor, unitId, cueIds, spokenText, previousSpokenText,
     actualStartSec, actualEndSec, borrowedWindowMs, status, skipTts } = segment;
@@ -200,6 +204,24 @@ export class WebJobStore {
     return { project, audioTakes };
   }
 
+  async originalRecording(jobId: string, project: ProjectState, segment: FittedDubbingSegment, text: string) {
+    const ids = segment.cueIds ?? [segment.cueId];
+    const [hash, spokenHash] = await Promise.all([captionHash(project, ids), sha256Hex(text)]);
+    const key = `${project.fingerprintKey}:${segment.cueId}:${hash}:${project.voiceId}`;
+    const wav = await this.transaction('media', async tx => {
+      const blobs = tx.objectStore('blobs');
+      const original = await read<Binary | undefined>(blobs.get(originalKey(jobId, key, project.voiceModel, spokenHash)));
+      if (original) return original.blob;
+      // Older single-line projects used the displayed text hash directly.
+      if (ids.length !== 1) return;
+      const legacy = await read<Binary | undefined>(blobs.get(
+        `${jobId}:take:${project.fingerprintKey}:${segment.cueId}:${spokenHash}:${project.voiceId}`));
+      if (legacy?.take && (!legacy.take.voiceModel || legacy.take.voiceModel === project.voiceModel)) return legacy.blob;
+    });
+    if (wav) await validateWav(wav);
+    return wav;
+  }
+
   async saveProject(project: ProjectState, newTakes: AudioTake[] = [], options: SaveOptions = {}): Promise<SaveResult> {
     const draft = draftRecord(project);
     const jobId = options.jobId ?? draft.fingerprintKey;
@@ -210,7 +232,9 @@ export class WebJobStore {
       if (take.fingerprintKey !== fingerprintKey || wav instanceof File) throw new Error('invalid_audio_take');
       await validateWav(wav);
       const takeKey = `${fingerprintKey}:${cueId}:${textHash}:${voiceId}`;
-      return { jobId, artifactId: `${jobId}:take:${takeKey}`, blob: wav,
+      const originalId = previousSpokenText && voiceModel
+        ? originalKey(jobId, takeKey, voiceModel, await sha256Hex(previousSpokenText)) : undefined;
+      return { originalId, jobId, artifactId: `${jobId}:take:${takeKey}`, blob: wav,
         take: { takeKey, fingerprintKey, cueId, voiceId, textHash, naturalDurationMs, speedFactor, savedAt, voiceModel,
           unitId, cueIds, spokenText, previousSpokenText, actualStartSec, actualEndSec, borrowedWindowMs, status, skipTts } };
     }));
@@ -257,6 +281,14 @@ export class WebJobStore {
           if (!artifacts.length) {
             delete sizes[subtitleId];
             blobs.delete(subtitleId);
+          }
+          if (!textOnly) for (const { originalId, artifactId, take } of takes) {
+            if (!originalId) continue;
+            const old = await read<Binary | undefined>(blobs.get(artifactId));
+            if (old?.take && old.take.spokenText === take.previousSpokenText && old.take.voiceModel === take.voiceModel) {
+              sizes[originalId] = old.blob.size;
+              blobs.put({ jobId, artifactId: originalId, blob: old.blob });
+            }
           }
           for (const record of textOnly ? text : [...text, ...takes]) {
             sizes[record.artifactId] = record.blob.size;

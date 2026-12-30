@@ -27,6 +27,7 @@ interface QueueOptions {
   tailLimit?: number;
   current?: ReadonlyMap<string, FittedDubbingSegment>;
   manual?: 'shorten' | 'redub';
+  dialogue?: { text: string; wav?: Blob };
   onInitial?: (segment: FittedDubbingSegment) => void | Promise<void>;
   onSegment?: (segment: FittedDubbingSegment) => void | Promise<void>;
 }
@@ -180,7 +181,7 @@ export class DubbingQueue {
           const id = p.unit_id, take = candidates.get(id), d = decisions[id];
           if (!take || !d) continue;
           if (d.adopt && d.text) {
-            take.previousSpokenText = p.spoken_text;
+            take.previousSpokenText = audio.get(id)?.previousSpokenText ?? p.spoken_text;
             p.spoken_text = d.text;
             p.actual_duration = durations[id]!;
             audio.set(id, take);
@@ -241,7 +242,7 @@ export class DubbingQueue {
     const segment = async (p: PlanItem, take: Recording, worker?: StretchWorker) => {
       const cueIds = p.cue_indexes.map(n => cues[n - 1]!.id);
       const cue = { ...cues[p.cue_indexes[0]! - 1]!, startSec: p.original_start, endSec: p.original_end };
-      const fitted = await fitDubbingSegment({ cue, text: p.spoken_text, wav: take.wav, measured: take.measured,
+      const fitted = await fitDubbingSegment({ cue, text: p.spoken_text, wav: take.wav, measured: take.measured, skipTts: take.skipTts,
         plan: worker ? take.skipTts ? { ...p, speed_factor: 1 } : p :
           { ...p, new_start: cue.startSec, new_end: cue.endSec, speed_factor: 1, issue_state:
           p.actual_duration > cue.endSec - cue.startSec ? 'needs_action_overrun' : 'ok' }, worker });
@@ -272,16 +273,18 @@ export class DubbingQueue {
       const selected = units.filter(p => !selectedIds || p.cue_indexes.some(n => selectedIds.has(cues[n - 1]!.id)));
       await parallel(selected, signal, p => isolate(p, async () => {
         const existing = this.options.current?.get(cues[p.cue_indexes[0]! - 1]!.id);
-        if (this.options.manual && existing) p.spoken_text = existing.spokenText ?? existing.text;
-        const take = this.options.manual === 'shorten' && existing
-          ? { wav: existing.wav, measured: await measureDubbing(existing.wav) }
+        const { dialogue } = this.options;
+        if (manual && existing) p.spoken_text = dialogue?.text ?? existing.spokenText ?? existing.text;
+        const cached = dialogue?.wav ?? (manual === 'shorten' ? existing?.wav : undefined);
+        const take: Recording = cached
+          ? { wav: cached, measured: await measureDubbing(cached) }
           : await this.record(signal, p.spoken_text, p.skipTts);
         signal.throwIfAborted();
         p.actual_duration = take.measured.naturalDurationMs / 1000;
         if ((!manual || (manual === 'shorten' && !existing)) && this.options.onInitial) {
           await this.options.onInitial(await segment(p, take));
         }
-        if (manual === 'redub' && existing) take.previousSpokenText = existing.previousSpokenText;
+        if (manual === 'redub' && existing && !dialogue) take.previousSpokenText = existing.previousSpokenText;
         audio.set(p.unit_id, take);
       }));
       if (!signal.aborted && audio.size) {

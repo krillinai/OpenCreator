@@ -1,7 +1,7 @@
 import { Blob as NativeBlob, File as NativeFile } from 'node:buffer';
 import { readFile } from 'node:fs/promises';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { chooseContainer, inspectMediaFile, sampleVideo, pickOutput } from './media/exporter.js';
+import { chooseContainer, inspectMediaFile, sampleVideo, pickOutput, probeAacBitrate } from './media/exporter.js';
 import { encodePlanarFloat32ToWav, mixLevels } from './media/audio-mix.js';
 import { availableCredits, estimateTranslation, estimateSpeech } from './ui/budget-gate.js';
 import { verifiedOrder } from '../adapters/web-paywall-bridge.js';
@@ -17,6 +17,11 @@ it('remuxes only the opening ten seconds of the bundled interview without requir
 });
 
 const caps = { aac: true, opus: true, avc: true };
+it.each([192_000, 128_000, undefined])('selects the best supported AAC bitrate up to %s', async limit => {
+  const check = vi.fn(async (rate: number) => rate <= (limit ?? 0));
+  expect(await probeAacBitrate(check)).toBe(limit);
+  expect(check.mock.calls.flat()).toEqual(limit === 192_000 ? [192_000] : [192_000, 128_000]);
+});
 it.each([
   ['avc', 'avc1.4d', 'mp4'], ['hevc', 'hvc1.2', 'mp4'], ['hevc', 'hev1', 'wav'],
   ['vp8', 'vp8', 'webm'], ['vp9', 'vp09.0', 'webm'], ['av1', 'av01', 'wav']

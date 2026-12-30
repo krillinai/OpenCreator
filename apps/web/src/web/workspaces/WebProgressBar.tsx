@@ -131,7 +131,7 @@ export function WebProgressBar({ session }: { session: TranslationSession }) {
     </div>
     {percent !== undefined && <div className="creator-task-progress-bar-track" role="progressbar"
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(percent)} aria-label={l('任务进度', 'Task progress')}>
-      <span style={{ width: `${percent}%` }} />
+      <span style={{ width: `${percent}%`, transition: succeeded ? 'none' : undefined }} />
     </div>}
   </div>;
 }

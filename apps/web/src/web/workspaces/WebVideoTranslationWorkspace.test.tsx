@@ -10,6 +10,7 @@ import * as engine from '../engine/index.js';
 import { installDubbingRuntime } from '../engine/wasm/test-dubbing-runtime.js';
 import WebVideoTranslationWorkspace from './WebVideoTranslationWorkspace.js';
 import { WebProgressBar, WebWorkflowSteps } from './WebProgressBar.js';
+import { TranslationResult } from './TranslationResult.js';
 import { TranslationSession, type WebStageProgress } from './translation-session.js';
 
 let adapters: WebAdapters;
@@ -121,6 +122,7 @@ it('times cloud processing, reports batch percentages and exposes diagnostics on
   session.project.cues = [{ id: '1', sourceText: 'Hi', targetText: 'Hola', startSec: 0, endSec: 1 }];
   view.rerender(bar());
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+  expect(screen.getByRole('progressbar').firstElementChild).toHaveStyle({ width: '100%', transition: 'none' });
   expect(screen.queryByText('Stop')).toBeNull();
   act(() => { vi.advanceTimersByTime(1500); });
   expect(screen.queryByRole('progressbar')).toBeNull();
@@ -313,6 +315,172 @@ async function seed() {
   project.cues = [{ id: '1', startSec: 0, endSec: 2, sourceText: 'Hola', targetText: 'Hello' }];
   await adapters.history.jobStore.saveProject(project, [], { jobId: 'local' });
 }
+
+async function reviewSession() {
+  await seed();
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  await session.restore('local');
+  session.project.voiceId = 'eve';
+  session.project.cues = ['Hi', 'there', 'Bye'].map((targetText, i) => ({
+    id: String(i + 1), targetText, sourceText: 'Hola', startSec: i, endSec: i + 1, sentenceId: i < 2 ? 1 : 2
+  }));
+  const [one, , three] = session.project.cues;
+  const take = { ...await engine.fitDubbingSegment({ cue: { ...one!, endSec: 2 }, text: 'Hello',
+    wav: engine.encodeMonoWav(new Float32Array(60000).fill(.2), 24000) }),
+    cueIds: ['1', '2'], unitId: 'S1_0', previousSpokenText: 'Hi there' };
+  session.segments.set('1', take);
+  session.segments.set('2', take);
+  session.segments.set('3', await engine.fitDubbingSegment({ cue: three!, text: 'Bye',
+    wav: engine.encodeMonoWav(new Float32Array(24000).fill(.1), 24000) }));
+  return session;
+}
+
+function mockSpeech() {
+  const calls: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
+    if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
+    if (path.endsWith('/csrf')) return Response.json({ csrfToken: 'csrf' });
+    if (path.endsWith('/summary')) return Response.json({ balance: { availableUnits: 500_000_000 } });
+    if (path.endsWith('/speech')) {
+      const { input } = JSON.parse(String(init.body));
+      calls.push(input);
+      return new Response(engine.encodeMonoWav(new Float32Array(input === 'Bye' ? 24000 : 48000).fill(.1), 24000));
+    }
+    return Response.json({ models: [] });
+  }));
+  return calls;
+}
+
+it('shows controls once per unit, plays normalized samples exclusively and releases the context', async () => {
+  const session = await reviewSession();
+  const created = vi.fn(), close = vi.fn(), stop = vi.fn(), start = vi.fn(), buffers: Float32Array[] = [];
+  vi.stubGlobal('AudioContext', class {
+    constructor() { created(); }
+    resume = async () => {};
+    close = close;
+    createBufferSource = () => ({ start, stop, connect: vi.fn(), disconnect: vi.fn() });
+    createBuffer = (_channels: number, length: number) => {
+      const buffer = new Float32Array(length);
+      buffers.push(buffer);
+      return { getChannelData: () => buffer };
+    };
+  });
+  const view = render(<LanguageProvider initialPreference="zh-CN"><TranslationResult session={session} /></LanguageProvider>);
+  expect(screen.getByText('01–02')).toBeVisible();
+  expect(screen.getAllByText('缩字重配')).toHaveLength(2);
+  expect(screen.getByText('配音台词与画面字幕不同')).toBeVisible();
+  expect(screen.getByText('撤销 AI 改写')).toBeEnabled();
+  expect(screen.getByText('1 段超出 1.10× 倍速')).toBeVisible();
+  fireEvent.click(screen.getAllByText('试听本段')[0]!);
+  expect(buffers[0]).toEqual(session.segments.get('1')!.samples);
+  fireEvent.click(screen.getByText('试听本段'));
+  expect(stop).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByText('停止'));
+  expect(stop).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getAllByText('试听本段')[0]!);
+  view.unmount();
+  expect(start).toHaveBeenCalledTimes(3);
+  expect(stop).toHaveBeenCalledTimes(3);
+  expect(created).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+  session.dispose();
+});
+
+it('edits only the grouped dialogue and keeps all caption text and the other take', async () => {
+  const session = await reviewSession();
+  const previous = session.segments.get('3');
+  const calls = mockSpeech();
+  render(<LanguageProvider initialPreference="en-US"><TranslationResult session={session} /></LanguageProvider>);
+  fireEvent.click(screen.getAllByText('Script')[0]!);
+  fireEvent.change(screen.getByLabelText('Dubbing script 01–02'), { target: { value: 'Welcome!' } });
+  fireEvent.click(screen.getAllByText('Redub')[0]!);
+  await waitFor(() => expect(session.completed).toBe('dubbing'));
+  expect(calls).toEqual(['Welcome!']);
+  expect(session.segments.get('2')?.spokenText).toBe('Welcome!');
+  expect(session.segments.get('1')).toBe(session.segments.get('2'));
+  expect(session.segments.get('3')).toBe(previous);
+  expect(session.project.cues.map(c => c.targetText)).toEqual(['Hi', 'there', 'Bye']);
+  session.dispose();
+});
+
+it.each([true, false])('undo restores the original script with a cached recording available = %s', async cached => {
+  const session = await reviewSession();
+  const store = adapters.history.jobStore;
+  const segment = session.segments.get('1')!;
+  const wav = engine.encodeMonoWav(new Float32Array(48000).fill(.35), 24000);
+  if (cached) await store.saveProject(session.project, [await makeAudioTake(session.project,
+    { ...segment, wav, spokenText: 'Hi there', previousSpokenText: undefined })], { jobId: 'local' });
+  await store.saveProject(session.project, [await makeAudioTake(session.project, segment)], { jobId: 'local' });
+  session.dispose();
+  const restored = new TranslationSession(adapters, vi.fn(), 'en');
+  await restored.restore('local');
+  const calls = mockSpeech();
+  await restored.undoRewrite(restored.project.cues[0]!);
+  expect(restored.error).toBeUndefined();
+  expect(calls).toEqual(cached ? [] : ['Hi there']);
+  expect(restored.segments.get('1')?.spokenText).toBe('Hi there');
+  expect(restored.segments.get('1')?.previousSpokenText).toBeUndefined();
+  if (cached) {
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await restored.segments.get('1')!.wav.arrayBuffer()).toEqual(await wav.arrayBuffer());
+  }
+  restored.dispose();
+});
+
+it('filters grouped issues and retries just failed lines, leaving unattempted rows alone', async () => {
+  const session = await reviewSession();
+  const keep = session.segments.get('1');
+  session.project.cues.push({ id: '4', targetText: 'Later', sourceText: 'Mas', startSec: 3, endSec: 4 });
+  session.segments.delete('3');
+  session.failedDubbingCueIds = ['3'];
+  const calls = mockSpeech();
+  render(<LanguageProvider initialPreference="en-US"><TranslationResult session={session} /></LanguageProvider>);
+  expect(screen.getByText('1 line failed')).toBeVisible();
+  fireEvent.click(screen.getByText('Issues only'));
+  expect(screen.getByLabelText('Translation 4')).not.toBeVisible();
+  expect(screen.getByLabelText('Translation 2')).toBeVisible();
+  fireEvent.click(screen.getByText('Show all'));
+  expect(screen.getByLabelText('Translation 4')).toBeVisible();
+  fireEvent.click(screen.getByText('Retry failed lines'));
+  await waitFor(() => expect(session.completed).toBe('dubbing'));
+  expect(calls).toEqual(['Bye']);
+  expect(session.failedDubbingLines).toBe(0);
+  expect(session.segments.get('1')).toBe(keep);
+  session.dispose();
+});
+
+it('keeps pending edits while filtering and does not charge when reading the original fails', async () => {
+  const session = await reviewSession();
+  const calls = mockSpeech();
+  render(<LanguageProvider initialPreference="en-US"><TranslationResult session={session} /></LanguageProvider>);
+  fireEvent.click(screen.getAllByText('Script')[1]!);
+  fireEvent.change(screen.getByLabelText('Dubbing script 03'), { target: { value: 'Later!' } });
+  fireEvent.click(screen.getByText('Issues only'));
+  expect(screen.getByLabelText('Dubbing script 03')).not.toBeVisible();
+  fireEvent.click(screen.getByText('Show all'));
+  expect(screen.getByLabelText('Dubbing script 03')).toHaveValue('Later!');
+  vi.spyOn(adapters.history.jobStore, 'originalRecording').mockRejectedValue(new Error('storage_disabled'));
+  await session.undoRewrite(session.project.cues[0]!);
+  expect(session.error).toMatchObject({ message: 'storage_disabled' });
+  expect(calls).toEqual([]);
+  session.dispose();
+});
+
+it('warns once per overrun, locates the first affected row and allows export anyway', async () => {
+  const session = await reviewSession();
+  const save = vi.spyOn(session, 'export').mockImplementation(() => undefined);
+  render(<LanguageProvider initialPreference="en-US"><TranslationResult session={session} /></LanguageProvider>);
+  fireEvent.click(screen.getByText('Export video'));
+  expect(screen.getByRole('alert')).toHaveTextContent('1 segment exceeds 1.10×');
+  fireEvent.click(screen.getByText('Review and shorten'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByLabelText('Translation 1').closest('[role=listitem]')).toHaveAttribute('data-selected', 'true');
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Export video'));
+  fireEvent.click(screen.getByText('Export anyway'));
+  expect(save).toHaveBeenCalledWith('audio');
+  session.dispose();
+});
 
 it('keeps search and settings collapsed and edits the right column with undo and redo', async () => {
   await seed();

@@ -54,6 +54,12 @@ export class TranslationSession {
   completed?: 'export' | 'dubbing' | 'translate';
   storage?: SaveResult | 'pending';
   segments = new Map<string, FittedDubbingSegment>();
+  get overruns() {
+    return this.project.cues.filter(c => {
+      const take = this.segments.get(c.id);
+      return take?.status === 'needs_shorten' && !take.skipTts && (take.cueIds?.[0] ?? take.cueId) === c.id;
+    });
+  }
   // Comparing tracks in the player must not alter the draft or exported audio.
   private previewOriginal = false;
   get previewDubbed() { return this.segments.size > 0 && !this.previewOriginal; }
@@ -125,7 +131,7 @@ export class TranslationSession {
     const controller = this.controller = new AbortController();
     const { signal } = controller;
     this.error = this.completed = undefined;
-    this.failedDubbingCueIds = [];
+    if (workflow === 'start' || step === 'restore') this.failedDubbingCueIds = [];
     const autoDub = workflow !== 'standalone' && this.autoDub && this.project.dubbing;
     const minimum = workflow === 'resume'
       ? Math.max(this.pausedPercent, resumePercent(this.project) * (autoDub ? 0.72 : 1)) : 0;
@@ -204,7 +210,10 @@ export class TranslationSession {
 
   private applyChange(patch: Partial<ProjectState>) {
     if (patch.voiceModel && patch.voiceModel !== this.project.voiceModel ||
-        patch.voiceId !== undefined && patch.voiceId !== this.project.voiceId) this.segments.clear();
+        patch.voiceId !== undefined && patch.voiceId !== this.project.voiceId) {
+      this.segments.clear();
+      this.failedDubbingCueIds = [];
+    }
     if (patch.cues) {
       const changed = new Map(patch.cues.map(c => [c.id, c]));
       for (const cue of this.project.cues) {
@@ -275,7 +284,7 @@ export class TranslationSession {
               original_start: cue.startSec, original_end: cue.startSec + (take.borrowedWindowMs ?? 0) / 1000,
               issue_state: take.status === 'needs_shorten' ? 'needs_action_overrun' : 'ok'
             } : undefined;
-            const fitted = await engine.fitDubbingSegment({ cue, text: take.spokenText ?? display, wav: take.wav, worker, plan });
+            const fitted = await engine.fitDubbingSegment({ cue, text: take.spokenText ?? display, wav: take.wav, worker, plan, skipTts: take.skipTts });
             const segment = { ...fitted, cueIds: ids, unitId: take.unitId, previousSpokenText: take.previousSpokenText, skipTts: take.skipTts };
             for (const id of ids) this.segments.set(id, segment);
           } catch {
@@ -555,11 +564,33 @@ export class TranslationSession {
     return this.run('preflight', (engine, signal) => this.dub(engine, signal, cue, shorten));
   }
 
-  private async dub(engine: Engine, signal: AbortSignal, one?: CueItem, shorten = false) {
+  redubDialogue(cue: CueItem, text: string) {
+    if (!text.trim() || !this.segments.has(cue.id)) return;
+    return this.run('preflight', (engine, signal) => this.dub(engine, signal, cue, false, { text: text.trim() }));
+  }
+
+  undoRewrite(cue: CueItem) {
+    const take = this.segments.get(cue.id);
+    const text = take?.previousSpokenText;
+    if (!take || !text) return;
+    return this.run('preflight', async (engine, signal) => {
+      const wav = this.id ? await this.adapters.history.jobStore.originalRecording(this.id, this.project, take, text) : undefined;
+      signal.throwIfAborted();
+      await this.dub(engine, signal, cue, false, { text, wav });
+    });
+  }
+
+  retryFailed() {
+    const ids = new Set(this.failedDubbingCueIds);
+    if (ids.size) return this.run('preflight', (engine, signal) => this.dub(engine, signal, undefined, false, undefined, ids));
+  }
+
+  private async dub(engine: Engine, signal: AbortSignal, one?: CueItem, shorten = false,
+    dialogue?: { text: string; wav?: Blob }, retry?: Set<string>) {
     const { paywall, telemetry, ttsPreview } = this.adapters;
     const project = this.project;
     const { targetLanguage } = project;
-    const pending = one ? [one] : project.cues.filter(c => !this.segments.has(c.id));
+    const pending = one ? [one] : project.cues.filter(c => retry ? retry.has(c.id) : !this.segments.has(c.id));
     if (!pending.length) return;
     if (pending.some(c => !c.targetText.trim() && !c.sourceText.trim())) throw new Error('empty_line');
     if (!project.voiceId) {
@@ -576,11 +607,11 @@ export class TranslationSession {
       }
       if (!project.voiceId) throw new Error('no_voice');
     }
-    await this.identify(signal);
+    if (!dialogue?.wav) await this.identify(signal);
     const opts = this.options('dubbing', signal);
     const estimate = estimateSpeech(this.pricing, project.voiceModel,
-      pending.reduce((sum, c) => sum + [...(c.targetText || c.sourceText)].length, 0));
-    if (estimate && this.credits !== undefined && this.credits < estimate) {
+      dialogue ? [...dialogue.text].length : pending.reduce((sum, c) => sum + [...(c.targetText || c.sourceText)].length, 0));
+    if (!dialogue?.wav && estimate && this.credits !== undefined && this.credits < estimate) {
       await paywall.showPaywall({ ...opts, credits: this.credits, estimate });
     }
     const voice = { model: project.voiceModel, voiceId: project.voiceId, language: targetLanguage };
@@ -591,6 +622,7 @@ export class TranslationSession {
       const ids = take.cueIds ?? [take.cueId];
       this.segments = new Map(this.segments);
       for (const id of ids) this.segments.set(id, take);
+      if (!initial) this.failedDubbingCueIds = this.failedDubbingCueIds.filter(id => !ids.includes(id));
       if (initial) finished += ids.length;
       this.status('dubbing', { ratio: initial ? 0.7 * finished / pending.length : 0.95,
         completedItems: one ? 1 : finished, totalItems: pending.length });
@@ -598,7 +630,7 @@ export class TranslationSession {
     };
     const queue = new engine.DubbingQueue({
       accountId: this.owner, voice, targetLanguage, signal,
-      current: this.segments, tailLimit: this.duration, manual: one ? shorten ? 'shorten' : 'redub' : undefined,
+      current: this.segments, tailLimit: this.duration, dialogue, manual: one ? shorten ? 'shorten' : 'redub' : undefined,
       onPause: error => {
         const unlock = error.status === 401 ? paywall.requireLogin(this.owner, opts.flush) : paywall.showPaywall(opts);
         void unlock.then(() => queue.resume(), reason => {
@@ -613,7 +645,7 @@ export class TranslationSession {
       await queue.run(project.cues, new Set(pending.map(c => c.id)));
     } catch (error) {
       if (!one && error instanceof Error && 'failedCues' in error && Array.isArray(error.failedCues)) {
-        this.failedDubbingCueIds = error.failedCues;
+        this.failedDubbingCueIds = [...new Set([...this.failedDubbingCueIds, ...error.failedCues])];
       }
       throw error;
     }
@@ -658,7 +690,7 @@ export class TranslationSession {
         } else {
           const blob = await engine.exportVideo({
             file, fileHandle: picked?.handle, mode, container, effectiveDurationSec, estimatedFps: media.estimatedFps,
-            cues: projectTimeline(project).map(toRenderCue), style: project.style, channels
+            cues: projectTimeline(project).map(toRenderCue), style: project.style, channels, aacBitrate: this.caps.aacBitrate
           }, signal, ({ ratio }) => this.status('export', { ratio }));
           signal.throwIfAborted();
           if (blob) download(blob, name);

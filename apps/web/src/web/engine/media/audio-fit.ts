@@ -142,7 +142,28 @@ function fade(samples: Float32Array, rate: number) {
   return samples.map((x, i) => x * Math.min(1, i / n, (samples.length - 1 - i) / n));
 }
 
+// Measure 5 ms frames, then apply one constant gain to the entire take.
+export function normalizeSpeechRms(samples: Float32Array, sampleRate: number) {
+  const frame = Math.max(1, Math.round(sampleRate * .005));
+  const gate = 10 ** (-45 / 10);
+  let energy = 0, active = 0;
+  for (let i = 0; i < samples.length; i += frame) {
+    const end = Math.min(i + frame, samples.length);
+    let power = 0;
+    for (let j = i; j < end; j++) power += samples[j]! ** 2;
+    if (power >= gate * (end - i)) {
+      energy += power;
+      active += end - i;
+    }
+  }
+  if (!active) return samples;
+  const gainDb = Math.max(-9, Math.min(9, -18 - 10 * Math.log10(energy / active)));
+  const gain = 10 ** (gainDb / 20);
+  return samples.map(value => Math.min(.95, Math.max(-.95, value * gain)));
+}
+
 export interface FitOptions {
+  skipTts?: boolean;
   worker?: StretchWorker;
   cue: CueItem;
   text: string;
@@ -151,7 +172,7 @@ export interface FitOptions {
   plan?: Pick<PlanItem, 'speed_factor' | 'new_start' | 'new_end' | 'issue_state' | 'original_start' | 'original_end' | 'trail_borrow' | 'lead_borrow'>;
 }
 
-export async function fitDubbingSegment({ cue, text, wav, worker, measured, plan }: FitOptions): Promise<FittedDubbingSegment> {
+export async function fitDubbingSegment({ cue, text, wav, worker, measured, plan, skipTts }: FitOptions): Promise<FittedDubbingSegment> {
   const { samples: raw, sampleRate, naturalDurationMs } = measured ?? await measureDubbing(wav);
   const actualStartSec = plan?.new_start ?? cue.startSec;
   const borrowedWindowMs = 1000 * (plan ? plan.original_end - plan.original_start + (plan.lead_borrow ?? 0) +
@@ -174,7 +195,8 @@ export async function fitDubbingSegment({ cue, text, wav, worker, measured, plan
   const actualEndSec = Math.min(plan?.new_end ?? cue.endSec, actualStartSec + samples.length / sampleRate);
   return {
     cueId: cue.id, text, spokenText: text, wav, actualStartSec, actualEndSec,
-    naturalDurationMs, borrowedWindowMs, speedFactor, sampleRate, samples,
+    naturalDurationMs, borrowedWindowMs, speedFactor, sampleRate, skipTts,
+    samples: skipTts ? samples : normalizeSpeechRms(samples, sampleRate),
     status: overrun ? 'needs_shorten' : 'ok'
   };
 }

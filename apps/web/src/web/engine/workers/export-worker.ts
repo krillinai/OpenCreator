@@ -67,7 +67,7 @@ async function run(job: ExportJob) {
         new Mp4OutputFormat({ fastStart: writable ? 'fragmented' : 'in-memory' }),
       target
     });
-    const audio = new AudioSampleSource({ codec: webm ? 'opus' : 'aac', bitrate: 128000 });
+    const audio = new AudioSampleSource({ codec: webm ? 'opus' : 'aac', bitrate: webm ? 128_000 : job.aacBitrate ?? 192_000 });
     const total = Math.max(1, Math.round(effectiveDurationSec * estimatedFps));
     const start = performance.now();
     let frames = 0, last = 0;

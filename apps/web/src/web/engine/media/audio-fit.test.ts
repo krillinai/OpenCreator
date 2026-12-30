@@ -5,7 +5,7 @@ beforeBinaryTest(() => {
   vi.stubGlobal('File', NativeFile);
 });
 import { afterEach, expect, it, vi } from 'vitest';
-import { decodeWavMonoFloat32, detectSpeechBoundsFloat32, fitDubbingSegment } from './audio-fit.js';
+import { decodeWavMonoFloat32, detectSpeechBoundsFloat32, fitDubbingSegment, normalizeSpeechRms } from './audio-fit.js';
 import { encodeMonoWav } from './extract-audio.js';
 import { wsola } from '../workers/wsola-worker.js';
 import * as gateway from '../../adapters/web-gateway-http.js';
@@ -23,6 +23,27 @@ const tone = (rate: number, seconds: number) => Float32Array.from({ length: Math
   (_, i) => 0.5 * Math.sin(2 * Math.PI * i * 237 / rate));
 const wav = (duration: number) => encodeMonoWav(tone(24000, duration), 24000);
 
+it('targets -18 dBFS on active frames only without modifying input', () => {
+  const pcm = new Float32Array(24000).fill(.003).fill(.08, 0, 2400);
+  const normalized = normalizeSpeechRms(pcm, 24000);
+  expect(normalized[0]).toBeCloseTo(10 ** (-18 / 20), 6);
+  expect(pcm[0]).toBeCloseTo(.08);
+  expect(normalizeSpeechRms(new Float32Array(240).fill(.005), 24000)[0]).toBeCloseTo(.005, 6);
+  expect(normalizeSpeechRms(new Float32Array(240), 24000).every(v => v === 0)).toBe(true);
+});
+
+it('bounds gain to nine dB in both directions and caps peaks', () => {
+  for (const [value, db] of [[.01, 9], [.8, -9]] as const) {
+    expect(normalizeSpeechRms(new Float32Array(240).fill(value), 24000)[0]).toBeCloseTo(value * 10 ** (db / 20), 6);
+  }
+  const pcm = new Float32Array(24000).fill(.03);
+  pcm[0] = 1;
+  pcm[1] = -1;
+  const normalized = normalizeSpeechRms(pcm, 24000);
+  expect(normalized[0]).toBeCloseTo(.95);
+  expect(normalized.every(v => Math.abs(v) <= .95)).toBe(true);
+});
+
 it.each([0, 480])('trims sustained silence after isolated edge clicks at sample %i', offset => {
   const samples = new Float32Array(24000).fill(0.3, 2400, 21600);
   samples[offset] = samples[23999 - offset] = 1;
@@ -33,7 +54,7 @@ it('fades both ends of a 1x take over five milliseconds', async () => {
   const { samples } = await fitDubbingSegment({ cue, text: 'hi', wav: encodeMonoWav(new Float32Array(24000).fill(0.5), 24000) });
   expect(samples[0]).toBe(0);
   expect(samples.at(-1)).toBe(0);
-  expect(samples[60]).toBeCloseTo(0.25);
+  expect(samples[60]).toBeCloseTo(samples[120]! / 2, 5);
 });
 
 it.each([[0x7fffffff, 0.5], [0xffffffff, 0.8], [0, 1]])(

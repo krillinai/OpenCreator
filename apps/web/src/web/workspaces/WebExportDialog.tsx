@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { AudioLines, Captions, CheckCircle2, Film } from 'lucide-react';
+import { AudioLines, Captions, CheckCircle2, CircleAlert, Film, Wand2 } from 'lucide-react';
+import type { CueItem } from '../engine/types.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { WorkbenchDialog } from './AuthPaywallModals.js';
 import { translationError } from './translation-errors.js';
 import type { TranslationSession } from './translation-session.js';
 
-export function WebExportDialog({ session, close }: { session: TranslationSession; close(): void }) {
+export function WebExportDialog({ session, close, review }: { session: TranslationSession; close(): void; review(cue: CueItem): void }) {
   const l = useLocalizedCopy();
   const { project, segments, media, stageProgress } = session;
   const [started, setStarted] = useState(false);
@@ -36,6 +37,8 @@ export function WebExportDialog({ session, close }: { session: TranslationSessio
   ] as const;
   const [selected, setSelected] = useState(() => choices.find(option => !option.reason)?.mode);
   const choice = choices.find(option => option.mode === selected);
+  const overruns = session.overruns;
+  const warn = !busy && !finished && !!choice && !choice.reason && overruns.length > 0;
   const ratio = stageProgress?.ratio ?? 0;
   const remaining = ratio > 0 && stageProgress ? Math.ceil((Date.now() - stageProgress.startedAtMs) / 1000 * (1 - ratio) / ratio) : 0;
   const cancel = busy ? session.cancel : close;
@@ -54,16 +57,22 @@ export function WebExportDialog({ session, close }: { session: TranslationSessio
             <input type="radio" name="export-format" checked={mode === selected} disabled={!!reason} onChange={() => setSelected(mode)} />
           </label>)}
       </div>
+      {warn && <p className="wt-export-warning" role="alert"><CircleAlert size={16} />{l(
+        `有 ${overruns.length} 段配音超出 1.10×，超出窗口的尾音可能会被截断。`,
+        `${overruns.length} ${overruns.length === 1 ? 'segment exceeds' : 'segments exceed'} 1.10×. Audio beyond the available time may be cut off.`
+      )}</p>}
       {(session.source?.size ?? 0) > 300 * 1024 * 1024 && <p>{l('大文件将优先提示直接写入磁盘，减少浏览器内存占用。',
         'Large videos save directly to disk when supported to reduce memory use.')}</p>}
       {started && session.error != null && <p role="alert">{translationError(session.error, l)}</p>}
     </>}
     <footer>
       <button onClick={cancel}>{finished ? l('关闭', 'Close') : l('取消', 'Cancel')}</button>
-      {!busy && <button className="primary" disabled={!choice || !!choice.reason} onClick={() => {
+      {!busy && <button className={warn ? undefined : 'primary'} disabled={!choice || !!choice.reason} onClick={() => {
         if (finished) setStarted(false);
         else if (choice) { setStarted(true); void session.export(choice.mode); }
-      }}>{finished ? l('再次导出', 'Export again') : l('开始导出', 'Start export')}</button>}
+      }}>{finished ? l('再次导出', 'Export again') : warn ? l('仍要导出', 'Export anyway') : l('开始导出', 'Start export')}</button>}
+      {warn && <button className="primary" onClick={() => review(overruns[0]!)}>
+        <Wand2 size={14} />{l('去精校缩短', 'Review and shorten')}</button>}
     </footer>
   </WorkbenchDialog>;
 }
