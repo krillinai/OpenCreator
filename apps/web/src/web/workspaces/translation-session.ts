@@ -11,7 +11,8 @@ import type { CaptionMode } from '../engine/types/subtitle.js';
 import { budgetClipLimitSec, createProject, effectiveDurationSec, type CueItem,
   type ExportMode, type FittedDubbingSegment, type ProjectState } from '../engine/types.js';
 import { availableCredits, estimateSpeech, estimateTranslation } from '../engine/ui/budget-gate.js';
-import { checkpointPercent, progressPercent, resumePercent, type WebStageKey, type WebStageProgress } from './translation-progress.js';
+import { checkpointPercent, progressPercent, resumePercent, resumeStage, type WebStageKey, type WebStageProgress,
+  type WorkflowPlan } from './translation-progress.js';
 
 type Engine = Awaited<ReturnType<WebAdapters['loadEngine']>>;
 export type { WebStageKey, WebStageProgress } from './translation-progress.js';
@@ -38,6 +39,7 @@ export class TranslationSession {
   caps: Capabilities = { aac: false, avc: false, opus: false };
   autoDub = false;
   stageProgress?: WebStageProgress;
+  workflow: WorkflowPlan = { source: 'media', paired: true };
   get step() { return this.stageProgress?.step; }
   get progress() { return this.stageProgress?.ratio; }
   error?: unknown;
@@ -103,7 +105,7 @@ export class TranslationSession {
   }
 
   private async run(step: WebStageKey, work: (engine: Engine, signal: AbortSignal) => Promise<void>,
-    workflow: 'start' | 'resume' | 'standalone' = 'standalone') {
+    workflow: 'start' | 'resume' | 'standalone' = 'standalone', srt = this.isSrt) {
     if (this.controller) return;
     const controller = this.controller = new AbortController();
     const { signal } = controller;
@@ -111,12 +113,16 @@ export class TranslationSession {
     const autoDub = workflow !== 'standalone' && this.autoDub && this.project.dubbing;
     const minimum = workflow === 'resume'
       ? Math.max(this.pausedPercent, resumePercent(this.project) * (autoDub ? 0.72 : 1)) : 0;
+    const source = workflow === 'standalone' ? 'standalone' : srt ? 'srt' : 'media';
+    this.workflow = { source, paired: source === 'media' && (workflow !== 'resume' || !this.project.cues.length),
+      resumeAt: workflow === 'resume' ? resumeStage(this.project) : undefined };
     if (workflow === 'start') this.pausedPercent = 0;
     this.status(step, { autoDub, minimum });
     try {
       await withWakeLock(async () => {
         const engine = this.engine ??= await this.adapters.loadEngine();
         signal.throwIfAborted();
+        if (this.workflow.paired) this.workflow.paired = engine.subtitleEngine() === 'wasm';
         await work(engine, signal);
       });
     } catch (error) {
@@ -255,13 +261,13 @@ export class TranslationSession {
   }
 
   start(file: File | undefined, created: (id: string) => void) {
+    const srt = /\.srt$/i.test(file?.name ?? '');
     return this.run('reading', async (engine, signal) => {
       if (!file) {
         const response = await fetch(publicAssetUrl('/dashboard/templates/video-translation-demo.mp4'), { signal, credentials: 'omit' });
         if (!response.ok) throw new Error('unsupported_sample');
         file = await engine.sampleVideo(await response.blob());
       }
-      const srt = /\.srt$/i.test(file.name);
       if (srt) {
         const cues = parseSrt(await file.text());
         if (!cues.length) throw new Error('invalid_srt');
@@ -278,7 +284,7 @@ export class TranslationSession {
       await saved;
       signal.throwIfAborted();
       await this.translate(engine, signal);
-    }, 'start');
+    }, 'start', srt);
   }
 
   private options(stage: Stage, signal: AbortSignal): PaywallOptions {
@@ -376,7 +382,8 @@ export class TranslationSession {
     if (!project.cues.length && project.transcript) {
       signal.throwIfAborted();
       const { chunks } = project.transcript;
-      if (engine.subtitleEngine() === 'wasm' && chunks.some(c => c.text?.trim() || c.words?.length)) {
+      this.workflow.paired = engine.subtitleEngine() === 'wasm' && chunks.some(c => c.text?.trim() || c.words?.length);
+      if (this.workflow.paired) {
         await this.translateTranscript(engine, signal, project.transcript);
       } else {
         project.cues = engine.segmentWhisper(chunks);

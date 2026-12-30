@@ -1,6 +1,37 @@
 import { expect, it } from 'vitest';
 import { createProject } from '../engine/types.js';
-import { checkpointPercent, progressPercent, resumePercent, type WebStageProgress } from './translation-progress.js';
+import { checkpointPercent, progressPercent, resumePercent, resumeStage, workflowStages, type WebStageProgress } from './translation-progress.js';
+
+it('lists only stages performed by the selected workflow', () => {
+  const legacy = { source: 'media', paired: false } as const;
+  const standalone = { source: 'standalone', paired: false } as const;
+  expect(workflowStages({ step: 'translate', startedAtMs: 0 }, legacy)).toEqual({
+    stages: ['prepare', 'extract', 'transcribe', 'terminology', 'translate', 'ready'], index: 4
+  });
+  expect(workflowStages({ step: 'dubbing', startedAtMs: 0 }, standalone)).toEqual({
+    stages: ['prepare', 'dubbing', 'ready'], index: 1
+  });
+  for (const step of ['restore', 'reading', 'export'] as const) {
+    expect(workflowStages({ step, startedAtMs: 0 }, standalone)).toEqual({ stages: [step, 'ready'], index: 0 });
+  }
+});
+
+it('skips confirmed stages during preflight and replay without preventing subsequent transitions', () => {
+  const project = createProject('sample', 'en');
+  project.transcript = { portrait: true, chunks: [] };
+  const active = (step: WebStageProgress['step'], sublabel?: WebStageProgress['sublabel']) => {
+    const { stages, index } = workflowStages({ step, sublabel, startedAtMs: 0 },
+      { source: 'media', paired: true, resumeAt: resumeStage(project) });
+    return stages[index];
+  };
+  expect(active('preflight')).toBe('aligning');
+  project.chatCache = { 'terminology:digest:1': '{}' };
+  expect(active('translate', 'aligning')).toBe('grouping');
+  expect(active('translate', 'translating')).toBe('translate');
+  project.chatCache['translate:digest:1'] = '{}';
+  expect(active('translate', 'grouping')).toBe('translate');
+  expect(active('finalizing')).toBe('ready');
+});
 
 function value(stage: Omit<WebStageProgress, 'startedAtMs'>, seconds = 0) {
   return progressPercent({ startedAtMs: 0, ...stage }, seconds * 1000);

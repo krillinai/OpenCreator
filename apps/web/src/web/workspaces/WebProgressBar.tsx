@@ -1,30 +1,48 @@
 import { useEffect, useState } from 'react';
-import { Check, CircleAlert, CirclePause, LoaderCircle, Play, Square } from 'lucide-react';
+import { Check, CheckCircle2, ChevronRight, CircleAlert, CirclePause, LoaderCircle, Play, Square } from 'lucide-react';
 import '../../features/dashboard/creator-task-progress.css';
 import '../../features/dashboard/subtitle-editor.css';
 import { OriginalErrorDetails } from '../../features/issues/OriginalErrorDetails.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { formatDiagnosticDetail, translationError } from './translation-errors.js';
-import { progressPercent } from './translation-progress.js';
+import { progressPercent, workflowStages } from './translation-progress.js';
 import type { TranslationSession, WebStageProgress } from './translation-session.js';
 
 export function WebWorkflowSteps({ session }: { session: TranslationSession }) {
   const l = useLocalizedCopy();
-  const { step, project, segments } = session;
+  const { project, segments } = session;
+  if (session.step) return null;
   const hasText = project.cues.length > 0;
   const translated = hasText && !session.pending.length;
   const dubbed = hasText && segments.size === project.cues.length;
-  const current = step === 'export' || session.completed === 'export' ? 4
-    : step === 'dubbing' ? 3 : step === 'translate' || step === 'terminology' || step === 'finalizing' ? 2
-    : step === 'extract' || step === 'transcribe' ? 1 : step ? 0
-    : !hasText ? 1 : !translated ? 2 : project.dubbing && !dubbed ? 3 : 4;
-  const labels = [l('素材', 'Media'), l('转录', 'Transcribe'), l('翻译', 'Translate'), l('配音', 'Dub'), l('合成', 'Export')];
+  const current = session.completed === 'export' ? 4 : !hasText && !project.transcript ? 1
+    : !translated ? 2 : project.dubbing && !dubbed ? 3 : 4;
+  const labels = [l('素材', 'Source'), l('转录', 'Transcribe'), l('翻译', 'Translate'), l('配音', 'Dubbing'), l('合成', 'Compose')];
   const done = [!!session.id, hasText || !!project.transcript, translated, dubbed, session.completed === 'export'];
   return <ol className="subtitle-workflow-steps" aria-label={l('翻译流程', 'Translation workflow')}>
     {labels.map((label, i) => <li key={label} data-state={done[i] ? 'completed' : 'pending'}
       aria-current={i === current && !done[i] ? 'step' : undefined}>
       <span className="subtitle-workflow-step-indicator">{done[i] ? <Check size={13} /> : i + 1}</span>{label}
       {done[i] && <span className="subtitle-workflow-step-status">{l('已完成', 'Completed')}</span>}
+    </li>)}
+  </ol>;
+}
+
+function TaskStages({ progress, plan }: { progress: WebStageProgress; plan: TranslationSession['workflow'] }) {
+  const l = useLocalizedCopy();
+  const { stages, index } = workflowStages(progress, plan);
+  const labels = {
+    prepare: l('准备', 'Prepare'), extract: l('提取音频', 'Extract audio'), transcribe: l('云端转录', 'Transcribe'),
+    aligning: l('词级对齐', 'Align words'), terminology: l('术语提取', 'Terminology'), grouping: l('语义分句', 'Group sentences'),
+    translate: l('翻译', 'Translate'), dubbing: l('生成 AI 配音', 'AI dubbing'), ready: l('就绪', 'Ready'),
+    export: l('导出', 'Export'), restore: l('恢复', 'Restore'), reading: l('读取素材', 'Read media')
+  };
+  return <ol className="creator-task-progress-bar-stages" aria-label={l('执行阶段', 'Workflow stages')}>
+    {stages.map((stage, i) => <li key={stage} aria-current={i === index ? 'step' : undefined}
+      data-completed={i < index || undefined}>
+      {i > 0 && <ChevronRight size={13} aria-hidden="true" />}
+      <span aria-hidden="true">{i < index ? <CheckCircle2 size={12} /> : i + 1}</span>
+      {labels[stage]}
     </li>)}
   </ol>;
 }
@@ -96,6 +114,7 @@ export function WebProgressBar({ session }: { session: TranslationSession }) {
         <strong>{failed ? l('处理失败', 'Processing failed') : l('翻译未完成', 'Translation incomplete')}</strong>
         {failed && <div><span data-wrap>{translationError(error, l)}</span></div>}
       </div>}
+      {stageProgress && <TaskStages progress={stageProgress} plan={session.workflow} />}
       {percent !== undefined && <div className="creator-task-progress-bar-percent">{Math.floor(percent)}<span>%</span></div>}
       {!succeeded && <div className="creator-task-progress-bar-actions">
         {stageProgress && <button onClick={session.cancel}><Square size={12} />{l('停止', 'Stop')}</button>}

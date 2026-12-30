@@ -8,7 +8,7 @@ import { clearCsrfToken, GatewayError } from '../adapters/web-gateway-http.js';
 import { fingerprintKey, WebJobStore } from '../adapters/web-job-store.js';
 import * as engine from '../engine/index.js';
 import WebVideoTranslationWorkspace from './WebVideoTranslationWorkspace.js';
-import { WebProgressBar } from './WebProgressBar.js';
+import { WebProgressBar, WebWorkflowSteps } from './WebProgressBar.js';
 import { TranslationSession, type WebStageProgress } from './translation-session.js';
 
 let adapters: WebAdapters;
@@ -46,6 +46,38 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('shows one live workflow with checked predecessors and just one current stage', () => {
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  session.id = 'live';
+  const bar = () => <LanguageProvider initialPreference="en-US">
+    <WebWorkflowSteps session={session} /><WebProgressBar session={session} />
+  </LanguageProvider>;
+  const view = render(bar());
+  const steps = [
+    ['reading', undefined, 'Prepare'], ['extract', 'encoding_audio', 'Extract audio'],
+    ['transcribe', 'transcribing', 'Transcribe'], ['translate', 'aligning', 'Align words'],
+    ['terminology', undefined, 'Terminology'], ['translate', 'grouping', 'Group sentences'],
+    ['translate', 'translating', 'Translate'], ['finalizing', undefined, 'Ready']
+  ] as const;
+  for (const [index, [step, sublabel, label]] of steps.entries()) {
+    session.stageProgress = { step, sublabel, startedAtMs: Date.now() };
+    view.rerender(bar());
+    const list = screen.getByRole('list');
+    expect(list).toHaveAccessibleName('Workflow stages');
+    expect(list.children).toHaveLength(steps.length);
+    expect(list.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
+    expect(list.querySelector('[aria-current="step"]')).toHaveTextContent(label);
+    expect(list.querySelectorAll('[data-completed="true"] span svg')).toHaveLength(index);
+    expect(screen.queryByText('Resume translation')).toBeNull();
+  }
+  session.stageProgress = { step: 'dubbing', autoDub: true, startedAtMs: Date.now() };
+  view.rerender(bar());
+  expect(screen.getByText('AI dubbing')).toHaveAttribute('aria-current', 'step');
+  expect(screen.getByText('Translate')).toHaveAttribute('data-completed', 'true');
+  expect(screen.getByText('Ready')).not.toHaveAttribute('data-completed');
+  session.dispose();
 });
 
 it('times cloud processing, reports batch percentages and exposes diagnostics only after failure', () => {
@@ -110,6 +142,10 @@ it('stops before translation when sign-in during glossary extraction is canceled
   const close = await screen.findByRole('button', { name: 'Close' });
   expect(screen.queryByText('Resume translation')).toBeNull();
   expect(screen.getByText('Analyzing terminology and style')).toBeVisible();
+  const stages = screen.getByRole('list', { name: 'Workflow stages' });
+  expect(stages.children).toHaveLength(4);
+  expect(stages.querySelector('[aria-current]')).toHaveTextContent('Terminology');
+  expect(stages).not.toHaveTextContent(/Transcribe|Extract audio|Group sentences|AI dubbing/);
   expect(screen.getByRole('progressbar')).not.toHaveAttribute('value');
   fireEvent.click(close);
   await waitFor(() => expect(screen.getByText('Resume translation')).toBeEnabled());
@@ -354,6 +390,11 @@ it('restores confirmed sentence progress after a worker interruption without rep
   await next.restore('clip');
   const task = next.resume();
   expect(next.stageProgress?.minimum).toBeCloseTo(74.9);
+  const view = render(<LanguageProvider initialPreference="zh-CN"><WebProgressBar session={next} /></LanguageProvider>);
+  const list = screen.getByRole('list', { name: '执行阶段' });
+  expect(list.querySelector('[aria-current]')).toHaveTextContent('翻译');
+  expect(list.querySelectorAll('[data-completed="true"]')).toHaveLength(6);
+  view.unmount();
   await task;
   expect(transcribeChunk).not.toHaveBeenCalled();
   next.dispose();

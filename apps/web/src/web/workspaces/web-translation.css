@@ -70,6 +70,26 @@
 .wt-heading { padding: 9px 14px; border-bottom: 1px solid var(--border); }
 .wt-heading strong { max-width: 35%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wt-heading .subtitle-workflow-steps { padding: 0; margin-inline-start: auto; border: 0; }
+.wt .creator-task-progress-bar { container: web-progress / inline-size; flex-shrink: 0; }
+.wt .creator-task-progress-bar-content { gap: 12px; }
+.wt .creator-task-progress-bar-summary > div { flex-wrap: wrap; row-gap: 2px; }
+.wt .creator-task-progress-bar-summary > div > span { white-space: normal; overflow-wrap: anywhere; }
+.wt .creator-task-progress-bar-timing { display: inline; }
+.wt .creator-task-progress-bar-stages { display: flex; flex-wrap: wrap; row-gap: 6px; }
+.wt .creator-task-progress-bar-stages [data-completed="true"] { color: color-mix(in srgb, var(--accent) 68%, var(--muted)); }
+.wt .creator-task-progress-bar-stages [aria-current="step"] { font-weight: 650; }
+.wt .creator-task-progress-bar-stages [aria-current="step"] > span { border-color: currentColor; }
+.wt .creator-task-progress-bar-percent { flex: none; white-space: nowrap; }
+@container web-progress (max-width: 1399px) {
+  .wt .creator-task-progress-bar-content { flex-wrap: wrap; gap: 10px; }
+  .wt .creator-task-progress-bar-stages { order: 1; flex-basis: 100%; }
+}
+@container web-progress (max-width: 540px) {
+  .wt .creator-task-progress-bar-content { padding: 10px 12px; gap: 8px; }
+  .wt .creator-task-progress-bar-percent { margin-inline-start: 0; font-size: 16px; }
+  .wt .creator-task-progress-bar-actions { padding-inline-start: 6px; flex-wrap: wrap; }
+  .wt .creator-task-progress-bar-stages { column-gap: 8px; }
+}
 .wt-result > .video-result-workspace { flex: 1; }
 .wt-result .video-result-output-column { display: flex; flex-direction: column; }
 .wt-result .video-subtitle-editor { flex: 1; overscroll-behavior: contain; }
