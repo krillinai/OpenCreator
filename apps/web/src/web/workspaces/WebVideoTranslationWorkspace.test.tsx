@@ -652,6 +652,30 @@ it.each([401, 402])('opens a popup synchronously for %s and resumes only the rej
   expect(restored.project?.cues[24]?.targetText).toBe('Line cue-25');
 });
 
+it('keeps the existing text and take when shorter replacement audio is truncated', async () => {
+  await seed();
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
+    if (path.endsWith('/csrf')) return Response.json({ csrfToken: 'csrf' });
+    if (path.endsWith('/summary')) return Response.json({ balance: { availableUnits: 500_000_000 } });
+    if (path.endsWith('/speech')) return new Response(engine.encodeMonoWav(new Float32Array(24000), 24000)
+      .slice(0, -2, 'audio/wav'));
+    return Response.json({ models: [] });
+  }));
+  adapters.loadEngine = async () => ({ ...engine, rewriteDubbingDialogue: async () => 'Hi' });
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  await session.restore('local');
+  const cue = session.project.cues[0]!;
+  const take = await engine.fitDubbingSegment({ cue, text: cue.targetText,
+    wav: engine.encodeMonoWav(new Float32Array(48000), 24000) });
+  session.segments.set(cue.id, take);
+  await session.generate(cue, true);
+  expect(session.error).toMatchObject({ cueIndex: 1, message: 'truncated_wav' });
+  expect(session.segments.get(cue.id)).toBe(take);
+  expect(session.project.cues[0]?.targetText).toBe('Hello');
+  session.dispose();
+});
+
 it('keeps completed takes while an interrupted speech request resumes in the same queue', async () => {
   const calls: string[] = [];
   const wav = engine.encodeMonoWav(new Float32Array(24000), 24000);

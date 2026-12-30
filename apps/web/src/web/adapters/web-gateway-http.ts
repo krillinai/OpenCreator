@@ -19,6 +19,7 @@ export interface IdempotentCallOptions<T> {
   parseResponse: (res: Response) => Promise<T>;
   onUploadProgress?: (ratio: number) => void;
   maxAttempts?: number;
+  beforeRetry?: (error: GatewayError) => Promise<void>;
   signal?: AbortSignal;
 }
 
@@ -158,7 +159,7 @@ export async function sha256Hex(value: string | ArrayBuffer) {
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
 }
 
-function wait(ms: number, signal?: AbortSignal) {
+export function wait(ms: number, signal?: AbortSignal) {
   signal?.throwIfAborted();
   return new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -189,6 +190,8 @@ export async function idempotentCall<T>(options: IdempotentCallOptions<T>): Prom
   let throttles = 0;
   let retriedUnknown = false;
   let recoveries = 0;
+  const retry = (cause: GatewayError, index: number) => options.beforeRetry
+    ? options.beforeRetry(cause) : wait(backoff(index), signal);
   for (;;) {
     const res = await post(options.buildRequest, signal, prefix + attempt, options.onUploadProgress);
     const type = res.headers.get('content-type')?.toLowerCase() ?? '';
@@ -212,7 +215,7 @@ export async function idempotentCall<T>(options: IdempotentCallOptions<T>): Prom
         signal?.throwIfAborted();
         if (!(cause instanceof StreamInterruptedError || (type.includes('text/event-stream') && cause instanceof TypeError))
           || recoveries >= 2) throw cause;
-        await wait(backoff(++recoveries), signal);
+        await retry(new StreamInterruptedError(requestId), ++recoveries);
         continue;
       }
     }
@@ -222,7 +225,7 @@ export async function idempotentCall<T>(options: IdempotentCallOptions<T>): Prom
       (code === 'upstream_rejected' || !!requestId);
     if (res.status === 429 && !upstream) {
       if (++throttles >= maxAttempts) throw error(true);
-      await wait(backoff(throttles), signal);
+      await retry(error(true), throttles);
       continue;
     }
     // Once the stream started, a new reservation could bill the same request twice.
@@ -235,7 +238,7 @@ export async function idempotentCall<T>(options: IdempotentCallOptions<T>): Prom
       throw error();
     }
     if (attempt >= maxAttempts) throw error(true);
-    await wait(backoff(attempt), signal);
+    await retry(error(true), attempt);
     attempt++;
     polls = throttles = 0;
   }
@@ -249,6 +252,7 @@ export interface ModelOptions {
   accountId: string;
   logicalKey?: string;
   signal?: AbortSignal;
+  beforeRetry?: (error: GatewayError) => Promise<void>;
 }
 
 class StreamInterruptedError extends GatewayError {
@@ -326,7 +330,7 @@ export async function chatJson(
     messages: [{ role: 'system', content: system }, { role: 'user', content: typeof input === 'string' ? input : JSON.stringify(input) }]
   });
   return idempotentCall({
-    accountId: options.accountId, signal: options.signal, operation: 'chat/completions',
+    accountId: options.accountId, signal: options.signal, operation: 'chat/completions', beforeRetry: options.beforeRetry,
     canonicalPayload: options.logicalKey ? `${options.logicalKey}:${body}` : body,
     buildRequest: () => ({ url: '/v1/chat/completions', body, headers: { 'Content-Type': 'application/json' } }),
     parseResponse: res => parseChatSseResponse(res, res.headers.get('X-Request-ID') ?? undefined, options.signal)

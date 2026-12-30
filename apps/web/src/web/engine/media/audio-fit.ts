@@ -10,19 +10,32 @@ export function decodeWavMonoFloat32(wavBuffer: ArrayBuffer) {
   const tag = (i: number) => String.fromCharCode(...new Uint8Array(wavBuffer, i, 4));
   if (view.byteLength < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw new Error('invalid_wav');
   let fmt = 0, data = 0, size = 0;
+  let streaming = false;
   for (let pos = 12; pos + 8 <= view.byteLength;) {
     const bytes = u32(pos + 4);
+    const chunk = tag(pos);
+    // Streaming encoders leave the final PCM length unknown until EOF.
+    if (chunk === 'data' && (bytes === 0x7fffffff || bytes === 0xffffffff || bytes === 0)) {
+      data = pos + 8;
+      streaming = true;
+      break;
+    }
     if (pos + 8 + bytes > view.byteLength) throw new Error('truncated_wav');
-    if (tag(pos) === 'fmt ' && bytes >= 16) fmt = pos + 8;
-    if (tag(pos) === 'data') { data = pos + 8; size = bytes; }
+    if (chunk === 'fmt ' && bytes >= 16) fmt = pos + 8;
+    if (chunk === 'data') { data = pos + 8; size = bytes; }
     pos += 8 + bytes + (bytes % 2);
   }
-  if (!fmt || !data || !size) throw new Error('missing_wav_data');
+  if (!fmt || !data) throw new Error('missing_wav_data');
   const format = u16(fmt), channels = u16(fmt + 2), sampleRate = u32(fmt + 4), bits = u16(fmt + 14);
   if ((channels !== 1 && channels !== 2) || !(format === 1 && bits === 16 || format === 3 && bits === 32)) {
     throw new UnsupportedWavError();
   }
   const step = channels * bits / 8;
+  if (streaming) {
+    const remaining = view.byteLength - data;
+    size = remaining - remaining % step;
+  }
+  if (!size) throw new Error('missing_wav_data');
   if (!sampleRate || size % step || u16(fmt + 12) !== step) throw new Error('invalid_wav_frame');
   const samples = new Float32Array(size / step);
   const read = (p: number) => bits === 16 ? view.getInt16(p, true) / 32768 : view.getFloat32(p, true);
@@ -71,21 +84,50 @@ export function detectSpeechBoundsFloat32(samples: Float32Array, sampleRate: num
   return { startSample, endSample, trimmed: startSample > 0 || endSample < samples.length };
 }
 
-async function stretch(request: StretchRequest): Promise<Float32Array> {
-  if (typeof Worker === 'undefined') return (await import('../workers/wsola-worker.js')).wsola(request);
-  const worker = new Worker(new URL('../workers/wsola-worker.js', import.meta.url), { type: 'module' });
-  try {
-    return await new Promise<Float32Array>((resolve, reject) => {
+// A queue lane processes one line at a time and owns one lazy worker.
+export class StretchWorker {
+  private worker?: Worker;
+
+  constructor(private readonly signal?: AbortSignal) {}
+
+  async stretch(request: StretchRequest): Promise<Float32Array> {
+    const { signal } = this;
+    signal?.throwIfAborted();
+    if (typeof Worker === 'undefined') return (await import('../workers/wsola-worker.js')).wsola(request);
+    const worker = this.worker ??= new Worker(new URL('../workers/wsola-worker.js', import.meta.url), { type: 'module' });
+    let abort: () => void;
+    const result = new Promise<Float32Array>((resolve, reject) => {
+      abort = () => reject(signal?.reason);
+      signal?.addEventListener('abort', abort, { once: true });
       worker.onmessage = event => resolve(event.data);
-      worker.onerror = () => reject(new Error('stretch_failed'));
-      worker.onmessageerror = () => reject(new Error('stretch_failed'));
+      worker.onerror = worker.onmessageerror = () => reject(new Error('stretch_failed'));
       worker.postMessage(request, [request.samples.buffer]);
     });
-  } finally { worker.terminate(); }
+    try { return await result; }
+    catch (error) {
+      this.dispose();
+      throw error;
+    } finally {
+      signal?.removeEventListener('abort', abort!);
+      worker.onmessage = worker.onerror = worker.onmessageerror = null;
+    }
+  }
+
+  dispose() {
+    this.worker?.terminate();
+    this.worker = undefined;
+  }
+}
+
+async function stretch(request: StretchRequest, lane?: StretchWorker) {
+  const worker = lane ?? new StretchWorker();
+  try { return await worker.stretch(request); }
+  finally { if (!lane) worker.dispose(); }
 }
 
 interface Take { text: string; wav: Blob }
 export interface FitOptions extends Take {
+  worker?: StretchWorker;
   cue: CueItem;
   nextCue?: CueItem;
   autoRewriteRemaining?: number;
@@ -114,6 +156,6 @@ export async function fitDubbingSegment(options: FitOptions): Promise<FittedDubb
     cueId: cue.id, text: options.text, wav: options.wav, actualStartSec: cue.startSec,
     naturalDurationMs, borrowedWindowMs, speedFactor, sampleRate,
     status: requiredSpeed > 1.20 ? 'needs_shorten' : 'ok',
-    samples: speedFactor === 1 ? trimmed : await stretch({ samples: trimmed, sampleRate, tempo })
+    samples: speedFactor === 1 ? trimmed : await stretch({ samples: trimmed, sampleRate, tempo }, options.worker)
   };
 }

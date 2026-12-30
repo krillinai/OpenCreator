@@ -20,6 +20,49 @@ const tone = (rate: number, seconds: number) => Float32Array.from({ length: Math
   (_, i) => 0.5 * Math.sin(2 * Math.PI * i * 237 / rate));
 const wav = (duration: number) => encodeMonoWav(tone(24000, duration), 24000);
 
+it.each([[0x7fffffff, 0.5], [0xffffffff, 0.8], [0, 1]])(
+  'decodes streaming PCM length %i and stretches a %fs line', async (size, duration) => {
+    const bytes = await wav(1.91).arrayBuffer();
+    const header = new DataView(bytes);
+    header.setUint32(4, 0x80000023, true);
+    header.setUint32(40, size, true);
+    expect(Array.from(new Uint8Array(bytes, 0, 40))).toEqual([
+      82, 73, 70, 70, 35, 0, 0, 128, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0,
+      1, 0, 1, 0, 192, 93, 0, 0, 128, 187, 0, 0, 2, 0, 16, 0, 100, 97, 116, 97
+    ]);
+    const decoded = decodeWavMonoFloat32(bytes);
+    expect(decoded.sampleRate).toBe(24000);
+    expect(decoded.samples).toHaveLength(45840);
+    const result = await fitDubbingSegment({
+      cue: { ...cue, endSec: cue.startSec + duration }, text: 'hi', wav: new Blob([bytes, new Uint8Array([7])])
+    });
+    expect(result).toMatchObject({ naturalDurationMs: 1910, speedFactor: 1.2, status: 'needs_shorten' });
+    expect(result.samples).toHaveLength(38200);
+    expect(result.samples.every(Number.isFinite)).toBe(true);
+  }
+);
+
+it('still rejects genuine truncation and empty streaming data', async () => {
+  const bytes = await wav(1).arrayBuffer();
+  expect(() => decodeWavMonoFloat32(bytes.slice(0, -2))).toThrow('truncated_wav');
+  new DataView(bytes).setUint32(40, 0xffffffff, true);
+  expect(() => decodeWavMonoFloat32(bytes.slice(0, 45))).toThrow('missing_wav_data');
+  new DataView(bytes).setUint32(16, 0xffffffff, true);
+  expect(() => decodeWavMonoFloat32(bytes)).toThrow('truncated_wav');
+});
+
+it('keeps browser decoding for unsupported WAV formats', async () => {
+  const bytes = await wav(1).arrayBuffer();
+  new DataView(bytes).setUint16(20, 0xfffe, true);
+  const decodeAudioData = vi.fn(async () => ({
+    numberOfChannels: 1, sampleRate: 48000, length: 48000, getChannelData: () => tone(48000, 1)
+  }));
+  vi.stubGlobal('OfflineAudioContext', class { decodeAudioData = decodeAudioData; });
+  const segment = await fitDubbingSegment({ cue, text: 'hi', wav: new Blob([bytes]) });
+  expect(segment.sampleRate).toBe(48000);
+  expect(decodeAudioData).toHaveBeenCalledOnce();
+});
+
 it('reads padded RIFF chunks and mixes float32 stereo', async () => {
   const bytes = new Uint8Array(62);
   bytes.set(new Uint8Array(await encodeMonoWav(new Float32Array(4), 48000).arrayBuffer()).slice(0, 36));
@@ -36,7 +79,7 @@ it('reads padded RIFF chunks and mixes float32 stereo', async () => {
   view.setFloat32(54, -0.25, true);
   view.setFloat32(58, 0.75, true);
   expect(decodeWavMonoFloat32(bytes.buffer).samples[0]).toBe(0.25);
-  expect(() => decodeWavMonoFloat32(bytes.buffer.slice(0, 60))).toThrow();
+  expect(() => decodeWavMonoFloat32(bytes.buffer.slice(0, 60))).toThrow('truncated_wav');
 });
 
 it.each([24000, 44100, 48000])('trims by milliseconds at %i Hz and keeps 25ms padding', rate => {

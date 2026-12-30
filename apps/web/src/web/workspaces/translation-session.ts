@@ -245,16 +245,22 @@ export class TranslationSession {
       const takes = new Map(audioTakes.filter(take => take.voiceId === project.voiceId)
         .map(take => [`${take.cueId}:${take.textHash}`, take]));
       if (!takes.size) return;
-      for (const [index, cue] of project.cues.entries()) {
-        const text = cue.targetText.trim() || cue.sourceText;
-        const take = takes.get(`${cue.id}:${await sha256Hex(text)}`);
-        if (!take) continue;
-        signal.throwIfAborted();
-        try {
-          const segment = await engine.fitDubbingSegment({ cue, nextCue: project.cues[index + 1], text, wav: take.wav });
-          this.segments.set(cue.id, segment);
-        } catch { this.storage = 'text-only'; }
-      }
+      const worker = new engine.StretchWorker(signal);
+      try {
+        for (const [index, cue] of project.cues.entries()) {
+          signal.throwIfAborted();
+          const text = cue.targetText.trim() || cue.sourceText;
+          const take = takes.get(`${cue.id}:${await sha256Hex(text)}`);
+          if (!take) continue;
+          try {
+            const segment = await engine.fitDubbingSegment({ cue, nextCue: project.cues[index + 1], text, wav: take.wav, worker });
+            this.segments.set(cue.id, segment);
+          } catch {
+            signal.throwIfAborted();
+            this.storage = 'text-only';
+          }
+        }
+      } finally { worker.dispose(); }
     });
   }
 
@@ -534,6 +540,7 @@ export class TranslationSession {
     const voice = { model: project.voiceModel, voiceId: project.voiceId, language: targetLanguage };
     this.status('dubbing', { ratio: 0, completedItems: 0, totalItems: pending.length });
     if (one) telemetry.trackEvent(this.id!, 'web_segment_redub', shorten ? 'shorten' : voice.model);
+    let cues = project.cues;
     if (one && shorten) {
       const take = this.segments.get(one.id);
       const text = one.targetText || one.sourceText;
@@ -545,9 +552,8 @@ export class TranslationSession {
         next: project.cues[i + 1]?.targetText
       }, { accountId, signal }), opts);
       if (text === replacement) throw new Error('no_shorter_line');
-      project.cues = project.cues.map(c => c === one ? { ...c, targetText: replacement } : c);
-      this.segments.delete(one.id);
-      await this.save();
+      // Commit the replacement text and audio together in onSegment.
+      cues = cues.map(c => c.id === one.id ? { ...c, targetText: replacement } : c);
     }
     let finished = 0;
     const queue = new engine.DubbingQueue({
@@ -567,7 +573,7 @@ export class TranslationSession {
         await this.save([await makeAudioTake(project, take)]);
       }
     });
-    await queue.run(project.cues, new Set(pending.map(c => c.id)));
+    await queue.run(cues, new Set(pending.map(c => c.id)));
     this.completed = 'dubbing';
   }
 

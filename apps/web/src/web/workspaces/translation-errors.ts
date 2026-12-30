@@ -1,10 +1,16 @@
 import type { LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
 import { GatewayError } from '../adapters/web-gateway-http.js';
 
-export function formatDiagnosticDetail(error: unknown): string | undefined {
-  if (!(error instanceof GatewayError)) return undefined;
-  return [error.code, `HTTP ${error.status}`, error.requestId && `requestId=${error.requestId}`,
-    error.code === 'llm_translation_truncated' && 'finish_reason=length'].filter(Boolean).join(' · ');
+export function formatDiagnosticDetail(error: unknown, l?: LocalizeCopy): string | undefined {
+  if (!(error instanceof Error || error instanceof DOMException)) return undefined;
+  const { cueIndex, cueId, code, requestId } = error as Error & {
+    cueIndex?: number; cueId?: string; code?: string; requestId?: string;
+  };
+  const line = cueIndex && (l ? l(`第 ${cueIndex} 句`, `Line #${cueIndex}`) : `Line #${cueIndex}`);
+  const reason = typeof code === 'string' && code || (error.name !== 'Error' && error.name);
+  return [line, cueId, reason, error.message !== reason && error.message,
+    error instanceof GatewayError && `HTTP ${error.status}`, requestId && `requestId=${requestId}`,
+    code === 'llm_translation_truncated' && 'finish_reason=length'].filter(Boolean).join(' · ') || error.name;
 }
 
 export function translationError(error: unknown, l: LocalizeCopy) {

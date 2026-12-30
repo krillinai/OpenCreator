@@ -120,7 +120,7 @@ export function WebProgressBar({ session }: { session: TranslationSession }) {
         {stageProgress && <button onClick={session.cancel}><Square size={12} />{l('停止', 'Stop')}</button>}
         {resume && <button disabled={!project.cues.length && !session.source && !project.transcript} onClick={() => void session.resume()}>
           <Play size={13} />{l('继续翻译', 'Resume translation')}</button>}
-        {failed && <OriginalErrorDetails detail={formatDiagnosticDetail(error)} />}
+        {failed && <OriginalErrorDetails detail={formatDiagnosticDetail(error, l)} />}
       </div>}
     </div>
     {percent !== undefined && <div className="creator-task-progress-bar-track" role="progressbar"

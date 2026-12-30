@@ -51,6 +51,8 @@ it('maps microcredits, masked defaults and character prices without a second sca
   expect(estimateTranslation(undefined, 60).total).toBe(14.5);
   expect(estimateTranslation(ref, 60, 1000).asrCredits).toBe(0);
   expect(estimateSpeech(ref, 'grok-tts', 2000)).toBe(50);
+  expect(estimateSpeech(undefined, 'grok-tts', 1000)).toBe(4.5);
+  expect(estimateSpeech({ models: [] }, 'grok-tts', 20)).toBe(0.09);
   expect(estimateSpeech(ref, 'tts-1', 1000)).toBe(15.69);
   expect(estimateSpeech({ models: [{ id: 'oc_masked', name: 'Grok TTS',
     price: { perMillionCharacters: 12000 } }] }, 'grok-tts', 1000)).toBe(12);

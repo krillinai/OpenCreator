@@ -31,7 +31,6 @@ export function estimateTranslation(ref: PricingReference | undefined, seconds: 
 
 export function estimateSpeech(ref: PricingReference | undefined, model: VoiceModel, characters: number) {
   const rates = price(ref, model, model === 'grok-tts' ? ref?.defaults?.speech : undefined);
-  const perThousand = rates?.perMillionCharacters != null
-    ? rates.perMillionCharacters / 1000 : model === 'tts-1' ? 15.69 : undefined;
-  return perThousand == null ? undefined : perThousand * characters / 1000;
+  const perMillion = rates?.perMillionCharacters ?? (model === 'tts-1' ? 15_690 : 4_500);
+  return perMillion * characters / 1_000_000;
 }
