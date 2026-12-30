@@ -1,11 +1,10 @@
-package service
+package subtitlecore
 
 import (
 	"context"
 	"encoding/json"
+	"krillin-ai/internal/jsonvalue"
 	"krillin-ai/internal/types"
-	"krillin-ai/log"
-	"krillin-ai/pkg/util"
 	"math"
 	"sort"
 	"strings"
@@ -15,10 +14,10 @@ import (
 
 	"github.com/clipperhouse/uax29/v2/graphemes"
 	"github.com/clipperhouse/uax29/v2/words"
-	"go.uber.org/zap"
 )
 
 type sentenceSplitBudget struct {
+	maxOutput    int
 	targetRunes  int
 	minRunes     int
 	hardMaxRunes int
@@ -26,7 +25,7 @@ type sentenceSplitBudget struct {
 	outputLimit  int
 }
 
-const sentenceBoundarySplitPrompt = `Task split_long_sentence: find ONE natural sentence boundary inside searchable_text near its middle so an overlong unpunctuated transcript can be split cleanly before translation.
+const SentenceBoundarySplitPrompt = `Task split_long_sentence: find ONE natural sentence boundary inside searchable_text near its middle so an overlong unpunctuated transcript can be split cleanly before translation.
 
 Input fields:
 - language: source transcript language
@@ -39,25 +38,25 @@ Rules:
 - Return exact adjacent snippets copied verbatim from around that single cut point: before is the 8-24 characters immediately BEFORE the cut (inside searchable_text), and after is the 8-24 characters immediately AFTER the cut.
 - Do not output explanations or rewrite text. Return ONLY JSON: {"before":"exact text before cut","after":"exact text after cut"}.`
 
-func budgetForSentenceSplit(originLang types.StandardLanguageCode, subtitleLimit int) sentenceSplitBudget {
+func (c Config) budgetForSentenceSplit(originLang types.StandardLanguageCode, subtitleLimit int) sentenceSplitBudget {
 	if subtitleLimit <= 0 {
-		subtitleLimit = subtitleTargetLimit()
+		subtitleLimit = 60
 	}
 	if !types.LanguageUsesWordSpaces(originLang) {
 		return sentenceSplitBudget{
 			targetRunes:  400,
 			minRunes:     180,
 			hardMaxRunes: 530,
-			hardMaxBytes: translationSentenceBytes,
-			outputLimit:  subtitleLimit,
+			hardMaxBytes: TranslationSentenceBytes,
+			maxOutput:    c.outputBudget(), outputLimit: subtitleLimit,
 		}
 	}
 	return sentenceSplitBudget{
 		targetRunes:  800,
 		minRunes:     400,
 		hardMaxRunes: 1100,
-		hardMaxBytes: translationSentenceBytes,
-		outputLimit:  subtitleLimit,
+		hardMaxBytes: TranslationSentenceBytes,
+		maxOutput:    c.outputBudget(), outputLimit: subtitleLimit,
 	}
 }
 
@@ -67,38 +66,38 @@ func fitsSentenceSplitBudget(text string, budget sentenceSplitBudget) bool {
 	}
 	return len(text) <= budget.hardMaxBytes &&
 		utf8.RuneCountInString(text) <= budget.hardMaxRunes &&
-		pairedTranslationResponseBudget(text, budget.outputLimit) <= translationOutputBudget
+		PairedTranslationResponseBudget(text, budget.outputLimit) <= budget.maxOutput
 }
 
 func (t *Translator) canUseContextBoundarySplit() bool {
 	if t == nil || t.chatCompleter == nil {
 		return false
 	}
-	if _, ok := t.chatCompleter.(budgetedChatCompleter); ok {
+	if _, ok := t.chatCompleter.(BudgetedChatCompleter); ok {
 		return true
 	}
-	_, ok := t.chatCompleter.(contextChatCompleter)
+	_, ok := t.chatCompleter.(ContextChatCompleter)
 	return ok
 }
 
 func (t *Translator) requestSentenceBoundarySplit(ctx context.Context, prompt string) (string, error) {
-	if client, ok := t.chatCompleter.(budgetedChatCompleter); ok {
-		return client.ChatCompletionContextWithMaxTokens(ctx, prompt, 256)
+	if client, ok := t.chatCompleter.(BudgetedChatCompleter); ok {
+		return client.ChatCompletionContextWithMaxTokens(ctx, prompt, t.tokens(256))
 	}
-	return chatCompletionWithContext(ctx, t.chatCompleter, prompt)
+	return ChatCompletionWithContext(ctx, t.chatCompleter, prompt)
 }
 
-func (t *Translator) splitLongSentenceForBudget(ctx context.Context, text string, originLang types.StandardLanguageCode, limit int) ([]string, error) {
+func (t *Translator) SplitLongSentenceForBudget(ctx context.Context, text string, originLang types.StandardLanguageCode, limit int) ([]string, error) {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		return nil, nil
 	}
-	budget := budgetForSentenceSplit(originLang, limit)
+	budget := t.budgetForSentenceSplit(originLang, limit)
 	if fitsSentenceSplitBudget(trimmed, budget) {
 		return []string{trimmed}, nil
 	}
 	if !t.canUseContextBoundarySplit() || ctx.Err() != nil {
-		return splitTranslationSentenceForBudget(trimmed, budget.hardMaxBytes, limit)
+		return t.splitTranslationSentenceForBudget(trimmed, budget.hardMaxBytes, limit)
 	}
 
 	remaining := trimmed
@@ -109,7 +108,7 @@ func (t *Translator) splitLongSentenceForBudget(ctx context.Context, text string
 			return nil, ctx.Err()
 		}
 		if llmDisabled {
-			tailParts, err := splitTranslationSentenceForBudget(remaining, budget.hardMaxBytes, limit)
+			tailParts, err := t.splitTranslationSentenceForBudget(remaining, budget.hardMaxBytes, limit)
 			if err != nil {
 				return nil, err
 			}
@@ -128,7 +127,7 @@ func (t *Translator) splitLongSentenceForBudget(ctx context.Context, text string
 			maxFitIdx = j
 		}
 		if maxFitIdx == 0 {
-			return splitTranslationSentenceForBudget(trimmed, budget.hardMaxBytes, limit)
+			return t.splitTranslationSentenceForBudget(trimmed, budget.hardMaxBytes, limit)
 		}
 
 		effectiveMinRunes := min(budget.minRunes, max(1, maxFitIdx/2))
@@ -161,16 +160,16 @@ func (t *Translator) splitLongSentenceForBudget(ctx context.Context, text string
 		})
 
 		reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		response, err := t.requestSentenceBoundarySplit(reqCtx, sentenceBoundarySplitPrompt+"\nInput JSON:\n"+string(payload))
+		response, err := t.requestSentenceBoundarySplit(reqCtx, SentenceBoundarySplitPrompt+"\nInput JSON:\n"+string(payload))
 		cancel()
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			if isFatalTranslationError(err) {
+			if t.fatal(err) {
 				return nil, err
 			}
-			log.GetLogger().Warn("LLM boundary split request failed; falling back to rule split", zap.Error(err))
+			t.Logger.write("warn", "LLM boundary split request failed; falling back to rule split", "error", err)
 			llmDisabled = true
 			continue
 		}
@@ -179,7 +178,7 @@ func (t *Translator) splitLongSentenceForBudget(ctx context.Context, text string
 			Before string `json:"before"`
 			After  string `json:"after"`
 		}
-		if jsonErr := json.Unmarshal([]byte(util.ExtractJSONObject(response, "before")), &anchor); jsonErr != nil {
+		if jsonErr := json.Unmarshal([]byte(jsonvalue.ExtractJSONObject(response, "before")), &anchor); jsonErr != nil {
 			anchor.Before, anchor.After = "", ""
 		}
 
@@ -187,17 +186,17 @@ func (t *Translator) splitLongSentenceForBudget(ctx context.Context, text string
 		initialisms := subtitleInitialismPattern.FindAllStringIndex(remaining, -1)
 		cut, ok := resolveLLMSplitAnchor(remaining, anchor.Before, anchor.After, minByte, maxFitByte, targetByte, ends, wordEnds, initialisms, originLang, budget)
 		if !ok {
-			log.GetLogger().Warn("LLM boundary anchor rejected or not found; falling back cleanly for chunk",
-				zap.String("before", anchor.Before), zap.String("after", anchor.After))
-			fallbackParts, fbErr := splitTranslationSentenceForBudget(remaining, budget.hardMaxBytes, limit)
+			t.Logger.write("warn", "LLM boundary anchor rejected or not found; falling back cleanly for chunk",
+				"before", anchor.Before, "after", anchor.After)
+			fallbackParts, fbErr := t.splitTranslationSentenceForBudget(remaining, budget.hardMaxBytes, limit)
 			if fbErr != nil || len(fallbackParts) == 0 {
-				return splitTranslationSentenceForBudget(trimmed, budget.hardMaxBytes, limit)
+				return t.splitTranslationSentenceForBudget(trimmed, budget.hardMaxBytes, limit)
 			}
 			firstChunk := strings.TrimSpace(fallbackParts[0])
 			parts = append(parts, firstChunk)
 			rest, matched := strings.CutPrefix(strings.TrimSpace(remaining), firstChunk)
 			if !matched {
-				return splitTranslationSentenceForBudget(trimmed, budget.hardMaxBytes, limit)
+				return t.splitTranslationSentenceForBudget(trimmed, budget.hardMaxBytes, limit)
 			}
 			remaining = strings.TrimSpace(rest)
 			continue
@@ -205,11 +204,11 @@ func (t *Translator) splitLongSentenceForBudget(ctx context.Context, text string
 
 		left := strings.TrimSpace(remaining[:cut])
 		right := strings.TrimSpace(remaining[cut:])
-		log.GetLogger().Info("LLM semantic boundary split selected",
-			zap.Int("leftRunes", utf8.RuneCountInString(left)),
-			zap.Int("leftBytes", len(left)),
-			zap.String("beforeTail", subtitleTextPreview(left[max(0, len(left)-24):], 48)),
-			zap.String("afterHead", subtitleTextPreview(right, 48)))
+		t.Logger.write("info", "LLM semantic boundary split selected",
+			"leftRunes", utf8.RuneCountInString(left),
+			"leftBytes", len(left),
+			"beforeTail", SubtitleTextPreview(left[max(0, len(left)-24):], 48),
+			"afterHead", SubtitleTextPreview(right, 48))
 		parts = append(parts, left)
 		remaining = right
 	}
@@ -217,8 +216,8 @@ func (t *Translator) splitLongSentenceForBudget(ctx context.Context, text string
 	if remaining != "" {
 		parts = append(parts, remaining)
 	}
-	if !subtitleSegmentsPreserveText(trimmed, parts) {
-		return splitTranslationSentenceForBudget(trimmed, budget.hardMaxBytes, limit)
+	if !SubtitleSegmentsPreserveText(trimmed, parts) {
+		return t.splitTranslationSentenceForBudget(trimmed, budget.hardMaxBytes, limit)
 	}
 	return parts, nil
 }
@@ -324,7 +323,7 @@ func isLexicallySafeSplitOffset(
 	}
 	left := strings.TrimSpace(text[:cut])
 	right := strings.TrimSpace(text[cut:])
-	if !hasSubtitleContent(left) || !hasSubtitleContent(right) {
+	if !HasSubtitleContent(left) || !HasSubtitleContent(right) {
 		return false
 	}
 	if nextNonSpace == cut {

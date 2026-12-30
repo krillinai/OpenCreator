@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"krillin-ai/internal/storage"
+	"krillin-ai/internal/subtitledata"
 	"krillin-ai/internal/types"
 	"os"
 	"os/exec"
@@ -93,14 +94,7 @@ type ProbeData struct {
 	Format Format `json:"format"`
 }
 
-type SrtBlock struct {
-	Index                  int
-	Timestamp              string
-	TargetLanguageSentence string
-	OriginLanguageSentence string
-	SentenceKey            string
-	TimingEstimated        bool
-}
+type SrtBlock = subtitledata.SrtBlock
 
 func TrimString(s string) string {
 	s = strings.Replace(s, "[中文翻译]", "", -1)

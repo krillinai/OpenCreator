@@ -1,11 +1,11 @@
-package service
+package subtitlecore
 
 import (
 	"context"
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"krillin-ai/pkg/util"
+	"krillin-ai/internal/jsonvalue"
 	"strconv"
 	"strings"
 	"unicode"
@@ -17,36 +17,39 @@ import (
 //go:embed paired_translation_length_repair.txt
 var pairedTranslationLengthRepairPrompt string
 
-func longestPairedSegment(sentence pairedSentence) int {
+func longestPairedSegment(sentence PairedSentence) int {
 	longest := 0
 	for _, side := range [][]string{sentence.Source, sentence.Target} {
 		for _, text := range side {
-			longest = max(longest, subtitleTargetLength(text))
+			longest = max(longest, SubtitleTargetLength(text))
 		}
 	}
 	return longest
 }
 
-// mechanicallySplitPairedText is the last layout fallback after the complete
+// MechanicallySplitPairedText is the last layout fallback after the complete
 // translation has been frozen. It keeps both authoritative strings intact and
 // cuts only at grapheme boundaries; natural phrase boundaries are deliberately
 // not part of this fallback's contract.
-func mechanicallySplitPairedText(source, target string, limit int) ([]pairedTranslationSegment, bool) {
-	if limit < 1 || !hasSubtitleContent(source) || !hasSubtitleContent(target) {
+func MechanicallySplitPairedText(source, target string, limit int) ([]PairedTranslationSegment, bool) {
+	return mechanicallySplitPair(source, target, limit, limit)
+}
+func mechanicallySplitPair(source, target string, sourceLimit, targetLimit int) ([]PairedTranslationSegment, bool) {
+	if sourceLimit < 1 || targetLimit < 1 || !HasSubtitleContent(source) || !HasSubtitleContent(target) {
 		return nil, false
 	}
-	parts := max(2, max((subtitleTargetLength(source)+limit-1)/limit, (subtitleTargetLength(target)+limit-1)/limit))
-	sources, ok := mechanicallySplitText(source, parts, limit)
+	parts := max(2, max((SubtitleTargetLength(source)+sourceLimit-1)/sourceLimit, (SubtitleTargetLength(target)+targetLimit-1)/targetLimit))
+	sources, ok := MechanicallySplitText(source, parts, sourceLimit)
 	if !ok {
 		return nil, false
 	}
-	targets, ok := mechanicallySplitText(target, parts, limit)
+	targets, ok := MechanicallySplitText(target, parts, targetLimit)
 	if !ok {
 		return nil, false
 	}
-	result := make([]pairedTranslationSegment, parts)
+	result := make([]PairedTranslationSegment, parts)
 	for i := range result {
-		result[i] = pairedTranslationSegment{Source: sources[i], Target: targets[i]}
+		result[i] = PairedTranslationSegment{Source: sources[i], Target: targets[i]}
 	}
 	return result, true
 }
@@ -70,7 +73,7 @@ func mechanicalBoundaryTier(text string, pos int) int {
 	return 3
 }
 
-func mechanicallySplitText(text string, parts, limit int) ([]string, bool) {
+func MechanicallySplitText(text string, parts, limit int) ([]string, bool) {
 	if parts < 2 {
 		return nil, false
 	}
@@ -95,8 +98,8 @@ func mechanicallySplitText(text string, parts, limit int) ([]string, bool) {
 		bestDistance := total + 1
 		for candidate := minimum; candidate <= maximum; candidate++ {
 			if candidate-previous > limit || total-candidate > (parts-part)*limit ||
-				!hasSubtitleContent(text[boundaries[previous]:boundaries[candidate]]) ||
-				!hasSubtitleContent(text[boundaries[candidate]:]) {
+				!HasSubtitleContent(text[boundaries[previous]:boundaries[candidate]]) ||
+				!HasSubtitleContent(text[boundaries[candidate]:]) {
 				continue
 			}
 			tier := mechanicalBoundaryTier(text, boundaries[candidate])
@@ -116,7 +119,7 @@ func mechanicallySplitText(text string, parts, limit int) ([]string, bool) {
 	result := make([]string, parts)
 	for i := range result {
 		result[i] = text[boundaries[cuts[i]]:boundaries[cuts[i+1]]]
-		if !hasSubtitleContent(result[i]) || subtitleTargetLength(result[i]) > limit {
+		if !HasSubtitleContent(result[i]) || SubtitleTargetLength(result[i]) > limit {
 			return nil, false
 		}
 	}
@@ -124,8 +127,8 @@ func mechanicallySplitText(text string, parts, limit int) ([]string, bool) {
 }
 
 // 修复只插入切口；不审核或重新生成已冻结的译文。
-func validatePairedLengthRepair(item pairedTranslationOutputSentence, source pairedTranslationSource) (pairedSentence, error) {
-	result := pairedSentence{ID: item.ID, FullSource: source.Text, FullTarget: source.TargetText}
+func ValidatePairedLengthRepair(item PairedTranslationOutputSentence, source PairedTranslationSource) (PairedSentence, error) {
+	result := PairedSentence{ID: item.ID, FullSource: source.Text, FullTarget: source.TargetText}
 	for _, segment := range item.Segments {
 		result.Source = append(result.Source, segment.Source)
 		result.Target = append(result.Target, segment.Target)
@@ -133,10 +136,10 @@ func validatePairedLengthRepair(item pairedTranslationOutputSentence, source pai
 	if item.ID != source.ID || len(item.Segments) < 2 {
 		return result, fmt.Errorf("%s: return at least two segments under the supplied sentence_id", source.ID)
 	}
-	if item.FullTarget != "" && sourceTranslationChanged(source, item.FullTarget) || !pairedSentenceSegmentsValid(result, source.Text) {
+	if item.FullTarget != "" && sourceTranslationChanged(source, item.FullTarget) || !PairedSentenceSegmentsValid(result, source.Text) {
 		return result, fmt.Errorf("%s: preserve BOTH text and target_text completely, in order, with meaningful nonempty single-line pairs and intact graphemes", source.ID)
 	}
-	if longestPairedSegment(result) >= max(subtitleTargetLength(source.Text), subtitleTargetLength(source.TargetText)) {
+	if longestPairedSegment(result) >= max(SubtitleTargetLength(source.Text), SubtitleTargetLength(source.TargetText)) {
 		return result, fmt.Errorf("%s: split into shorter pairs; do not return the original overlong segment", source.ID)
 	}
 	return result, nil
@@ -144,20 +147,20 @@ func validatePairedLengthRepair(item pairedTranslationOutputSentence, source pai
 
 // 每次只提交仍超长的配对。成功片段立即保留，失败片段不覆盖上一版，
 // 同一原句仍共用原有请求预算和内容尝试次数。
-func (t *Translator) repairPairedLengths(ctx context.Context, input pairedTranslationInput, source pairedTranslationSource, sentence pairedSentence, requests map[string]int, attempts int, save func(pairedSentence, bool) error) (pairedSentence, error) {
-	acceptedLimit := subtitleAcceptedLimit(input.MaxTargetChars)
+func (t *Translator) RepairPairedLengths(ctx context.Context, input PairedTranslationInput, source PairedTranslationSource, sentence PairedSentence, requests map[string]int, attempts int, save func(PairedSentence, bool) error) (PairedSentence, error) {
+	acceptedLimit := t.targetLimit(input.MaxTargetChars)
 	feedback := ""
 	outputFloor := 2048
-	for attempt := 0; attempt < attempts && !pairedSentenceWithinLimit(sentence, input.MaxTargetChars); attempt++ {
+	for attempt := 0; attempt < attempts && !t.withinLimit(sentence, input.MaxTargetChars); attempt++ {
 		local := input
 		local.Sentences = nil
 		positions := make(map[string]int)
 		maxTokens := 1024
 		for i, text := range sentence.Source {
-			if max(subtitleTargetLength(text), subtitleTargetLength(sentence.Target[i])) <= acceptedLimit {
+			if t.fitsPair(text, sentence.Target[i], input.MaxTargetChars) {
 				continue
 			}
-			pair := pairedTranslationSource{ID: source.ID + "." + strconv.Itoa(i+1), Text: text, TargetText: sentence.Target[i]}
+			pair := PairedTranslationSource{ID: source.ID + "." + strconv.Itoa(i+1), Text: text, TargetText: sentence.Target[i]}
 			if i > 0 {
 				pair.Before = []string{sentence.Source[i-1]}
 			} else {
@@ -169,9 +172,9 @@ func (t *Translator) repairPairedLengths(ctx context.Context, input pairedTransl
 				pair.After = source.After
 			}
 			local.Sentences = append(local.Sentences, pair)
-			estimate := pairedTranslationResponseBudget(text, input.MaxTargetChars) + len(pair.TargetText)
+			estimate := PairedTranslationResponseBudget(text, input.MaxTargetChars) + len(pair.TargetText)
 			payload, _ := json.Marshal(local)
-			if len(payload)+len(pairedTranslationLengthRepairPrompt)+2000 > translationRequestBytes || maxTokens+estimate > 8192 {
+			if len(payload)+len(pairedTranslationLengthRepairPrompt)+2000 > TranslationRequestBytes || maxTokens+estimate > t.tokens(8192) {
 				local.Sentences = local.Sentences[:len(local.Sentences)-1]
 				break
 			}
@@ -184,27 +187,27 @@ func (t *Translator) repairPairedLengths(ctx context.Context, input pairedTransl
 		payload, _ := json.Marshal(local)
 		prompt := strings.NewReplacer("{{TARGET_CHARS}}", strconv.Itoa(input.MaxTargetChars), "{{ACCEPTED_CHARS}}", strconv.Itoa(acceptedLimit)).Replace(pairedTranslationLengthRepairPrompt)
 		prompt += "\nInput JSON:\n" + string(payload) + feedback
-		response, err := t.requestTranslation(ctx, prompt, max(outputFloor, maxTokens), []pairedTranslationSource{source}, requests)
+		response, err := t.requestTranslation(ctx, prompt, max(outputFloor, maxTokens), []PairedTranslationSource{source}, requests)
 		if err != nil {
 			if ctx.Err() != nil {
 				return sentence, ctx.Err()
 			}
-			if isFatalTranslationError(err) {
+			if t.fatal(err) {
 				return sentence, err
 			}
-			if translationOutputError(err) {
+			if t.translationOutputError(err) {
 				outputFloor = min(8192, max(outputFloor, maxTokens)*2)
 				feedback = "\nPrevious response was truncated or empty. Return only the complete requested JSON."
 				continue
 			}
 			break
 		}
-		var output pairedTranslationOutput
-		if err := json.Unmarshal([]byte(util.ExtractJSONObject(response, "sentences")), &output); err != nil {
+		var output PairedTranslationOutput
+		if err := json.Unmarshal([]byte(jsonvalue.ExtractJSONObject(response, "sentences")), &output); err != nil {
 			feedback = "\nPrevious response was invalid JSON. Return the complete requested JSON."
 			continue
 		}
-		items := make(map[string]pairedTranslationOutputSentence)
+		items := make(map[string]PairedTranslationOutputSentence)
 		duplicates := make(map[string]bool)
 		for _, item := range output.Sentences {
 			if _, exists := items[item.ID]; exists {
@@ -212,7 +215,7 @@ func (t *Translator) repairPairedLengths(ctx context.Context, input pairedTransl
 			}
 			items[item.ID] = item
 		}
-		replacements := make(map[int]pairedSentence)
+		replacements := make(map[int]PairedSentence)
 		var issues []string
 		for _, pair := range local.Sentences {
 			item, exists := items[pair.ID]
@@ -220,7 +223,7 @@ func (t *Translator) repairPairedLengths(ctx context.Context, input pairedTransl
 				issues = append(issues, pair.ID+": missing or duplicate sentence_id")
 				continue
 			}
-			repaired, err := validatePairedLengthRepair(item, pair)
+			repaired, err := ValidatePairedLengthRepair(item, pair)
 			if err != nil {
 				issues = append(issues, err.Error())
 				continue
@@ -239,7 +242,7 @@ func (t *Translator) repairPairedLengths(ctx context.Context, input pairedTransl
 					next.Target = append(next.Target, sentence.Target[i])
 				}
 			}
-			next.LayoutFallback = !pairedSentenceWithinLimit(next, input.MaxTargetChars)
+			next.LayoutFallback = !t.withinLimit(next, input.MaxTargetChars)
 			if err := save(next, false); err != nil {
 				return sentence, err
 			}
@@ -247,21 +250,21 @@ func (t *Translator) repairPairedLengths(ctx context.Context, input pairedTransl
 		}
 		feedback = ""
 		if len(issues) > 0 {
-			t.translationNotice(fmt.Sprintf("第%s句局部拆分校验失败：%s", source.ID, subtitleTextPreview(strings.Join(issues, "\n"), 1500)))
-			feedback = "\nPrevious local validation issues:\n" + subtitleTextPreview(strings.Join(issues, "\n"), 1500)
+			t.TranslationNotice(fmt.Sprintf("第%s句局部拆分校验失败：%s", source.ID, SubtitleTextPreview(strings.Join(issues, "\n"), 1500)))
+			feedback = "\nPrevious local validation issues:\n" + SubtitleTextPreview(strings.Join(issues, "\n"), 1500)
 		}
 	}
-	if !pairedSentenceWithinLimit(sentence, input.MaxTargetChars) {
+	if !t.withinLimit(sentence, input.MaxTargetChars) {
 		mechanical := sentence
 		mechanical.Source, mechanical.Target = nil, nil
 		mechanicalApplied := false
 		for i := range sentence.Source {
-			if max(subtitleTargetLength(sentence.Source[i]), subtitleTargetLength(sentence.Target[i])) <= acceptedLimit {
+			if t.fitsPair(sentence.Source[i], sentence.Target[i], input.MaxTargetChars) {
 				mechanical.Source = append(mechanical.Source, sentence.Source[i])
 				mechanical.Target = append(mechanical.Target, sentence.Target[i])
 				continue
 			}
-			parts, ok := mechanicallySplitPairedText(sentence.Source[i], sentence.Target[i], acceptedLimit)
+			parts, ok := mechanicallySplitPair(sentence.Source[i], sentence.Target[i], t.sourceLimit(input.MaxTargetChars), t.targetLimit(input.MaxTargetChars))
 			if !ok {
 				mechanical.Source = append(mechanical.Source, sentence.Source[i])
 				mechanical.Target = append(mechanical.Target, sentence.Target[i])
@@ -279,11 +282,11 @@ func (t *Translator) repairPairedLengths(ctx context.Context, input pairedTransl
 				return sentence, err
 			}
 			sentence = mechanical
-			t.translationNotice(fmt.Sprintf("第%s句模型拆分未通过硬校验，已按字素边界机械拆分；完整译文保留，语义质量降级", source.ID))
+			t.TranslationNotice(fmt.Sprintf("第%s句模型拆分未通过硬校验，已按字素边界机械拆分；完整译文保留，语义质量降级", source.ID))
 		}
 	}
-	if !pairedSentenceWithinLimit(sentence, input.MaxTargetChars) {
-		t.translationNotice(fmt.Sprintf("第%s句局部拆分仍无法全部满足长度上限；已保留完整译文并按单行交付", source.ID))
+	if !t.withinLimit(sentence, input.MaxTargetChars) {
+		t.TranslationNotice(fmt.Sprintf("第%s句局部拆分仍无法全部满足长度上限；已保留完整译文并按单行交付", source.ID))
 	}
 	return sentence, nil
 }

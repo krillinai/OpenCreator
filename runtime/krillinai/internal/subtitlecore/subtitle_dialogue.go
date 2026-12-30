@@ -1,4 +1,4 @@
-package service
+package subtitlecore
 
 import (
 	"fmt"
@@ -6,11 +6,11 @@ import (
 	"strings"
 )
 
-type assDialogueWriter interface {
+type AssDialogueWriter interface {
 	WriteString(string) (int, error)
 }
 
-func writeStyledSubtitleDialogue(writer assDialogueWriter, start, end, text string, screen subtitlestyle.ScreenStyle) {
+func WriteStyledSubtitleDialogue(writer AssDialogueWriter, start, end, text string, screen subtitlestyle.ScreenStyle) {
 	_, _ = writer.WriteString(fmt.Sprintf("Dialogue: 0,%s,%s,Major,,0,0,0,,%s\n", start, end, text))
 	if !hasBlurredShadow(screen.Major) && !hasBlurredShadow(screen.Minor) {
 		return

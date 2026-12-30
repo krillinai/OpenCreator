@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "probe:subtitles": "node scripts/subtitle-probe/run.mjs",
     "predev": "pnpm --filter @opencreator/desktop prepare:creator-runtime && pnpm --filter @opencreator/desktop prepare:codex-runtime && pnpm --filter @opencreator/protocol build && pnpm --filter @opencreator/skill-market build && pnpm --filter @opencreator/writing-templates build && pnpm -w templates:compile",
     "dev": "vite --host 127.0.0.1",
     "dev:local": "node ../../scripts/start-web-mode.mjs local",
@@ -37,6 +38,7 @@
     "jassub": "2.5.23",
     "lucide-react": "^0.468.0",
     "mediabunny": "^1.66.8",
+    "opencc-js": "^1.0.5",
     "react": "^18.3.1",
     "react-colorful": "^5.6.1",
     "react-dom": "^18.3.1",

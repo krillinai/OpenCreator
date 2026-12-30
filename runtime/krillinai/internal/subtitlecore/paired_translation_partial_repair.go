@@ -1,11 +1,11 @@
-package service
+package subtitlecore
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"krillin-ai/internal/jsonvalue"
 	"krillin-ai/internal/types"
-	"krillin-ai/pkg/util"
 	"strconv"
 	"strings"
 )
@@ -15,7 +15,7 @@ type missingPairedTargetRegion struct {
 	end   int
 }
 
-func pairedSegmentsEqual(left, right []pairedTranslationSegment) bool {
+func pairedSegmentsEqual(left, right []PairedTranslationSegment) bool {
 	if len(left) != len(right) {
 		return false
 	}
@@ -27,11 +27,11 @@ func pairedSegmentsEqual(left, right []pairedTranslationSegment) bool {
 	return true
 }
 
-func firstMissingPairedTargetRegion(segments []pairedTranslationSegment) (missingPairedTargetRegion, bool) {
+func firstMissingPairedTargetRegion(segments []PairedTranslationSegment) (missingPairedTargetRegion, bool) {
 	for i, segment := range segments {
-		if !hasSubtitleContent(segment.Target) {
+		if !HasSubtitleContent(segment.Target) {
 			region := missingPairedTargetRegion{start: i, end: i + 1}
-			for region.end < len(segments) && !hasSubtitleContent(segments[region.end].Target) {
+			for region.end < len(segments) && !HasSubtitleContent(segments[region.end].Target) {
 				region.end++
 			}
 			return region, true
@@ -40,7 +40,7 @@ func firstMissingPairedTargetRegion(segments []pairedTranslationSegment) (missin
 	return missingPairedTargetRegion{}, false
 }
 
-func pairedSegmentsText(segments []pairedTranslationSegment) string {
+func pairedSegmentsText(segments []PairedTranslationSegment) string {
 	var text strings.Builder
 	for _, segment := range segments {
 		text.WriteString(segment.Source)
@@ -48,7 +48,7 @@ func pairedSegmentsText(segments []pairedTranslationSegment) string {
 	return text.String()
 }
 
-func pairedTargetsText(segments []pairedTranslationSegment) string {
+func pairedTargetsText(segments []PairedTranslationSegment) string {
 	var text strings.Builder
 	for _, segment := range segments {
 		text.WriteString(segment.Target)
@@ -59,7 +59,7 @@ func pairedTargetsText(segments []pairedTranslationSegment) string {
 // requestMissingPairedRegion first preserves any target text already present
 // in the neighboring pairs. If that target window is empty, it translates only
 // the missing source window instead of redoing the complete sentence.
-func (t *Translator) requestMissingPairedRegion(ctx context.Context, input pairedTranslationInput, source pairedTranslationSource, item pairedTranslationOutputSentence, region missingPairedTargetRegion, requests map[string]int, originLang, targetLang types.StandardLanguageCode) ([]pairedTranslationSegment, error) {
+func (t *Translator) requestMissingPairedRegion(ctx context.Context, input PairedTranslationInput, source PairedTranslationSource, item PairedTranslationOutputSentence, region missingPairedTargetRegion, requests map[string]int, originLang, targetLang types.StandardLanguageCode) ([]PairedTranslationSegment, error) {
 	windowStart := max(0, region.start-1)
 	windowEnd := min(len(item.Segments), region.end+1)
 	window := item.Segments[windowStart:windowEnd]
@@ -68,7 +68,7 @@ func (t *Translator) requestMissingPairedRegion(ctx context.Context, input paire
 	id := source.ID + ".missing." + strconv.Itoa(windowStart+1)
 
 	local := input
-	local.Sentences = []pairedTranslationSource{{ID: id, Text: windowSource}}
+	local.Sentences = []PairedTranslationSource{{ID: id, Text: windowSource}}
 	if windowTarget != "" {
 		local.Sentences[0].TargetText = windowTarget
 	}
@@ -83,29 +83,29 @@ func (t *Translator) requestMissingPairedRegion(ctx context.Context, input paire
 		local.Sentences[0].After = source.After
 	}
 
-	maxTokens := max(2048, 1024+pairedTranslationResponseBudget(windowSource, local.MaxTargetChars))
-	response, err := t.requestTranslation(ctx, t.pairedPrompt(local), min(8192, maxTokens), []pairedTranslationSource{source}, requests)
+	maxTokens := max(2048, 1024+PairedTranslationResponseBudget(windowSource, local.MaxTargetChars))
+	response, err := t.requestTranslation(ctx, t.PairedPrompt(local), min(8192, maxTokens), []PairedTranslationSource{source}, requests)
 	if err != nil {
 		return nil, err
 	}
-	var output pairedTranslationOutput
-	if err := json.Unmarshal([]byte(util.ExtractJSONObject(response, "sentences")), &output); err != nil {
+	var output PairedTranslationOutput
+	if err := json.Unmarshal([]byte(jsonvalue.ExtractJSONObject(response, "sentences")), &output); err != nil {
 		return nil, fmt.Errorf("%s: invalid local target repair JSON: %w", source.ID, err)
 	}
 	if len(output.Sentences) != 1 || output.Sentences[0].ID != id {
 		return nil, fmt.Errorf("%s: local target repair returned an unexpected sentence_id", source.ID)
 	}
-	data, _ := json.Marshal(pairedTranslationOutput{Sentences: []pairedTranslationOutputSentence{output.Sentences[0]}})
-	parsed, err := t.parsePairedTranslation(string(data), local, originLang, targetLang)
+	data, _ := json.Marshal(PairedTranslationOutput{Sentences: []PairedTranslationOutputSentence{output.Sentences[0]}})
+	parsed, err := t.ParsePairedTranslation(string(data), local, originLang, targetLang)
 	if err != nil || len(parsed) != 1 {
 		if err == nil {
 			err = fmt.Errorf("local target repair returned no sentence")
 		}
 		return nil, err
 	}
-	result := make([]pairedTranslationSegment, len(parsed[0].Source))
+	result := make([]PairedTranslationSegment, len(parsed[0].Source))
 	for i := range result {
-		result[i] = pairedTranslationSegment{Source: parsed[0].Source[i], Target: parsed[0].Target[i]}
+		result[i] = PairedTranslationSegment{Source: parsed[0].Source[i], Target: parsed[0].Target[i]}
 	}
 	return result, nil
 }
@@ -113,18 +113,18 @@ func (t *Translator) requestMissingPairedRegion(ctx context.Context, input paire
 // repairMissingPairedTargets repairs only a missing target region. Existing
 // neighboring targets are treated as authoritative for the local window so a
 // model that shifted meaning across a boundary cannot cause duplicate text.
-func (t *Translator) repairMissingPairedTargets(ctx context.Context, input pairedTranslationInput, source pairedTranslationSource, item pairedTranslationOutputSentence, requests map[string]int, originLang, targetLang types.StandardLanguageCode) (pairedTranslationOutputSentence, error) {
+func (t *Translator) repairMissingPairedTargets(ctx context.Context, input PairedTranslationInput, source PairedTranslationSource, item PairedTranslationOutputSentence, requests map[string]int, originLang, targetLang types.StandardLanguageCode) (PairedTranslationOutputSentence, error) {
 	if len(item.Segments) == 0 {
 		return item, fmt.Errorf("%s: missing-target repair requires segments", source.ID)
 	}
 	var sourceParts []string
 	for i, segment := range item.Segments {
-		if segment.Source == "" || hasSubtitleLineBreak(segment.Source) {
+		if segment.Source == "" || HasSubtitleLineBreak(segment.Source) {
 			return item, fmt.Errorf("%s: invalid source segment at %d", source.ID, i+1)
 		}
 		sourceParts = append(sourceParts, segment.Source)
 	}
-	if !subtitleSegmentsPreserveText(source.Text, sourceParts) || !subtitleSegmentsHaveSafeBoundariesInText(source.Text, sourceParts) {
+	if !SubtitleSegmentsPreserveText(source.Text, sourceParts) || !SubtitleSegmentsHaveSafeBoundariesInText(source.Text, sourceParts) {
 		return item, fmt.Errorf("%s: source coverage is not safe for local target repair", source.ID)
 	}
 
@@ -140,7 +140,7 @@ func (t *Translator) repairMissingPairedTargets(ctx context.Context, input paire
 		}
 		windowStart := max(0, region.start-1)
 		windowEnd := min(len(item.Segments), region.end+1)
-		merged := make([]pairedTranslationSegment, 0, len(item.Segments)-windowEnd+windowStart+len(repaired))
+		merged := make([]PairedTranslationSegment, 0, len(item.Segments)-windowEnd+windowStart+len(repaired))
 		merged = append(merged, item.Segments[:windowStart]...)
 		merged = append(merged, repaired...)
 		merged = append(merged, item.Segments[windowEnd:]...)

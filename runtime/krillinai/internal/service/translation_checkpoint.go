@@ -47,7 +47,7 @@ func (t *Translator) openTranslationCheckpointWithGuide(texts []string, originLa
 	if len(terms) == 0 {
 		terms = nil
 	}
-	if guide.isEmpty() {
+	if guide.IsEmpty() {
 		guide = nil
 	}
 	// 排版目标和批次大小不进入内容指纹；重新排版可以复用已取得的完整译文。

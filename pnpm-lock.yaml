@@ -259,6 +259,9 @@ importers:
       mediabunny:
         specifier: ^1.66.8
         version: 1.66.8
+      opencc-js:
+        specifier: ^1.0.5
+        version: 1.4.2
       react:
         specifier: ^18.3.1
         version: 18.3.1

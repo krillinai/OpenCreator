@@ -1,4 +1,4 @@
-package service
+package subtitlecore
 
 import (
 	"fmt"
@@ -10,7 +10,7 @@ import (
 	"github.com/clipperhouse/uax29/v2/words"
 )
 
-var subtitleAbbreviations = map[string]bool{
+var SubtitleAbbreviations = map[string]bool{
 	"dr.": true, "mr.": true, "mrs.": true, "ms.": true, "prof.": true,
 	"vs.": true, "etc.": true, "inc.": true, "ltd.": true, "corp.": true,
 	"co.": true, "jr.": true, "sr.": true, "st.": true, "ave.": true,
@@ -21,7 +21,7 @@ var subtitleAbbreviations = map[string]bool{
 
 // 按 Unicode 字素簇计字符，中英文、空格及标点各计 1；切分不破坏组合序列。
 // 时间定位仍使用去空白后的 rune 坐标。
-func subtitleTargetLength(text string) int {
+func SubtitleTargetLength(text string) int {
 	length := 0
 	iter := graphemes.FromString(text)
 	for iter.Next() {
@@ -30,13 +30,13 @@ func subtitleTargetLength(text string) int {
 	return length
 }
 
-func hasSubtitleLineBreak(text string) bool {
+func HasSubtitleLineBreak(text string) bool {
 	return strings.ContainsAny(text, "\r\n\v\f\u0085\u2028\u2029") ||
 		strings.Contains(text, `\N`) || strings.Contains(text, `\n`)
 }
 
 // Only segment-edge whitespace may differ; interior spaces carry word meaning.
-func subtitleSegmentsPreserveText(text string, segments []string) bool {
+func SubtitleSegmentsPreserveText(text string, segments []string) bool {
 	remaining := strings.TrimSpace(text)
 	for _, segment := range segments {
 		segment = strings.TrimSpace(segment)
@@ -54,7 +54,7 @@ func subtitleSegmentsPreserveText(text string, segments []string) bool {
 }
 
 // 优先在 Unicode 词边界切分，无自然边界的长词才回退到完整字素簇。
-func splitSubtitleText(text string, fits func(string) bool) ([]string, error) {
+func SplitSubtitleText(text string, fits func(string) bool) ([]string, error) {
 	return splitSubtitleTextAtBoundaries(text, fits, nil)
 }
 
@@ -93,7 +93,7 @@ func splitSubtitleTextAtBoundaries(text string, fits func(string) bool, canSplit
 		if cut+1 < len(ends) && preferred > index && ends[preferred]-start >= (ends[cut]-start)/2 {
 			cut = preferred
 		}
-		if tail := strings.TrimSpace(text[ends[cut]:]); tail != "" && !hasSubtitleContent(tail) {
+		if tail := strings.TrimSpace(text[ends[cut]:]); tail != "" && !HasSubtitleContent(tail) {
 			adjusted := 0
 			for _, preferWords := range []bool{true, false} {
 				for j := cut - 1; j > index; j-- {
@@ -103,7 +103,7 @@ func splitSubtitleTextAtBoundaries(text string, fits func(string) bool, canSplit
 					if preferWords && !wordEnds[ends[j]] {
 						continue
 					}
-					if hasSubtitleContent(text[start:ends[j]]) && hasSubtitleContent(text[ends[j]:]) && fits(strings.TrimSpace(text[ends[j]:])) {
+					if HasSubtitleContent(text[start:ends[j]]) && HasSubtitleContent(text[ends[j]:]) && fits(strings.TrimSpace(text[ends[j]:])) {
 						adjusted = j
 						break
 					}
@@ -126,9 +126,9 @@ func splitSubtitleTextAtBoundaries(text string, fits func(string) bool, canSplit
 }
 
 // Only flag clear dangling subjects when moving them can still satisfy the limit.
-func subtitleBoundarySplitsSubject(left, right string, limit int) bool {
+func SubtitleBoundarySplitsSubject(left, right string, limit int) bool {
 	left, right = strings.TrimSpace(left), strings.TrimSpace(right)
-	if !hasSubtitleContent(right) {
+	if !HasSubtitleContent(right) {
 		return false
 	}
 	firstRight, _ := utf8.DecodeRuneInString(right)
@@ -144,32 +144,32 @@ func subtitleBoundarySplitsSubject(left, right string, limit int) bool {
 				predicate := strings.ReplaceAll(following[0], "’", "'")
 				switch predicate {
 				case "am", "is", "are", "was", "were", "isn't", "aren't", "wasn't", "weren't", "has", "have", "had", "hasn't", "haven't", "hadn't", "do", "does", "did", "don't", "doesn't", "didn't", "can", "could", "cannot", "can't", "couldn't", "will", "would", "won't", "wouldn't", "should", "shouldn't", "may", "might", "must", "mustn't":
-					return subtitleTargetLength(lastField+" "+right) <= limit
+					return SubtitleTargetLength(lastField+" "+right) <= limit
 				}
 			}
 		case "the", "a", "an", "our", "their", "its", "your", "my", "corresponding", "related", "specific":
 			if !rightStartsPunct && (unicode.IsLetter(firstRight) || unicode.IsDigit(firstRight)) {
-				return subtitleTargetLength(lastField+" "+right) <= limit
+				return SubtitleTargetLength(lastField+" "+right) <= limit
 			}
 		}
 	}
 	for _, subject := range []string{"我", "你", "您", "他", "她", "它", "我们", "你们", "他们", "她们", "它们"} {
 		prefix, found := strings.CutSuffix(left, subject)
-		if !found || !hasSubtitleContent(prefix) {
+		if !found || !HasSubtitleContent(prefix) {
 			continue
 		}
 		lastRaw, _ := utf8.DecodeLastRuneInString(prefix)
-		if (unicode.IsSpace(lastRaw) || strings.ContainsRune("，,；;：:", lastRaw)) && subtitleTargetLength(subject+right) <= limit {
+		if (unicode.IsSpace(lastRaw) || strings.ContainsRune("，,；;：:", lastRaw)) && SubtitleTargetLength(subject+right) <= limit {
 			return true
 		}
 	}
 	if !rightStartsPunct {
 		for _, modifier := range []string{"相应的", "相关的", "对应的", "我们的", "你们的", "他们的", "它的", "我的", "你的", "这个", "那个", "这种", "那种", "以及", "或者", "因为", "所以", "如果", "但是"} {
 			prefix, found := strings.CutSuffix(left, modifier)
-			if !found || !hasSubtitleContent(prefix) {
+			if !found || !HasSubtitleContent(prefix) {
 				continue
 			}
-			if subtitleTargetLength(modifier+right) <= limit {
+			if SubtitleTargetLength(modifier+right) <= limit {
 				return true
 			}
 		}
@@ -179,7 +179,7 @@ func subtitleBoundarySplitsSubject(left, right string, limit int) bool {
 				continue
 			}
 			trimmedPrefix := strings.TrimSpace(prefix)
-			if utf8.RuneCountInString(trimmedPrefix) >= 2 && subtitleTargetLength(particle+right) <= limit {
+			if utf8.RuneCountInString(trimmedPrefix) >= 2 && SubtitleTargetLength(particle+right) <= limit {
 				return true
 			}
 		}
@@ -187,7 +187,7 @@ func subtitleBoundarySplitsSubject(left, right string, limit int) bool {
 	return false
 }
 
-func subtitleTextPreview(text string, maxBytes int) string {
+func SubtitleTextPreview(text string, maxBytes int) string {
 	if len(text) <= maxBytes {
 		return text
 	}
@@ -202,14 +202,14 @@ func subtitleTextPreview(text string, maxBytes int) string {
 	return text[:end] + " [内容过长，已截短反馈]"
 }
 
-func subtitleSegmentsHaveSafeBoundaries(segments []string) bool {
-	return subtitleSegmentsHaveSafeBoundariesInText(strings.Join(segments, ""), segments)
+func SubtitleSegmentsHaveSafeBoundaries(segments []string) bool {
+	return SubtitleSegmentsHaveSafeBoundariesInText(strings.Join(segments, ""), segments)
 }
 
 // Validate against the complete text: removing spaces can create artificial
 // Indic conjuncts. Segment-edge spaces may be omitted, so locate both edges in
 // the original text rather than inferring its graphemes from trimmed segments.
-func subtitleSegmentsHaveSafeBoundariesInText(text string, segments []string) bool {
+func SubtitleSegmentsHaveSafeBoundariesInText(text string, segments []string) bool {
 	if !utf8.ValidString(text) {
 		return false
 	}

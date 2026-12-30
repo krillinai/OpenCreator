@@ -30,14 +30,6 @@ import (
 var ErrYouTubeCaptionAccess = errors.New("platform caption access failed")
 var ErrYouTubeCaptionInvalid = errors.New("platform caption content is unusable")
 
-// VttWord 表示VTT文件中的一个单词及其时间戳信息
-type VttWord struct {
-	Text  string // 单词文本，包含标点符号
-	Start string // 开始时间戳字符串 (HH:MM:SS.mmm)
-	End   string // 结束时间戳字符串 (HH:MM:SS.mmm)
-	Num   int    // 序号
-}
-
 type YoutubeSubtitleReq struct {
 	TaskBasePath        string
 	TaskId              string
