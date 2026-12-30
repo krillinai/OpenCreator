@@ -18,16 +18,16 @@ export function WebExportDialog({ session, close }: { session: TranslationSessio
   const choices = [
     {
       mode: 'burn-in-dub', icon: Captions, label: l('带字幕成片（MP4）', 'Subtitled video (MP4)'),
-      note: l('推荐 · 将预览中的字幕和所选音轨合成到视频中', 'Recommended · Include preview subtitles and the selected audio'),
+      note: segments.size ? l('推荐 · 预览字幕和纯配音音轨', 'Recommended · Preview subtitles and dubbed audio only')
+        : l('推荐 · 预览字幕和原声', 'Recommended · Preview subtitles and original audio'),
       reason: video ?? (session.container('burn-in-dub') !== 'mp4' ? unsupported
         : session.captionDisplay === 'off' ? l('请先在预览中打开字幕', 'Turn on subtitles in the preview first')
-        : segments.size && project.originalVolume !== 1 ? missing : undefined)
+        : segments.size ? missing : undefined)
     },
     {
       mode: 'stream-copy-dub', icon: Film, label: l('纯配音无字幕视频（MP4）', 'Dubbed video without subtitles (MP4)'),
       note: l('快速封装，保留原始画质，仅使用配音轨', 'Fast export with original picture quality and dubbed audio only'),
-      reason: missing ?? video ?? (project.originalVolume === 1 ? l('请先切换到配音音轨', 'Select dubbed audio first')
-        : session.container('stream-copy-dub') !== 'mp4' ? unsupported : undefined)
+      reason: missing ?? video ?? (session.container('stream-copy-dub') !== 'mp4' ? unsupported : undefined)
     },
     {
       mode: 'audio', icon: AudioLines, label: l('仅导出配音音频（WAV）', 'Dubbed audio only (WAV)'),

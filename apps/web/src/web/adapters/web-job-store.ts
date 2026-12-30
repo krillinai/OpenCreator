@@ -93,11 +93,11 @@ async function others(tx: IDBTransaction, id: string) {
 // Explicitly project the text fields. UI state can also carry a source File,
 // temporary URLs, decoded audio and in-flight request metadata.
 function draftRecord(project: ProjectState): ProjectState {
-  const { fingerprintKey, cues, brief, targetLanguage, voiceModel, voiceId, style, clipLimitSec, originalVolume } = project;
+  const { fingerprintKey, cues, brief, targetLanguage, voiceModel, voiceId, style, clipLimitSec } = project;
   const { bilingual, fontScale, bottomMarginPct, backdropMode, primaryColor, secondaryColor } = style;
   const guide = brief.guide;
   return {
-    fingerprintKey, targetLanguage, voiceModel, voiceId, clipLimitSec, originalVolume, updatedAt: Date.now(),
+    fingerprintKey, targetLanguage, voiceModel, voiceId, clipLimitSec, originalVolume: 0, updatedAt: Date.now(),
     sourceLanguage: project.sourceLanguage, transcript: project.transcript, partialAsr: project.partialAsr, chatCache: project.chatCache,
     subtitleProgress: project.subtitleProgress,
     firstAudioPtsSec: project.firstAudioPtsSec, durationSec: project.durationSec, dubbing: project.dubbing,
@@ -177,8 +177,12 @@ export class WebJobStore {
       return read<Binary[]>(tx.objectStore('blobs').index('jobId').getAll(jobId));
     });
     const json = records.find(item => item.artifactId === `${jobId}:draft`);
-    const project: ProjectState | undefined = json && JSON.parse(await json.blob.text());
-    if (project?.targetLanguage === 'zh') project.targetLanguage = 'zh_cn';
+    const project: (ProjectState & { mixMode?: string }) | undefined = json && JSON.parse(await json.blob.text());
+    if (project) {
+      if (project.targetLanguage === 'zh') project.targetLanguage = 'zh_cn';
+      delete project.mixMode;
+      project.originalVolume = 0;
+    }
     const audioTakes = records.flatMap(record => record.take ? [{ ...record.take, wav: record.blob }] : []);
     await Promise.all(audioTakes.map(take => validateWav(take.wav)));
     return { project, audioTakes };

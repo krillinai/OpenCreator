@@ -32,14 +32,6 @@ function DubbingControls({ session }: { session: TranslationSession }) {
   const { project, segments, estimate } = session;
   return <>
     <label className="wt-dub-setting">{l('语音模型', 'Speech model')}<SpeechModel session={session} /></label>
-    {!session.isSrt && <label className="wt-dub-setting">{l('混音比例', 'Audio mix')}
-      <AppSelect aria-label={l('混音比例', 'Audio mix')} disabled={!!session.step} value={project.originalVolume}
-        onChange={event => session.change({ originalVolume: Number(event.target.value) as typeof project.originalVolume })}>
-        <option value="0">{l('仅配音', 'Dubbing only')}</option>
-        <option value="0.15">{l('配音 + 15% 原声', 'Dub + 15% original')}</option>
-        <option value="1">{l('仅原声', 'Original only')}</option>
-      </AppSelect>
-    </label>}
     <div className="wt-voice">
       <div className="wt-row wt-voice-header"><strong>{l('音色', 'Voice')}</strong><small>{l('免费试听', 'Free preview')}</small></div>
       <WebVoiceDropdown session={session} />
@@ -65,9 +57,7 @@ export function WebVideoPreviewPane({ session, recovery, video, timeline, unlock
   const screen = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDetailsElement>(null);
   const close = () => { setPanel(undefined); settings.current?.focus(); };
-  const dubbed = segments.size > 0 && project.originalVolume !== 1;
-  const mix = useRef<0 | 0.15>(0.15);
-  if (project.originalVolume !== 1) mix.current = project.originalVolume;
+  const dubbed = session.previewDubbed;
   const aspect = media && media.target.width / media.target.height;
   return <section className="video-result-subtitle-video" aria-label={l('预览', 'Preview')}>
     <header className="subtitle-review-pane-heading">
@@ -75,11 +65,11 @@ export function WebVideoPreviewPane({ session, recovery, video, timeline, unlock
         <div className="subtitle-preview-control" role="group" aria-label={l('音轨', 'Audio')}>
           <span>{l('音轨', 'Audio')}</span>
           <div className="creator-tool-segmented">
-            <button disabled={!!step || !url} aria-pressed={!dubbed} onClick={() => session.change({ originalVolume: 1 })}>{l('原声', 'Original')}</button>
+            <button disabled={!!step || !url} aria-pressed={!dubbed} onClick={() => { session.previewDubbed = false; }}>{l('原声', 'Original')}</button>
             <button disabled={!!step} aria-pressed={dubbed} className={!segments.size ? 'subtitle-preview-add-dubbing' : undefined}
               onClick={() => {
                 if (!segments.size) setPanel('voice');
-                if (project.originalVolume === 1) session.change({ originalVolume: mix.current });
+                session.previewDubbed = true;
               }}>{!segments.size && <Plus size={12} />}{l('配音', 'Dubbing')}</button>
           </div>
         </div>

@@ -1,11 +1,10 @@
 import { ALL_FORMATS, AudioSampleSink, BlobSource, Input } from 'mediabunny';
-import type { FittedDubbingSegment, ProjectState } from '../types.js';
+import type { FittedDubbingSegment } from '../types.js';
 
-export type OriginalVolume = ProjectState['originalVolume'];
 export type Stereo = [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
 
-export function mixLevels(volume: OriginalVolume, dubbed: boolean) {
-  return { original: dubbed ? volume : 1, speech: volume === 1 ? 0 : 1 };
+export function mixLevels(dubbed: boolean) {
+  return dubbed ? { original: 0, speech: 1 } : { original: 1, speech: 0 };
 }
 
 export function speechBuffer(context: BaseAudioContext, segment: FittedDubbingSegment) {
@@ -30,7 +29,6 @@ export interface MixInput {
   effectiveDurationSec: number;
   sourceAudioOffsetSec: number;
   segments: FittedDubbingSegment[];
-  originalVolume: OriginalVolume;
   sampleRate?: number;
   signal?: AbortSignal;
 }
@@ -43,14 +41,14 @@ function schedule(context: OfflineAudioContext, buffer: AudioBuffer, start: numb
   source.start(Math.max(0, start), Math.max(0, -start));
 }
 
-async function addOriginal(context: OfflineAudioContext, file: File, opts: MixInput, gain: GainNode) {
+async function addOriginal(context: OfflineAudioContext, file: File, opts: MixInput, output: AudioNode) {
   const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file) });
   try {
     const track = await input.getPrimaryAudioTrack();
     if (!track) return;
     const offset = opts.sourceAudioOffsetSec;
     if (!(await track.canDecode())) {
-      schedule(context, await context.decodeAudioData(await file.arrayBuffer()), offset, gain);
+      schedule(context, await context.decodeAudioData(await file.arrayBuffer()), offset, output);
       return;
     }
     const first = await track.getFirstTimestamp();
@@ -67,7 +65,7 @@ async function addOriginal(context: OfflineAudioContext, file: File, opts: MixIn
         let pos = Math.round((start - blockStart) * rate);
         if (!block || block.sampleRate !== rate || block.numberOfChannels !== channels ||
             pos < 0 || pos + sample.numberOfFrames > block.length) {
-          if (block) schedule(context, block, blockStart, gain);
+          if (block) schedule(context, block, blockStart, output);
           blockStart = start;
           block = context.createBuffer(channels, Math.max(rate * 2, sample.numberOfFrames), rate);
           pos = 0;
@@ -79,7 +77,7 @@ async function addOriginal(context: OfflineAudioContext, file: File, opts: MixIn
         }
       } finally { sample.close(); }
     }
-    if (block) schedule(context, block, blockStart, gain);
+    if (block) schedule(context, block, blockStart, output);
   } finally { input.dispose(); }
 }
 
@@ -89,14 +87,8 @@ export async function mixDubbedAudioTrack(opts: MixInput) {
   const numberOfFrames = Math.ceil(effectiveDurationSec * sampleRate);
   const context = new OfflineAudioContext(2, numberOfFrames, sampleRate);
   const output = limiter(context);
-  const levels = mixLevels(opts.originalVolume, segments.length > 0);
-  if (file && levels.original) {
-    const gain = context.createGain();
-    gain.gain.value = levels.original;
-    gain.connect(output);
-    await addOriginal(context, file, opts, gain);
-  }
-  if (levels.speech) for (const segment of segments) {
+  if (file && !segments.length) await addOriginal(context, file, opts, output);
+  for (const segment of segments) {
     const start = segment.actualStartSec + sourceAudioOffsetSec;
     if (start < effectiveDurationSec) schedule(context, speechBuffer(context, segment), start, output);
   }

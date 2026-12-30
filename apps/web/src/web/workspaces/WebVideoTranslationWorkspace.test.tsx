@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '../../i18n/LanguageProvider.js';
 import { createWebAdapters, type WebAdapters } from '../adapters/web-adapters.js';
 import { clearCsrfToken, GatewayError } from '../adapters/web-gateway-http.js';
-import { fingerprintKey, WebJobStore } from '../adapters/web-job-store.js';
+import { fingerprintKey, makeAudioTake, WebJobStore } from '../adapters/web-job-store.js';
 import * as engine from '../engine/index.js';
 import WebVideoTranslationWorkspace from './WebVideoTranslationWorkspace.js';
 import { WebProgressBar, WebWorkflowSteps } from './WebProgressBar.js';
@@ -338,6 +338,59 @@ it('keeps search and settings collapsed and edits the right column with undo and
   expect(screen.getByRole('tab', { name: 'Subtitle style' })).toHaveAttribute('aria-selected', 'true');
   fireEvent.click(screen.getByRole('tab', { name: 'AI dubbing' }));
   expect(await screen.findByText(/Generate all dubbing/)).toBeVisible();
+  expect(screen.queryByLabelText('Audio mix')).toBeNull();
+  expect(screen.queryByText(/Audio mix|15% original/)).toBeNull();
+});
+
+it('switches preview tracks without changing the saved dubbing level', async () => {
+  const project = engine.createProject(fingerprintKey(original), 'en');
+  const cue = { id: '1', startSec: 0, endSec: 2, sourceText: 'Hola', targetText: 'Hello' };
+  project.cues = [cue];
+  const take = await engine.fitDubbingSegment({ cue, text: cue.targetText,
+    wav: engine.encodeMonoWav(new Float32Array(48000), 24000) });
+  const store = adapters.history.jobStore;
+  await store.saveProject(project, [await makeAudioTake(project, take)], { jobId: 'local' });
+  vi.spyOn(store.media, 'loadProjectMedia').mockResolvedValue(original);
+  const save = vi.spyOn(store, 'saveProject');
+  show('local');
+  const audio = within(await screen.findByRole('group', { name: 'Audio' }));
+  const originalButton = audio.getByRole('button', { name: 'Original' });
+  const dubbingButton = audio.getByRole('button', { name: 'Dubbing' });
+  await waitFor(() => expect(dubbingButton).toHaveAttribute('aria-pressed', 'true'));
+  fireEvent.click(originalButton);
+  expect(originalButton).toHaveAttribute('aria-pressed', 'true');
+  expect(dubbingButton).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(dubbingButton);
+  expect(dubbingButton).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByText('Saving')).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('only passes original audio to subtitle exports without any dubbing', async () => {
+  await seed();
+  const mix = vi.fn<typeof engine.mixDubbedAudioTrack>().mockResolvedValue({
+    channels: [new Float32Array(1), new Float32Array(1)], sampleRate: 48000, numberOfFrames: 1
+  });
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  adapters.loadEngine = async () => ({ ...engine, mixDubbedAudioTrack: mix, pickOutput: () => undefined,
+    chooseContainer: () => 'mp4', exportVideo: vi.fn() });
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  await session.restore('local');
+  session.source = original;
+  session.media = { ...await inspect(), hasVideo: true };
+  await session.export('burn-in-dub');
+  expect(mix.mock.calls[0]?.[0].file).toBe(original);
+  const cue = session.project.cues[0]!;
+  session.segments.set(cue.id, await engine.fitDubbingSegment({ cue, text: cue.targetText,
+    wav: engine.encodeMonoWav(new Float32Array(48000), 24000) }));
+  for (const mode of ['burn-in-dub', 'stream-copy-dub', 'audio'] as const) {
+    await session.export(mode);
+    expect(session.error).toBeUndefined();
+    const input = mix.mock.calls.at(-1)![0];
+    expect(input.file).toBeUndefined();
+    expect(input.segments).toHaveLength(1);
+  }
+  session.dispose();
 });
 
 it('shows three export choices and explains unavailable audio without a dub', async () => {

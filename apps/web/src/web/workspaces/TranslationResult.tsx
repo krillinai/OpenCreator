@@ -13,8 +13,8 @@ export function TranslationResult({ session, recovery }: {
   session: TranslationSession; recovery?: ReactNode;
 }) {
   const l = useLocalizedCopy();
-  const { engine, url, project, segments, step } = session;
-  const { originalVolume, firstAudioPtsSec } = project;
+  const { engine, url, project, segments, step, previewDubbed } = session;
+  const { firstAudioPtsSec } = project;
   const layout = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const player = useRef<LiveAudioPlayer>();
@@ -43,9 +43,8 @@ export function TranslationResult({ session, recovery }: {
     };
   }, [engine, url]);
   useEffect(() => {
-    player.current?.update([...segments.values()], firstAudioPtsSec ?? 0, session.duration);
-    player.current?.setVolume(originalVolume);
-  }, [session, timeline, segments, segments.size, originalVolume, firstAudioPtsSec, url]);
+    player.current?.update(previewDubbed ? [...segments.values()] : [], firstAudioPtsSec ?? 0, session.duration);
+  }, [session, timeline, segments, segments.size, previewDubbed, firstAudioPtsSec, url]);
   useEffect(() => {
     if (step && video.current && !video.current.paused) video.current.pause();
   }, [step]);

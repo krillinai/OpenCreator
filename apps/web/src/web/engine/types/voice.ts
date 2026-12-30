@@ -14,7 +14,7 @@ export interface TtsVoice {
   recommended?: boolean;
 }
 
-export type DubbingSettings = Pick<ProjectState, 'voiceModel' | 'voiceId' | 'originalVolume'> & {
+export type DubbingSettings = Pick<ProjectState, 'voiceModel' | 'voiceId'> & {
   voiceLanguage: string;
   autoDub: boolean;
 };

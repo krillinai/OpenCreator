@@ -60,7 +60,7 @@ it('lists only metadata and loads a projected draft, SRT and WAV on demand, then
   expect(await (await store.openArtifact('job', artifact.id)).text()).toContain('Hola\nHello');
   await expect(store.openArtifact('wrong', artifact.id)).rejects.toThrow('artifact_unavailable');
   const saved = await store.loadProject('job');
-  expect(saved.project).toMatchObject({ originalVolume: 0.15, clipLimitSec: null, cues: project.cues });
+  expect(saved.project).toMatchObject({ originalVolume: 0, clipLimitSec: null, cues: project.cues });
   expect(saved.project).not.toHaveProperty('file');
   expect(saved.project).not.toHaveProperty('idempotencyKey');
   expect(saved.audioTakes[0]?.takeKey).toBe(take.takeKey);
@@ -68,6 +68,31 @@ it('lists only metadata and loads a projected draft, SRT and WAV on demand, then
   await store.deleteJob('job', { deleteFiles: false });
   expect(await binaryCount(name, 'job')).toBe(0);
   expect((await store.listJobs()).jobs).toEqual([]);
+});
+
+it.each([['ducked', 0.15], ['original', 1]] as const)('normalizes an existing %s recording without dropping takes', async (mixMode, originalVolume) => {
+  const name = crypto.randomUUID();
+  const store = new WebJobStore(name);
+  const { project, take } = await fixture();
+  await store.saveProject(project, [take], { jobId: 'legacy' });
+  // Write the historical shape directly, bypassing the current save projection.
+  await new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open(name);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('blobs', 'readwrite');
+      tx.objectStore('blobs').put({ artifactId: 'legacy:draft', jobId: 'legacy',
+        blob: new Blob([JSON.stringify({ ...project, mixMode, originalVolume })]) });
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      db.close();
+    };
+  });
+  const restored = await store.loadProject('legacy');
+  expect(restored.project?.originalVolume).toBe(0);
+  expect(restored.project).not.toHaveProperty('mixMode');
+  expect(restored.audioTakes[0]?.takeKey).toBe(take.takeKey);
 });
 
 it('evicts the least recently accessed job and all of its binaries at the total size limit', async () => {

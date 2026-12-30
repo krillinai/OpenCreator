@@ -1,11 +1,10 @@
-import { limiter, mixLevels, speechBuffer, type OriginalVolume } from './audio-mix.js';
+import { limiter, mixLevels, speechBuffer } from './audio-mix.js';
 import type { FittedDubbingSegment } from '../types.js';
 
 export class LiveAudioPlayer {
   private context?: AudioContext;
   private original?: GainNode;
   private speech?: GainNode;
-  private volume: OriginalVolume = 0.15;
   private segments: FittedDubbingSegment[] = [];
   private offset = 0;
   private limit = Infinity;
@@ -25,7 +24,7 @@ export class LiveAudioPlayer {
       if (video.currentTime >= this.limit) video.currentTime = 0;
       void this.context?.resume();
     }, options);
-    video.addEventListener('volumechange', () => this.setVolume(this.volume), options);
+    video.addEventListener('volumechange', () => this.updateVolume(), options);
   }
 
   dispose() {
@@ -44,25 +43,24 @@ export class LiveAudioPlayer {
       context.createMediaElementSource(this.video).connect(this.original);
       this.original.connect(output);
       this.speech.connect(output);
-      this.setVolume(this.volume);
+      this.updateVolume();
     }
     void this.context.resume();
   }
 
-  setVolume(volume: OriginalVolume) {
-    this.volume = volume;
+  private updateVolume() {
     if (!this.context) return;
-    const levels = mixLevels(volume, this.segments.length > 0);
+    const levels = mixLevels(this.segments.length > 0);
     const now = this.context.currentTime;
-    this.original!.gain.setTargetAtTime(levels.original, now, 0.008);
-    this.speech!.gain.setTargetAtTime(this.video.muted ? 0 : levels.speech * this.video.volume, now, 0.008);
+    this.original!.gain.setValueAtTime(levels.original, now);
+    this.speech!.gain.setValueAtTime(this.video.muted ? 0 : levels.speech * this.video.volume, now);
   }
 
   update(segments: FittedDubbingSegment[], offset: number, effectiveDurationSec: number) {
     this.segments = segments.sort((a, b) => a.actualStartSec - b.actualStartSec);
     this.offset = offset;
     this.limit = effectiveDurationSec;
-    this.setVolume(this.volume);
+    this.updateVolume();
     this.sync();
   }
 

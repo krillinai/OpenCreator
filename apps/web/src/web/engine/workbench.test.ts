@@ -66,11 +66,12 @@ it('does not resume on a broadcast, foreign order or a payment under review', ()
   expect(verifiedOrder({ order }, 'x')).toBe('completed');
 });
 
-it('mixes three volume modes and writes stereo PCM frames left first', async () => {
-  expect(mixLevels(0.15, true)).toEqual({ original: 0.15, speech: 1 });
-  expect(mixLevels(0, true)).toEqual({ original: 0, speech: 1 });
-  expect(mixLevels(1, true)).toEqual({ original: 1, speech: 0 });
-  expect(mixLevels(0.15, false).original).toBe(1);
+it('keeps original and dubbed audio mutually exclusive at unity gain', () => {
+  expect(mixLevels(true)).toEqual({ original: 0, speech: 1 });
+  expect(mixLevels(false)).toEqual({ original: 1, speech: 0 });
+});
+
+it('writes stereo PCM frames left first', async () => {
   const blob = encodePlanarFloat32ToWav([Float32Array.of(0.5, 2), Float32Array.of(-0.5, -2)], 48000);
   const view = new DataView(await blob.arrayBuffer());
   expect(view.getUint16(22, true)).toBe(2);

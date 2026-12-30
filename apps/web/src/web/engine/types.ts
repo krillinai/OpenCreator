@@ -65,7 +65,7 @@ export interface ProjectState {
   voiceId: string;
   style: SubtitleStyle;
   clipLimitSec: number | null;
-  originalVolume: 0.15 | 0 | 1;
+  originalVolume: 0;
   updatedAt: number;
 }
 
@@ -73,7 +73,7 @@ export function createProject(fingerprintKey: string, targetLanguage: string): P
   return {
     fingerprintKey, cues: [], brief: { terms: [] }, targetLanguage,
     voiceModel: 'grok-tts', voiceId: '', style: { ...DEFAULT_SUBTITLE_STYLE },
-    clipLimitSec: null, originalVolume: 0.15, updatedAt: Date.now()
+    clipLimitSec: null, originalVolume: 0, updatedAt: Date.now()
   };
 }
 

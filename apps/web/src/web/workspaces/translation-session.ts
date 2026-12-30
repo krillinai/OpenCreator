@@ -52,6 +52,13 @@ export class TranslationSession {
   completed?: 'export' | 'dubbing' | 'translate';
   storage?: SaveResult | 'pending';
   segments = new Map<string, FittedDubbingSegment>();
+  // Comparing tracks in the player must not alter the draft or exported audio.
+  private previewOriginal = false;
+  get previewDubbed() { return this.segments.size > 0 && !this.previewOriginal; }
+  set previewDubbed(enabled: boolean) {
+    this.previewOriginal = !enabled;
+    this.render();
+  }
   private controller?: AbortController;
   private pausedPercent = 0;
   private owner = '';
@@ -182,7 +189,7 @@ export class TranslationSession {
   flush = () => this.saveTimer !== undefined ? this.save() : this.saves;
 
   change(patch: Partial<Pick<ProjectState, 'voiceModel' | 'voiceId' | 'dubbing' | 'targetLanguage' | 'sourceLanguage' |
-    'style' | 'originalVolume' | 'clipLimitSec' | 'cues'>>) {
+    'style' | 'clipLimitSec' | 'cues'>>) {
     if (patch.cues && patch.cues !== this.project.cues) {
       // Edits replace the array and only the changed rows. Never snapshot audio.
       this.past.push(this.project.cues);
@@ -226,6 +233,7 @@ export class TranslationSession {
       this.past.length = this.future.length = 0;
       this.pausedPercent = 0;
       this.project = project;
+      this.previewOriginal = false;
       this.id = id;
       this.storage = 'saved';
       this.render();
@@ -626,9 +634,9 @@ export class TranslationSession {
         if (picked && 'reason' in picked) throw picked.reason;
         const effectiveDurationSec = this.duration;
         const { channels, sampleRate } = await engine.mixDubbedAudioTrack({
-          file: mode === 'audio' ? undefined : file, effectiveDurationSec, segments: [...this.segments.values()],
-          sourceAudioOffsetSec: project.firstAudioPtsSec ?? 0,
-          originalVolume: mode === 'burn-in-dub' ? project.originalVolume : 0, signal
+          file: mode === 'burn-in-dub' && !this.segments.size ? file : undefined,
+          effectiveDurationSec, segments: [...this.segments.values()],
+          sourceAudioOffsetSec: project.firstAudioPtsSec ?? 0, signal
         });
         signal.throwIfAborted();
         if (mode === 'audio' || container === 'wav' || !file || !media) {
