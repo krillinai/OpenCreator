@@ -189,18 +189,20 @@ export type CreatorServicesConfig = {
     volcengine: VolcengineTtsConfig;
   };
   image: {
-    provider: 'openai' | 'jimeng' | 'kling' | 'gemini' | 'codex-native';
+    provider: 'openai' | 'jimeng' | 'kling' | 'gemini' | 'lxmone' | 'codex-native';
     openai: OpenAiCompatibleConfig;
     jimeng: OpenAiCompatibleConfig;
     kling: KlingAiConfig;
     gemini: OpenAiCompatibleConfig;
+    lxmone: OpenAiCompatibleConfig;
     codexNative: Record<never, never>;
   };
   video: {
-    provider: 'seedance' | 'kling' | 'veo';
+    provider: 'seedance' | 'kling' | 'veo' | 'lxmone';
     seedance: OpenAiCompatibleConfig;
     kling: KlingAiConfig;
     veo: OpenAiCompatibleConfig;
+    lxmone: OpenAiCompatibleConfig;
   };
 };
 
@@ -318,10 +320,12 @@ export type CreatorServicesCredentialField =
   | 'image.kling.accessKey'
   | 'image.kling.secretKey'
   | 'image.gemini.apiKey'
+  | 'image.lxmone.apiKey'
   | 'video.seedance.apiKey'
   | 'video.kling.accessKey'
   | 'video.kling.secretKey'
-  | 'video.veo.apiKey';
+  | 'video.veo.apiKey'
+  | 'video.lxmone.apiKey';
 
 export const defaultVolcengineSpeechBaseUrl = 'https://openspeech.bytedance.com';
 export const defaultVolcengineAsrResourceId = 'volc.seedasr.auc';
@@ -426,6 +430,11 @@ export function createDefaultCreatorServicesConfig(): CreatorServicesConfig {
         apiKey: '',
         model: 'gemini-2.5-flash-image'
       },
+      lxmone: {
+        baseUrl: 'https://lxmone.xyz/v1',
+        apiKey: '',
+        model: 'seedream-5.5'
+      },
       codexNative: {}
     },
     video: {
@@ -445,6 +454,11 @@ export function createDefaultCreatorServicesConfig(): CreatorServicesConfig {
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
         apiKey: '',
         model: defaultVideoGenerationModels.veo
+      },
+      lxmone: {
+        baseUrl: 'https://lxmone.xyz/v1',
+        apiKey: '',
+        model: defaultVideoGenerationModels.lxmone
       }
     }
   };

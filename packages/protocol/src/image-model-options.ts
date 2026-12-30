@@ -46,6 +46,11 @@ export function imageModelOptions(provider: ImageGenerationProvider, model = '')
     if (/^gpt-image-2(?:$|[.-])/.test(id)) return { aspectRatios: standardRatios, resolutions: ['1K', '2K'], qualities };
     if (/^gpt-image-1\.5(?:$|-)/.test(id) || id === 'chatgpt-image-latest') return { aspectRatios: ['1:1', '3:2', '2:3'], qualities };
   }
+  if (provider === 'lxmone') {
+    if (id === 'seedream-5.5') return { aspectRatios: ['1:1', '16:9', '9:16', '4:3', '3:4', '21:9'], resolutions: ['1K', '2K'] };
+    if (id === 'nano-banana-3') return { aspectRatios: geminiRatios, resolutions: ['1K', '2K', '4K'] };
+    if (id === 'gpt-image-2.6') return { aspectRatios: standardRatios, resolutions: ['1K', '2K'] };
+  }
   return {};
 }
 
@@ -62,6 +67,6 @@ export function imageModelPixelSize(provider: ImageGenerationProvider, ratio: st
   // Seedream 2K needs at least ~3.6 MP (4.5+); keep its 4K longest edge at 4096.
   const scale = provider === 'jimeng'
     ? resolution === '4K' ? 4096 / Math.max(width, height) : 2048 / Math.sqrt(width * height)
-    : (resolution === '2K' ? 2048 : 1024) / Math.max(width, height);
+    : (resolution === '4K' ? 4096 : resolution === '2K' ? 2048 : 1024) / Math.max(width, height);
   return `${Math.round(width * scale / 16) * 16}x${Math.round(height * scale / 16) * 16}`;
 }

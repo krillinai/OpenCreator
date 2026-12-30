@@ -2129,13 +2129,15 @@ function createVideoConfig() {
       jimeng: { baseUrl: '', apiKey: '', model: '' },
       kling: { baseUrl: '', accessKey: '', secretKey: '', model: '' },
       gemini: { baseUrl: '', apiKey: '', model: '' },
+      lxmone: { baseUrl: 'https://lxmone.xyz/v1', apiKey: '', model: 'seedream-5.5' },
       codexNative: {}
     },
     video: {
       provider: 'seedance' as const,
       seedance: { baseUrl: '', apiKey: '', model: 'doubao-seedance-2-5-260628' },
       kling: { baseUrl: '', accessKey: '', secretKey: '', model: 'kling-v2-1-master' },
-      veo: { baseUrl: '', apiKey: '', model: 'veo-3.1-generate-preview' }
+      veo: { baseUrl: '', apiKey: '', model: 'veo-3.1-generate-preview' },
+      lxmone: { baseUrl: 'https://lxmone.xyz/v1', apiKey: '', model: 'seedance-2.6-flash' }
     }
   };
 }

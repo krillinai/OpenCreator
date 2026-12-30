@@ -11,10 +11,21 @@ import {
 } from '../codex/local-provider.js';
 import type { startCodexExec } from '../codex/runner.js';
 import { setTimeout as delay } from 'node:timers/promises';
+import { randomUUID } from 'node:crypto';
 import { DIRECT_IMAGE_TIMEOUT_MS } from '../gateway/direct-transport.js';
 import { generateCodexNativeImage, type NativeImageProgress } from './codex-native.js';
 import { inspectCodexImageRuntime, readCodexImageConfiguration } from './codex-runtime.js';
 import { createKlingAuthorization } from '../creator-services/kling-auth.js';
+import {
+  downloadLxmoneHttpsUrl,
+  LXMONE_ORIGIN,
+  LxmoneUpstreamError,
+  LxmoneValidationError,
+  parseHttpsMediaUrl,
+  redactLxmoneSensitiveText,
+  resolveLxmoneEndpoint,
+  sanitizeLxmoneErrorFacts
+} from '../creator-services/lxmone.js';
 import {
   appendEndpointPath,
   creatorProviderEndpoint,
@@ -51,9 +62,13 @@ export type ImageGenerationCapabilities = {
 export function imageGenerationCapabilities(
   provider: CreateImageGenerationRequest['provider']
 ): ImageGenerationCapabilities {
+  const supportsReferenceImage = provider === 'openai'
+    || provider === 'gemini'
+    || provider === 'lxmone'
+    || provider === 'codex-native';
   return {
-    supportsReferenceImage: provider === 'openai' || provider === 'gemini' || provider === 'codex-native',
-    maxReferenceImages: provider === 'openai' || provider === 'gemini' || provider === 'codex-native' ? 8 : 0
+    supportsReferenceImage,
+    maxReferenceImages: supportsReferenceImage ? 8 : 0
   };
 }
 
@@ -219,20 +234,41 @@ async function generateOpenAiImages(
   onGatewayRequest?: (id: string) => void,
   official = false
 ) {
+  const isLxmone = !official && request.provider === 'lxmone';
   const provider = providerOverride
-    ?? (request.provider === 'jimeng' ? config.image.jimeng : config.image.openai);
+    ?? (request.provider === 'jimeng'
+      ? config.image.jimeng
+      : request.provider === 'lxmone'
+        ? config.image.lxmone
+        : config.image.openai);
   if (!provider.apiKey.trim()) missingConfig(request.provider);
   const configuredModel = provider.model.trim()
-    || (request.provider === 'jimeng' ? 'doubao-seedream-4-0-250828' : 'gpt-image-2');
-  const model = !official && request.provider !== 'jimeng' ? migrateOpenAiImageModel(configuredModel) : configuredModel;
+    || (request.provider === 'jimeng'
+      ? 'doubao-seedream-4-0-250828'
+      : request.provider === 'lxmone'
+        ? 'seedream-5.5'
+        : 'gpt-image-2');
+  const model = !official && request.provider !== 'jimeng' && request.provider !== 'lxmone'
+    ? migrateOpenAiImageModel(configuredModel)
+    : configuredModel;
   const binding = gatewayCreatorBinding(config);
   const canonical = official && binding?.catalog?.some(item => item.id === model && item.catalogSchema === 2);
   const parameters = official ? undefined : manualImageParameters(request, request.provider === 'codex-native' ? 'openai' : request.provider, model);
   const size = canonical ? undefined : parameters?.size ?? request.size;
-  const endpoint = openAiImageEndpoint(
-    provider.baseUrl,
-    referenceImages.length === 0 ? 'generations' : 'edits'
-  );
+  let endpoint: URL;
+  try {
+    endpoint = isLxmone
+      ? resolveLxmoneEndpoint(provider.baseUrl, referenceImages.length === 0 ? 'images/generations' : 'images/edits')
+      : openAiImageEndpoint(
+          provider.baseUrl,
+          referenceImages.length === 0 ? 'generations' : 'edits'
+        );
+  } catch (error) {
+    if (error instanceof LxmoneValidationError) {
+      throw new ImageGenerationProviderError('config_missing', error.message);
+    }
+    throw error;
+  }
   const multipart = referenceImages.length === 0
     ? undefined
     : createImageEditBody({
@@ -244,13 +280,14 @@ async function generateOpenAiImages(
         images: referenceImages,
         ...(official ? { official: true, aspectRatio: request.aspectRatio, resolution: request.resolution, officialQuality: request.officialQuality } : {})
       });
+  const idempotencyKey = logicalId ?? (isLxmone ? randomUUID() : undefined);
   let response = await fetchCreatorService({
     endpoint,
     method: 'POST',
     headers: {
       Authorization: `Bearer ${provider.apiKey}`,
       'Content-Type': multipart?.contentType ?? 'application/json'
-      ,...(logicalId ? { 'Idempotency-Key': logicalId } : {})
+      ,...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {})
       ,...(official ? { Prefer: 'respond-async' } : {})
     },
     body: multipart?.body ?? JSON.stringify({
@@ -266,6 +303,7 @@ async function generateOpenAiImages(
       }),
     proxy: config.proxy.trim(),
     signal,
+    ...(isLxmone ? { redirect: 'error' as const } : {}),
     maxResponseBytes: MAX_RESPONSE_BYTES,
     fetchImpl
   });
@@ -313,8 +351,8 @@ async function generateOpenAiImages(
     const failure = await creatorServiceErrorInfo(response, 'Image generation', request.provider);
     throw new ImageGenerationProviderError(
       'upstream_error',
-      failure.message,
-      failure.publicFacts
+      isLxmone ? redactLxmoneSensitiveText(failure.message, provider.apiKey) : failure.message,
+      isLxmone ? sanitizeLxmoneErrorFacts(failure.publicFacts, provider.apiKey) : failure.publicFacts
     );
   }
   const contents = await readGeneratedImages(await response.json() as unknown, {
@@ -322,6 +360,7 @@ async function generateOpenAiImages(
     authOrigin: endpoint.origin,
     proxy: config.proxy.trim(),
     signal,
+    lxmoneMode: isLxmone,
     fetchImpl
   });
   return { model, contents };
@@ -650,6 +689,7 @@ async function readGeneratedImages(
     authOrigin: string;
     proxy: string;
     signal: AbortSignal;
+    lxmoneMode?: boolean;
     fetchImpl?: typeof fetch;
   }
 ): Promise<GeneratedImageContent[]> {
@@ -666,6 +706,31 @@ async function readGeneratedImages(
       return { content, mime: detectImageMime(content) };
     }
     if (typeof item.url === 'string') {
+      if (input.lxmoneMode) {
+        try {
+          const endpoint = parseHttpsMediaUrl(item.url, 'image', input.apiKey);
+          const downloaded = await downloadLxmoneHttpsUrl({
+            url: endpoint,
+            apiKey: input.apiKey,
+            sendAuthOnInitialHop: endpoint.origin === LXMONE_ORIGIN,
+            proxy: input.proxy,
+            signal: input.signal,
+            maxBytes: MAX_IMAGE_BYTES,
+            mediaLabel: 'image',
+            fetchImpl: input.fetchImpl
+          });
+          validateImageContent(downloaded.content);
+          return {
+            content: downloaded.content,
+            mime: mimeFromHeader(downloaded.contentType) ?? detectImageMime(downloaded.content)
+          };
+        } catch (error) {
+          if (error instanceof LxmoneUpstreamError) {
+            throw new ImageGenerationProviderError('upstream_error', error.message, error.publicFacts);
+          }
+          throw error;
+        }
+      }
       let endpoint: URL;
       try {
         endpoint = new URL(item.url);

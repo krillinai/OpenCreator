@@ -51,4 +51,33 @@ describe('creator provider catalog', () => {
       status: 'experimental'
     });
   });
+
+  it('registers lxmone.xyz image and video providers with verified live model IDs', () => {
+    expect(creatorProviderCatalogById.image.lxmone).toMatchObject({
+      label: 'lxmone.xyz',
+      defaultBaseUrl: 'https://lxmone.xyz/v1',
+      credentials: ['apiKey'],
+      status: 'supported',
+      models: [
+        expect.objectContaining({ id: 'seedream-5.5', recommended: true }),
+        expect.objectContaining({ id: 'nano-banana-3' }),
+        expect.objectContaining({ id: 'gpt-image-2.6' })
+      ]
+    });
+    const videoEntry = creatorProviderCatalog.find(item => item.kind === 'video' && item.id === 'lxmone');
+    expect(videoEntry).toMatchObject({
+      label: 'lxmone.xyz',
+      defaultBaseUrl: 'https://lxmone.xyz/v1',
+      credentials: ['apiKey'],
+      status: 'supported'
+    });
+    expect(videoEntry?.models.map(model => model.id)).toEqual([
+      'seedance-2.6-flash',
+      'seedance-2.6',
+      'wan3.0-video',
+      'kling-4.5-preview',
+      'pixverse-v7',
+      'happywan'
+    ]);
+  });
 });
