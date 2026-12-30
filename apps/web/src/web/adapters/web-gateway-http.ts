@@ -4,11 +4,27 @@ export class GatewayError extends Error {
     public readonly status: number,
     public readonly code: string,
     public readonly requestId?: string,
-    public readonly retryable = false
+    public readonly retryable = false,
+    public readonly retryAfterMs?: number
   ) {
     super(message);
     this.name = 'GatewayError';
   }
+}
+
+function retryAfterMs(res: Response) {
+  const value = res.headers.get('Retry-After')?.trim();
+  if (!value) return;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000
+    : /^[a-z]{3}/i.test(value) ? Date.parse(value) - Date.now() : NaN;
+  if (!Number.isNaN(ms)) return Math.max(500, Math.min(15000, ms));
+}
+
+export const maxThrottleAttempts = 5;
+
+export function throttleDelay(error: GatewayError, attempt: number) {
+  const backoff = Math.min(8000, 1000 * 2 ** (attempt - 1));
+  return Math.min(15000, Math.max(error.retryAfterMs ?? 0, backoff) + Math.random() * 400);
 }
 
 export interface IdempotentCallOptions<T> {
@@ -100,7 +116,7 @@ function upload(url: string, body: FormData, headers: Record<string, string>,
     xhr.upload.onload = () => progress(1);
     xhr.onload = () => {
       const headers = new Headers();
-      for (const name of ['Content-Type', 'X-Request-ID']) {
+      for (const name of ['Content-Type', 'X-Request-ID', 'Retry-After']) {
         const value = xhr.getResponseHeader(name);
         if (value) headers.set(name, value);
       }
@@ -143,7 +159,7 @@ export async function apiResponse(url: string, body?: object): Promise<Response>
   if (!res.ok) {
     const data = await envelope(res);
     const code = data.error?.code ?? 'api_error';
-    throw new GatewayError(code, res.status, code, data.requestId, res.status === 429);
+    throw new GatewayError(code, res.status, code, data.requestId, res.status === 429, retryAfterMs(res));
   }
   return res;
 }
@@ -186,12 +202,13 @@ export async function idempotentCall<T>(options: IdempotentCallOptions<T>): Prom
   const hash = (await sha256Hex(`${accountId}:${canonicalPayload}`)).slice(0, 24);
   const prefix = `web:${operation.replace('/', '_')}:${hash}:a`;
   let attempt = 1;
+  let reservations = 1;
   let polls = 0;
   let throttles = 0;
   let retriedUnknown = false;
   let recoveries = 0;
   const retry = (cause: GatewayError, index: number) => options.beforeRetry
-    ? options.beforeRetry(cause) : wait(backoff(index), signal);
+    ? options.beforeRetry(cause) : wait(cause.status === 429 ? throttleDelay(cause, index) : backoff(index), signal);
   for (;;) {
     const res = await post(options.buildRequest, signal, prefix + attempt, options.onUploadProgress);
     const type = res.headers.get('content-type')?.toLowerCase() ?? '';
@@ -199,7 +216,7 @@ export async function idempotentCall<T>(options: IdempotentCallOptions<T>): Prom
     const code = data.error?.code ?? data.errorCode ?? 'gateway_error';
     const requestId = res.headers.get('X-Request-ID')?.trim();
     const error = (retryable = false) => new GatewayError(
-      code, res.status, code, requestId || data.requestId, retryable
+      code, res.status, code, requestId || data.requestId, retryable, retryAfterMs(res)
     );
     if (res.status === 202) {
       if (++polls > 10) throw new GatewayError('poll_timeout', 202, 'poll_timeout', data.requestId, true);
@@ -223,9 +240,14 @@ export async function idempotentCall<T>(options: IdempotentCallOptions<T>): Prom
     // Only an upstream rejection or a recorded request can release a 429 reservation.
     const upstream = res.status === 429 && code !== 'browser_concurrency_limited' &&
       (code === 'upstream_rejected' || !!requestId);
-    if (res.status === 429 && !upstream) {
-      if (++throttles >= maxAttempts) throw error(true);
+    if (res.status === 429) {
+      if (upstream && recoveries) throw error();
+      if (++throttles >= maxThrottleAttempts) throw error(true);
       await retry(error(true), throttles);
+      if (upstream) {
+        attempt++;
+        polls = 0;
+      }
       continue;
     }
     // Once the stream started, a new reservation could bill the same request twice.
@@ -233,14 +255,14 @@ export async function idempotentCall<T>(options: IdempotentCallOptions<T>): Prom
     if (res.status === 503 && code === 'request_outcome_unknown') {
       if (retriedUnknown) throw error();
       retriedUnknown = true;
-    } else if (!upstream && !failed && !(res.status === 409 && code === 'request_already_finished') &&
+    } else if (!failed && !(res.status === 409 && code === 'request_already_finished') &&
                !(res.status === 410 && code === 'result_expired')) {
       throw error();
     }
-    if (attempt >= maxAttempts) throw error(true);
-    await retry(error(true), attempt);
+    if (reservations >= maxAttempts) throw error(true);
+    await retry(error(true), reservations++);
     attempt++;
-    polls = throttles = 0;
+    polls = 0;
   }
 }
 

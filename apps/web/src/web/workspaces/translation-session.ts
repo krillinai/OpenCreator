@@ -49,6 +49,7 @@ export class TranslationSession {
   get step() { return this.stageProgress?.step; }
   get progress() { return this.stageProgress?.ratio; }
   error?: unknown;
+  failedDubbingLines = 0;
   completed?: 'export' | 'dubbing' | 'translate';
   storage?: SaveResult | 'pending';
   segments = new Map<string, FittedDubbingSegment>();
@@ -123,6 +124,7 @@ export class TranslationSession {
     const controller = this.controller = new AbortController();
     const { signal } = controller;
     this.error = this.completed = undefined;
+    this.failedDubbingLines = 0;
     const autoDub = workflow !== 'standalone' && this.autoDub && this.project.dubbing;
     const minimum = workflow === 'resume'
       ? Math.max(this.pausedPercent, resumePercent(this.project) * (autoDub ? 0.72 : 1)) : 0;
@@ -603,7 +605,14 @@ export class TranslationSession {
         await this.save([await makeAudioTake(project, take)]);
       }
     });
-    await queue.run(cues, new Set(pending.map(c => c.id)));
+    try {
+      await queue.run(cues, new Set(pending.map(c => c.id)));
+    } catch (error) {
+      if (!one && error instanceof Error && 'failedCues' in error && Array.isArray(error.failedCues)) {
+        this.failedDubbingLines = error.failedCues.length;
+      }
+      throw error;
+    }
     this.completed = 'dubbing';
   }
 

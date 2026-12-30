@@ -100,7 +100,9 @@ export function WebProgressBar({ session }: { session: TranslationSession }) {
     }
   }, [running, completed]);
   const failed = error != null && !stageProgress;
-  const resume = !stageProgress && id && (!project.cues.length || !!session.pending.length);
+  const count = session.failedDubbingLines;
+  const retryDubbing = failed && count > 0;
+  const resume = !retryDubbing && !stageProgress && id && (!project.cues.length || !!session.pending.length);
   const succeeded = completed && !running && !dismissed && !failed && !resume;
   if (!running && !resume && !failed && !succeeded) return null;
   const percent = stageProgress || succeeded ? progressPercent(stageProgress ?? 'complete', now) : undefined;
@@ -111,13 +113,17 @@ export function WebProgressBar({ session }: { session: TranslationSession }) {
       {stageProgress ? <StageSummary progress={stageProgress} now={now} /> : succeeded ?
         <div className="creator-task-progress-bar-summary" role="status"><strong>{l('已完成', 'Completed')}</strong></div> :
         <div className="creator-task-progress-bar-summary" role="alert">
-        <strong>{failed ? l('处理失败', 'Processing failed') : l('翻译未完成', 'Translation incomplete')}</strong>
+        <strong>{retryDubbing ? l(`已完成 ${session.segments.size}/${project.cues.length}，${count} 行失败`,
+          `${session.segments.size}/${project.cues.length} complete, ${count} ${count === 1 ? 'line' : 'lines'} failed`)
+          : failed ? l('处理失败', 'Processing failed') : l('翻译未完成', 'Translation incomplete')}</strong>
         {failed && <div><span data-wrap>{translationError(error, l)}</span></div>}
       </div>}
       {stageProgress && <TaskStages progress={stageProgress} plan={session.workflow} />}
       {percent !== undefined && <div className="creator-task-progress-bar-percent">{Math.floor(percent)}<span>%</span></div>}
       {!succeeded && <div className="creator-task-progress-bar-actions">
         {stageProgress && <button onClick={session.cancel}><Square size={12} />{l('停止', 'Stop')}</button>}
+        {retryDubbing && <button onClick={() => void session.generate()}>
+          <Play size={13} />{l('继续补配', 'Resume dubbing')}</button>}
         {resume && <button disabled={!project.cues.length && !session.source && !project.transcript} onClick={() => void session.resume()}>
           <Play size={13} />{l('继续翻译', 'Resume translation')}</button>}
         {failed && <OriginalErrorDetails detail={formatDiagnosticDetail(error, l)} />}

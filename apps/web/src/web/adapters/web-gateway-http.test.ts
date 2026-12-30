@@ -228,12 +228,34 @@ it('rejects external request paths before transmitting credentials or tokens', a
   expect(requests).toEqual([]);
 });
 
-it('reports exhausted concurrency retries without rotating the reservation', async () => {
-  replies.push(json(429, 'browser_concurrency_limited'), json(429, 'browser_concurrency_limited'));
-  await expect(call({ maxAttempts: 2 })).rejects.toMatchObject({
-    status: 429, code: 'browser_concurrency_limited', retryable: true
-  });
+function limited(after: string) {
+  const response = json(429, 'browser_concurrency_limited');
+  response.headers.set('Retry-After', after);
+  return response;
+}
+
+it('recovers on the third slot attempt without spending the reservation budget', async () => {
+  vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  replies.push(limited('1'), limited('1'), json(200));
+  await expect(call({ maxAttempts: 1 })).resolves.toEqual({ done: true });
+  expect(delays).toEqual([1200, 2200]);
   expect(new Set(keys()).size).toBe(1);
+});
+
+it.each([['0', 500], ['60', 15000], ['Wed, 30 Dec 2026 12:00:06 GMT', 6000], ['invalid', undefined]] as const)(
+  'reports bounded Retry-After for %s and stops after five attempts', async (header, retryAfterMs) => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 30, 12));
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    replies.push(...Array.from({ length: 5 }, () => limited(header)));
+    await expect(call()).rejects.toMatchObject({ retryAfterMs, status: 429, retryable: true });
+    expect(delays).toEqual([1000, 2000, 4000, 8000].map(ms => Math.max(ms, retryAfterMs ?? 0)));
+    expect(new Set(keys()).size).toBe(1);
+  });
+
+it('keeps upstream throttle rotations separate from normal reservation retries', async () => {
+  replies.push(json(429, 'upstream_rejected'), json(429, 'upstream_rejected'), json(410, 'result_expired'));
+  await call({ maxAttempts: 2 });
+  expect(keys().map(key => key?.slice(-2))).toEqual(['a1', 'a2', 'a3', 'a4']);
 });
 
 it('polls a pending reservation ten times at 1500 ms without changing its key', async () => {

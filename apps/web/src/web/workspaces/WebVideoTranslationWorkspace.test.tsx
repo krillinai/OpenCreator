@@ -767,6 +767,43 @@ it('keeps the existing text and take when shorter replacement audio is truncated
   session.dispose();
 });
 
+it('reports partial dubbing in both languages and retries only the missing line', async () => {
+  await seed();
+  const calls: string[] = [];
+  const wav = engine.encodeMonoWav(new Float32Array(24000), 24000);
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+    if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
+    if (path.endsWith('/csrf')) return Response.json({ csrfToken: 'csrf' });
+    if (path.endsWith('/summary')) return Response.json({ balance: { availableUnits: 500_000_000 } });
+    if (!path.endsWith('/speech')) return Response.json({ models: [] });
+    const { input } = JSON.parse(String(init.body));
+    calls.push(input);
+    if (input === 'Line 2' && calls.filter(text => text === input).length <= 2) return new Response(null, { status: 500 });
+    return new Response(wav);
+  });
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  await session.restore('local');
+  session.project.cues = Array.from({ length: 10 }, (_, i) => ({
+    id: `${i + 1}`, startSec: i, endSec: i + 1, sourceText: 'Hola', targetText: `Line ${i + 1}`
+  }));
+  await session.generate();
+  expect(session.error).toMatchObject({ status: 500, cueIndex: 2 });
+  const bar = (language: 'en-US' | 'zh-CN') => <LanguageProvider key={language} initialPreference={language}>
+    <WebProgressBar session={session} />
+  </LanguageProvider>;
+  const view = render(bar('zh-CN'));
+  expect(screen.getByRole('alert')).toHaveTextContent('已完成 9/10，1 行失败');
+  expect(screen.getByRole('button', { name: '继续补配' })).toBeEnabled();
+  view.rerender(bar('en-US'));
+  expect(screen.getByRole('alert')).toHaveTextContent('9/10 complete, 1 line failed');
+  expect((await adapters.history.jobStore.loadProject('local')).audioTakes).toHaveLength(9);
+  fireEvent.click(screen.getByRole('button', { name: 'Resume dubbing' }));
+  await waitFor(() => expect(session.completed).toBe('dubbing'));
+  expect(calls.slice(11)).toEqual(['Line 2']);
+  expect((await adapters.history.jobStore.loadProject('local')).audioTakes).toHaveLength(10);
+  session.dispose();
+});
+
 it('keeps completed takes while an interrupted speech request resumes in the same queue', async () => {
   const calls: string[] = [];
   const wav = engine.encodeMonoWav(new Float32Array(24000), 24000);

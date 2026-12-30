@@ -144,9 +144,17 @@ export async function fitDubbingSegment(options: FitOptions): Promise<FittedDubb
   const trimmed = samples.slice(startSample, endSample);
   const naturalDurationMs = trimmed.length / sampleRate * 1000;
   const requiredSpeed = naturalDurationMs / Math.max(50, borrowedWindowMs);
-  if (requiredSpeed > 1.12 && autoRewriteRemaining > 0 && rewriteAndRedub) {
-    const take = await rewriteAndRedub(naturalDurationMs, borrowedWindowMs);
-    if (take) return fitDubbingSegment({ ...options, ...take, autoRewriteRemaining: 0 });
+  const tryRewrite = requiredSpeed > 1.12 && autoRewriteRemaining > 0 && rewriteAndRedub;
+  if (tryRewrite) {
+    const take = await tryRewrite(naturalDurationMs, borrowedWindowMs);
+    if (take) {
+      try {
+        return await fitDubbingSegment({ ...options, ...take, autoRewriteRemaining: 0 });
+      } catch (error) {
+        if ((error as Error)?.name === 'AbortError') throw error;
+        // A malformed replacement must not discard the already decoded first take.
+      }
+    }
   }
   const tempo = requiredSpeed <= 1
     ? Math.max(0.92, Math.min(1, naturalDurationMs / Math.max(50, borrowedWindowMs - 225)))
@@ -155,7 +163,7 @@ export async function fitDubbingSegment(options: FitOptions): Promise<FittedDubb
   return {
     cueId: cue.id, text: options.text, wav: options.wav, actualStartSec: cue.startSec,
     naturalDurationMs, borrowedWindowMs, speedFactor, sampleRate,
-    status: requiredSpeed > 1.20 ? 'needs_shorten' : 'ok',
+    status: tryRewrite || requiredSpeed > 1.20 ? 'needs_shorten' : 'ok',
     samples: speedFactor === 1 ? trimmed : await stretch({ samples: trimmed, sampleRate, tempo }, options.worker)
   };
 }

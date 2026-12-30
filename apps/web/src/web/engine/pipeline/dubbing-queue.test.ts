@@ -14,6 +14,7 @@ const audio = () => encodeMonoWav(new Float32Array(2400), 24000);
 
 beforeEach(() => { vi.stubGlobal('Blob', NativeBlob); });
 afterEach(() => {
+  vi.useRealTimers();
   gateway.clearCsrfToken();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -35,7 +36,7 @@ it('reuses at most three workers across 263 lines, releasing them all when done'
   expect(terminated).toHaveBeenCalledTimes(created.mock.calls.length);
 });
 
-it.each([429, 500, 502, 503, 504, 'offline'])('retries only the failed request once on %s', async status => {
+it.each([500, 502, 503, 504, 'offline'])('retries only the failed request once on %s', async status => {
   const error = typeof status === 'number' ? new gateway.GatewayError('busy', status, 'busy') : new TypeError('Failed to fetch');
   const call = vi.spyOn(gateway, 'idempotentCall').mockRejectedValueOnce(error).mockResolvedValue(audio());
   const saved = vi.fn();
@@ -60,7 +61,15 @@ it.each([400, 422, 503])('keeps successful peers and exposes the original gatewa
   expect(call).toHaveBeenCalledTimes(status === 503 ? 4 : 3);
 });
 
-it.each([429, 503, 422])('shares one retry limit with HTTP reservation handling for %i', async status => {
+function mockBackoff() {
+  let now = 0;
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+  return vi.spyOn(gateway, 'wait').mockImplementation(async ms => { now += ms; });
+}
+
+it.each([429, 503, 422])('bounds retries across both HTTP and queue layers for %i', async status => {
+  const waits = mockBackoff();
   const keys: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     if (url.endsWith('/csrf')) return Response.json({ csrfToken: 'token' });
@@ -68,8 +77,111 @@ it.each([429, 503, 422])('shares one retry limit with HTTP reservation handling 
     return Response.json(status === 429 ? { error: { code: 'browser_concurrency_limited' } } : { state: 'failed' }, { status });
   }));
   await expect(new DubbingQueue(config).run(lines.slice(0, 1))).rejects.toMatchObject({ status });
-  expect(keys).toHaveLength(status === 422 ? 1 : 2);
+  expect(keys).toHaveLength(status === 422 ? 1 : status === 429 ? 5 : 2);
+  if (status === 429) expect(waits.mock.calls.map(([ms]) => ms)).toEqual([1000, 2000, 4000, 8000]);
   expect(new Set(keys).size).toBe(status === 503 ? 2 : 1);
+});
+
+it('recovers from two slot rejections and still has a network retry', async () => {
+  const waits = mockBackoff();
+  let calls = 0;
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.endsWith('/csrf')) return Response.json({ csrfToken: 'token' });
+    if (++calls <= 2) return Response.json({ error: { code: 'browser_concurrency_limited' } },
+      { status: 429, headers: { 'Retry-After': '1' } });
+    if (calls === 3) throw new TypeError('offline');
+    return new Response(audio());
+  });
+  await expect(new DubbingQueue(config).run(lines.slice(0, 1))).resolves.toHaveLength(1);
+  expect(waits.mock.calls.map(([ms]) => ms)).toEqual([1000, 2000, 300]);
+});
+
+it('holds other lanes during a cooldown and cancels waiting immediately', async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  const call = vi.spyOn(gateway, 'idempotentCall')
+    .mockRejectedValueOnce(new gateway.GatewayError('busy', 429, 'busy', undefined, true, 3000))
+    .mockResolvedValue(encodeMonoWav(new Float32Array(24000), 24000));
+  const result = new DubbingQueue({ ...config, signal: controller.signal }).run(lines);
+  await vi.advanceTimersByTimeAsync(2900);
+  controller.abort();
+  await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+  expect(call).toHaveBeenCalledTimes(3);
+});
+
+it('staggers simultaneous retries when the shared cooldown ends', async () => {
+  vi.useFakeTimers();
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+  const times: number[] = [];
+  vi.spyOn(gateway, 'idempotentCall').mockImplementation(async () => {
+    times.push(Date.now());
+    if (times.length <= 3) throw new gateway.GatewayError('busy', 429, 'busy');
+    return encodeMonoWav(new Float32Array(24000), 24000);
+  });
+  const work = new DubbingQueue(config).run(lines.slice(0, 3));
+  await vi.advanceTimersByTimeAsync(2000);
+  await expect(work).resolves.toHaveLength(3);
+  expect(new Set(times.slice(3)).size).toBe(3);
+});
+
+it.each([[429, 1300], [500, 1300], [500, 1150]])('keeps the paid take when rewriting exhausts %i retries at %ims', async (status, duration) => {
+  mockBackoff();
+  const wav = encodeMonoWav(new Float32Array(duration * 24).fill(0.3), 24000);
+  vi.spyOn(gateway, 'idempotentCall').mockResolvedValueOnce(wav).mockResolvedValue(audio());
+  const chat = vi.spyOn(gateway, 'chatJson').mockRejectedValue(new gateway.GatewayError('busy', status, 'busy'));
+  const result = await new DubbingQueue(config).run(lines.slice(0, 5));
+  expect(result).toHaveLength(5);
+  expect(result[0]?.wav).toBe(wav);
+  expect(result[0]).toMatchObject({ text: 'line 1', naturalDurationMs: duration, status: 'needs_shorten' });
+  expect(chat).toHaveBeenCalledTimes(status === 429 ? 5 : 2);
+});
+
+it('retains the initial audio when the shortened take cannot be decoded', async () => {
+  const wav = encodeMonoWav(new Float32Array(31200).fill(0.3), 24000);
+  vi.spyOn(gateway, 'idempotentCall').mockResolvedValueOnce(wav).mockResolvedValueOnce(audio().slice(0, -2));
+  vi.spyOn(gateway, 'chatJson').mockResolvedValue({ target_text: 'Hi' });
+  const [take] = await new DubbingQueue(config).run([{ ...lines[0]!, targetText: 'Hello there' }]);
+  expect(take?.wav).toBe(wav);
+  expect(take).toMatchObject({ text: 'Hello there', status: 'needs_shorten' });
+});
+
+it.each([401, 402])('pauses a rewrite on %i without repeating the initial synthesis', async status => {
+  const wav = encodeMonoWav(new Float32Array(31200).fill(0.3), 24000);
+  const speech = vi.spyOn(gateway, 'idempotentCall').mockResolvedValueOnce(wav).mockResolvedValueOnce(audio());
+  const chat = vi.spyOn(gateway, 'chatJson').mockRejectedValueOnce(new gateway.GatewayError('pause', status, 'pause'))
+    .mockResolvedValue({ target_text: 'Hi' });
+  const onPause = vi.fn();
+  const queue = new DubbingQueue({ ...config, onPause });
+  const work = queue.run([{ ...lines[0]!, targetText: 'Hello there' }]);
+  await vi.waitFor(() => expect(onPause).toHaveBeenCalledOnce());
+  expect(queue.paused).toBe(true);
+  expect(speech).toHaveBeenCalledOnce();
+  queue.resume();
+  expect((await work)[0]?.text).toBe('Hi');
+  expect(speech).toHaveBeenCalledTimes(2);
+  expect(chat).toHaveBeenCalledTimes(2);
+});
+
+it('saves all nine peers after line two exhausts its 500 retry', async () => {
+  mockBackoff();
+  const saved: string[] = [];
+  const call = vi.spyOn(gateway, 'idempotentCall').mockImplementation(async options => {
+    if (JSON.parse(options.canonicalPayload).input === 'line 2') throw new gateway.GatewayError('busy', 500, 'busy');
+    return audio();
+  });
+  const queue = new DubbingQueue({ ...config, onSegment(segment) { saved.push(segment.cueId); } });
+  await expect(queue.run(lines.slice(0, 10))).rejects.toMatchObject({ failedCues: ['cue-2'], status: 500 });
+  expect(saved.sort()).toEqual(lines.slice(0, 10).map(c => c.id).filter(id => id !== 'cue-2').sort());
+  expect(call).toHaveBeenCalledTimes(11);
+});
+
+it('opens the circuit on five consecutive failures and stops scheduling new work', async () => {
+  const call = vi.spyOn(gateway, 'idempotentCall').mockImplementation(async () => {
+    throw new gateway.GatewayError('invalid', 422, 'invalid');
+  });
+  const error = await new DubbingQueue(config).run(lines).catch(e => e);
+  expect(error.failedCues).toHaveLength(5);
+  expect(call.mock.calls.length).toBeLessThanOrEqual(7);
 });
 
 it('exposes local errors by line and does not retry decoding or cancellation', async () => {
