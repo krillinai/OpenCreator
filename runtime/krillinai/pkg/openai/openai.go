@@ -1,12 +1,15 @@
 package openai
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	openai "github.com/sashabaranov/go-openai"
 	"go.uber.org/zap"
+	"io"
 	"krillin-ai/config"
 	"krillin-ai/internal/types"
 	"krillin-ai/log"
@@ -14,6 +17,9 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // ChatCompletionError carries HTTP status, upstream code, and gateway request ID for LLM errors.
@@ -220,8 +226,29 @@ func ExtractChatCompletionError(err error) (*ChatCompletionError, bool) {
 	return nil, false
 }
 
-var deepSeekV41FlashModelPattern = regexp.MustCompile(`^(?:[^/]+/)?deepseek-v4(?:[.-]1)-flash(?:-[0-9]+)?$`)
-var deepSeekV4ProModelPattern = regexp.MustCompile(`^(?:[^/]+/)?deepseek-v4-pro$`)
+const (
+	maxChatResponseBytes = 16 * 1024 * 1024
+	maxErrorBodyBytes    = 1 * 1024 * 1024
+)
+
+var (
+	deepSeekV4ModelPattern = regexp.MustCompile(`^deepseek-(?:v4(?:[.-]1)?-flash|flash|v4-pro)(?:$|[-._][a-z0-9._-]+$)`)
+	hybridReasoningPatterns = []*regexp.Regexp{
+		regexp.MustCompile(`^glm-(?:4[.-]5|5)(?:$|[-._a-z])`),
+		regexp.MustCompile(`^(?:qwen-?3|qwq)(?:$|[-._])`),
+		regexp.MustCompile(`^gemini-(?:2[.-]5|3)(?:$|[-._])`),
+		regexp.MustCompile(`^gpt-5(?:$|[-._])`),
+	}
+	unsupportedParamPattern = regexp.MustCompile(`unknown|invalid|unsupported|unrecognized|not\s+support|not\s+allowed|not\s+permitted|does\s+not\s+support|unexpected|extra\s+input|disallowed|cannot\s+be\s+used|not\s+valid|rejected`)
+)
+
+type chatCompletionResult struct {
+	id           string
+	model        string
+	content      string
+	finishReason openai.FinishReason
+	usage        *openai.Usage
+}
 
 func (c *Client) ChatCompletion(query string) (string, error) {
 	return c.ChatCompletionContext(context.Background(), query)
@@ -265,41 +292,425 @@ func (c *Client) chatCompletionContextWithSystemAndMaxTokens(ctx context.Context
 			},
 		},
 		MaxTokens:      maxTokens,
+		Stream:         true,
 		ResponseFormat: responseFormat,
 	}
-	// DeepSeek V4 的推理可能耗尽字幕 JSON 的输出预算。
 	modelNames := []string{req.Model, config.Conf.Llm.ModelName}
-	if disablesReasoning(modelNames...) {
-		req.ReasoningEffort = "none"
+	// DeepSeek V4 保持较低温度减少结构与分段抖动。
+	if isDeepSeekV4Model(modelNames...) {
 		req.Temperature = 0.2
 	}
+	if effort := resolveReasoningEffort(config.Conf.Llm.ReasoningEffort, modelNames...); effort != "" {
+		req.ReasoningEffort = effort
+	}
 
-	response, err := c.client.CreateChatCompletion(ctx, req)
+	result, err := c.executeChatCompletion(ctx, req, reqID)
+	if err != nil && req.ReasoningEffort != "" && isUnsupportedReasoningParamError(err) {
+		log.GetLogger().Warn(
+			"openai chat completion rejected reasoning_effort, retrying once without it",
+			zap.String("model", req.Model),
+			zap.String("reasoning_effort", req.ReasoningEffort),
+			zap.Error(err),
+		)
+		req.ReasoningEffort = ""
+		result, err = c.executeChatCompletion(ctx, req, reqID)
+	}
 	if err != nil {
 		log.GetLogger().Error("openai chat completion failed", zap.Error(err), zap.String("request_id", reqID.value))
 		return "", normalizeChatCompletionError(err, reqID.value)
 	}
-	log.GetLogger().Info("openai chat completion received", zap.String("id", response.ID), zap.String("model", response.Model), zap.Any("usage", response.Usage))
-	if len(response.Choices) > 0 && response.Choices[0].FinishReason == openai.FinishReasonLength {
-		return "", fmt.Errorf("llm_translation_truncated: response %s exceeded its output token budget", response.ID)
+	log.GetLogger().Info("openai chat completion received", zap.String("id", result.id), zap.String("model", result.model), zap.Any("usage", result.usage))
+	if result.finishReason == openai.FinishReasonLength {
+		return "", fmt.Errorf("llm_translation_truncated: response %s exceeded its output token budget", result.id)
 	}
-	if len(response.Choices) == 0 || strings.TrimSpace(response.Choices[0].Message.Content) == "" {
-		return "", fmt.Errorf("llm_translation_empty_response: response %s has no content", response.ID)
+	if strings.TrimSpace(result.content) == "" {
+		return "", fmt.Errorf("llm_translation_empty_response: response %s has no content", result.id)
 	}
-	return response.Choices[0].Message.Content, nil
+	return result.content, nil
 }
 
-func disablesReasoning(modelNames ...string) bool {
+func (c *Client) executeChatCompletion(ctx context.Context, req openai.ChatCompletionRequest, reqID *responseRequestID) (chatCompletionResult, error) {
+	payload, err := json.Marshal(req)
+	if err != nil {
+		return chatCompletionResult{}, err
+	}
+	endpoint := strings.TrimRight(c.baseURL, "/") + "/chat/completions"
+	streamCtx, cancelStream := context.WithCancel(ctx)
+	defer cancelStream()
+
+	httpReq, err := http.NewRequestWithContext(streamCtx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return chatCompletionResult{}, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "text/event-stream, application/json")
+	httpReq.Header.Set("Cache-Control", "no-cache")
+	if c.apiKey != "" {
+		httpReq.Header.Set("Authorization", fmt.Sprintf("Bearer %s", c.apiKey))
+	}
+
+	resp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return chatCompletionResult{}, err
+	}
+	var closeOnce sync.Once
+	closeBody := func() {
+		closeOnce.Do(func() {
+			_ = resp.Body.Close()
+		})
+	}
+	defer closeBody()
+
+	if reqID != nil && reqID.value == "" {
+		if id := types.SafeGatewayRequestID(resp.Header.Get("X-Request-ID")); id != "" {
+			reqID.value = id
+		}
+	}
+
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusBadRequest {
+		return chatCompletionResult{}, parseHTTPErrorResponse(resp)
+	}
+
+	contentType := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Type")))
+	if strings.Contains(contentType, "text/event-stream") {
+		return readSSEChatCompletion(ctx, cancelStream, closeBody, resp.Body, c.chunkIdleTimeout, reqID)
+	}
+	if strings.Contains(contentType, "application/json") || strings.Contains(contentType, "+json") {
+		return readJSONChatCompletion(resp.Body, reqID)
+	}
+
+	reader := bufio.NewReader(resp.Body)
+	firstByte, peekErr := peekFirstNonSpaceByte(reader)
+	if peekErr != nil && !errors.Is(peekErr, io.EOF) {
+		return chatCompletionResult{}, peekErr
+	}
+	if firstByte == '{' {
+		return readJSONChatCompletion(reader, reqID)
+	}
+	return readSSEChatCompletion(ctx, cancelStream, closeBody, reader, c.chunkIdleTimeout, reqID)
+}
+
+func peekFirstNonSpaceByte(reader *bufio.Reader) (byte, error) {
+	for {
+		b, err := reader.ReadByte()
+		if err != nil {
+			return 0, err
+		}
+		switch b {
+		case ' ', '\t', '\r', '\n':
+			continue
+		default:
+			if unreadErr := reader.UnreadByte(); unreadErr != nil {
+				return 0, unreadErr
+			}
+			return b, nil
+		}
+	}
+}
+
+func readJSONChatCompletion(body io.Reader, reqID *responseRequestID) (chatCompletionResult, error) {
+	raw, err := io.ReadAll(io.LimitReader(body, maxChatResponseBytes+1))
+	if err != nil {
+		return chatCompletionResult{}, err
+	}
+	if len(raw) > maxChatResponseBytes {
+		return chatCompletionResult{}, fmt.Errorf("openai chat completion response exceeded maximum size")
+	}
+	if apiErr := parseStreamErrorPayload(raw, reqID); apiErr != nil {
+		return chatCompletionResult{}, apiErr
+	}
+	var response openai.ChatCompletionResponse
+	if err := json.Unmarshal(raw, &response); err != nil {
+		return chatCompletionResult{}, err
+	}
+	usage := response.Usage
+	result := chatCompletionResult{
+		id:    response.ID,
+		model: response.Model,
+		usage: &usage,
+	}
+	if len(response.Choices) > 0 {
+		result.content = response.Choices[0].Message.Content
+		result.finishReason = response.Choices[0].FinishReason
+	}
+	return result, nil
+}
+
+func readSSEChatCompletion(
+	parentCtx context.Context,
+	cancelStream context.CancelFunc,
+	closeBody func(),
+	body io.Reader,
+	idleTimeout time.Duration,
+	reqID *responseRequestID,
+) (chatCompletionResult, error) {
+	var idleTimedOut atomic.Bool
+	var idleTimer *time.Timer
+	if idleTimeout > 0 {
+		idleTimer = time.AfterFunc(idleTimeout, func() {
+			idleTimedOut.Store(true)
+			cancelStream()
+			closeBody()
+		})
+		defer idleTimer.Stop()
+	}
+
+	reader, ok := body.(*bufio.Reader)
+	if !ok {
+		reader = bufio.NewReader(body)
+	}
+
+	var (
+		result         chatCompletionResult
+		contentBuilder strings.Builder
+		totalBytes     int
+	)
+
+	for {
+		line, readErr := reader.ReadBytes('\n')
+		if len(line) > 0 {
+			if idleTimer != nil {
+				idleTimer.Reset(idleTimeout)
+			}
+			totalBytes += len(line)
+			if totalBytes > maxChatResponseBytes {
+				return chatCompletionResult{}, fmt.Errorf("openai chat completion stream exceeded maximum size")
+			}
+
+			trimmed := bytes.TrimSpace(line)
+			if len(trimmed) > 0 && trimmed[0] != ':' {
+				if bytes.HasPrefix(trimmed, []byte("data:")) {
+					data := bytes.TrimSpace(trimmed[len("data:"):])
+					if len(data) > 0 {
+						if bytes.Equal(data, []byte("[DONE]")) {
+							break
+						}
+						if apiErr := parseStreamErrorPayload(data, reqID); apiErr != nil {
+							return chatCompletionResult{}, apiErr
+						}
+						var chunk openai.ChatCompletionStreamResponse
+						if err := json.Unmarshal(data, &chunk); err != nil {
+							return chatCompletionResult{}, fmt.Errorf("failed to decode SSE chat completion chunk: %w", err)
+						}
+						if chunk.ID != "" {
+							result.id = chunk.ID
+						}
+						if chunk.Model != "" {
+							result.model = chunk.Model
+						}
+						if chunk.Usage != nil {
+							usageCopy := *chunk.Usage
+							result.usage = &usageCopy
+						}
+						if len(chunk.Choices) > 0 {
+							choice := chunk.Choices[0]
+							if choice.Delta.Content != "" {
+								contentBuilder.WriteString(choice.Delta.Content)
+							}
+							if choice.FinishReason != "" {
+								result.finishReason = choice.FinishReason
+							}
+						}
+					}
+				}
+			}
+		}
+
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				break
+			}
+			if idleTimedOut.Load() {
+				reqIDVal := ""
+				if reqID != nil {
+					reqIDVal = types.SafeGatewayRequestID(reqID.value)
+				}
+				return chatCompletionResult{}, &ChatCompletionError{
+					Code:         "llm_translation_timeout",
+					Message:      "llm_translation_timeout: stream chunk idle timeout",
+					Cause:        context.DeadlineExceeded,
+					UpstreamCode: "timeout",
+					RequestID:    reqIDVal,
+				}
+			}
+			if parentCtx.Err() != nil {
+				return chatCompletionResult{}, parentCtx.Err()
+			}
+			return chatCompletionResult{}, readErr
+		}
+	}
+
+	result.content = contentBuilder.String()
+	return result, nil
+}
+
+func parseHTTPErrorResponse(resp *http.Response) error {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+	if err != nil {
+		return fmt.Errorf("error, reading response body: %w", err)
+	}
+	var errRes openai.ErrorResponse
+	unmarshalErr := json.Unmarshal(body, &errRes)
+	if unmarshalErr != nil || errRes.Error == nil {
+		reqErr := &openai.RequestError{
+			HTTPStatus:     resp.Status,
+			HTTPStatusCode: resp.StatusCode,
+			Err:            unmarshalErr,
+			Body:           body,
+		}
+		if errRes.Error != nil {
+			reqErr.Err = errRes.Error
+		}
+		return reqErr
+	}
+	errRes.Error.HTTPStatus = resp.Status
+	errRes.Error.HTTPStatusCode = resp.StatusCode
+	return errRes.Error
+}
+
+func parseStreamErrorPayload(data []byte, reqID *responseRequestID) *openai.APIError {
+	var envelope struct {
+		Error *struct {
+			Code       any     `json:"code"`
+			Type       string  `json:"type"`
+			Message    string  `json:"message"`
+			Param      *string `json:"param"`
+			Status     int     `json:"status"`
+			HTTPStatus int     `json:"http_status"`
+			RequestID  string  `json:"request_id"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil || envelope.Error == nil {
+		return nil
+	}
+	if envelope.Error.RequestID != "" && reqID != nil && reqID.value == "" {
+		reqID.value = types.SafeGatewayRequestID(envelope.Error.RequestID)
+	}
+	status := envelope.Error.Status
+	if status == 0 {
+		status = envelope.Error.HTTPStatus
+	}
+	codeStr := ""
+	if s, ok := envelope.Error.Code.(string); ok {
+		codeStr = s
+	}
+	if status == 0 {
+		switch {
+		case isCreditsInsufficientCode(codeStr):
+			status = http.StatusPaymentRequired
+		case codeStr == "official_service_unavailable" || codeStr == "gateway_unavailable":
+			status = http.StatusServiceUnavailable
+		}
+	}
+	return &openai.APIError{
+		Code:           envelope.Error.Code,
+		Message:        envelope.Error.Message,
+		Param:          envelope.Error.Param,
+		Type:           envelope.Error.Type,
+		HTTPStatusCode: status,
+		HTTPStatus:     http.StatusText(status),
+	}
+}
+
+func isUnsupportedReasoningParamError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiErr *openai.APIError
+	if errors.As(err, &apiErr) {
+		if apiErr.HTTPStatusCode != http.StatusBadRequest {
+			return false
+		}
+		if apiErr.Param != nil {
+			param := strings.ToLower(strings.TrimSpace(*apiErr.Param))
+			if strings.Contains(param, "reasoning") || strings.Contains(param, "thinking") {
+				return true
+			}
+		}
+		codeStr := ""
+		if s, ok := apiErr.Code.(string); ok {
+			codeStr = s
+		}
+		return matchesUnsupportedReasoningText(codeStr + " " + apiErr.Message)
+	}
+	var reqErr *openai.RequestError
+	if errors.As(err, &reqErr) {
+		if reqErr.HTTPStatusCode != http.StatusBadRequest {
+			return false
+		}
+		return matchesUnsupportedReasoningText(string(reqErr.Body))
+	}
+	return false
+}
+
+func matchesUnsupportedReasoningText(text string) bool {
+	lower := strings.ToLower(text)
+	mentionsReasoning := strings.Contains(lower, "reasoning_effort") ||
+		strings.Contains(lower, "reasoning") ||
+		strings.Contains(lower, "thinking")
+	if !mentionsReasoning {
+		return false
+	}
+	return unsupportedParamPattern.MatchString(lower)
+}
+
+func normalizeModelBaseName(modelName string) string {
+	normalized := strings.ToLower(strings.TrimSpace(modelName))
+	if idx := strings.LastIndex(normalized, "/"); idx >= 0 {
+		normalized = normalized[idx+1:]
+	}
+	return normalized
+}
+
+func isDeepSeekV4Model(modelNames ...string) bool {
 	for _, modelName := range modelNames {
-		normalized := strings.ToLower(strings.TrimSpace(modelName))
-		if deepSeekV41FlashModelPattern.MatchString(normalized) || deepSeekV4ProModelPattern.MatchString(normalized) {
+		if base := normalizeModelBaseName(modelName); base != "" && deepSeekV4ModelPattern.MatchString(base) {
 			return true
 		}
 	}
 	return false
 }
 
+func disablesReasoning(modelNames ...string) bool {
+	if isDeepSeekV4Model(modelNames...) {
+		return true
+	}
+	for _, modelName := range modelNames {
+		base := normalizeModelBaseName(modelName)
+		if base == "" {
+			continue
+		}
+		for _, pattern := range hybridReasoningPatterns {
+			if pattern.MatchString(base) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func resolveReasoningEffort(configured string, modelNames ...string) string {
+	switch value := strings.ToLower(strings.TrimSpace(configured)); value {
+	case "":
+		if disablesReasoning(modelNames...) {
+			return "none"
+		}
+		return ""
+	case "off", "default":
+		return ""
+	case "none", "low", "medium", "high":
+		return value
+	default:
+		log.GetLogger().Warn("ignoring unrecognized llm.reasoning_effort value", zap.String("reasoning_effort", configured))
+		return ""
+	}
+}
+
 func normalizeChatCompletionError(err error, requestID string) error {
+	var existing *ChatCompletionError
+	if errors.As(err, &existing) {
+		return existing
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return &ChatCompletionError{
 			Code:         "llm_translation_timeout",

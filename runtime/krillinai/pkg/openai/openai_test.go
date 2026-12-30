@@ -15,23 +15,157 @@ import (
 	"time"
 )
 
-func TestChatCompletionReceivesCompleteJSON(t *testing.T) {
-	setTestModel(t)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			Stream bool `json:"stream"`
+func TestChatCompletionStreamsSSEAndFallsBackToJSON(t *testing.T) {
+	t.Run("multi_chunk_sse_with_keepalive_and_usage", func(t *testing.T) {
+		setTestModel(t)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var request struct {
+				Stream bool `json:"stream"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil || !request.Stream {
+				t.Errorf("request should enable stream=true: stream=%v error=%v", request.Stream, err)
+			}
+			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+			flusher, _ := w.(http.Flusher)
+			frames := []string{
+				": connected\n\n",
+				"data: {\"id\":\"sse-1\",\"object\":\"chat.completion.chunk\",\"model\":\"test-model\",\"choices\":[]}\n\n",
+				": keep-alive\n\n",
+				"data: {\"id\":\"sse-1\",\"object\":\"chat.completion.chunk\",\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\"}}]}\n\n",
+				"data: {\"id\":\"sse-1\",\"object\":\"chat.completion.chunk\",\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"完整\"}}]}\n\n",
+				"data: {\"id\":\"sse-1\",\"object\":\"chat.completion.chunk\",\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"译文\"}}]}\n\n",
+				"data: {\"id\":\"sse-1\",\"object\":\"chat.completion.chunk\",\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+				"data: {\"id\":\"sse-1\",\"object\":\"chat.completion.chunk\",\"model\":\"test-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":4,\"total_tokens\":14}}\n\n",
+				"data: [DONE]\n\n",
+			}
+			for _, frame := range frames {
+				_, _ = w.Write([]byte(frame))
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
+		}))
+		defer server.Close()
+		text, err := newClient(server.URL, "test-key", "http://127.0.0.1:1", time.Second).ChatCompletion("translate")
+		if err != nil || text != "完整译文" {
+			t.Fatalf("text=%q error=%v", text, err)
 		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Stream {
-			t.Errorf("请求应使用非流式JSON: stream=%v error=%v", request.Stream, err)
+	})
+
+	t.Run("json_fallback_when_upstream_ignores_stream", func(t *testing.T) {
+		setTestModel(t)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var request struct {
+				Stream bool `json:"stream"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil || !request.Stream {
+				t.Errorf("request should enable stream=true: stream=%v error=%v", request.Stream, err)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"complete-json","choices":[{"message":{"role":"assistant","content":"完整译文"}}]}`))
+		}))
+		defer server.Close()
+		text, err := newClient(server.URL, "test-key", "http://127.0.0.1:1", time.Second).ChatCompletion("translate")
+		if err != nil || text != "完整译文" {
+			t.Fatalf("text=%q error=%v", text, err)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"complete-json","choices":[{"message":{"role":"assistant","content":"完整译文"}}]}`))
-	}))
-	defer server.Close()
-	text, err := newClient(server.URL, "test-key", "http://127.0.0.1:1", time.Second).ChatCompletion("translate")
-	if err != nil || text != "完整译文" {
-		t.Fatalf("text=%q error=%v", text, err)
-	}
+	})
+
+	t.Run("sse_chunk_idle_timeout", func(t *testing.T) {
+		setTestModel(t)
+		release := make(chan struct{})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			flusher, _ := w.(http.Flusher)
+			_, _ = w.Write([]byte("data: {\"id\":\"idle-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"半句\"}}]}\n\n"))
+			if flusher != nil {
+				flusher.Flush()
+			}
+			select {
+			case <-r.Context().Done():
+			case <-release:
+			}
+		}))
+		t.Cleanup(func() {
+			close(release)
+			server.Close()
+		})
+
+		client := newClientWithTimeouts(server.URL, "test-key", "", 2*time.Second, 50*time.Millisecond)
+		_, err := client.ChatCompletion("translate")
+		if err == nil || !strings.Contains(err.Error(), "llm_translation_timeout") {
+			t.Fatalf("ChatCompletion() error = %v, want llm_translation_timeout", err)
+		}
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("ChatCompletion() error = %v, want context.DeadlineExceeded", err)
+		}
+		ce, ok := ExtractChatCompletionError(err)
+		if !ok || !ce.Retryable() {
+			t.Fatalf("expected retryable ChatCompletionError, got ok=%v ce=%+v", ok, ce)
+		}
+	})
+
+	t.Run("sse_keepalive_resets_chunk_idle_timeout", func(t *testing.T) {
+		setTestModel(t)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			flusher, _ := w.(http.Flusher)
+			for i := 0; i < 3; i++ {
+				_, _ = w.Write([]byte(": keep-alive\n\n"))
+				if flusher != nil {
+					flusher.Flush()
+				}
+				time.Sleep(25 * time.Millisecond)
+			}
+			_, _ = w.Write([]byte("data: {\"id\":\"keepalive-ok\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"保活成功\"},\"finish_reason\":\"stop\"}]}\n\n"))
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}))
+		defer server.Close()
+
+		client := newClientWithTimeouts(server.URL, "test-key", "", 2*time.Second, 60*time.Millisecond)
+		text, err := client.ChatCompletion("translate")
+		if err != nil || text != "保活成功" {
+			t.Fatalf("text=%q error=%v", text, err)
+		}
+	})
+
+	t.Run("sse_truncation_detected", func(t *testing.T) {
+		setTestModel(t)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte(`data: {"id":"sse-trunc","choices":[{"index":0,"delta":{"content":"{\"sentences\":["},"finish_reason":"length"}]}` + "\n\n"))
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+		}))
+		defer server.Close()
+
+		text, err := newClient(server.URL, "test-key", "", time.Second).ChatCompletion("translate")
+		if text != "" || err == nil || !strings.Contains(err.Error(), "llm_translation_truncated") {
+			t.Fatalf("text=%q error=%v, want llm_translation_truncated", text, err)
+		}
+	})
+
+	t.Run("sse_in_stream_error_preserves_status_and_request_id", func(t *testing.T) {
+		setTestModel(t)
+		requestID := "ocreq_" + strings.Repeat("b", 48)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte(`data: {"id":"keep","object":"chat.completion.chunk","choices":[]}` + "\n\n"))
+			_, _ = fmt.Fprintf(w, `data: {"error":{"code":"credits_insufficient","status":402,"type":"upstream_error","message":"Insufficient credits","request_id":%q}}`+"\n\n", requestID)
+		}))
+		defer server.Close()
+
+		_, err := newClient(server.URL, "test-key", "", time.Second).ChatCompletion("translate")
+		if !IsCreditsInsufficient(err) || !IsFatalBillingError(err) {
+			t.Fatalf("expected fatal credits_insufficient error, got %v", err)
+		}
+		ce, ok := ExtractChatCompletionError(err)
+		if !ok || ce.HTTPStatus != 402 || ce.RequestID != requestID || ce.Retryable() {
+			t.Fatalf("unexpected ChatCompletionError: ok=%v ce=%+v", ok, ce)
+		}
+	})
 }
 
 func TestChatCompletionUsesClipSpecificSystemPrompt(t *testing.T) {
@@ -96,23 +230,52 @@ func TestChatCompletionRejectsEmptyResponse(t *testing.T) {
 	}
 }
 
-func TestChatCompletionDisablesDeepSeekV4Thinking(t *testing.T) {
+func TestChatCompletionDisablesReasoningForMatchingModels(t *testing.T) {
 	for _, testCase := range []struct {
-		model     string
-		modelName string
-		want      string
+		model       string
+		modelName   string
+		wantEffort  string
+		wantTemp02  bool
 	}{
-		{model: "deepseek-v4.1-flash", want: "none"},
-		{model: "deepseek-v4-1-flash-261017", want: "none"},
-		{model: "88api/deepseek-v4.1-flash", want: "none"},
-		{model: "deepseek-v4-pro", want: "none"},
-		{model: "88api/deepseek-v4-pro", want: "none"},
-		{model: "another-provider/deepseek-v4-pro", want: "none"},
-		{model: "oc_708ac39a01ac1a51", modelName: "deepseek-v4.1-flash", want: "none"},
-		{model: "deepseek-v4-flash"},
-		{model: "deepseek-flash"},
+		// DeepSeek V4 family -> reasoning_effort=none + temperature=0.2
+		{model: "deepseek-v4.1-flash", wantEffort: "none", wantTemp02: true},
+		{model: "deepseek-v4-1-flash-261017", wantEffort: "none", wantTemp02: true},
+		{model: "88api/deepseek-v4.1-flash", wantEffort: "none", wantTemp02: true},
+		{model: "deepseek-v4-flash", wantEffort: "none", wantTemp02: true},
+		{model: "deepseek-flash", wantEffort: "none", wantTemp02: true},
+		{model: "deepseek-v4-pro", wantEffort: "none", wantTemp02: true},
+		{model: "88api/deepseek-v4-pro", wantEffort: "none", wantTemp02: true},
+		{model: "another-provider/deepseek-v4-pro-20260501", wantEffort: "none", wantTemp02: true},
+		{model: "oc_708ac39a01ac1a51", modelName: "deepseek-v4.1-flash", wantEffort: "none", wantTemp02: true},
+		// Hybrid reasoning models -> reasoning_effort=none, default temperature
+		{model: "glm-4.5", wantEffort: "none"},
+		{model: "glm-4.5-air", wantEffort: "none"},
+		{model: "zhipu/glm-5-turbo", wantEffort: "none"},
+		{model: "qwen3-32b", wantEffort: "none"},
+		{model: "dashscope/qwen3.5-plus", wantEffort: "none"},
+		{model: "qwq-32b", wantEffort: "none"},
+		{model: "google/gemini-2.5-flash", wantEffort: "none"},
+		{model: "gemini-3-pro", wantEffort: "none"},
+		{model: "gpt-5", wantEffort: "none"},
+		{model: "gpt-5-mini", wantEffort: "none"},
+		{model: "88api/gpt-5.5", wantEffort: "none"},
+		{model: "  OpenAI/GPT-5.1  ", wantEffort: "none"},
+		// Non-matching / legacy / pure-reasoning models -> omitted
 		{model: "deepseek-chat"},
-		{model: "88api/gpt-5.5"},
+		{model: "deepseek-v3"},
+		{model: "deepseek-r1"},
+		{model: "glm-4"},
+		{model: "glm-4-plus"},
+		{model: "qwen-plus"},
+		{model: "qwen2.5-72b-instruct"},
+		{model: "gemini-2.0-flash"},
+		{model: "gemini-1.5-pro"},
+		{model: "gpt-4o"},
+		{model: "gpt-4o-mini"},
+		{model: "gpt-4.1"},
+		{model: "o1"},
+		{model: "o3-mini"},
+		{model: "o4-mini"},
 		{model: "88api/kimi-k3"},
 		{model: "grok-4.7"},
 		{model: "gpt-6-luna"},
@@ -131,14 +294,14 @@ func TestChatCompletionDisablesDeepSeekV4Thinking(t *testing.T) {
 				if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 					t.Error(err)
 				}
-				if request.Model != testCase.model || request.ReasoningEffort != testCase.want {
-					t.Errorf("model=%q reasoning_effort=%q, want %q %q", request.Model, request.ReasoningEffort, testCase.model, testCase.want)
+				if request.Model != testCase.model || request.ReasoningEffort != testCase.wantEffort {
+					t.Errorf("model=%q reasoning_effort=%q, want %q %q", request.Model, request.ReasoningEffort, testCase.model, testCase.wantEffort)
 				}
-				if testCase.want == "none" && (request.Temperature == nil || *request.Temperature != 0.2) {
+				if testCase.wantTemp02 && (request.Temperature == nil || *request.Temperature != 0.2) {
 					t.Errorf("DeepSeek V4 temperature = %v, want 0.2", request.Temperature)
 				}
-				if testCase.want == "" && request.Temperature != nil {
-					t.Errorf("model %q should use default sampling", testCase.model)
+				if !testCase.wantTemp02 && request.Temperature != nil {
+					t.Errorf("model %q should use default sampling, got temperature=%v", testCase.model, *request.Temperature)
 				}
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(`{"id":"translated","choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"完整译文"}}]}`))
@@ -149,6 +312,113 @@ func TestChatCompletionDisablesDeepSeekV4Thinking(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestChatCompletionConfigReasoningEffortModes(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		model      string
+		configured string
+		wantEffort string
+	}{
+		{name: "empty_auto_matched", model: "deepseek-v4.1-flash", configured: "", wantEffort: "none"},
+		{name: "empty_auto_unmatched", model: "gpt-4o-mini", configured: "", wantEffort: ""},
+		{name: "explicit_none", model: "gpt-4o-mini", configured: "none", wantEffort: "none"},
+		{name: "explicit_low", model: "deepseek-v4.1-flash", configured: "low", wantEffort: "low"},
+		{name: "explicit_medium", model: "gpt-5", configured: "MEDIUM", wantEffort: "medium"},
+		{name: "explicit_high", model: "test-model", configured: " high ", wantEffort: "high"},
+		{name: "explicit_off_suppresses_auto", model: "deepseek-v4.1-flash", configured: "off", wantEffort: ""},
+		{name: "explicit_default_suppresses_auto", model: "glm-4.5", configured: "default", wantEffort: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setTestModel(t)
+			config.Conf.Llm.Model = tc.model
+			config.Conf.Llm.ReasoningEffort = tc.configured
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var raw map[string]json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+					t.Error(err)
+				}
+				if tc.wantEffort == "" {
+					if _, exists := raw["reasoning_effort"]; exists {
+						t.Errorf("reasoning_effort should be omitted, got %s", string(raw["reasoning_effort"]))
+					}
+				} else {
+					var got string
+					if err := json.Unmarshal(raw["reasoning_effort"], &got); err != nil || got != tc.wantEffort {
+						t.Errorf("reasoning_effort = %q (err=%v), want %q", got, err, tc.wantEffort)
+					}
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = w.Write([]byte("data: {\"id\":\"cfg-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"译文\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+			}))
+			defer server.Close()
+			text, err := newClient(server.URL, "test-key", "", time.Second).ChatCompletion("translate")
+			if err != nil || text != "译文" {
+				t.Fatalf("text=%q err=%v", text, err)
+			}
+		})
+	}
+}
+
+func TestChatCompletionHTTP400ReasoningEffortFallback(t *testing.T) {
+	t.Run("retries_once_without_reasoning_effort_on_400", func(t *testing.T) {
+		setTestModel(t)
+		config.Conf.Llm.Model = "qwen3-32b"
+		var calls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			call := calls.Add(1)
+			var raw map[string]json.RawMessage
+			if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+				t.Error(err)
+			}
+			_, hasEffort := raw["reasoning_effort"]
+			if call == 1 {
+				if !hasEffort {
+					t.Errorf("first attempt should include reasoning_effort")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":{"message":"Unknown parameter: 'reasoning_effort'","type":"invalid_request_error","param":"reasoning_effort","code":"unknown_parameter"}}`))
+				return
+			}
+			if hasEffort {
+				t.Errorf("retry attempt must strip reasoning_effort")
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"id\":\"retry-ok\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"兼容回退成功\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
+		}))
+		defer server.Close()
+
+		text, err := newClient(server.URL, "test-key", "", time.Second).ChatCompletion("translate")
+		if err != nil || text != "兼容回退成功" {
+			t.Fatalf("text=%q err=%v", text, err)
+		}
+		if calls.Load() != 2 {
+			t.Fatalf("calls = %d, want 2", calls.Load())
+		}
+	})
+
+	t.Run("does_not_retry_unrelated_400", func(t *testing.T) {
+		setTestModel(t)
+		config.Conf.Llm.Model = "qwen3-32b"
+		var calls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"context length exceeded","type":"invalid_request_error","code":"context_length_exceeded"}}`))
+		}))
+		defer server.Close()
+
+		_, err := newClient(server.URL, "test-key", "", time.Second).ChatCompletion("translate")
+		if err == nil {
+			t.Fatal("expected error for unrelated 400")
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("calls = %d, want 1", calls.Load())
+		}
+	})
 }
 
 func TestChatCompletionRejectsTruncatedResponse(t *testing.T) {
@@ -274,11 +544,14 @@ func setTestModel(t *testing.T) {
 	log.InitLogger()
 	previous := config.Conf.Llm.Model
 	previousModelName := config.Conf.Llm.ModelName
+	previousReasoningEffort := config.Conf.Llm.ReasoningEffort
 	config.Conf.Llm.Model = "test-model"
 	config.Conf.Llm.ModelName = ""
+	config.Conf.Llm.ReasoningEffort = ""
 	t.Cleanup(func() {
 		config.Conf.Llm.Model = previous
 		config.Conf.Llm.ModelName = previousModelName
+		config.Conf.Llm.ReasoningEffort = previousReasoningEffort
 	})
 }
 

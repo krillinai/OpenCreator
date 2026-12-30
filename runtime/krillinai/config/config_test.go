@@ -1,6 +1,31 @@
 package config
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/BurntSushi/toml"
+)
+
+func TestLlmReasoningEffortConfigBackwardCompatibility(t *testing.T) {
+	var legacy Config
+	if _, err := toml.Decode("[llm]\nmodel = \"deepseek-v4.1-flash\"\n", &legacy); err != nil {
+		t.Fatalf("Decode legacy config failed: %v", err)
+	}
+	if legacy.Llm.ReasoningEffort != "" {
+		t.Fatalf("legacy ReasoningEffort = %q, want empty string", legacy.Llm.ReasoningEffort)
+	}
+
+	for _, value := range []string{"none", "low", "medium", "high", "off", "default"} {
+		var parsed Config
+		raw := "[llm]\nmodel = \"deepseek-v4.1-flash\"\nreasoning_effort = \"" + value + "\"\n"
+		if _, err := toml.Decode(raw, &parsed); err != nil {
+			t.Fatalf("Decode reasoning_effort=%q failed: %v", value, err)
+		}
+		if parsed.Llm.ReasoningEffort != value {
+			t.Fatalf("parsed ReasoningEffort = %q, want %q", parsed.Llm.ReasoningEffort, value)
+		}
+	}
+}
 
 func TestDefaultImageConfig(t *testing.T) {
 	if Conf.Image.Provider != "openai-compatible" {

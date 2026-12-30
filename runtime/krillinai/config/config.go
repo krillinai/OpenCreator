@@ -38,11 +38,12 @@ type Server struct {
 }
 
 type OpenaiCompatibleConfig struct {
-	BaseUrl       string `toml:"base_url"`
-	ApiKey        string `toml:"api_key"`
-	Model         string `toml:"model"`
-	ModelName     string `toml:"model_name"`
-	OfficialModel string `toml:"official_model"`
+	BaseUrl         string `toml:"base_url"`
+	ApiKey          string `toml:"api_key"`
+	Model           string `toml:"model"`
+	ModelName       string `toml:"model_name"`
+	OfficialModel   string `toml:"official_model"`
+	ReasoningEffort string `toml:"reasoning_effort"`
 }
 
 type LocalModelConfig struct {
