@@ -417,6 +417,7 @@ export function extractLxmoneVideoUrl(payload: Record<string, unknown>): string 
     readString(payload, ['video_url']),
     readString(payload, ['url']),
     readString(payload, ['output_url']),
+    readString(payload, ['metadata', 'direct_url']),
     readString(payload, ['content', 'video_url']),
     readString(payload, ['content', 'videoUrl']),
     readString(payload, ['output', 'video_url']),
@@ -425,6 +426,25 @@ export function extractLxmoneVideoUrl(payload: Record<string, unknown>): string 
     readString(payload, ['data', 'url'])
   ];
   return candidates.find(candidate => typeof candidate === 'string' && candidate.trim().length > 0)?.trim();
+}
+
+function resolveRelativeLxmoneContentUrl(rawUrl: string): URL | undefined {
+  if (!rawUrl.startsWith('/')) return undefined;
+  let resolved: URL;
+  try {
+    resolved = new URL(rawUrl, LXMONE_ORIGIN);
+  } catch {
+    return undefined;
+  }
+  if (
+    resolved.origin !== LXMONE_ORIGIN
+    || resolved.search !== ''
+    || resolved.hash !== ''
+    || !/^\/v1\/videos\/[A-Za-z0-9._:%-]+\/content$/.test(resolved.pathname)
+  ) {
+    return undefined;
+  }
+  return resolved;
 }
 
 export async function downloadLxmoneVideo(input: {
@@ -450,6 +470,22 @@ export async function downloadLxmoneVideo(input: {
   );
 
   if (directUrlValue !== undefined) {
+    const relativeContentUrl = resolveRelativeLxmoneContentUrl(directUrlValue);
+    if (relativeContentUrl !== undefined) {
+      const downloaded = await downloadLxmoneHttpsUrl({
+        url: relativeContentUrl,
+        apiKey,
+        sendAuthOnInitialHop: true,
+        proxy: input.proxy,
+        signal: input.signal,
+        maxBytes: input.maxBytes,
+        mediaLabel: 'video',
+        sleep: input.sleep,
+        nowMs: input.nowMs,
+        fetchImpl: input.fetchImpl
+      });
+      return downloaded.content;
+    }
     const directUrl = parseHttpsMediaUrl(directUrlValue, 'video', apiKey);
     try {
       const downloaded = await downloadLxmoneHttpsUrl({

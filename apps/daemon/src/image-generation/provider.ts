@@ -281,32 +281,45 @@ async function generateOpenAiImages(
         ...(official ? { official: true, aspectRatio: request.aspectRatio, resolution: request.resolution, officialQuality: request.officialQuality } : {})
       });
   const idempotencyKey = logicalId ?? (isLxmone ? randomUUID() : undefined);
-  let response = await fetchCreatorService({
-    endpoint,
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${provider.apiKey}`,
-      'Content-Type': multipart?.contentType ?? 'application/json'
-      ,...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {})
-      ,...(official ? { Prefer: 'respond-async' } : {})
-    },
-    body: multipart?.body ?? JSON.stringify({
-        model,
-        prompt: request.prompt.trim(),
-        size,
-        ...(official ? {
-          ...(request.aspectRatio ? { aspect_ratio: request.aspectRatio } : {}),
-          ...(request.resolution ? { resolution: request.resolution } : {}),
-          ...(request.officialQuality ? { quality: request.officialQuality } : {})
-        } : { quality: parameters?.quality }),
-        n: request.count
-      }),
-    proxy: config.proxy.trim(),
-    signal,
-    ...(isLxmone ? { redirect: 'error' as const } : {}),
-    maxResponseBytes: MAX_RESPONSE_BYTES,
-    fetchImpl
-  });
+  let response: Response;
+  try {
+    response = await fetchCreatorService({
+      endpoint,
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${provider.apiKey}`,
+        'Content-Type': multipart?.contentType ?? 'application/json'
+        ,...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {})
+        ,...(official ? { Prefer: 'respond-async' } : {})
+      },
+      body: multipart?.body ?? JSON.stringify({
+          model,
+          prompt: request.prompt.trim(),
+          size,
+          ...(official ? {
+            ...(request.aspectRatio ? { aspect_ratio: request.aspectRatio } : {}),
+            ...(request.resolution ? { resolution: request.resolution } : {}),
+            ...(request.officialQuality ? { quality: request.officialQuality } : {})
+          } : { quality: parameters?.quality }),
+          n: request.count
+        }),
+      proxy: config.proxy.trim(),
+      signal,
+      ...(isLxmone ? { redirect: 'error' as const } : {}),
+      maxResponseBytes: MAX_RESPONSE_BYTES,
+      fetchImpl
+    });
+  } catch (error) {
+    if (isLxmone && !signal.aborted) {
+      const raw = error instanceof Error ? error.message : 'lxmone.xyz image request failed';
+      throw new ImageGenerationProviderError(
+        'upstream_error',
+        redactLxmoneSensitiveText(raw, provider.apiKey),
+        sanitizeLxmoneErrorFacts({ kind: 'unavailable', provider: 'lxmone' }, provider.apiKey)
+      );
+    }
+    throw error;
+  }
   const gatewayRequest = response.headers.get('x-request-id');
   if (gatewayRequest && /^[A-Za-z0-9_-]{12,128}$/.test(gatewayRequest)) onGatewayRequest?.(gatewayRequest);
   if (official && response.status === 202) {

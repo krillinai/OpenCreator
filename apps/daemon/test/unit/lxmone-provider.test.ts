@@ -577,5 +577,126 @@ describe('lxmone.xyz provider integration', () => {
       auth: `Bearer ${apiKey}`,
       redirect: 'error'
     });
+
+    // Redacts raw API keys and signed URLs when transport/redirect errors are thrown on lxmone image requests.
+    const transportErrorFetch = vi.fn(async () => {
+      throw new TypeError(`redirect failed for Bearer ${apiKey} at https://cdn.example.net/out.png?X-Amz-Signature=leak123`);
+    });
+    let thrownImageErr: unknown;
+    try {
+      await generateImageContents(
+        { prompt: 'Transport error redaction test', provider: 'lxmone', size: '1024x1024', quality: 'medium', count: 1 },
+        config,
+        { fetchImpl: transportErrorFetch as typeof fetch }
+      );
+    } catch (error) {
+      thrownImageErr = error;
+    }
+    expect(thrownImageErr).toBeInstanceOf(Error);
+    expect((thrownImageErr as Error).message).not.toContain(apiKey);
+    expect((thrownImageErr as Error).message).not.toContain('leak123');
+    expect(JSON.stringify((thrownImageErr as { publicFacts?: unknown }).publicFacts)).not.toContain(apiKey);
+    expect(JSON.stringify((thrownImageErr as { publicFacts?: unknown }).publicFacts)).not.toContain('leak123');
+  });
+
+  it('resolves metadata.direct_url and relative /v1/videos/{id}/content video download paths cleanly', async () => {
+    const dataDir = await makeTempDir();
+    const apiKey = 'sk-lxmone-rel-secret-4321';
+    const config = createDefaultCreatorServicesConfig();
+    config.video.lxmone.apiKey = apiKey;
+    const mp4Bytes = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]);
+    const directCdnUrl = 'https://cdn.example.net/direct/clip.mp4?sig=direct-secret';
+    const redirectCdnUrl = 'https://cdn.example.net/rel/clip.mp4?sig=rel-secret';
+
+    // 1. Completed payload with metadata.direct_url downloads directly without Authorization header.
+    const directCalls: Array<{ url: string; auth?: string; redirect?: RequestRedirect }> = [];
+    const directFetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const target = String(url);
+      directCalls.push({ url: target, auth: headerValue(init?.headers, 'authorization'), redirect: init?.redirect });
+      if (target === 'https://lxmone.xyz/v1/videos' && init?.method === 'POST') {
+        return Response.json({ id: 'vid_meta_direct', status: 'queued' }, { status: 200 });
+      }
+      if (target === 'https://lxmone.xyz/v1/videos/vid_meta_direct' && init?.method === 'GET') {
+        return Response.json({
+          id: 'vid_meta_direct',
+          status: 'completed',
+          progress: 100,
+          metadata: { direct_url: directCdnUrl }
+        }, { status: 200 });
+      }
+      if (target === directCdnUrl) {
+        return new Response(mp4Bytes, { status: 200, headers: { 'Content-Type': 'video/mp4' } });
+      }
+      return new Response('not found', { status: 404 });
+    });
+    const directService = createVideoGenerationService({
+      dataDir,
+      configStore: createMemoryConfigStore(config),
+      fetchImpl: directFetch as typeof fetch,
+      createId: () => 'lxmone_meta_1234'
+    });
+    await directService.create({
+      prompt: 'Metadata direct URL test',
+      provider: 'lxmone',
+      model: 'seedance-2.6-flash',
+      size: '1280x720',
+      duration: 5
+    });
+    const directRefreshed = await directService.refresh('lxmone_meta_1234');
+    expect(directRefreshed.status).toBe('completed');
+    expect(directRefreshed.size).toBe(mp4Bytes.length);
+    expect(directCalls.find(call => call.url === directCdnUrl)).toMatchObject({
+      auth: undefined,
+      redirect: 'manual'
+    });
+
+    // 2. Completed payload with relative url "/v1/videos/{id}/content" routes to lxmone.xyz with Bearer auth and strips auth on 302 CDN hop.
+    const relCalls: Array<{ url: string; auth?: string; redirect?: RequestRedirect }> = [];
+    const relFetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const target = String(url);
+      relCalls.push({ url: target, auth: headerValue(init?.headers, 'authorization'), redirect: init?.redirect });
+      if (target === 'https://lxmone.xyz/v1/videos' && init?.method === 'POST') {
+        return Response.json({ id: 'vid_rel_content', status: 'queued' }, { status: 200 });
+      }
+      if (target === 'https://lxmone.xyz/v1/videos/vid_rel_content' && init?.method === 'GET') {
+        return Response.json({
+          id: 'vid_rel_content',
+          status: 'completed',
+          progress: 100,
+          url: '/v1/videos/vid_rel_content/content'
+        }, { status: 200 });
+      }
+      if (target === 'https://lxmone.xyz/v1/videos/vid_rel_content/content') {
+        return new Response(null, { status: 302, headers: { Location: redirectCdnUrl } });
+      }
+      if (target === redirectCdnUrl) {
+        return new Response(mp4Bytes, { status: 200, headers: { 'Content-Type': 'video/mp4' } });
+      }
+      return new Response('not found', { status: 404 });
+    });
+    const relService = createVideoGenerationService({
+      dataDir,
+      configStore: createMemoryConfigStore(config),
+      fetchImpl: relFetch as typeof fetch,
+      createId: () => 'lxmone_rel_1234'
+    });
+    await relService.create({
+      prompt: 'Relative content path test',
+      provider: 'lxmone',
+      model: 'seedance-2.6-flash',
+      size: '1280x720',
+      duration: 5
+    });
+    const relRefreshed = await relService.refresh('lxmone_rel_1234');
+    expect(relRefreshed.status).toBe('completed');
+    expect(relRefreshed.size).toBe(mp4Bytes.length);
+    expect(relCalls.find(call => call.url === 'https://lxmone.xyz/v1/videos/vid_rel_content/content')).toMatchObject({
+      auth: `Bearer ${apiKey}`,
+      redirect: 'manual'
+    });
+    expect(relCalls.find(call => call.url === redirectCdnUrl)).toMatchObject({
+      auth: undefined,
+      redirect: 'manual'
+    });
   });
 });
