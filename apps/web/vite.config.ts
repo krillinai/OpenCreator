@@ -56,7 +56,6 @@ export default defineConfig({
   ...(webTarget ? {
     base: '/app/',
     publicDir: false as const,
-    define: { 'import.meta.env.WEB_VERSION': JSON.stringify(process.env.npm_package_version) },
     resolve: {
       alias: [
         {
@@ -135,7 +134,8 @@ function webResourcesPlugin(): Plugin {
       for (const chunk of Object.values(bundle)) {
         if (chunk.type !== 'chunk') continue;
         for (const id of chunk.moduleIds) {
-          if (/\/(?:@codemirror|jassub|writing-templates|skill-market|i18n\/locales)\//.test(id)) {
+          if (/\/(?:@codemirror|jassub|writing-templates|skill-market|i18n\/locales)\//.test(id)
+            || /\/settings\/(?:OpenCreatorSettingsView|CreatorServicesSettingsView|PlatformConnectionsSettingsView|CodexImageStatusNotice)\.tsx$/.test(id)) {
             this.error(`Unexpected desktop module in web build: ${id}`);
           }
         }

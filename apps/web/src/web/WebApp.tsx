@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import type { GatewayAccountState } from '@opencreator/protocol';
 import { AppProviders } from '../app/AppProviders.js';
 import { AppCapabilitiesContext } from '../app/app-capabilities.js';
@@ -12,14 +12,8 @@ import DashboardGenerationHistory from '../features/dashboard/DashboardGeneratio
 import DashboardPage from '../features/dashboard/DashboardPage.js';
 import { creatorWorkspaceForTemplate, type CreatorWorkspace } from '../features/dashboard/creator-workspace.js';
 import { selectDashboardGenerationMode, type DashboardGenerationMode } from '../features/dashboard/DashboardGenerationComposer.js';
-import { OpenCreatorSettingsView } from '../features/settings/OpenCreatorSettingsView.js';
 import { OpenCreatorSidebar } from '../features/shell/OpenCreatorSidebar.js';
 import { useLocalizedCopy } from '../i18n/useLocalizedCopy.js';
-import {
-  applyAccentColor, readAccentColorPreference, readCustomAccentColorPreference,
-  writeAccentColorPreference, writeCustomAccentColorPreference
-} from '../styles/accent-color.js';
-import { applyColorMode, readColorModePreference, writeColorModePreference } from '../styles/color-mode.js';
 import type { WebAdapters } from './adapters/web-adapters.js';
 import { billingReturnUrl } from './adapters/web-billing.js';
 import { webCapabilities } from './capabilities.js';
@@ -56,9 +50,6 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mode, setMode] = useState<DashboardGenerationMode>();
-  const [colorMode, setColorMode] = useState(readColorModePreference);
-  const [accent, setAccent] = useState(readAccentColorPreference);
-  const [customAccent, setCustomAccent] = useState(readCustomAccentColorPreference);
   const [accountState, setAccountState] = useState<GatewayAccountState>();
   const { account, history, telemetry } = adapters;
   const [billingRevision, setBillingRevision] = useState(0);
@@ -101,7 +92,6 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
   }
   const dashboard = () => go({ view: 'dashboard' });
   const openHistory = () => go({ view: 'projects' });
-  const openSettings = () => go({ view: 'settings' });
   function openWorkspace(tool: CreatorWorkspace | null, id?: string, options?: { replace?: boolean }) {
     if (tool && webCapabilities.allowedWorkspaces?.includes(tool)) {
       go({ view: 'workbench', tool, jobId: id }, options?.replace);
@@ -110,32 +100,11 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
     }
   }
 
+  // The shared parser maps legacy settings tabs to account and subscription.
+  if (location.pathname.startsWith('/settings')) return <Navigate to="/dashboard" replace />;
+
   let main: ReactNode;
   switch (route.view) {
-    case 'settings':
-      main = <OpenCreatorSettingsView
-        runtimeStatus={{ connected: false, appVersion: `Web ${import.meta.env.WEB_VERSION ?? ''}`.trim() }}
-        colorMode={colorMode}
-        accentColor={accent}
-        customAccentColor={customAccent}
-        onColorModeChange={value => {
-          setColorMode(value);
-          writeColorModePreference(value);
-          applyColorMode(value);
-        }}
-        onAccentColorChange={value => {
-          setAccent(value);
-          writeAccentColorPreference(value);
-          applyAccentColor(value, customAccent);
-        }}
-        onCustomAccentColorChange={value => {
-          setCustomAccent(value);
-          writeCustomAccentColorPreference(value);
-          applyAccentColor(accent, value);
-        }}
-        onBack={dashboard}
-      />;
-      break;
     case 'subscription':
     case 'account':
       main = <PersonalCenterPage
@@ -205,12 +174,11 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
       collapsed={collapsed}
       activeWorkspace={workspace}
       activeGenerationMode={mode}
-      activeView={route.view === 'projects' || route.view === 'settings' || route.view === 'account' || route.view === 'subscription'
+      activeView={route.view === 'projects' || route.view === 'account' || route.view === 'subscription'
         ? route.view : 'dashboard'}
       gatewayAccountState={accountState}
       loadAccountAvatar={account?.getAvatar}
       onToggleCollapsed={() => setCollapsed(value => !value)}
-      onOpenSettings={openSettings}
       onOpenView={view => {
         if (view === 'projects') openHistory();
         else if (view === 'account') go({ view: 'account' });

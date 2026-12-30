@@ -2,10 +2,12 @@ import type { ComponentProps } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { AppCapabilitiesContext } from '../../app/app-capabilities.js';
 import { LanguageProvider } from '../../i18n/LanguageProvider.js';
 import type { AppLanguage } from '../../i18n/language.js';
 import { createLocalizedCopy } from '../../i18n/localized-copy.js';
 import { LanguageSwitchControls } from '../../test/LanguageSwitchControls.js';
+import { webCapabilities } from '../../web/capabilities.js';
 import { OpenCreatorSidebar } from './OpenCreatorSidebar.js';
 
 const projects = [
@@ -686,7 +688,20 @@ describe('OpenCreatorSidebar', () => {
     expect(within(conversation).getByRole('button', { name: '归档' })).toBeDisabled();
   });
 
-  it('opens settings from the primary sidebar navigation', async () => {
+  it.each([true, false])('hides settings on Web even with a handler when collapsed=%s', collapsed => {
+    render(
+      <AppCapabilitiesContext.Provider value={webCapabilities}>
+        <LanguageProvider initialPreference="en-US">
+          <OpenCreatorSidebar projects={[]} conversations={[]} tasks={[]} activeView="dashboard"
+            collapsed={collapsed} onOpenView={vi.fn()} onOpenSettings={vi.fn()} onToggleCollapsed={vi.fn()} />
+        </LanguageProvider>
+      </AppCapabilitiesContext.Provider>
+    );
+    expect(screen.getByRole('button', { name: 'Account' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+  });
+
+  it('opens settings from the desktop primary sidebar navigation', async () => {
     const user = userEvent.setup();
     const onOpenSettings = vi.fn();
 

@@ -107,20 +107,28 @@ it('keeps image job links in the browser workspace', () => {
   ]);
 });
 
-it('falls back to English and limits settings to usable preferences and Web version', async () => {
-  localStorage.setItem(languagePreferenceStorageKey, 'ja-JP');
-  window.history.replaceState(null, '', '/app#/settings?tab=ai-services');
+it.each(['settings', 'settings?tab=ai-services', 'settings?tab=account', 'settings?tab=subscription', 'settings/about'])(
+  'redirects legacy #/%s links to the dashboard without settings and falls back to English',
+  async path => {
+    localStorage.setItem(languagePreferenceStorageKey, 'ja-JP');
+    window.history.replaceState(null, '', `/app#/${path}`);
+    renderApp();
+    await vi.waitFor(() => expect(location.hash).toBe('#/dashboard'));
+    expect(screen.getByRole('tab', { name: 'Video Translation', selected: true })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    expect(document.querySelector('a[href^="#/settings"]')).toBeNull();
+  }
+);
+
+it('keeps the personal center accessible without settings actions', async () => {
+  localStorage.setItem(languagePreferenceStorageKey, 'zh-CN');
+  window.history.replaceState(null, '', '/app#/dashboard');
   renderApp();
-  expect(screen.getByRole('heading', { name: 'General' })).toBeVisible();
-  expect(screen.queryByText(/Proxy|Menu bar|Default permission|Open files with|AI Services/)).toBeNull();
-  fireEvent.click(screen.getByRole('combobox', { name: 'Display language' }));
-  const options = await screen.findAllByRole('option');
-  expect(options.map(item => item.dataset.value).sort()).toEqual(['en-US', 'system', 'zh-CN']);
-  fireEvent.click(screen.getByRole('option', { name: /^简体中文/ }));
-  expect(screen.getByRole('heading', { name: '常规' })).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: '关于 OpenCreator' }));
-  expect(screen.getByText(/^Web\b/)).toBeVisible();
-  expect(screen.queryByText(/CODEX_HOME|Codex CLI|Runtime 版本|数据目录/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '个人中心' }));
+  expect(await screen.findByRole('heading', { name: '个人中心' })).toBeVisible();
+  expect(location.hash).toBe('#/account');
+  expect(screen.queryByRole('button', { name: /设置/ })).toBeNull();
+  expect(document.querySelector('a[href^="#/settings"]')).toBeNull();
 });
 
 it('forbids the collaboration panel even when a result explicitly requests it', () => {

@@ -4,6 +4,7 @@ import type { AppLanguagePreference } from '../i18n/language.js';
 
 export type AppCapabilities = {
   showAgentPanel: boolean;
+  showSettings: boolean;
   showDesktopSettings: boolean;
   showProjectTree: boolean;
   allowedLanguages?: readonly AppLanguagePreference[];
@@ -14,6 +15,7 @@ export type AppCapabilities = {
 
 export const AppCapabilitiesContext = createContext<AppCapabilities>({
   showAgentPanel: true,
+  showSettings: true,
   showDesktopSettings: true,
   showProjectTree: true,
   imageMaxUploadBytes: 20 * 1024 * 1024

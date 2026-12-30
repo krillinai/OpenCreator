@@ -2,6 +2,7 @@ import type { AppCapabilities } from '../app/app-capabilities.js';
 
 export const webCapabilities: AppCapabilities = {
   showAgentPanel: false,
+  showSettings: false,
   showDesktopSettings: false,
   showProjectTree: false,
   allowedLanguages: ['system', 'zh-CN', 'en-US'],

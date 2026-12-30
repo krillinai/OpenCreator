@@ -87,7 +87,7 @@ export function OpenCreatorSidebar(props: {
   onSelectTask?(threadId: string): void;
   onOpenView(view: ActiveView): void;
   onOpenWorkspace?(workspace: CreatorWorkspace, mode?: DashboardGenerationMode): void;
-  onOpenSettings(): void;
+  onOpenSettings?(): void;
   onToggleCollapsed(): void;
   onAddProject?(): void;
   onManageProjects?(): void;
@@ -104,7 +104,7 @@ export function OpenCreatorSidebar(props: {
   onDeleteTask?(task: SidebarTaskSummary): void | Promise<void>;
 }) {
   const { t } = useAppLanguage();
-  const { allowedWorkspaces, showProjectTree } = useAppCapabilities();
+  const { allowedWorkspaces, showProjectTree, showSettings } = useAppCapabilities();
   const tree = showProjectTree && props.projectNavigationMode === 'tree'
     && Boolean(props.onSelectProject && props.onNewConversation && props.onSelectConversation && props.onSelectTask);
   const l = useLocalizedCopy();
@@ -164,14 +164,16 @@ export function OpenCreatorSidebar(props: {
       icon: FolderKanban,
       current: props.activeView === 'projects',
       onClick: () => props.onOpenView('projects')
-    },
-    {
+    }
+  ];
+  if (showSettings && props.onOpenSettings) {
+    globalActions.push({
       label: t('nav.settings'),
       icon: SlidersHorizontal,
       current: props.activeView === 'settings',
       onClick: props.onOpenSettings
-    }
-  ];
+    });
+  }
   if (tree) {
     globalActions.push({
       label: t('nav.schedules'),
