@@ -13,6 +13,7 @@ import (
 )
 
 type request struct {
+	Brief                                      subtitlecore.TranslationBrief
 	Transcript                                 types.TranscriptionData
 	Origin, Target                             types.StandardLanguageCode
 	Duration                                   float64
@@ -89,10 +90,14 @@ func execute(method string, args []js.Value) (any, error) {
 	if method == "alignTranscript" {
 		return subtitlecore.AlignedVttWordsFromTranscription(&input.Transcript, 0, input.Duration), nil
 	}
-	if input.MaxOutputTokens <= 0 {
+	if input.MaxOutputTokens <= 0 || input.MaxOutputTokens > 4096 {
 		input.MaxOutputTokens = 4096
 	}
 	cfg := subtitlecore.Config{
+		HostControlsTimeout: true,
+		Brief: func(context.Context, []string, types.StandardLanguageCode, types.StandardLanguageCode) (subtitlecore.TranslationBrief, error) {
+			return input.Brief, nil
+		},
 		MaxOutputTokens: input.MaxOutputTokens, MaxSourceCharacters: input.MaxSourceCharacters, MaxTargetCharacters: input.MaxTargetCharacters,
 		HardSourceCharacters: input.HardSourceCharacters, HardTargetCharacters: input.HardTargetCharacters,
 		// The host owns retry and billing policy. Never retry rejected requests here.

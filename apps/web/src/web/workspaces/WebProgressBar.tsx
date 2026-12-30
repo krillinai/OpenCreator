@@ -18,7 +18,7 @@ export function WebWorkflowSteps({ session }: { session: TranslationSession }) {
     : step === 'extract' || step === 'transcribe' ? 1 : step ? 0
     : !hasText ? 1 : !translated ? 2 : project.dubbing && !dubbed ? 3 : 4;
   const labels = [l('素材', 'Media'), l('转录', 'Transcribe'), l('翻译', 'Translate'), l('配音', 'Dub'), l('合成', 'Export')];
-  const done = [!!session.id, hasText, translated, dubbed, session.completed === 'export'];
+  const done = [!!session.id, hasText || !!project.transcript, translated, dubbed, session.completed === 'export'];
   return <ol className="subtitle-workflow-steps" aria-label={l('翻译流程', 'Translation workflow')}>
     {labels.map((label, i) => <li key={label} data-state={done[i] ? 'completed' : 'pending'}
       aria-current={i === current && !done[i] ? 'step' : undefined}>
@@ -47,7 +47,9 @@ function StageSummary({ progress }: { progress: WebStageProgress }) {
   const detail = sublabel && {
     decoding_audio: l('解码音轨', 'Decoding audio'), encoding_audio: l('编码 AAC', 'Encoding AAC'),
     encoding_wav: l('编码 WAV', 'Encoding WAV'), uploading: l('上传音频', 'Uploading audio'),
-    transcribing: l('云端转写中', 'Transcribing in the cloud')
+    transcribing: l('云端转写中', 'Transcribing in the cloud'),
+    aligning: l('对齐时间轴', 'Aligning timestamps'), grouping: l('语义分句', 'Grouping sentences'),
+    translating: l('配对翻译', 'Translating sentence pairs')
   }[sublabel];
   return <div className="creator-task-progress-bar-summary" role="status">
     <strong>{label}</strong>
@@ -83,7 +85,7 @@ export function WebProgressBar({ session }: { session: TranslationSession }) {
       {percent !== undefined && <div className="creator-task-progress-bar-percent">{percent}<span>%</span></div>}
       <div className="creator-task-progress-bar-actions">
         {stageProgress && <button onClick={session.cancel}><Square size={12} />{l('停止', 'Stop')}</button>}
-        {resume && <button disabled={!project.cues.length && !session.source} onClick={() => void session.resume()}>
+        {resume && <button disabled={!project.cues.length && !session.source && !project.transcript} onClick={() => void session.resume()}>
           <Play size={13} />{l('继续翻译', 'Resume translation')}</button>}
         {failed && <OriginalErrorDetails detail={formatDiagnosticDetail(error)} />}
       </div>

@@ -17,7 +17,8 @@ export type WebStageKey = Stage | 'reading' | 'extract' | 'terminology' | 'expor
 export interface WebStageProgress {
   step: WebStageKey;
   startedAtMs: number;
-  sublabel?: 'decoding_audio' | 'encoding_audio' | 'encoding_wav' | 'uploading' | 'transcribing';
+  sublabel?: 'decoding_audio' | 'encoding_audio' | 'encoding_wav' | 'uploading' | 'transcribing' |
+    'aligning' | 'grouping' | 'translating';
   ratio?: number;
   chunkIndex?: number;
   chunkTotal?: number;
@@ -157,7 +158,7 @@ export class TranslationSession {
 
   flush = () => this.saveTimer ? this.save() : this.saves;
 
-  change(patch: Partial<Pick<ProjectState, 'voiceModel' | 'voiceId' | 'dubbing' | 'targetLanguage' |
+  change(patch: Partial<Pick<ProjectState, 'voiceModel' | 'voiceId' | 'dubbing' | 'targetLanguage' | 'sourceLanguage' |
     'style' | 'originalVolume' | 'clipLimitSec' | 'cues'>>) {
     if (patch.cues && patch.cues !== this.project.cues) {
       // Edits replace the array and only the changed rows. Never snapshot audio.
@@ -296,12 +297,14 @@ export class TranslationSession {
     const { paywall, telemetry } = this.adapters;
     const id = this.id!;
     const project = this.project;
-    const transcribe = !!this.source && (full || !project.cues.length);
-    if (transcribe || this.pending.length) {
+    const transcribe = !!this.source && (full || (!project.cues.length && !project.transcript));
+    const cached = !project.cues.length && project.transcript;
+    if (transcribe || cached || this.pending.length) {
       this.status('preflight');
       await this.identify(signal);
       const cost = estimateTranslation(this.pricing, full ? this.media!.durationSec : this.duration,
-        transcribe ? undefined : this.pending.reduce((sum, cue) => sum + cue.sourceText.length, 0));
+        transcribe ? undefined : cached ? cached.chunks.reduce((sum, c) => sum + (c.text?.length ?? 0), 0)
+          : this.pending.reduce((sum, cue) => sum + cue.sourceText.length, 0));
       if (this.credits !== undefined && this.credits < cost.total) {
         const answer = await paywall.showPaywall({ ...this.options('preflight', signal), credits: this.credits,
           estimate: cost.total, allowClip: transcribe && !full && this.duration > budgetClipLimitSec });
@@ -318,30 +321,53 @@ export class TranslationSession {
       if (!chunks.length) throw new Error('no_speech');
       const model = limit ? 'budget_3min' : 'whisper-1';
       telemetry.trackEvent(id, 'web_transcribe_start', model);
-      const results = [];
+      // A different file, clip range or silence cut must not reuse partial timing.
+      const key = await sha256Hex(JSON.stringify([fingerprintKey(this.source), project.sourceLanguage, limit,
+        chunks.map(chunk => [chunk.startSec, chunk.durationSec])]));
+      const results = project.partialAsr?.key === key ? project.partialAsr.chunks : [];
       for (const [index, chunk] of chunks.entries()) {
+        if (index < results.length) continue;
+        signal.throwIfAborted();
         const part = { chunkIndex: index + 1, chunkTotal: chunks.length };
         const uploading = (ratio?: number) => this.status('transcribe', { ...part, sublabel: 'uploading', ratio });
         uploading();
         results.push(await paywall.resume(accountId => engine.transcribeChunk(chunk, {
-          accountId, signal, onUploadProgress: uploading,
+          accountId, signal, language: project.sourceLanguage, onUploadProgress: uploading,
           onStageChange: stage => stage === 'uploading' ? uploading() : this.status('transcribe', {
             ...part, sublabel: stage, ratio: chunks.length > 1 ? index / chunks.length : undefined,
             estimatedSeconds: Math.max(8, Math.round(chunk.durationSec / 15))
           })
         }),
           this.options('transcribe', signal)));
+        if (results.length < chunks.length) {
+          project.partialAsr = { key, chunks: results };
+          await this.save();
+        }
       }
-      const cues = engine.segmentWhisper(results);
-      if (!cues.length) throw new Error('no_speech');
+      project.partialAsr = undefined;
+      if (!results.some(c => c.text?.trim() || c.words?.length || c.segments?.length)) throw new Error('no_speech');
+      const { width, height } = this.media!.target;
+      project.transcript = { chunks: results, portrait: height > width };
+      project.chatCache = {};
       project.firstAudioPtsSec = audio.firstAudioPtsSec;
       this.past.length = this.future.length = 0;
-      project.cues = cues;
+      project.cues = [];
       project.brief = { terms: [] };
       if (full) project.clipLimitSec = null;
       this.segments.clear();
       telemetry.trackEvent(id, 'web_transcribe_done', model);
       await this.save();
+    }
+    if (!project.cues.length && project.transcript) {
+      signal.throwIfAborted();
+      const { chunks } = project.transcript;
+      if (engine.subtitleEngine() === 'wasm' && chunks.some(c => c.text?.trim() || c.words?.length)) {
+        await this.translateTranscript(engine, signal, project.transcript);
+      } else {
+        project.cues = engine.segmentWhisper(chunks);
+        if (!project.cues.length) throw new Error('no_speech');
+        await this.save();
+      }
     }
     if (this.pending.length) {
       this.status('terminology');
@@ -372,6 +398,38 @@ export class TranslationSession {
     else this.completed = 'translate';
   }
 
+  private async translateTranscript(engine: Engine, signal: AbortSignal, transcript: NonNullable<ProjectState['transcript']>) {
+    const project = this.project;
+    const opts = this.options('translate', signal);
+    const chat = engine.checkpointChat(project, this.owner, () => this.save(), work => this.adapters.paywall.resume(work, opts));
+    const input = engine.subtitleInput(transcript, this.duration, project.targetLanguage, project.sourceLanguage);
+    if (!input.transcript.words.length || !input.transcript.text.trim()) throw new Error('no_speech');
+    this.status('terminology');
+    project.brief = await engine.extractTranslationBrief([{
+      id: 'transcript', sourceText: input.transcript.text, targetText: '', startSec: 0, endSec: this.duration
+    }], {
+      accountId: this.owner, targetLanguage: project.targetLanguage, signal,
+      request: async (_, system, data, tokens) => JSON.parse(await chat('terminology', system, data, tokens, signal))
+    });
+    this.status('translate', { sublabel: 'aligning' });
+    let stage = 'align';
+    const cues = await engine.runSubtitlePipeline({ ...input, brief: project.brief }, {
+      signal,
+      chat: (prompt, tokens, requestSignal) => chat(stage, 'Return only the requested JSON object.', prompt, tokens, requestSignal),
+      onProgress: (step, completedItems, totalItems) => {
+        stage = step;
+        this.status('translate', step === 'translate'
+          ? { sublabel: 'translating', completedItems, totalItems, ratio: totalItems ? completedItems / totalItems : undefined }
+          : { sublabel: step === 'align' ? 'aligning' : 'grouping' });
+      }
+    });
+    signal.throwIfAborted();
+    project.cues = cues.map(({ source, target, startMs, endMs }, i) => ({
+      id: `cue-${i + 1}`, startSec: startMs / 1000, endSec: endMs / 1000, sourceText: source, targetText: target
+    }));
+    await this.save();
+  }
+
   generate(cue?: CueItem, shorten = false) {
     return this.run('preflight', (engine, signal) => this.dub(engine, signal, cue, shorten));
   }
@@ -388,7 +446,7 @@ export class TranslationSession {
       for (const model of models) {
         const result = await ttsPreview.getTtsVoices('openai', model).catch(() => undefined);
         const voices = result?.voices ?? [];
-        const voice = voices.find(v => v.previewLanguages?.includes(targetLanguage)) ?? voices.find(v => v.recommended) ?? voices[0];
+        const voice = voices.find(v => v.previewLanguages?.includes(targetLanguage.replace(/^zh_.*/, 'zh'))) ?? voices.find(v => v.recommended) ?? voices[0];
         if (voice) {
           project.voiceId = voice.id;
           project.voiceModel = model;

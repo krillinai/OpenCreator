@@ -30,9 +30,8 @@ export class NoAudioTrackError extends Error {
 }
 
 const profiles = [
+  { sampleRate: 24000, bitrate: 64000 },
   { sampleRate: 16000, bitrate: 32000 },
-  { sampleRate: 24000, bitrate: 48000 },
-  { sampleRate: 48000, bitrate: 64000 },
   { sampleRate: 16000, bitrate: 0 }
 ];
 const maxBytes = 20 * 1024 * 1024;

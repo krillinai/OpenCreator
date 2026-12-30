@@ -214,6 +214,62 @@ it('exposes progress snapshots and keeps 30 undoable subtitle edits independent 
   session.dispose();
 });
 
+it('offers both Chinese scripts and preserves raw recognition checkpoints in older drafts', async () => {
+  show();
+  const source = screen.getByLabelText(/Source language/);
+  const target = screen.getByLabelText(/Target language/);
+  expect(source).toHaveValue('');
+  expect(target).toHaveValue('zh_cn');
+  fireEvent.change(source, { target: { value: 'zh_tw' } });
+  expect(source).toHaveValue('zh_tw');
+  const project = engine.createProject('old', 'zh');
+  project.sourceLanguage = 'zh_tw';
+  project.transcript = { portrait: true, chunks: [{ chunkStartSec: 0, language: 'chinese',
+    text: '試著', words: [{ word: '著', start: 0, end: 0 }], segments: [{ text: '試著', start: 0, end: 1 }] }] };
+  project.chatCache = { key: '{"terms":[]}' };
+  await adapters.history.jobStore.saveProject(project);
+  const restored = await adapters.history.jobStore.loadProject('old');
+  expect(restored.project).toMatchObject({ targetLanguage: 'zh_cn', sourceLanguage: 'zh_tw',
+    transcript: project.transcript, chatCache: project.chatCache });
+});
+
+it('reuses completed audio chunks after a failed upload and a draft reload', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
+    if (path.endsWith('/summary')) return Response.json({ balance: { availableUnits: 500_000_000 } });
+    if (path.endsWith('/csrf')) return Response.json({ csrfToken: 'token' });
+    if (path.endsWith('/completions')) return Response.json({ choices: [{ finish_reason: 'stop',
+      message: { content: JSON.stringify({ items: [{ id: 'cue-1', target: 'one' }, { id: 'cue-2', target: 'two' }] }) } }] });
+    return Response.json({ models: [] });
+  }));
+  const uploads: number[] = [];
+  adapters.loadEngine = async () => ({
+    ...engine, inspectMediaFile: inspect,
+    extractAudio: async () => ({ firstAudioPtsSec: 0, chunks: [0, 1].map(index => ({
+      index, blob: new Blob(), startSec: 3 * index, durationSec: 3, filename: `${index}.wav`, format: 'wav', skippedSilent: false
+    })) }),
+    transcribeChunk: async chunk => {
+      uploads.push(chunk.index);
+      if (uploads.length === 2) throw new TypeError('offline');
+      return { chunkStartSec: chunk.startSec, segments: [{ start: 0, end: 1, text: `line ${chunk.index}` }] };
+    }
+  });
+  const first = new TranslationSession(adapters, vi.fn(), 'en');
+  await first.start(original, created);
+  expect(first.error).toBeInstanceOf(TypeError);
+  first.dispose();
+  const next = new TranslationSession(adapters, vi.fn(), 'en');
+  await next.restore(first.id!);
+  expect(next.project.partialAsr?.chunks).toHaveLength(1);
+  await next.reattach(original, (_, en) => en);
+  await next.resume();
+  expect(next.error).toBeUndefined();
+  expect(uploads).toEqual([0, 1, 1]);
+  expect(next.project.partialAsr).toBeUndefined();
+  expect(next.project.transcript?.chunks).toHaveLength(2);
+  next.dispose();
+});
+
 it('reports a single upload, indeterminate cloud and glossary work, then counts completed lines', async () => {
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
     if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });

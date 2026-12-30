@@ -12,7 +12,7 @@
     "dev:production": "node ../../scripts/start-web-mode.mjs production",
     "prebuild": "pnpm --filter @opencreator/protocol build && pnpm --filter @opencreator/skill-market build && pnpm --filter @opencreator/writing-templates build",
     "build": "tsc -p tsconfig.json && vite build",
-    "build:web": "VITE_APP_TARGET=web vite build --base /app/ --outDir dist-web",
+    "build:web": "node scripts/build-web-subtitle-wasm.mjs",
     "pretypecheck": "pnpm --filter @opencreator/protocol build && pnpm --filter @opencreator/skill-market build && pnpm --filter @opencreator/writing-templates build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "pretest": "pnpm --filter @opencreator/protocol build && pnpm --filter @opencreator/skill-market build && pnpm --filter @opencreator/writing-templates build",

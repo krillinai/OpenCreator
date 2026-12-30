@@ -5,11 +5,15 @@ import type { CueItem } from '../types.js';
 interface Span { start: number; end: number }
 export interface WhisperVerboseResponse {
   chunkStartSec: number;
+  text?: string;
+  language?: string;
   words?: (Span & { word: string })[];
   segments?: (Span & { text: string })[];
 }
 
 export interface TranscriptionOptions extends ModelOptions {
+  language?: string;
+  prompt?: string;
   onUploadProgress?: (ratio: number) => void;
   onStageChange?: (stage: 'uploading' | 'transcribing') => void;
 }
@@ -20,6 +24,8 @@ export async function transcribeChunk(
   const chunkStartSec = chunk.startSec;
   if (chunk.skippedSilent) return { chunkStartSec, words: [], segments: [] };
   const hash = await sha256Hex(await chunk.blob.arrayBuffer());
+  const language = options.language?.split('_')[0] || undefined;
+  const prompt = options.prompt?.trim() || undefined;
   let uploaded = false;
   options.onStageChange?.('uploading');
   return idempotentCall({
@@ -32,10 +38,12 @@ export async function transcribeChunk(
         options.onStageChange?.('transcribing');
       }
     } : undefined,
-    canonicalPayload: JSON.stringify({ model: 'whisper-1', hash, durationSec: chunk.durationSec }),
+    canonicalPayload: JSON.stringify({ model: 'whisper-1', hash, durationSec: chunk.durationSec, language, prompt }),
     buildRequest() {
       const body = new FormData();
       body.set('model', 'whisper-1');
+      if (language) body.set('language', language);
+      if (prompt) body.set('prompt', prompt);
       body.set('response_format', 'verbose_json');
       body.append('timestamp_granularities[]', 'word');
       body.append('timestamp_granularities[]', 'segment');

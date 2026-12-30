@@ -546,7 +546,7 @@ func (t *Translator) resolveSingleSourceChunkErr(
 		Pauses []SourcePauseHint `json:"pauses,omitempty"`
 	}{Text: text, Pauses: pauses})
 
-	requestCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	requestCtx, cancel := t.requestContext(ctx, 25*time.Second)
 	defer cancel()
 	prompt := SourceSentencePrompt + "\n" + string(payload)
 	var response string

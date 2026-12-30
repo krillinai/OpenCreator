@@ -28,6 +28,7 @@ type Checkpoint struct {
 }
 
 type Config struct {
+	HostControlsTimeout                        bool
 	MaxOutputTokens                            int
 	MaxSourceCharacters, MaxTargetCharacters   int
 	HardSourceCharacters, HardTargetCharacters int
@@ -44,6 +45,13 @@ type Config struct {
 	Brief                                      func(context.Context, []string, types.StandardLanguageCode, types.StandardLanguageCode) (TranslationBrief, error)
 	Open                                       func([]string, types.StandardLanguageCode, types.StandardLanguageCode, *TranslationGuide, ...TranslationTerm) (Checkpoint, error)
 	Finalize                                   func(context.Context, []PairedSentence, types.StandardLanguageCode, types.StandardLanguageCode, int, func(PairedSentence) error, *TranslationGuide, ...TranslationTerm) ([]PairedSentence, error)
+}
+
+func (t *Translator) requestContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if t.HostControlsTimeout {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, timeout)
 }
 
 type Translator struct {
@@ -117,6 +125,7 @@ func (t *Translator) Run(ctx context.Context, data *types.TranscriptionData, ori
 		return nil, comparison.FatalErr
 	}
 	texts := SourceSentenceTexts(comparison.After)
+	report("translate", 0, len(texts))
 	paired, err := t.TranslatePairedSentencesWithTimings(ctx, texts, spans, false, origin, target, t.Limit, 12, nil, func(n, total int) { report("translate", n, total) })
 	if err != nil {
 		return nil, err

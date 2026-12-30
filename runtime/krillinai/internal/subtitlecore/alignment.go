@@ -130,46 +130,65 @@ func alignWordsByRuneLCS(text string, words []types.Word, startOffset, endCap fl
 		}
 	}
 	m, n := len(textRunes), len(wordRunes)
-	if m == 0 || n == 0 || m > 4_000_000/n {
+	if m == 0 || n == 0 {
 		return nil, false
 	}
-	cols := n + 1
-	// Every LCS length is bounded by min(m,n) <= sqrt(4,000,000) = 2,000.
-	dp := make([]uint16, (m+1)*cols)
-	for i := m - 1; i >= 0; i-- {
-		row := i * cols
-		nextRow := (i + 1) * cols
-		ti := textRunes[i].lower
-		for j := n - 1; j >= 0; j-- {
-			if ti == wordRunes[j].lower {
-				dp[row+j] = dp[nextRow+j+1] + 1
-			} else if dp[nextRow+j] >= dp[row+j+1] {
-				dp[row+j] = dp[nextRow+j]
-			} else {
-				dp[row+j] = dp[row+j+1]
+	windowed := m > 4_000_000/n
+	rows, width := m, n
+	if windowed {
+		rows, width = min(m, 1024), min(n, 1024)
+	}
+	// Reuse one bounded matrix. The last quarter provides lookahead only:
+	// commit through the last matched pair and restart after both coordinates.
+	dp := make([]uint16, (rows+1)*(width+1))
+	assigned := make([]runeTiming, m)
+	anchors := make([]int, 0, min(m, n))
+	for a, b := 0, 0; a < m && b < n; {
+		h, w := min(rows, m-a), min(width, n-b)
+		cols := w + 1
+		clear(dp[:(h+1)*cols])
+		for i := h - 1; i >= 0; i-- {
+			row, next := i*cols, (i+1)*cols
+			for j := w - 1; j >= 0; j-- {
+				if textRunes[a+i].lower == wordRunes[b+j].lower {
+					dp[row+j] = dp[next+j+1] + 1
+				} else {
+					dp[row+j] = max(dp[next+j], dp[row+j+1])
+				}
 			}
 		}
-	}
-	lcsLen := int(dp[0])
-	if lcsLen == 0 || lcsLen*10 < min(m, n)*7 {
-		return nil, false
-	}
-
-	assigned := make([]runeTiming, m)
-	anchors := make([]int, 0, lcsLen)
-	for i, j := 0, 0; i < m && j < n; {
-		if textRunes[i].lower == wordRunes[j].lower {
-			assigned[i] = runeTiming{has: true, start: wordRunes[j].start, end: wordRunes[j].end}
-			anchors = append(anchors, i)
-			i++
-			j++
-		} else if dp[(i+1)*cols+j] >= dp[i*cols+j+1] {
-			i++
-		} else {
-			j++
+		endI, endJ := h, w
+		if a+h < m {
+			endI = h * 3 / 4
 		}
+		if b+w < n {
+			endJ = w * 3 / 4
+		}
+		nextA, nextB := a, b
+		i, j := 0, 0
+		for i < endI && j < endJ {
+			if textRunes[a+i].lower == wordRunes[b+j].lower {
+				word := wordRunes[b+j]
+				assigned[a+i] = runeTiming{has: true, start: word.start, end: word.end}
+				anchors = append(anchors, a+i)
+				i++
+				j++
+				nextA, nextB = a+i, b+j
+			} else if dp[(i+1)*cols+j] >= dp[i*cols+j+1] {
+				i++
+			} else {
+				j++
+			}
+		}
+		if endI == h && endJ == w {
+			break
+		}
+		if nextA == a {
+			nextA, nextB = a+i, b+j
+		}
+		a, b = nextA, nextB
 	}
-	if len(anchors) == 0 {
+	if len(anchors) == 0 || len(anchors)*10 < min(m, n)*7 {
 		return nil, false
 	}
 
@@ -201,6 +220,11 @@ func alignWordsByRuneLCS(text string, words []types.Word, startOffset, endCap fl
 	}
 
 	vttWords := make([]VttWord, 0, m)
+	previousMS := int64(math.Round(startOffset * 1000))
+	lastMS := int64(math.Round(endCap * 1000))
+	if windowed && endCap > startOffset && lastMS-previousMS < int64(m) {
+		return nil, false
+	}
 	for i := 0; i < m; i++ {
 		ws := startOffset + math.Max(0, assigned[i].start)
 		we := startOffset + math.Max(0, assigned[i].end)
@@ -210,6 +234,20 @@ func alignWordsByRuneLCS(text string, words []types.Word, startOffset, endCap fl
 		}
 		if we < ws {
 			we = ws
+		}
+		if windowed {
+			// Reserve at least one millisecond for each remaining rune, including
+			// missing edge tokens and overlapping recognition timestamps.
+			start := max(previousMS, int64(math.Round(ws*1000)))
+			if endCap > startOffset {
+				start = min(start, lastMS-int64(m-i))
+			}
+			end := max(start+1, int64(math.Round(we*1000)))
+			if endCap > startOffset {
+				end = min(end, lastMS-int64(m-i-1))
+			}
+			ws, we = float64(start)/1000, float64(end)/1000
+			previousMS = end
 		}
 		vttWords = append(vttWords, VttWord{
 			Text:  string(textRunes[i].raw),

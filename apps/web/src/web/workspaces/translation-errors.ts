@@ -11,6 +11,10 @@ export function translationError(error: unknown, l: LocalizeCopy) {
   const code = error instanceof GatewayError ? error.code : error instanceof Error ? error.message : '';
   if (error instanceof GatewayError && error.status === 429) return l('请求频繁，请稍后继续。', 'Rate limited. Try again shortly.');
   switch (code) {
+    case 'invalid_transcript': case 'missing_timing': case 'missing_source_text': case 'script_length_changed':
+      return l('原文和时间轴无法完整对齐，请检查转录结果。', 'Could not align the complete transcript. Check the transcription.');
+    case 'incomplete_translation':
+      return l('部分字幕未翻译，请继续翻译。', 'Some lines are missing. Resume translation to retry.');
     case 'invalid_balance': return l('无法核实积分余额，请重试。', 'Could not verify your balance. Try again.');
     case 'account_changed': case 'auth_required': case 'session_changed': case 'csrf_unavailable':
       return l('请使用原账户重新登录。', 'Sign in again with the original account.');

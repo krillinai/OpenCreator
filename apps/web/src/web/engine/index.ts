@@ -5,6 +5,8 @@ export * from './media/live-audio-player.js';
 export * from './media/extract-audio.js';
 export * from './media/exporter.js';
 export * from './pipeline/segmenter.js';
+export * from './wasm/translation.js';
+export { runSubtitlePipeline } from './wasm/client.js';
 export * from './pipeline/translator.js';
 export * from './pipeline/rewriter.js';
 export * from './pipeline/dubbing-queue.js';

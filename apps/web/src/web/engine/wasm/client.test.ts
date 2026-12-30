@@ -14,6 +14,20 @@ class ProbeWorker {
 const metrics = { instantiateMs: 10, readyMs: 25, linearBytes: 1024, pending: 0 };
 afterEach(() => vi.unstubAllGlobals());
 
+it('returns the original diagnostic object and terminates the worker on failure', async () => {
+  vi.stubGlobal('Worker', ProbeWorker);
+  const failure = Object.assign(new Error('failed'), { status: 403, requestId: 'request-1' });
+  const task = runSubtitlePipeline({
+    origin: 'en', target: 'fr', duration: 1, transcript: { text: 'Hello', words: [] }
+  }, { chat: async () => { throw failure; } });
+  const worker = ProbeWorker.last;
+  worker.receive({ type: 'chat', id: 1, prompt: 'translate', tokens: 4096 });
+  await Promise.resolve();
+  worker.receive({ type: 'finish', error: 'failed', metrics });
+  await expect(task).rejects.toBe(failure);
+  expect(worker.terminate).toHaveBeenCalledOnce();
+});
+
 it('does not create a worker for a pre-cancelled task', async () => {
   const worker = vi.fn();
   vi.stubGlobal('Worker', worker);

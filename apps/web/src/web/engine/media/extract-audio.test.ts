@@ -43,8 +43,8 @@ it('probes all AAC profiles, decodes a real PCM source and limits the WAV fallba
   vi.stubGlobal('AudioEncoder', { isConfigSupported: probe });
   const file = new File([encodeMonoWav(new Float32Array(48000).fill(0.5), 48000)], 'source.wav');
   const { chunks, firstAudioPtsSec } = await extractAudio({ file, maxDurationSec: 0.25 });
-  expect(probe.mock.calls.map(args => args[0])).toEqual([16000, 24000, 48000].map((sampleRate, i) => ({
-    sampleRate, codec: 'mp4a.40.2', numberOfChannels: 1, bitrate: [32000, 48000, 64000][i]
+  expect(probe.mock.calls.map(args => args[0])).toEqual([24000, 16000].map((sampleRate, i) => ({
+    sampleRate, codec: 'mp4a.40.2', numberOfChannels: 1, bitrate: [64000, 32000][i]
   })));
   expect(firstAudioPtsSec).toBe(0);
   expect(chunks).toHaveLength(1);

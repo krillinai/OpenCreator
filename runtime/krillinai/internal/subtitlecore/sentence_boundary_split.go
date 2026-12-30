@@ -159,7 +159,7 @@ func (t *Translator) SplitLongSentenceForBudget(ctx context.Context, text string
 			ContextAfter:   strings.TrimSpace(remaining[maxFitByte:ends[ctxAfterIdx]]),
 		})
 
-		reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		reqCtx, cancel := t.requestContext(ctx, 15*time.Second)
 		response, err := t.requestSentenceBoundarySplit(reqCtx, SentenceBoundarySplitPrompt+"\nInput JSON:\n"+string(payload))
 		cancel()
 		if err != nil {

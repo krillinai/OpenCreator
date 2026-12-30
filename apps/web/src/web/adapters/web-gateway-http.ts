@@ -247,6 +247,7 @@ function backoff(attempt: number) {
 
 export interface ModelOptions {
   accountId: string;
+  logicalKey?: string;
   signal?: AbortSignal;
 }
 
@@ -317,15 +318,16 @@ export async function parseChatSseResponse(res: Response, requestId?: string, si
 }
 
 export async function chatJson(
-  options: ModelOptions, system: string, input: object, maxTokens: 512 | 2048 | 4096
+  options: ModelOptions, system: string, input: object | string, maxTokens: number
 ): Promise<unknown> {
   const body = JSON.stringify({
-    model: 'deepseek-v4.1-flash', max_tokens: maxTokens, response_format: { type: 'json_object' },
+    model: 'deepseek-v4.1-flash', max_tokens: Math.min(4096, Math.max(1, Math.floor(maxTokens) || 4096)), response_format: { type: 'json_object' },
     temperature: 0.2, reasoning_effort: 'none', stream: true,
-    messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(input) }]
+    messages: [{ role: 'system', content: system }, { role: 'user', content: typeof input === 'string' ? input : JSON.stringify(input) }]
   });
   return idempotentCall({
-    accountId: options.accountId, signal: options.signal, operation: 'chat/completions', canonicalPayload: body,
+    accountId: options.accountId, signal: options.signal, operation: 'chat/completions',
+    canonicalPayload: options.logicalKey ? `${options.logicalKey}:${body}` : body,
     buildRequest: () => ({ url: '/v1/chat/completions', body, headers: { 'Content-Type': 'application/json' } }),
     parseResponse: res => parseChatSseResponse(res, res.headers.get('X-Request-ID') ?? undefined, options.signal)
   });

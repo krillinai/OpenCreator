@@ -6,6 +6,7 @@ import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from '../adapters/web-adapters.js';
 import { budgetClipLimitSec } from '../engine/types.js';
+import { languages } from '../engine/wasm/translation.js';
 import { estimateTranslation } from '../engine/ui/budget-gate.js';
 import { AuthPaywallModals } from './AuthPaywallModals.js';
 import { WebProgressBar, WebWorkflowSteps } from './WebProgressBar.js';
@@ -67,7 +68,7 @@ function VoiceSettings({ session }: { session: TranslationSession }) {
     void adapters.ttsPreview.getTtsVoices('openai', voiceModel).catch(() => undefined).then(result => {
       if (!active || session.step || session.project.voiceId) return;
       const voices = result?.voices ?? [];
-      const voice = voices.find(v => v.previewLanguages?.includes(targetLanguage)) ?? voices.find(v => v.recommended) ?? voices[0];
+      const voice = voices.find(v => v.previewLanguages?.includes(targetLanguage.replace(/^zh_.*/, 'zh'))) ?? voices.find(v => v.recommended) ?? voices[0];
       if (voice) session.change({ voiceId: voice.id });
       else if (voiceModel === 'grok-tts') session.change({ voiceModel: 'tts-1' });
     });
@@ -95,6 +96,10 @@ function Start({ session, created }: { session: TranslationSession; created(id: 
   const l = useLocalizedCopy();
   const { language } = useAppLanguage();
   const names = new Intl.DisplayNames([language], { type: 'language' });
+  const options = languages.map(code => <option key={code} value={code}>
+    {code === 'zh_cn' ? l('简体中文', 'Simplified Chinese') :
+      code === 'zh_tw' ? l('繁體中文', 'Traditional Chinese') : names.of(code)}
+  </option>);
   const [file, setFile] = useState<File>();
   const [duration, setDuration] = useState<number>();
   const { project, step } = session;
@@ -114,10 +119,16 @@ function Start({ session, created }: { session: TranslationSession; created(id: 
       <button className="wt-button" aria-label={l('移除文件', 'Remove file')} disabled={!!step} onClick={() => setFile(undefined)}><X size={16} /></button>
     </div> : <FileDrop session={session} select={setFile} />}
     <div className="wt-row wt-between">
+      <label>{l('视频原语言', 'Source language')}
+        <select value={project.sourceLanguage ?? ''} disabled={!!step}
+          onChange={event => session.change({ sourceLanguage: event.target.value || undefined })}>
+          <option value="">{l('自动检测', 'Detect automatically')}</option>
+          {options}
+        </select>
+      </label>
       <label>{l('目标语言', 'Target language')}
         <select value={project.targetLanguage} disabled={!!step} onChange={event => session.change({ targetLanguage: event.target.value })}>
-          {['zh','en','ja','ko','fr','de','es','it','pt','ru','ar','hi','th','vi','id','tr','nl','pl'].map(code =>
-            <option key={code} value={code}>{names.of(code)}</option>)}
+          {options}
         </select>
       </label>
       <div className="wt-row">
@@ -148,20 +159,19 @@ function Start({ session, created }: { session: TranslationSession; created(id: 
 
 export default function WebVideoTranslationWorkspace(props: WebVideoTranslationWorkspaceProps) {
   const l = useLocalizedCopy();
-  const { language } = useAppLanguage();
   const { adapters, jobId, initialDubbing } = props;
   const dialog = useSyncExternalStore(adapters.paywall.subscribe, adapters.paywall.getSnapshot);
   const [, render] = useReducer(value => value + 1, 0);
-  const [session, setSession] = useState(() => new TranslationSession(adapters, render, language === 'zh-CN' ? 'zh' : 'en', initialDubbing));
+  const [session, setSession] = useState(() => new TranslationSession(adapters, render, 'zh_cn', initialDubbing));
   const lastJob = useRef(jobId);
   useEffect(() => {
     if (lastJob.current !== jobId && session.id !== jobId) {
-      setSession(new TranslationSession(adapters, render, language === 'zh-CN' ? 'zh' : 'en', initialDubbing));
+      setSession(new TranslationSession(adapters, render, 'zh_cn', initialDubbing));
     }
     lastJob.current = jobId;
     if (!session.id && jobId) void session.restore(jobId);
     else if (!session.id && initialDubbing !== undefined) session.change({ dubbing: initialDubbing });
-  }, [jobId, session, adapters, initialDubbing, language]);
+  }, [jobId, session, adapters, initialDubbing]);
   useEffect(() => {
     const save = () => { if (document.hidden) void session.flush(); };
     document.addEventListener('visibilitychange', save);

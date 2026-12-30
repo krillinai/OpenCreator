@@ -1,4 +1,5 @@
 import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle } from './subtitle/subtitle-renderer.js';
+import type { WhisperVerboseResponse } from './pipeline/segmenter.js';
 
 export interface CueItem {
   id: string;
@@ -42,7 +43,16 @@ export interface FittedDubbingSegment {
   status: 'ok' | 'needs_shorten';
 }
 
+export interface TimedTranscript {
+  chunks: WhisperVerboseResponse[];
+  portrait: boolean;
+}
+
 export interface ProjectState {
+  sourceLanguage?: string;
+  transcript?: TimedTranscript;
+  partialAsr?: { key: string; chunks: WhisperVerboseResponse[] };
+  chatCache?: Record<string, string>;
   fingerprintKey: string;
   firstAudioPtsSec?: number;
   durationSec?: number;
