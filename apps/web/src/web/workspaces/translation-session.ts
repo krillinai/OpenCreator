@@ -456,11 +456,11 @@ export class TranslationSession {
     return this.engine?.chooseContainer(mode, this.media, this.caps) ?? 'wav';
   }
 
-  export(mode: ExportMode) {
+  export(mode: ExportMode | 'audio') {
     const { engine, source: file, media, project, id } = this;
     if (!id || !engine || this.step) return;
-    const container = this.container(mode);
-    const name = `${this.basename}-${mode}.${container}`;
+    const container = mode === 'audio' ? 'wav' : this.container(mode);
+    const name = `${this.basename}-${mode === 'burn-in-dub' ? 'subtitled' : 'dubbed'}.${container}`;
     // File System Access consumes transient activation before any awaits.
     const picker = file && container !== 'wav'
       ? engine.pickOutput(file, name)?.then(handle => ({ handle }), reason => ({ reason })) : undefined;
@@ -471,11 +471,12 @@ export class TranslationSession {
         if (picked && 'reason' in picked) throw picked.reason;
         const effectiveDurationSec = this.duration;
         const { channels, sampleRate } = await engine.mixDubbedAudioTrack({
-          file, effectiveDurationSec, segments: [...this.segments.values()],
-          sourceAudioOffsetSec: project.firstAudioPtsSec ?? 0, originalVolume: project.originalVolume, signal
+          file: mode === 'audio' ? undefined : file, effectiveDurationSec, segments: [...this.segments.values()],
+          sourceAudioOffsetSec: project.firstAudioPtsSec ?? 0,
+          originalVolume: mode === 'burn-in-dub' ? project.originalVolume : 0, signal
         });
         signal.throwIfAborted();
-        if (container === 'wav' || !file || !media) {
+        if (mode === 'audio' || container === 'wav' || !file || !media) {
           download(engine.encodePlanarFloat32ToWav(channels, sampleRate), name);
           trackEvent(id, 'web_export_mp4', 'wav_fallback');
         } else {

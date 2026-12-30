@@ -2,16 +2,15 @@ import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type Rea
 import { ArrowLeft, ArrowRight, Captions, FileVideo, Mic2, PlayCircle, Upload, X } from 'lucide-react';
 import type { CreatorArtifact } from '@opencreator/protocol';
 import { TtsVoicePicker } from '../../components/tts/TtsVoicePicker.js';
-import { OriginalErrorDetails } from '../../features/issues/OriginalErrorDetails.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from '../adapters/web-adapters.js';
 import { budgetClipLimitSec } from '../engine/types.js';
 import { estimateTranslation } from '../engine/ui/budget-gate.js';
-import { AuthPaywallModals, WorkbenchDialog } from './AuthPaywallModals.js';
+import { AuthPaywallModals } from './AuthPaywallModals.js';
+import { WebProgressBar, WebWorkflowSteps } from './WebProgressBar.js';
 import { TranslationResult } from './TranslationResult.js';
 import { mediaTypes, TranslationSession } from './translation-session.js';
-import { formatDiagnosticDetail, translationError } from './translation-errors.js';
 import './web-translation.css';
 
 export type WebVideoTranslationWorkspaceProps = {
@@ -44,7 +43,7 @@ function FileDrop({ session, select }: { session: TranslationSession; select(fil
       const file = event.dataTransfer.files[0];
       if (file && !session.step) select(file);
     }}>
-    <input ref={input} type="file" hidden aria-label={label} accept={restoring ? mediaTypes : `${mediaTypes},.srt`}
+    <input ref={input} type="file" hidden disabled={!!session.step} aria-label={label} accept={restoring ? mediaTypes : `${mediaTypes},.srt`}
       onChange={event => {
         const file = event.target.files?.[0];
         event.target.value = '';
@@ -147,42 +146,6 @@ function Start({ session, created }: { session: TranslationSession; created(id: 
   </>;
 }
 
-function Progress({ session }: { session: TranslationSession }) {
-  const l = useLocalizedCopy();
-  const progress = session.stageProgress;
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (!progress) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [progress?.startedAtMs]);
-  if (!progress) return null;
-  const { step, sublabel, ratio, startedAtMs, chunkIndex, chunkTotal, completedItems, totalItems, estimatedSeconds } = progress;
-  const seconds = Math.max(0, Math.floor((now - startedAtMs) / 1000));
-  const elapsed = [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
-  const label = {
-    reading: l('读取素材', 'Reading media'), restore: l('恢复草稿', 'Restoring draft'), preflight: l('核算积分', 'Checking credits'),
-    extract: l('提取音频', 'Extracting audio'), transcribe: l('转写语音', 'Transcribing'), translate: l('翻译字幕', 'Translating'),
-    terminology: l('分析术语与对话风格', 'Analyzing terminology and style'),
-    dubbing: l('生成配音', 'Dubbing'), export: l('导出视频与音频', 'Exporting media')
-  }[step];
-  const detail = sublabel && {
-    decoding_audio: l('解码音轨', 'Decoding audio'), encoding_audio: l('编码 AAC', 'Encoding AAC'),
-    encoding_wav: l('编码 WAV', 'Encoding WAV'), uploading: l('上传音频', 'Uploading audio'),
-    transcribing: l('云端转写中', 'Transcribing in the cloud')
-  }[sublabel];
-  const body = <div className="wt-row" role="status"><strong>{detail ?? label}</strong>
-    {totalItems !== undefined && <span>{l(`已完成 ${completedItems} / ${totalItems} 句`, `${completedItems} / ${totalItems} lines complete`)}</span>}
-    {chunkTotal && <span>{step === 'translate' ? l(`第 ${chunkIndex} / ${chunkTotal} 批`, `Batch ${chunkIndex} / ${chunkTotal}`)
-      : l(`第 ${chunkIndex} / ${chunkTotal} 段`, `Part ${chunkIndex} / ${chunkTotal}`)}</span>}
-    {estimatedSeconds && <small>{l(`预计 ${estimatedSeconds} 秒`, `About ${estimatedSeconds}s`)}</small>}
-    <progress aria-label={detail ?? label} max={1} value={ratio} />
-    {ratio !== undefined && `${Math.round(ratio * 100)}%`}
-    <small aria-live="off">{l(`已运行 ${elapsed}`, `Elapsed ${elapsed}`)}</small>
-    <button className="wt-button" onClick={session.cancel}>{l('取消', 'Cancel')}</button></div>;
-  return session.step === 'export' ? <WorkbenchDialog title={l('正在导出', 'Exporting')} close={session.cancel}>{body}</WorkbenchDialog> : body;
-}
-
 export default function WebVideoTranslationWorkspace(props: WebVideoTranslationWorkspaceProps) {
   const l = useLocalizedCopy();
   const { language } = useAppLanguage();
@@ -209,34 +172,28 @@ export default function WebVideoTranslationWorkspace(props: WebVideoTranslationW
   }, [session]);
   const { storage, completed, step, id, project } = session;
   const restore = id && !session.isSrt && !session.source;
-  return <section className={`creator-tool-embedded wt${id ? ' wt-result' : ''}`} aria-label={l('视频翻译', 'Video Translation')}>
+  return <section className={id ? 'wt wt-result video-translation-page' : 'creator-tool-embedded wt'}
+    data-subtitle-immersive={!!id} aria-label={l('视频翻译', 'Video Translation')}>
     {!id && props.embeddedTabs}
-    {id && <div className="wt-row wt-heading">
+    {id && <header className="wt-row wt-heading">
       <button className="wt-button" title={l('返回首页', 'Back home')} onClick={props.onBack}><ArrowLeft size={16} /></button>
       <strong>{session.title}</strong>
       <small role="status">{storage === 'pending' ? l('正在保存', 'Saving') : storage === 'saved' ? l('已保存到本机', 'Saved locally') : ''}</small>
-    </div>}
-    {storage === 'text-only' && <p role="alert">{l('空间不足或配音不可用，仅保留字幕。请及时导出。', 'Only subtitles are available locally. Export now to keep your audio.')}</p>}
-    {storage === 'unavailable' && <p role="alert">{l('本地存储不可用，刷新前请先导出。', 'Local storage unavailable. Export before refreshing.')}</p>}
-    {session.error != null && <div role="alert"><p>{translationError(session.error, l)}</p>
-      <OriginalErrorDetails detail={formatDiagnosticDetail(session.error)} /></div>}
-    {completed && <small role="status">{{ translate: l('双语字幕已就绪', 'Bilingual subtitles ready'),
-      dubbing: l('配音已就绪', 'Dubbing ready'), export: l('导出完成', 'Export complete') }[completed]}</small>}
-    <Progress session={session} />
-    {!id && !jobId && <Start session={session} created={props.onJobCreated} />}
-    {jobId && !id && !step && <button className="wt-button" onClick={props.onBack}>{l('返回首页', 'Back home')}</button>}
-    {id && <>
-      {!step && (!project.cues.length || session.pending.length > 0) && <div className="wt-row">
-        <button className="wt-button" disabled={!project.cues.length && !session.source}
-          onClick={() => void session.resume()}>{l('继续翻译', 'Resume translation')}</button>
-      </div>}
+      {completed && completed !== 'export' && <small role="status">{completed === 'translate'
+        ? l('双语字幕已就绪', 'Bilingual subtitles ready') : l('配音已就绪', 'Dubbing ready')}</small>}
       {project.clipLimitSec && session.source && <button className="wt-button" disabled={!!step} onClick={() => {
         if (window.confirm(l('全片转写会使用积分并替换体验片段的字幕与配音。继续吗？',
           'Full transcription costs credits and replaces preview subtitles and audio. Continue?'))) void session.resume(true);
       }}>{l('翻译全片', 'Translate full file')}</button>}
-      <TranslationResult session={session} voice={project.dubbing ? <VoiceSettings session={session} /> : undefined}
-        recovery={restore ? <FileDrop session={session} select={file => void session.reattach(file, l)} /> : undefined} />
-    </>}
+      <WebWorkflowSteps session={session} />
+    </header>}
+    {storage === 'text-only' && <p role="alert">{l('空间不足或配音不可用，仅保留字幕。请及时导出。', 'Only subtitles are available locally. Export now to keep your audio.')}</p>}
+    {storage === 'unavailable' && <p role="alert">{l('本地存储不可用，刷新前请先导出。', 'Local storage unavailable. Export before refreshing.')}</p>}
+    <WebProgressBar session={session} />
+    {!id && !jobId && <Start session={session} created={props.onJobCreated} />}
+    {jobId && !id && !step && <button className="wt-button" onClick={props.onBack}>{l('返回首页', 'Back home')}</button>}
+    {id && <TranslationResult key={id} session={session} voice={<VoiceSettings session={session} />}
+      recovery={restore ? <FileDrop session={session} select={file => void session.reattach(file, l)} /> : undefined} />}
     {dialog && <AuthPaywallModals dialog={dialog} />}
   </section>;
 }

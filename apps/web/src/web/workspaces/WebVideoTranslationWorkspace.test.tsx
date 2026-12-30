@@ -1,13 +1,14 @@
 import { Blob as NativeBlob, File as NativeFile } from 'node:buffer';
 import { StrictMode } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LanguageProvider } from '../../i18n/LanguageProvider.js';
 import { createWebAdapters, type WebAdapters } from '../adapters/web-adapters.js';
-import { clearCsrfToken } from '../adapters/web-gateway-http.js';
+import { clearCsrfToken, GatewayError } from '../adapters/web-gateway-http.js';
 import { fingerprintKey, WebJobStore } from '../adapters/web-job-store.js';
 import * as engine from '../engine/index.js';
 import WebVideoTranslationWorkspace from './WebVideoTranslationWorkspace.js';
+import { WebProgressBar } from './WebProgressBar.js';
 import { TranslationSession, type WebStageProgress } from './translation-session.js';
 
 let adapters: WebAdapters;
@@ -39,11 +40,41 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   adapters.dispose();
   clearCsrfToken();
   vi.restoreAllMocks();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('times cloud processing, reports batch percentages and exposes diagnostics only after failure', () => {
+  vi.useFakeTimers();
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  session.id = 'interrupted';
+  session.source = original;
+  session.stageProgress = { step: 'transcribe', startedAtMs: Date.now(), sublabel: 'transcribing', estimatedSeconds: 8 };
+  const bar = () => <LanguageProvider initialPreference="en-US"><WebProgressBar session={session} /></LanguageProvider>;
+  const view = render(bar());
+  expect(screen.getByText('About 8s')).toBeVisible();
+  expect(screen.getByRole('progressbar')).toHaveAttribute('data-indeterminate', 'true');
+  act(() => { vi.advanceTimersByTime(30_000); });
+  expect(screen.getByText('Elapsed 00:30')).toBeVisible();
+  expect(screen.getByText(/Still processing/)).toBeVisible();
+  act(() => { vi.advanceTimersByTime(90_000); });
+  expect(screen.getByText(/Keep this tab open/)).toBeVisible();
+  session.stageProgress = { step: 'translate', startedAtMs: Date.now(), ratio: 0.45, chunkIndex: 3, chunkTotal: 7 };
+  view.rerender(bar());
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '45');
+  expect(screen.getByText('Batch 3 / 7')).toBeVisible();
+  expect(screen.queryByText('Resume translation')).toBeNull();
+  session.stageProgress = undefined;
+  session.error = new GatewayError('llm_translation_truncated', 200, 'llm_translation_truncated', 'trace-12');
+  view.rerender(bar());
+  expect(screen.getByText('Resume translation')).toBeEnabled();
+  fireEvent.click(screen.getByText('View original diagnostics'));
+  expect(screen.getByText(/requestId=trace-12/)).toBeVisible();
+  session.dispose();
 });
 
 it('stops before translation when sign-in during glossary extraction is canceled', async () => {
@@ -106,7 +137,7 @@ it.each([['text-only', /Only subtitles are available locally/], ['unavailable', 
     show();
     choose(new File(['1\n00:00:00,000 --> 00:00:01,000\nOne\nUno'], 'lines.srt'));
     expect(await screen.findByRole('alert')).toHaveTextContent(warning);
-    expect(screen.getByText('Export SRT')).toBeEnabled();
+    expect(screen.getByText('Download subtitles')).toBeVisible();
   });
 
 async function seed() {
@@ -115,6 +146,46 @@ async function seed() {
   project.cues = [{ id: '1', startSec: 0, endSec: 2, sourceText: 'Hola', targetText: 'Hello' }];
   await adapters.history.jobStore.saveProject(project, [], { jobId: 'local' });
 }
+
+it('keeps search and settings collapsed and edits the right column with undo and redo', async () => {
+  await seed();
+  const { container } = show('local');
+  const target = await screen.findByDisplayValue('Hello');
+  expect(container.querySelectorAll('.subtitle-workflow-steps li')).toHaveLength(5);
+  expect(container.querySelector('.creator-task-progress-bar')).toBeNull();
+  expect(screen.queryByRole('search')).toBeNull();
+  expect(screen.queryByRole('button', { name: /Redub|Shorten/i })).toBeNull();
+  expect(screen.queryByRole('tablist')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+  fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'Hello' } });
+  fireEvent.change(screen.getByLabelText('Replace with'), { target: { value: 'Hi' } });
+  fireEvent.click(screen.getByText('Replace all'));
+  expect(target).toHaveValue('Hi');
+  expect(screen.getByLabelText('Source 1')).toHaveValue('Hola');
+  fireEvent.keyDown(target, { ctrlKey: true, key: 'z' });
+  expect(target).toHaveValue('Hello');
+  fireEvent.keyDown(target, { metaKey: true, shiftKey: true, key: 'Z' });
+  expect(target).toHaveValue('Hi');
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  fireEvent.keyDown(target, { ctrlKey: true, key: 'y' });
+  expect(target).toHaveValue('Hi');
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  expect(screen.getByRole('tab', { name: 'Subtitle style' })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.click(screen.getByRole('tab', { name: 'AI dubbing' }));
+  expect(await screen.findByText(/Generate all dubbing/)).toBeVisible();
+});
+
+it('shows three export choices and explains unavailable audio without a dub', async () => {
+  await seed();
+  show('local');
+  fireEvent.click(await screen.findByRole('button', { name: 'Export video' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getAllByRole('radio')).toHaveLength(3);
+  expect(dialog.getByRole('radio', { name: /Dubbed video/ })).toBeDisabled();
+  expect(dialog.getByRole('radio', { name: /WAV/ })).toBeDisabled();
+  expect(dialog.getAllByText(/Generate AI dubbing first/).length).toBeGreaterThan(0);
+  expect(dialog.getByText('Start export')).toBeDisabled();
+});
 
 it('exposes progress snapshots and keeps 30 undoable subtitle edits independent of display mode', async () => {
   await seed();
@@ -199,7 +270,8 @@ it('restores text in StrictMode, rejects mismatches until confirmed and reattach
   await seed();
   const { container } = show('local');
   expect(await screen.findByDisplayValue('Hello')).toBeVisible();
-  expect(screen.getByText('Export SRT')).toBeEnabled();
+  fireEvent.click(screen.getByText('Download subtitles'));
+  expect(screen.getByText('Bilingual subtitles (.srt)')).toBeEnabled();
   const input = screen.getByLabelText('Reselect original file');
   const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   const mismatch = new File(['different'], 'other.mp4');
@@ -292,7 +364,7 @@ it('keeps completed takes while an interrupted speech request resumes in the sam
   fireEvent.click(screen.getByLabelText('Dub automatically after translation'));
   choose(new File(['1\n00:00:00,000 --> 00:00:01,000\nOne\nUno\n\n2\n00:00:01,000 --> 00:00:02,000\nTwo\nDos'], 'lines.srt'));
   const verify = await screen.findByRole('button', { name: 'Verify sign-in' });
-  await waitFor(() => expect(screen.getByText(/Generate dubbing 1\/2/)).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText('1 / 2 lines complete')).toBeInTheDocument());
   fireEvent.click(verify);
   await screen.findByText('Dubbing ready');
   expect(calls.sort()).toEqual(['One', 'Two', 'Two']);
