@@ -64,3 +64,33 @@ it('rejects unresolved mismatched IDs after exactly one retry', async () => {
   await expect(translateCueBatches([cue('hello')], opts)).rejects.toThrow();
   expect(chat).toHaveBeenCalledTimes(2);
 });
+
+it('splits truncated and malformed batches, saving each completed leaf once in order', async () => {
+  const sizes: number[] = [], saved: string[] = [];
+  const cues = Array.from({ length: 25 }, (_, i) => cue(`line${i}`, i));
+  const result = await translateCueBatches(cues, {
+    ...opts,
+    request: async (_, __, data) => {
+      const { items } = data as { items: { id: string }[] };
+      sizes.push(items.length);
+      if (items.length === 24) throw new gateway.GatewayError('truncated', 200, 'llm_translation_truncated');
+      if (items.length > 6) throw new SyntaxError();
+      return { items: items.map(({ id }) => ({ id, target: `t${id}` })) };
+    },
+    onBatch: batch => { saved.push(...batch.map(item => item.id)); }
+  });
+  expect(sizes).toEqual([24, 12, 6, 6, 12, 6, 6, 1]);
+  expect(saved).toEqual(cues.map(item => item.id));
+  expect(result.map(item => item.targetText)).toEqual(cues.map(item => `t${item.id}`));
+});
+
+it('preserves the request id at the split limit and propagates network failures during terminology', async () => {
+  const truncated = new gateway.GatewayError('truncated', 200, 'llm_translation_truncated', 'req');
+  const request = vi.fn().mockRejectedValue(truncated);
+  await expect(translateCueBatches([cue('a')], { ...opts, request })).rejects.toBe(truncated);
+  expect(await extractTranslationBrief([cue('a')], { ...opts, request })).toEqual({ terms: [] });
+  for (const error of [new TypeError('Failed to fetch'), new gateway.GatewayError('network', 503, 'network')]) {
+    request.mockRejectedValue(error);
+    await expect(extractTranslationBrief([cue('a')], { ...opts, request })).rejects.toBe(error);
+  }
+});

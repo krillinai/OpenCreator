@@ -9,14 +9,29 @@ export interface WhisperVerboseResponse {
   segments?: (Span & { text: string })[];
 }
 
+export interface TranscriptionOptions extends ModelOptions {
+  onUploadProgress?: (ratio: number) => void;
+  onStageChange?: (stage: 'uploading' | 'transcribing') => void;
+}
+
 export async function transcribeChunk(
-  chunk: ExtractedAudioChunk, options: ModelOptions
+  chunk: ExtractedAudioChunk, options: TranscriptionOptions
 ): Promise<WhisperVerboseResponse> {
   const chunkStartSec = chunk.startSec;
   if (chunk.skippedSilent) return { chunkStartSec, words: [], segments: [] };
   const hash = await sha256Hex(await chunk.blob.arrayBuffer());
+  let uploaded = false;
+  options.onStageChange?.('uploading');
   return idempotentCall({
     ...options, operation: 'audio/transcriptions',
+    onUploadProgress: options.onUploadProgress || options.onStageChange ? ratio => {
+      if (uploaded) return;
+      options.onUploadProgress?.(ratio);
+      if (ratio >= 1) {
+        uploaded = true;
+        options.onStageChange?.('transcribing');
+      }
+    } : undefined,
     canonicalPayload: JSON.stringify({ model: 'whisper-1', hash, durationSec: chunk.durationSec }),
     buildRequest() {
       const body = new FormData();

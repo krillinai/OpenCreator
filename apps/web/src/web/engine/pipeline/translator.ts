@@ -3,6 +3,7 @@ import type { CueItem, TranslationBrief, TranslationTerm } from '../types.js';
 
 export interface TranslationOptions extends ModelOptions {
   targetLanguage: string;
+  onBatchStart?: (index: number, total: number) => void;
   onBatch?: (translated: CueItem[]) => void | Promise<void>;
   request?: typeof chatJson;
 }
@@ -85,12 +86,12 @@ export async function extractTranslationBrief(cues: CueItem[], options: Translat
         const text = clean(value).replace(/\s+/g, ' ');
         return scriptAllowed(text, language) ? [...text].slice(0, max).join('') : '';
       };
-      if (!guide && result.guide) {
+      if (!guide && result?.guide) {
         const { tone, register, context } = result.guide;
         const fields = { tone: field(tone, 160), register: field(register, 160), context: field(context, 260) };
         if (Object.values(fields).some(Boolean)) guide = fields;
       }
-      for (const raw of result.terms ?? []) {
+      for (const raw of Array.isArray(result?.terms) ? result.terms : []) {
         const src = clean(raw?.src), tgt = clean(raw?.tgt), note = clean(raw?.note);
         if (!src || !tgt || [...src].length > 80 || [...tgt].length > 120 || [...note].length > 180 ||
             /[\r\n]/.test(src + tgt + note) || !scriptAllowed(tgt, language) || !translationTermOccurs(text, src)) continue;
@@ -101,8 +102,8 @@ export async function extractTranslationBrief(cues: CueItem[], options: Translat
     }
   } catch (err) {
     options.signal?.throwIfAborted();
-    if ((err as Error)?.name === 'AbortError') throw err;
-    if (err instanceof GatewayError && [401, 402].includes(err.status)) throw err;
+    if ((err as Error)?.name === 'AbortError' || err instanceof TypeError) throw err;
+    if (err instanceof GatewayError && !['llm_translation_truncated', 'llm_translation_empty_response'].includes(err.code)) throw err;
     return { terms: [] };
   }
   return { terms: [...terms.values()].filter((term): term is TranslationTerm => !!term).slice(0, 20), guide };
@@ -120,9 +121,11 @@ export async function translateCueBatches(
   if (new Set(cues.map(c => c.id)).size !== cues.length) throw new Error('duplicate_cue_id');
   const result: CueItem[] = [];
   const text = (c: CueItem) => c.sourceText;
-  for (let start = 0; start < cues.length; start += 24) {
-    const batch = cues.slice(start, start + 24);
-    const translations = new Map<string, string>();
+  const translations = new Map<string, string>();
+  let completed = 0, total = Math.ceil(cues.length / 24);
+  async function translate(start: number, batch: CueItem[]): Promise<void> {
+    options.signal?.throwIfAborted();
+    options.onBatchStart?.(completed + 1, total);
     for (let round = 0; round < 2; round++) {
       const pending = batch.filter(c => !translations.has(c.id));
       if (!pending.length) break;
@@ -138,8 +141,15 @@ export async function translateCueBatches(
       try {
         reply = await (options.request ?? chatJson)(options, translationPrompt, input, 4096) as { items?: { id: string; target: string }[] };
       } catch (err) {
-        if (!(err instanceof SyntaxError) || round) throw err;
-        continue;
+        options.signal?.throwIfAborted();
+        const truncated = err instanceof GatewayError && err.code === 'llm_translation_truncated';
+        if (pending.length <= 6 || !(truncated || err instanceof SyntaxError)) throw err;
+        // Keep valid IDs from the first round and commit each half independently.
+        const middle = Math.ceil(batch.length / 2);
+        total++;
+        await translate(start, batch.slice(0, middle));
+        await translate(start + middle, batch.slice(middle));
+        return;
       }
       const rows = Array.isArray(reply?.items) ? reply.items : [];
       if (rows.some(row => !pending.some(c => c.id === row?.id))) continue;
@@ -149,10 +159,12 @@ export async function translateCueBatches(
         if (matches.length === 1 && target) translations.set(cue.id, target);
       }
     }
-    if (translations.size !== batch.length) throw new Error('translation_mismatch');
+    if (batch.some(cue => !translations.has(cue.id))) throw new Error('translation_mismatch');
     const translated = batch.map(c => ({ ...c, targetText: translations.get(c.id)! }));
     result.push(...translated);
+    completed++;
     await options.onBatch?.(translated);
   }
+  for (let start = 0; start < cues.length; start += 24) await translate(start, cues.slice(start, start + 24));
   return result;
 }

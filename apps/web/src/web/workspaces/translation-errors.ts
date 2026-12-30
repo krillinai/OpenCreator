@@ -1,6 +1,12 @@
 import type { LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
 import { GatewayError } from '../adapters/web-gateway-http.js';
 
+export function formatDiagnosticDetail(error: unknown): string | undefined {
+  if (!(error instanceof GatewayError)) return undefined;
+  return [error.code, `HTTP ${error.status}`, error.requestId && `requestId=${error.requestId}`,
+    error.code === 'llm_translation_truncated' && 'finish_reason=length'].filter(Boolean).join(' · ');
+}
+
 export function translationError(error: unknown, l: LocalizeCopy) {
   const code = error instanceof GatewayError ? error.code : error instanceof Error ? error.message : '';
   if (error instanceof GatewayError && error.status === 429) return l('请求频繁，请稍后继续。', 'Rate limited. Try again shortly.');
@@ -18,6 +24,10 @@ export function translationError(error: unknown, l: LocalizeCopy) {
       return l('无法读取此文件，请检查格式。', 'Could not read this file. Check its format.');
     case 'no_audio_track': case 'no_speech': return l('未检测到语音，请导入 SRT 字幕。', 'No speech detected. Import SRT subtitles.');
     case 'audio_chunk_too_large': return l('音频片段过大，请缩短素材。', 'Audio chunk too large. Shorten the source file.');
+    case 'llm_translation_truncated': return l('译文超出模型输出限制，已保留完成的字幕。请继续翻译。', 'The translation reached the model output limit. Resume to finish the remaining lines.');
+    case 'llm_translation_empty_response': return l('模型未返回有效译文，请继续翻译。', 'The model returned no usable translation. Resume to retry.');
+    case 'stream_interrupted': return l('翻译连接中断，请检查网络后继续。', 'Translation was interrupted. Check your connection and resume.');
+    case 'stream_too_large': return l('模型响应过大，已停止读取。', 'The model response exceeded the size limit.');
     case 'translation_mismatch': case 'Incomplete JSON': return l('译文不完整，请继续翻译。', 'Incomplete translation. Resume to fill missing lines.');
     case 'no_shorter_line': return l('没有更短的等义译文，请手动修改。', 'No shorter equivalent found. Edit this line manually.');
     case 'no_voice': return l('未找到可用音色，请切换模型。', 'No voices available. Switch models.');

@@ -7,12 +7,24 @@ import { fingerprintKey, makeAudioTake, withWakeLock, type AudioTake, type SaveR
 import type { PaywallOptions, Stage } from '../adapters/web-paywall-bridge.js';
 import type { SourceMediaInfo, Capabilities, Container } from '../engine/media/exporter.js';
 import { parseSrt, projectTimeline, serializeSrtVariant, toRenderCue } from '../engine/subtitle/srt.js';
+import type { CaptionMode } from '../engine/types/subtitle.js';
 import { budgetClipLimitSec, createProject, effectiveDurationSec, type CueItem,
   type ExportMode, type FittedDubbingSegment, type ProjectState } from '../engine/types.js';
 import { availableCredits, estimateSpeech, estimateTranslation } from '../engine/ui/budget-gate.js';
 
 type Engine = Awaited<ReturnType<WebAdapters['loadEngine']>>;
-type Step = Stage | 'reading' | 'extract' | 'export' | 'restore';
+export type WebStageKey = Stage | 'reading' | 'extract' | 'terminology' | 'export' | 'restore';
+export interface WebStageProgress {
+  step: WebStageKey;
+  startedAtMs: number;
+  sublabel?: 'decoding_audio' | 'encoding_audio' | 'encoding_wav' | 'uploading' | 'transcribing';
+  ratio?: number;
+  chunkIndex?: number;
+  chunkTotal?: number;
+  completedItems?: number;
+  totalItems?: number;
+  estimatedSeconds?: number;
+}
 type Variant = Parameters<typeof serializeSrtVariant>[1];
 export const mediaTypes = '.mp4,.mov,.webm,.mp3,.m4a,.wav';
 
@@ -35,8 +47,9 @@ export class TranslationSession {
   engine?: Engine;
   caps: Capabilities = { aac: false, avc: false, opus: false };
   autoDub = false;
-  step?: Step;
-  progress?: number;
+  stageProgress?: WebStageProgress;
+  get step() { return this.stageProgress?.step; }
+  get progress() { return this.stageProgress?.ratio; }
   error?: unknown;
   completed?: 'export' | 'dubbing' | 'translate';
   storage?: SaveResult | 'pending';
@@ -48,6 +61,8 @@ export class TranslationSession {
   private saves = Promise.resolve();
   private saveTimer?: number;
   private textOnly = false;
+  private past: CueItem[][] = [];
+  private future: CueItem[][] = [];
 
   constructor(readonly adapters: WebAdapters, readonly render: () => void, language: string, dub = false) {
     this.project = createProject('', language);
@@ -57,6 +72,24 @@ export class TranslationSession {
   get title() { return this.project.fingerprintKey.replace(/:\d+:\d+$/, ''); }
   get isSrt() { return /\.srt$/i.test(this.title); }
   get pending() { return this.project.cues.filter(c => !c.targetText.trim()); }
+  get captionDisplay(): CaptionMode {
+    return this.project.style.displayMode ?? (this.project.style.bilingual ? 'bilingual' : 'target');
+  }
+  set captionDisplay(displayMode: CaptionMode) {
+    this.change({ style: { ...this.project.style, displayMode, bilingual: displayMode === 'bilingual' } });
+  }
+  get canUndo() { return !this.step && this.past.length > 0; }
+  get canRedo() { return !this.step && this.future.length > 0; }
+  undo() {
+    if (!this.canUndo) return;
+    this.future.push(this.project.cues);
+    this.applyChange({ cues: this.past.pop()! });
+  }
+  redo() {
+    if (!this.canRedo) return;
+    this.past.push(this.project.cues);
+    this.applyChange({ cues: this.future.pop()! });
+  }
   get duration() {
     const seconds = this.project.durationSec ?? this.project.cues.reduce((end, c) => Math.max(end, c.endSec), 0);
     return effectiveDurationSec(seconds, this.project.clipLimitSec);
@@ -67,13 +100,13 @@ export class TranslationSession {
     return estimateSpeech(this.pricing, this.project.voiceModel, chars);
   }
 
-  private status(step: Step, progress?: number) {
-    this.step = step;
-    this.progress = progress;
+  private status(step: WebStageKey, details: Omit<WebStageProgress, 'step' | 'startedAtMs'> = {}) {
+    const startedAtMs = this.stageProgress?.step === step ? this.stageProgress.startedAtMs : Date.now();
+    this.stageProgress = { step, startedAtMs, ...details };
     this.render();
   }
 
-  private async run(step: Step, work: (engine: Engine, signal: AbortSignal) => Promise<void>) {
+  private async run(step: WebStageKey, work: (engine: Engine, signal: AbortSignal) => Promise<void>) {
     if (this.controller) return;
     const controller = this.controller = new AbortController();
     const { signal } = controller;
@@ -90,7 +123,7 @@ export class TranslationSession {
     } finally {
       if (this.controller === controller) {
         this.controller = undefined;
-        this.step = this.progress = undefined;
+        this.stageProgress = undefined;
         this.render();
       }
     }
@@ -126,6 +159,16 @@ export class TranslationSession {
 
   change(patch: Partial<Pick<ProjectState, 'voiceModel' | 'voiceId' | 'dubbing' | 'targetLanguage' |
     'style' | 'originalVolume' | 'clipLimitSec' | 'cues'>>) {
+    if (patch.cues && patch.cues !== this.project.cues) {
+      // Edits replace the array and only the changed rows. Never snapshot audio.
+      this.past.push(this.project.cues);
+      if (this.past.length > 30) this.past.shift();
+      this.future.length = 0;
+    }
+    this.applyChange(patch);
+  }
+
+  private applyChange(patch: Partial<ProjectState>) {
     if (patch.voiceModel && patch.voiceModel !== this.project.voiceModel ||
         patch.voiceId !== undefined && patch.voiceId !== this.project.voiceId) this.segments.clear();
     if (patch.cues) {
@@ -156,6 +199,7 @@ export class TranslationSession {
       const { project, audioTakes } = await this.adapters.history.jobStore.loadProject(id);
       signal.throwIfAborted();
       if (!project) throw new Error('missing_project');
+      this.past.length = this.future.length = 0;
       this.project = project;
       this.id = id;
       this.storage = 'saved';
@@ -266,23 +310,32 @@ export class TranslationSession {
     }
     if (transcribe && this.source) {
       const limit = full ? undefined : project.clipLimitSec ?? undefined;
-      this.status('extract', 0);
+      this.status('extract');
       const audio = await engine.extractAudio({ file: this.source, signal, maxDurationSec: limit,
-        onProgress: ratio => this.status('extract', ratio) });
+        onProgress: (ratio, sublabel) => this.status('extract', { ratio, sublabel }) });
       const chunks = audio.chunks.filter(chunk => !chunk.skippedSilent);
       telemetry.trackEvent(id, 'web_audio_extracted', limit ? 'budget_3min' : chunks[0]?.format ?? 'wav');
       if (!chunks.length) throw new Error('no_speech');
       const model = limit ? 'budget_3min' : 'whisper-1';
       telemetry.trackEvent(id, 'web_transcribe_start', model);
       const results = [];
-      for (const chunk of chunks) {
-        this.status('transcribe', results.length / chunks.length);
-        results.push(await paywall.resume(accountId => engine.transcribeChunk(chunk, { accountId, signal }),
+      for (const [index, chunk] of chunks.entries()) {
+        const part = { chunkIndex: index + 1, chunkTotal: chunks.length };
+        const uploading = (ratio?: number) => this.status('transcribe', { ...part, sublabel: 'uploading', ratio });
+        uploading();
+        results.push(await paywall.resume(accountId => engine.transcribeChunk(chunk, {
+          accountId, signal, onUploadProgress: uploading,
+          onStageChange: stage => stage === 'uploading' ? uploading() : this.status('transcribe', {
+            ...part, sublabel: stage, ratio: chunks.length > 1 ? index / chunks.length : undefined,
+            estimatedSeconds: Math.max(8, Math.round(chunk.durationSec / 15))
+          })
+        }),
           this.options('transcribe', signal)));
       }
       const cues = engine.segmentWhisper(results);
       if (!cues.length) throw new Error('no_speech');
       project.firstAudioPtsSec = audio.firstAudioPtsSec;
+      this.past.length = this.future.length = 0;
       project.cues = cues;
       project.brief = { terms: [] };
       if (full) project.clipLimitSec = null;
@@ -291,7 +344,7 @@ export class TranslationSession {
       await this.save();
     }
     if (this.pending.length) {
-      this.status('translate', 0);
+      this.status('terminology');
       const opts = this.options('translate', signal);
       const { targetLanguage } = project;
       // Keep context_before, retry IDs and the idempotency key intact across pauses.
@@ -299,11 +352,17 @@ export class TranslationSession {
         chatJson({ accountId, signal }, prompt, input, tokens), opts);
       const options = { accountId: this.owner, targetLanguage, signal, request };
       project.brief = await engine.extractTranslationBrief(project.cues, options);
+      const totalItems = project.cues.length;
+      const report = (chunkIndex: number, chunkTotal: number) => {
+        const completedItems = totalItems - this.pending.length;
+        this.status('translate', { chunkIndex, chunkTotal, completedItems, totalItems, ratio: completedItems / totalItems });
+      };
       await engine.translateCueBatches(this.pending, {
-        ...options, onBatch: async batch => {
+        ...options, onBatchStart: report, onBatch: async batch => {
           const translated = new Map(batch.map(c => [c.id, c]));
+          this.past.length = this.future.length = 0;
           project.cues = project.cues.map(cue => translated.get(cue.id) ?? cue);
-          this.status('translate', 1 - this.pending.length / project.cues.length);
+          report(this.stageProgress?.chunkIndex ?? 1, this.stageProgress?.chunkTotal ?? 1);
           await this.save();
         }
       }, project.brief);
@@ -346,7 +405,7 @@ export class TranslationSession {
       await paywall.showPaywall({ ...opts, credits: this.credits, estimate });
     }
     const voice = { model: project.voiceModel, voiceId: project.voiceId, language: targetLanguage };
-    this.status('dubbing', 0);
+    this.status('dubbing', { ratio: 0, completedItems: 0, totalItems: pending.length });
     if (one) telemetry.trackEvent(this.id!, 'web_segment_redub', shorten ? 'shorten' : voice.model);
     if (one && shorten) {
       const take = this.segments.get(one.id);
@@ -376,7 +435,8 @@ export class TranslationSession {
       onSegment: async take => {
         project.cues = project.cues.map(cue => cue.id === take.cueId ? { ...cue, targetText: take.text } : cue);
         this.segments.set(take.cueId, take);
-        this.status('dubbing', ++finished / pending.length);
+        finished++;
+        this.status('dubbing', { ratio: finished / pending.length, completedItems: finished, totalItems: pending.length });
         await this.save([await makeAudioTake(project, take)]);
       }
     });
@@ -422,7 +482,7 @@ export class TranslationSession {
           const blob = await engine.exportVideo({
             file, fileHandle: picked?.handle, mode, container, effectiveDurationSec, estimatedFps: media.estimatedFps,
             cues: projectTimeline(project).map(toRenderCue), style: project.style, channels
-          }, signal, ({ ratio }) => this.status('export', ratio));
+          }, signal, ({ ratio }) => this.status('export', { ratio }));
           signal.throwIfAborted();
           if (blob) download(blob, name);
           trackEvent(id, 'web_export_mp4', mode === 'burn-in-dub' ? 'burnin_mp4' :

@@ -1,9 +1,11 @@
 import type { SubtitleCue } from './srt.js';
+import type { CaptionMode } from '../types/subtitle.js';
 
 export type BackdropMode = 'stroke' | 'pill';
 
 export interface SubtitleStyle {
   bilingual: boolean;
+  displayMode?: CaptionMode;
   fontScale: number;
   bottomMarginPct: number;
   backdropMode: BackdropMode;
@@ -315,10 +317,11 @@ export function drawSubtitleCue(
   if (options.clearCanvas) {
     ctx.clearRect(0, 0, width, height);
   }
-  if (!cue) return;
+  const mode = style.displayMode ?? (style.bilingual ? 'bilingual' : 'target');
+  if (!cue || mode === 'off') return;
 
-  const primaryText = cue.primary.trim();
-  const secondaryText = style.bilingual ? cue.secondary.trim() : '';
+  const primaryText = (mode === 'source' ? cue.secondary || cue.primary : cue.primary).trim();
+  const secondaryText = mode === 'bilingual' ? cue.secondary.trim() : '';
   if (!primaryText && !secondaryText) return;
 
   const metrics = computeSubtitleMetrics(width, height, style);

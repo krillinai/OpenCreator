@@ -17,6 +17,7 @@ export interface IdempotentCallOptions<T> {
   canonicalPayload: string;
   buildRequest: () => { url: string; body: BodyInit; headers?: Record<string, string> };
   parseResponse: (res: Response) => Promise<T>;
+  onUploadProgress?: (ratio: number) => void;
   maxAttempts?: number;
   signal?: AbortSignal;
 }
@@ -34,8 +35,12 @@ let csrfRefreshInFlight: Promise<string> | null = null;
 let authHandler: (() => void | Promise<void>) | undefined;
 let authPending: Promise<void> | undefined;
 
-function gatewayFetch(path: string, init: RequestInit = {}) {
+function checkPath(path: string) {
   if (!/^\/(?:api\/)?v1\//.test(path)) throw new GatewayError('invalid_path', 0, 'invalid_path');
+}
+
+function gatewayFetch(path: string, init: RequestInit = {}) {
+  checkPath(path);
   return fetch(path, { ...init, credentials: 'same-origin', mode: 'same-origin', cache: 'no-store' });
 }
 
@@ -80,18 +85,48 @@ async function envelope(res: Response): Promise<Envelope> {
   return (await res.clone().json().catch(() => null)) ?? {};
 }
 
-async function post(build: IdempotentCallOptions<unknown>['buildRequest'], signal?: AbortSignal, key?: string) {
+function upload(url: string, body: FormData, headers: Record<string, string>,
+  progress: (ratio: number) => void, signal?: AbortSignal) {
+  checkPath(url);
+  return new Promise<Response>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value);
+    const abort = () => xhr.abort();
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable && event.total > 0) progress(Math.min(1, event.loaded / event.total));
+    };
+    xhr.upload.onload = () => progress(1);
+    xhr.onload = () => {
+      const headers = new Headers();
+      for (const name of ['Content-Type', 'X-Request-ID']) {
+        const value = xhr.getResponseHeader(name);
+        if (value) headers.set(name, value);
+      }
+      resolve(new Response(xhr.response || null, { status: xhr.status, headers }));
+    };
+    xhr.onerror = xhr.ontimeout = () => reject(new TypeError('upload_failed'));
+    xhr.onabort = () => reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+    xhr.onloadend = () => signal?.removeEventListener('abort', abort);
+    signal?.addEventListener('abort', abort, { once: true });
+    xhr.send(body);
+  });
+}
+
+async function post(build: IdempotentCallOptions<unknown>['buildRequest'], signal?: AbortSignal, key?: string,
+  onUploadProgress?: (ratio: number) => void) {
   for (let replay = 0; ; replay++) {
     signal?.throwIfAborted();
     const token = await ensureCsrfToken();
+    signal?.throwIfAborted();
     const { url, headers, body } = build();
-    const res = await gatewayFetch(url, {
-      method: 'POST', body, signal,
-      headers: {
-        ...headers, 'X-OC-Call-ID': crypto.randomUUID(), 'X-CSRF-Token': token,
-        ...(key ? { 'Idempotency-Key': key } : {})
-      }
-    });
+    const requestHeaders = {
+      ...headers, 'X-OC-Call-ID': crypto.randomUUID(), 'X-CSRF-Token': token,
+      ...(key ? { 'Idempotency-Key': key } : {})
+    };
+    const res = onUploadProgress && body instanceof FormData
+      ? await upload(url, body, requestHeaders, onUploadProgress, signal)
+      : await gatewayFetch(url, { method: 'POST', body, signal, headers: requestHeaders });
     await checkAccess(res);
     if (replay || res.status !== 403 || (await envelope(res)).error?.code !== 'invalid_origin') return res;
     // A slower 403 may refer to a token another caller has already replaced.
@@ -153,8 +188,9 @@ export async function idempotentCall<T>(options: IdempotentCallOptions<T>): Prom
   let polls = 0;
   let throttles = 0;
   let retriedUnknown = false;
+  let recoveries = 0;
   for (;;) {
-    const res = await post(options.buildRequest, signal, prefix + attempt);
+    const res = await post(options.buildRequest, signal, prefix + attempt, options.onUploadProgress);
     const type = res.headers.get('content-type')?.toLowerCase() ?? '';
     const data = res.status !== 200 || type.includes('json') ? await envelope(res) : {};
     const code = data.error?.code ?? data.errorCode ?? 'gateway_error';
@@ -170,7 +206,15 @@ export async function idempotentCall<T>(options: IdempotentCallOptions<T>): Prom
     const failed = data.state === 'failed' || data.billingState === 'released';
     if (res.status === 200 && !failed) {
       if (operation === 'audio/speech') await validateWav(await res.clone().blob());
-      return options.parseResponse(res);
+      try {
+        return await options.parseResponse(res);
+      } catch (cause) {
+        signal?.throwIfAborted();
+        if (!(cause instanceof StreamInterruptedError || (type.includes('text/event-stream') && cause instanceof TypeError))
+          || recoveries >= 2) throw cause;
+        await wait(backoff(++recoveries), signal);
+        continue;
+      }
     }
 
     // Only an upstream rejection or a recorded request can release a 429 reservation.
@@ -181,6 +225,8 @@ export async function idempotentCall<T>(options: IdempotentCallOptions<T>): Prom
       await wait(backoff(throttles), signal);
       continue;
     }
+    // Once the stream started, a new reservation could bill the same request twice.
+    if (recoveries) throw error();
     if (res.status === 503 && code === 'request_outcome_unknown') {
       if (retriedUnknown) throw error();
       retriedUnknown = true;
@@ -204,20 +250,83 @@ export interface ModelOptions {
   signal?: AbortSignal;
 }
 
+class StreamInterruptedError extends GatewayError {
+  constructor(requestId?: string) {
+    super('stream_interrupted', 200, 'stream_interrupted', requestId, true);
+  }
+}
+
+type ChatFrame = Envelope & {
+  choices?: { delta?: { content?: string }; message?: { content?: string }; finish_reason?: string }[];
+};
+
+export async function parseChatSseResponse(res: Response, requestId?: string, signal?: AbortSignal) {
+  let content = '', finishReason = '';
+  function consume(frame: ChatFrame, streaming: boolean) {
+    if (frame?.error) {
+      const code = frame.error.code || 'gateway_error';
+      throw new GatewayError(code, res.status, code, requestId || frame.requestId);
+    }
+    const choice = frame?.choices?.[0];
+    const text = streaming ? choice?.delta?.content : choice?.message?.content;
+    if (typeof text === 'string') content += text;
+    if (choice?.finish_reason) finishReason = choice.finish_reason;
+  }
+  signal?.throwIfAborted();
+  if (res.headers.get('content-type')?.toLowerCase().includes('application/json')) {
+    consume(await res.json(), false);
+  } else {
+    const reader = res.body?.getReader();
+    if (!reader) throw new StreamInterruptedError(requestId);
+    const decoder = new TextDecoder();
+    let buffer = '', bytes = 0;
+    const cancel = () => { void reader.cancel().catch(() => undefined); };
+    signal?.addEventListener('abort', cancel, { once: true });
+    try {
+      frames: for (;;) {
+        const timer = setTimeout(cancel, 60_000);
+        const chunk = await reader.read().finally(() => clearTimeout(timer));
+        signal?.throwIfAborted();
+        if (chunk.done) throw new StreamInterruptedError(requestId);
+        bytes += chunk.value.byteLength;
+        if (bytes > 16 * 1024 * 1024) throw new GatewayError('stream_too_large', 200, 'stream_too_large', requestId);
+        buffer += decoder.decode(chunk.value, { stream: true });
+        const frames = buffer.split(/\r?\n\r?\n/);
+        buffer = frames.pop() ?? '';
+        for (const frame of frames) {
+          const data = frame.split(/\r?\n/).filter(line => line.startsWith('data:'))
+            .map(line => line.slice(5).trimStart()).join('\n').trim();
+          if (!data) continue;
+          if (data === '[DONE]') break frames;
+          consume(JSON.parse(data), true);
+        }
+      }
+    } finally {
+      signal?.removeEventListener('abort', cancel);
+      cancel();
+      reader.releaseLock();
+    }
+  }
+  if (finishReason === 'length') {
+    throw new GatewayError('llm_translation_truncated', 200, 'llm_translation_truncated', requestId);
+  }
+  if (!content.trim() || (finishReason && finishReason !== 'stop')) {
+    throw new GatewayError('llm_translation_empty_response', 200, 'llm_translation_empty_response', requestId);
+  }
+  return JSON.parse(content) as unknown;
+}
+
 export async function chatJson(
   options: ModelOptions, system: string, input: object, maxTokens: 512 | 2048 | 4096
 ): Promise<unknown> {
   const body = JSON.stringify({
     model: 'deepseek-v4.1-flash', max_tokens: maxTokens, response_format: { type: 'json_object' },
+    temperature: 0.2, reasoning_effort: 'none', stream: true,
     messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(input) }]
   });
   return idempotentCall({
     accountId: options.accountId, signal: options.signal, operation: 'chat/completions', canonicalPayload: body,
     buildRequest: () => ({ url: '/v1/chat/completions', body, headers: { 'Content-Type': 'application/json' } }),
-    parseResponse: async res => {
-      const choice = (await res.json()).choices?.[0];
-      if (!choice || (choice.finish_reason && choice.finish_reason !== 'stop')) throw new SyntaxError('Incomplete JSON');
-      return JSON.parse(choice.message?.content);
-    }
+    parseResponse: res => parseChatSseResponse(res, res.headers.get('X-Request-ID') ?? undefined, options.signal)
   });
 }

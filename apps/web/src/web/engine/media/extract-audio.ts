@@ -13,10 +13,12 @@ export interface ExtractedAudioChunk {
   skippedSilent: boolean;
 }
 
+type AudioProgressLabel = 'decoding_audio' | 'encoding_audio' | 'encoding_wav';
+
 export interface ExtractAudioOptions {
   file: File;
   maxDurationSec?: number;
-  onProgress?: (ratio: number, label: string) => void;
+  onProgress?: (ratio: number, label: AudioProgressLabel) => void;
   signal?: AbortSignal;
 }
 
@@ -92,7 +94,8 @@ export function encodeMonoWav(samples: Float32Array, sampleRate: number) {
   return new Blob([view], { type: 'audio/wav' });
 }
 
-async function encodeAac(samples: Float32Array, sampleRate: number, bitrate: number, signal?: AbortSignal) {
+async function encodeAac(samples: Float32Array, sampleRate: number, bitrate: number,
+  progress: (ratio: number) => void, signal?: AbortSignal) {
   const target = new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
   const source = new AudioSampleSource({ codec: 'aac', bitrate });
@@ -106,6 +109,7 @@ async function encodeAac(samples: Float32Array, sampleRate: number, bitrate: num
         data: samples.subarray(i, i + 16384), timestamp: i / sampleRate
       });
       try { await source.add(sample); } finally { sample.close(); }
+      if (i + 16384 < samples.length) progress((i + 16384) / samples.length);
     }
     await output.finalize();
     return new Blob([target.buffer!], { type: 'audio/mp4' });
@@ -118,7 +122,8 @@ async function encodeAac(samples: Float32Array, sampleRate: number, bitrate: num
 // Place decoded frames on the source timeline. Absolute offsets avoid rounding
 // drift at packet boundaries and preserve gaps in discontinuous tracks.
 async function readMono(
-  track: InputAudioTrack, start: number, frames: number, rate: number, signal?: AbortSignal
+  track: InputAudioTrack, start: number, frames: number, rate: number,
+  progress: (ratio: number) => void, signal?: AbortSignal
 ) {
   const mono = new Float32Array(frames);
   const sink = new AudioSampleSink(track);
@@ -139,6 +144,7 @@ async function readMono(
           if (right > left) mono[i] = (mono[i] ?? 0) + sum / ((right - left) * sample.numberOfChannels);
         }
       }
+      if (last > 0) progress(last / frames);
     } finally { sample.close(); }
   }
   return mono;
@@ -172,6 +178,15 @@ export async function extractAudio({ file, maxDurationSec, onProgress, signal }:
     if (duration <= 0) return { chunks, firstAudioPtsSec };
     const fallback = await track.canDecode() ? undefined : await decodeFallback(file);
     let startSec = 0;
+    let lastUpdate = -Infinity, reported = 0;
+    function report(ratio: number, label: AudioProgressLabel, force = false) {
+      if (!onProgress || ratio < reported) return;
+      const now = performance.now();
+      if (!force && now - lastUpdate < 150) return;
+      lastUpdate = now;
+      reported = Math.min(1, ratio);
+      onProgress(reported, label);
+    }
     for (const { bitrate, sampleRate } of profiles) {
       signal?.throwIfAborted();
       if (bitrate) {
@@ -188,15 +203,19 @@ export async function extractAudio({ file, maxDurationSec, onProgress, signal }:
         const offset = Math.round(startSec * sampleRate);
         const remaining = total - offset;
         const count = Math.min(limit, remaining);
+        const decoded = (ratio: number) => report((offset + count * 0.7 * ratio) / total, 'decoding_audio');
         const samples = fallback ? fallback.subarray(offset, offset + count) :
-          await readMono(track, startSec + firstAudioPtsSec, count, sampleRate, signal);
+          await readMono(track, startSec + firstAudioPtsSec, count, sampleRate, decoded, signal);
         if (!samples.length) break;
         let cut = remaining > limit ? silenceCut(samples, sampleRate, limit) : samples.length;
+        const encoded = (ratio: number) => report((offset + cut * (0.7 + 0.3 * ratio)) / total,
+          bitrate ? 'encoding_audio' : 'encoding_wav', ratio === 0);
         let blob: Blob;
         try {
           for (;;) {
             const slice = samples.subarray(0, cut);
-            blob = bitrate ? await encodeAac(slice, sampleRate, bitrate, signal) : encodeMonoWav(slice, sampleRate);
+            encoded(0);
+            blob = bitrate ? await encodeAac(slice, sampleRate, bitrate, encoded, signal) : encodeMonoWav(slice, sampleRate);
             if (blob.size <= maxBytes) break;
             cut = Math.floor(cut / 2);
             if (!cut) throw new Error('audio_chunk_too_large');
@@ -214,7 +233,7 @@ export async function extractAudio({ file, maxDurationSec, onProgress, signal }:
           format: bitrate ? 'aac' : 'wav', skippedSilent: isSilent(samples.subarray(0, cut), sampleRate)
         });
         startSec += durationSec;
-        onProgress?.(Math.min(1, startSec / duration), 'extracting_audio');
+        report((offset + cut) / total, bitrate ? 'encoding_audio' : 'encoding_wav', true);
       }
       if (duration - startSec < 1 / sampleRate || !bitrate) break;
     }

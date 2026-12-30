@@ -8,6 +8,7 @@ import { clearCsrfToken } from '../adapters/web-gateway-http.js';
 import { fingerprintKey, WebJobStore } from '../adapters/web-job-store.js';
 import * as engine from '../engine/index.js';
 import WebVideoTranslationWorkspace from './WebVideoTranslationWorkspace.js';
+import { TranslationSession, type WebStageProgress } from './translation-session.js';
 
 let adapters: WebAdapters;
 const created = vi.fn();
@@ -59,7 +60,11 @@ it('stops before translation when sign-in during glossary extraction is canceled
   }));
   show();
   choose(new File(['1\n00:00:00,100 --> 00:00:01,000\nHello'], 'source.srt'));
-  fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+  const close = await screen.findByRole('button', { name: 'Close' });
+  expect(screen.queryByText('Resume translation')).toBeNull();
+  expect(screen.getByText('Analyzing terminology and style')).toBeVisible();
+  expect(screen.getByRole('progressbar')).not.toHaveAttribute('value');
+  fireEvent.click(close);
   await waitFor(() => expect(screen.getByText('Resume translation')).toBeEnabled());
   expect(calls).toBe(1);
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -110,6 +115,85 @@ async function seed() {
   project.cues = [{ id: '1', startSec: 0, endSec: 2, sourceText: 'Hola', targetText: 'Hello' }];
   await adapters.history.jobStore.saveProject(project, [], { jobId: 'local' });
 }
+
+it('exposes progress snapshots and keeps 30 undoable subtitle edits independent of display mode', async () => {
+  await seed();
+  const render = vi.fn();
+  const session = new TranslationSession(adapters, render, 'en');
+  const loading = session.restore('local');
+  expect(session.stageProgress).toMatchObject({ step: 'restore', startedAtMs: expect.any(Number) });
+  await loading;
+  expect(session.stageProgress).toBeUndefined();
+  expect(session.captionDisplay).toBe('bilingual');
+  session.change({ style: { ...session.project.style, bilingual: false } });
+  expect(session.captionDisplay).toBe('target');
+  for (let i = 1; i <= 31; i++) session.change({ cues: session.project.cues.map(c => ({ ...c, targetText: String(i) })) });
+  session.captionDisplay = 'source';
+  for (let i = 0; i < 31; i++) session.undo();
+  expect(session.canUndo).toBe(false);
+  expect(session.project.cues[0]?.targetText).toBe('1');
+  session.redo();
+  expect(session.project.cues[0]?.targetText).toBe('2');
+  expect(session.project.style.displayMode).toBe('source');
+  session.change({ cues: session.project.cues.map(c => ({ ...c, targetText: 'new' })) });
+  expect(session.canRedo).toBe(false);
+  session.captionDisplay = 'off';
+  await session.flush();
+  expect((await adapters.history.jobStore.loadProject('local')).project?.style.displayMode).toBe('off');
+  session.dispose();
+});
+
+it('reports a single upload, indeterminate cloud and glossary work, then counts completed lines', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
+    if (path.endsWith('/summary')) return Response.json({ balance: { availableUnits: 500_000_000 } });
+    if (path.endsWith('/csrf')) return Response.json({ csrfToken: 'token' });
+    if (path.endsWith('/completions')) return Response.json({ choices: [{ finish_reason: 'stop',
+      message: { content: JSON.stringify({ items: [{ id: 'cue-1', target: 'translated' }] }) } }] });
+    return Response.json({ models: [] });
+  }));
+  adapters.loadEngine = async () => ({
+    ...engine, inspectMediaFile: inspect,
+    extractAudio: async ({ onProgress }) => {
+      onProgress?.(0.45, 'decoding_audio');
+      return { firstAudioPtsSec: 0, chunks: [{ index: 0, blob: new Blob(), startSec: 0,
+        durationSec: 378, filename: 'test.wav', format: 'wav', skippedSilent: false }] };
+    },
+    transcribeChunk: async (_, options) => {
+      options.onStageChange?.('uploading');
+      options.onUploadProgress?.(0.37);
+      options.onStageChange?.('transcribing');
+      return { chunkStartSec: 0, segments: [{ start: 0, end: 1, text: 'hello' }] };
+    }
+  });
+  const stages: WebStageProgress[] = [];
+  const session = new TranslationSession(adapters, () => {
+    if (session.stageProgress) stages.push(session.stageProgress);
+  }, 'en');
+  await session.start(original, created);
+  expect(session.error).toBeUndefined();
+  expect(stages).toContainEqual(expect.objectContaining({ step: 'extract', ratio: 0.45, sublabel: 'decoding_audio' }));
+  const upload = stages.find(stage => stage.ratio === 0.37);
+  expect(upload).toMatchObject({ step: 'transcribe', sublabel: 'uploading', chunkIndex: 1, chunkTotal: 1 });
+  expect(stages.find(stage => stage.sublabel === 'transcribing')).toMatchObject({
+    startedAtMs: upload?.startedAtMs, ratio: undefined, estimatedSeconds: 25
+  });
+  expect(stages.find(stage => stage.step === 'terminology')).toBeDefined();
+  expect(stages.at(-1)).toMatchObject({ step: 'translate', ratio: 1, completedItems: 1, totalItems: 1, chunkTotal: 1 });
+  session.dispose();
+});
+
+it.each([
+  ['bilingual', ['Hello', 'Hola']], ['source', ['Hola']], ['target', ['Hello']], ['off', []]
+] as const)('draws the selected caption tracks in %s mode and clears the previous preview', (displayMode, lines) => {
+  const context = { clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(), strokeText: vi.fn(), fillText: vi.fn(),
+    measureText: () => ({ width: 24 }) };
+  engine.drawSubtitleCue(context as unknown as CanvasRenderingContext2D,
+    { id: '1', startSec: 0, endSec: 1, primary: 'Hello', secondary: 'Hola' }, 1280, 720,
+    { ...engine.DEFAULT_SUBTITLE_STYLE, displayMode, backdropMode: 'stroke' }, { clearCanvas: true });
+  expect(context.clearRect).toHaveBeenCalledOnce();
+  expect(context.fillText.mock.calls.map(([text]) => text)).toEqual(lines);
+});
 
 it('restores text in StrictMode, rejects mismatches until confirmed and reattaches without a gateway call', async () => {
   await seed();
@@ -172,6 +256,7 @@ it.each([401, 402])('opens a popup synchronously for %s and resumes only the rej
     `${i + 1}\n${engine.formatSrtTimestamp(i)} --> ${engine.formatSrtTimestamp(i + 1)}\nSource ${i}`).join('\n\n');
   choose(new File([lines], 'source.srt'));
   const dialog = await screen.findByRole('dialog', {}, { timeout: 3500 });
+  expect(screen.queryByText('Resume translation')).toBeNull();
   const action = await within(dialog).findByRole('button', { name: status === 401 ? /Sign in again/ : /Buy Starter/ });
   fireEvent.click(action);
   expect(open).toHaveBeenCalledWith(status === 401 ? '/auth?returnTo=%2Fapp%3Fauth_popup%3D1' : 'about:blank', '_blank');

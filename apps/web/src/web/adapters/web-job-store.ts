@@ -83,7 +83,7 @@ function draftRecord(project: ProjectState): ProjectState {
   return {
     fingerprintKey, targetLanguage, voiceModel, voiceId, clipLimitSec, originalVolume, updatedAt: Date.now(),
     firstAudioPtsSec: project.firstAudioPtsSec, durationSec: project.durationSec, dubbing: project.dubbing,
-    style: { bilingual, fontScale, bottomMarginPct, backdropMode, primaryColor, secondaryColor },
+    style: { bilingual, displayMode: style.displayMode, fontScale, bottomMarginPct, backdropMode, primaryColor, secondaryColor },
     cues: cues.map(({ id, startSec, endSec, sourceText, targetText }) => ({ id, startSec, endSec, sourceText, targetText })),
     brief: {
       terms: brief.terms.map(({ src, tgt, note }) => ({ src, tgt, note })),

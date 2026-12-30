@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type Rea
 import { ArrowLeft, ArrowRight, Captions, FileVideo, Mic2, PlayCircle, Upload, X } from 'lucide-react';
 import type { CreatorArtifact } from '@opencreator/protocol';
 import { TtsVoicePicker } from '../../components/tts/TtsVoicePicker.js';
+import { OriginalErrorDetails } from '../../features/issues/OriginalErrorDetails.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from '../adapters/web-adapters.js';
@@ -10,7 +11,7 @@ import { estimateTranslation } from '../engine/ui/budget-gate.js';
 import { AuthPaywallModals, WorkbenchDialog } from './AuthPaywallModals.js';
 import { TranslationResult } from './TranslationResult.js';
 import { mediaTypes, TranslationSession } from './translation-session.js';
-import { translationError } from './translation-errors.js';
+import { formatDiagnosticDetail, translationError } from './translation-errors.js';
 import './web-translation.css';
 
 export type WebVideoTranslationWorkspaceProps = {
@@ -148,15 +149,36 @@ function Start({ session, created }: { session: TranslationSession; created(id: 
 
 function Progress({ session }: { session: TranslationSession }) {
   const l = useLocalizedCopy();
-  if (!session.step) return null;
+  const progress = session.stageProgress;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!progress) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [progress?.startedAtMs]);
+  if (!progress) return null;
+  const { step, sublabel, ratio, startedAtMs, chunkIndex, chunkTotal, completedItems, totalItems, estimatedSeconds } = progress;
+  const seconds = Math.max(0, Math.floor((now - startedAtMs) / 1000));
+  const elapsed = [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
   const label = {
     reading: l('读取素材', 'Reading media'), restore: l('恢复草稿', 'Restoring draft'), preflight: l('核算积分', 'Checking credits'),
     extract: l('提取音频', 'Extracting audio'), transcribe: l('转写语音', 'Transcribing'), translate: l('翻译字幕', 'Translating'),
+    terminology: l('分析术语与对话风格', 'Analyzing terminology and style'),
     dubbing: l('生成配音', 'Dubbing'), export: l('导出视频与音频', 'Exporting media')
-  }[session.step];
-  const body = <div className="wt-row" role="status"><strong>{label}</strong>
-    <progress max={1} value={session.progress} />
-    {session.progress !== undefined && `${Math.round(session.progress * 100)}%`}
+  }[step];
+  const detail = sublabel && {
+    decoding_audio: l('解码音轨', 'Decoding audio'), encoding_audio: l('编码 AAC', 'Encoding AAC'),
+    encoding_wav: l('编码 WAV', 'Encoding WAV'), uploading: l('上传音频', 'Uploading audio'),
+    transcribing: l('云端转写中', 'Transcribing in the cloud')
+  }[sublabel];
+  const body = <div className="wt-row" role="status"><strong>{detail ?? label}</strong>
+    {totalItems !== undefined && <span>{l(`已完成 ${completedItems} / ${totalItems} 句`, `${completedItems} / ${totalItems} lines complete`)}</span>}
+    {chunkTotal && <span>{step === 'translate' ? l(`第 ${chunkIndex} / ${chunkTotal} 批`, `Batch ${chunkIndex} / ${chunkTotal}`)
+      : l(`第 ${chunkIndex} / ${chunkTotal} 段`, `Part ${chunkIndex} / ${chunkTotal}`)}</span>}
+    {estimatedSeconds && <small>{l(`预计 ${estimatedSeconds} 秒`, `About ${estimatedSeconds}s`)}</small>}
+    <progress aria-label={detail ?? label} max={1} value={ratio} />
+    {ratio !== undefined && `${Math.round(ratio * 100)}%`}
+    <small aria-live="off">{l(`已运行 ${elapsed}`, `Elapsed ${elapsed}`)}</small>
     <button className="wt-button" onClick={session.cancel}>{l('取消', 'Cancel')}</button></div>;
   return session.step === 'export' ? <WorkbenchDialog title={l('正在导出', 'Exporting')} close={session.cancel}>{body}</WorkbenchDialog> : body;
 }
@@ -196,15 +218,18 @@ export default function WebVideoTranslationWorkspace(props: WebVideoTranslationW
     </div>}
     {storage === 'text-only' && <p role="alert">{l('空间不足或配音不可用，仅保留字幕。请及时导出。', 'Only subtitles are available locally. Export now to keep your audio.')}</p>}
     {storage === 'unavailable' && <p role="alert">{l('本地存储不可用，刷新前请先导出。', 'Local storage unavailable. Export before refreshing.')}</p>}
-    {session.error != null && <p role="alert">{translationError(session.error, l)}</p>}
+    {session.error != null && <div role="alert"><p>{translationError(session.error, l)}</p>
+      <OriginalErrorDetails detail={formatDiagnosticDetail(session.error)} /></div>}
     {completed && <small role="status">{{ translate: l('双语字幕已就绪', 'Bilingual subtitles ready'),
       dubbing: l('配音已就绪', 'Dubbing ready'), export: l('导出完成', 'Export complete') }[completed]}</small>}
     <Progress session={session} />
     {!id && !jobId && <Start session={session} created={props.onJobCreated} />}
     {jobId && !id && !step && <button className="wt-button" onClick={props.onBack}>{l('返回首页', 'Back home')}</button>}
     {id && <>
-      {(!project.cues.length || session.pending.length > 0) && <button className="wt-button primary" disabled={!!step || (!project.cues.length && !session.source)}
-        onClick={() => void session.resume()}>{l('继续翻译', 'Resume translation')}</button>}
+      {!step && (!project.cues.length || session.pending.length > 0) && <div className="wt-row">
+        <button className="wt-button" disabled={!project.cues.length && !session.source}
+          onClick={() => void session.resume()}>{l('继续翻译', 'Resume translation')}</button>
+      </div>}
       {project.clipLimitSec && session.source && <button className="wt-button" disabled={!!step} onClick={() => {
         if (window.confirm(l('全片转写会使用积分并替换体验片段的字幕与配音。继续吗？',
           'Full transcription costs credits and replaces preview subtitles and audio. Continue?'))) void session.resume(true);

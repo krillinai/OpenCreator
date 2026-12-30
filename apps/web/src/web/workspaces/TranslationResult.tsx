@@ -152,8 +152,13 @@ export function TranslationResult({ session, recovery, voice }: {
       {playbackError && <p role="alert">{l('当前浏览器无法播放此素材。', 'This browser cannot play the media.')}</p>}
       {!!project.cues.length && <>
         {media?.hasVideo && <div className="wt-row">
-          <label><input type="checkbox" disabled={!!step} checked={style.bilingual}
-            onChange={event => session.change({ style: { ...style, bilingual: event.target.checked } })} />{l('双语字幕', 'Bilingual subtitles')}</label>
+          <select disabled={!!step} aria-label={l('字幕显示', 'Subtitle display')} value={session.captionDisplay}
+            onChange={event => { session.captionDisplay = event.target.value as typeof session.captionDisplay; }}>
+            <option value="bilingual">{l('双语字幕', 'Bilingual subtitles')}</option>
+            <option value="target">{l('仅译文', 'Translation only')}</option>
+            <option value="source">{l('仅原文', 'Original only')}</option>
+            <option value="off">{l('关闭字幕', 'Subtitles off')}</option>
+          </select>
           <label>{l('字号', 'Size')}<input type="range" disabled={!!step} min="0.6" max="1.6" step="0.05" value={style.fontScale}
             onChange={event => session.change({ style: { ...style, fontScale: Number(event.target.value) } })} /></label>
           <select disabled={!!step} aria-label={l('字幕样式', 'Subtitle style')} value={style.backdropMode}

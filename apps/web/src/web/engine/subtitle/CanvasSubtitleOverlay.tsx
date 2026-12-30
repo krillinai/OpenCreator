@@ -15,19 +15,13 @@ export interface CanvasSubtitleOverlayProps {
 
 export function CanvasSubtitleOverlay({ videoRef, cues, width, height, style, captionMode, timeSec }: CanvasSubtitleOverlayProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const rendered = useMemo(() => {
-    if (captionMode === 'off') return [];
-    return cues.map(item => {
-      const cue = toRenderCue(item);
-      return captionMode === 'source' ? { ...cue, primary: item.sourceText, secondary: '' } : cue;
-    });
-  }, [cues, captionMode]);
+  const rendered = useMemo(() => cues.map(toRenderCue), [cues]);
 
   useLayoutEffect(() => {
     const context = canvas.current?.getContext('2d');
     const video = videoRef.current;
     if (!context) return;
-    const options = captionMode ? { ...style, bilingual: captionMode === 'bilingual' } : style;
+    const options = captionMode ? { ...style, displayMode: captionMode } : style;
     const draw = (seconds: number) =>
       drawSubtitleCue(context, findActiveCue(rendered, seconds), width, height, options, { clearCanvas: true });
     draw(timeSec ?? video?.currentTime ?? 0);

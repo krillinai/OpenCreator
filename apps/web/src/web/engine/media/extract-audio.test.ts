@@ -60,6 +60,18 @@ it('honors abort before media probing', async () => {
   await expect(extractAudio({ file: new File([], 'a'), signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' });
 });
 
+it('reports intermediate decoding progress for a single audio chunk before finalizing', async () => {
+  vi.stubGlobal('AudioEncoder', undefined);
+  const file = new File([encodeMonoWav(new Float32Array(16000 * 8).fill(0.2), 16000)], 'one.wav');
+  const progress = vi.fn();
+  const { chunks } = await extractAudio({ file, onProgress: progress });
+  expect(chunks).toHaveLength(1);
+  const updates = progress.mock.calls.map(([ratio]) => ratio);
+  expect(progress.mock.calls.some(([ratio, stage]) => stage === 'decoding_audio' && ratio > 0 && ratio <= 0.7)).toBe(true);
+  expect(updates).toEqual([...updates].sort((a, b) => a - b));
+  expect(updates.at(-1)).toBe(1);
+});
+
 it.each([-0.02, 0.25])('respects a 180s clip when the first PTS is %f', async pts => {
   vi.stubGlobal('AudioEncoder', undefined);
   vi.spyOn(InputAudioTrack.prototype, 'getFirstTimestamp').mockResolvedValue(pts);

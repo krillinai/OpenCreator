@@ -5,7 +5,8 @@ beforeBinaryTest(() => {
   vi.stubGlobal('File', NativeFile);
 });
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ensureCsrfToken, idempotentCall, onAuthRequired, type IdempotentCallOptions } from './web-gateway-http.js';
+import { chatJson, ensureCsrfToken, idempotentCall, onAuthRequired, type IdempotentCallOptions } from './web-gateway-http.js';
+import { transcribeChunk } from '../engine/pipeline/segmenter.js';
 import { clearCheckoutOperation, createCheckout, validCheckoutURL } from './web-billing.js';
 import { fetchVoiceLanguages, voicePreviewURL } from './voice-previews.js';
 import { trackEvent, trackPageView } from '../engine/ui/telemetry.js';
@@ -14,6 +15,8 @@ let requests: RequestInit[];
 let replies: Response[];
 let csrf: number;
 let delays: number[];
+let triggerIdle: (() => void) | undefined;
+const FormBlob = Blob;
 const json = (status: number, code?: string, requestId = '') =>
   Response.json(code ? { error: { code } } : { done: true }, { status, headers: { 'X-Request-ID': requestId } });
 const keys = () => requests.map(r => new Headers(r.headers).get('Idempotency-Key'));
@@ -31,17 +34,157 @@ beforeEach(async () => {
   requests = [];
   replies = [];
   delays = [];
+  triggerIdle = undefined;
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     if (url === '/api/v1/auth/csrf') return Response.json({ csrfToken: `token${++csrf}` });
     requests.push(init);
     return replies.shift() ?? json(200);
   }));
   vi.stubGlobal('setTimeout', (cb: () => void, ms: number) => {
+    if (ms === 60_000) {
+      triggerIdle = cb;
+      return 2;
+    }
     delays.push(ms);
     queueMicrotask(cb);
     return 1;
   });
   await ensureCsrfToken(true);
+});
+
+const chat = (signal?: AbortSignal) => chatJson({ accountId: 'abc', signal }, 'translate', {}, 4096);
+const frame = (content: string, finish_reason: string | null = null) =>
+  `data: ${JSON.stringify({ choices: [{ delta: { content, reasoning_content: 'ignored' }, finish_reason }] })}\r\n\r\n`;
+const done = 'data: [DONE]\n\n';
+const headers = { 'Content-Type': 'text/event-stream; charset=utf-8', 'X-Request-ID': 'trace' };
+const sse = (...parts: (string | Uint8Array)[]) => new Response(new ReadableStream({
+  start(controller) {
+    for (const part of parts) controller.enqueue(typeof part === 'string' ? new TextEncoder().encode(part) : part);
+    controller.close();
+  }
+}), { headers });
+
+it('streams JSON without reasoning or client stream options and ignores usage frames', async () => {
+  replies.push(sse(': ping\n\n', frame('{"a":'), frame('2}', 'stop'), 'data: {"choices":[]}\n\n', done));
+  await expect(chat()).resolves.toEqual({ a: 2 });
+  const payload = JSON.parse(String(requests[0]?.body));
+  expect(payload).toMatchObject({ model: 'deepseek-v4.1-flash', max_tokens: 4096, temperature: 0.2,
+    reasoning_effort: 'none', stream: true, response_format: { type: 'json_object' } });
+  expect(payload).not.toHaveProperty('stream_options');
+});
+
+it('decodes multibyte text and CRLF boundaries split across individual bytes', async () => {
+  const bytes = new TextEncoder().encode(frame('{"a":"汉字"}', 'stop') + done);
+  replies.push(sse(...Array.from(bytes, byte => Uint8Array.of(byte))));
+  await expect(chat()).resolves.toEqual({ a: '汉字' });
+});
+
+it.each([
+  [frame('', 'length') + done, 'llm_translation_truncated'],
+  [frame('   ', 'stop') + done, 'llm_translation_empty_response'],
+  [frame('{}', 'content_filter') + done, 'llm_translation_empty_response'],
+  ['data: {"error":{"code":"upstream_failed"}}\n\n', 'upstream_failed']
+])('reports the terminal SSE error with its request id %#', async (body, code) => {
+  replies.push(sse(body));
+  await expect(chat()).rejects.toMatchObject({ code, requestId: 'trace', status: 200 });
+  expect(requests).toHaveLength(1);
+});
+
+it('replays an interrupted SSE stream through 202 with one key and no partial content', async () => {
+  replies.push(sse(frame('{"stale":1}', 'stop')), json(202), sse(frame('{"ok":true}', 'stop'), done));
+  await expect(chat()).resolves.toEqual({ ok: true });
+  expect(requests).toHaveLength(3);
+  expect(new Set(keys()).size).toBe(1);
+});
+
+it('stops at the cumulative stream size limit without retrying', async () => {
+  const chunk = new Uint8Array(8 * 1024 * 1024);
+  replies.push(sse(chunk, chunk, done));
+  await expect(chat()).rejects.toMatchObject({ code: 'stream_too_large', requestId: 'trace' });
+  expect(requests).toHaveLength(1);
+});
+
+it('does not start a new reservation when the interrupted result is no longer replayable', async () => {
+  replies.push(sse(frame('partial')), json(410, 'result_expired'));
+  await expect(chat()).rejects.toMatchObject({ code: 'result_expired' });
+  expect(requests).toHaveLength(2);
+  expect(new Set(keys()).size).toBe(1);
+});
+
+it('supports non-streaming JSON replay and retains the trace when it is truncated', async () => {
+  replies.push(Response.json({ choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }] }),
+    Response.json({ choices: [{ message: { content: '' }, finish_reason: 'length' }] },
+      { headers: { 'X-Request-ID': 'old-chat' } }));
+  await expect(chat()).resolves.toEqual({ ok: true });
+  await expect(chat()).rejects.toMatchObject({ code: 'llm_translation_truncated', requestId: 'old-chat' });
+});
+
+it('cancels a stalled reader after 60 seconds and replays with the original key', async () => {
+  const cancel = vi.fn();
+  replies.push(new Response(new ReadableStream({ cancel }), { headers }), sse(frame('{}', 'stop'), done));
+  const result = chat();
+  await vi.waitFor(() => expect(triggerIdle).toBeDefined());
+  triggerIdle?.();
+  await expect(result).resolves.toEqual({});
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(requests).toHaveLength(2);
+  expect(new Set(keys()).size).toBe(1);
+});
+
+it('aborts a pending SSE read without replay', async () => {
+  const controller = new AbortController();
+  replies.push(new Response(new ReadableStream(), { headers }));
+  const result = chat(controller.signal);
+  await vi.waitFor(() => expect(triggerIdle).toBeDefined());
+  controller.abort();
+  await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+  expect(requests).toHaveLength(1);
+});
+
+it('limits network read failures to two same-key recovery attempts', async () => {
+  for (let i = 0; i < 3; i++) replies.push(new Response(new ReadableStream({
+    start(controller) { controller.error(new TypeError('network')); }
+  }), { headers }));
+  await expect(chat()).rejects.toThrow();
+  expect(requests).toHaveLength(3);
+  expect(new Set(keys()).size).toBe(1);
+});
+
+it('reports upload and cloud stages while keeping multipart headers and reservation through polling', async () => {
+  const sent: Headers[] = [];
+  class Upload {
+    upload = { onprogress: vi.fn(), onload: vi.fn() };
+    headers = new Headers();
+    status = 200;
+    response = '{"segments":[]}';
+    onload = vi.fn();
+    open(method: string, url: string) {
+      expect([method, url]).toEqual(['POST', '/v1/audio/transcriptions']);
+    }
+    setRequestHeader(key: string, value: string) { this.headers.set(key, value); }
+    getResponseHeader() { return 'application/json'; }
+    send(body: FormData) {
+      sent.push(this.headers);
+      this.status = sent.length === 1 ? 202 : 200;
+      expect(body.get('model')).toBe('whisper-1');
+      this.upload.onprogress({ lengthComputable: true, loaded: 1, total: 2 });
+      this.upload.onload();
+      this.onload();
+    }
+  }
+  vi.stubGlobal('XMLHttpRequest', Upload);
+  const progress = vi.fn(), stage = vi.fn();
+  const blob = Object.assign(new FormBlob(['audio']), { arrayBuffer: () => new NativeBlob(['audio']).arrayBuffer() });
+  await expect(transcribeChunk({ blob, index: 0, durationSec: 5, startSec: 1,
+    format: 'wav', filename: 'chunk.wav', skippedSilent: false }, {
+    accountId: 'a', onStageChange: stage, onUploadProgress: progress
+  })).resolves.toMatchObject({ chunkStartSec: 1, segments: [] });
+  expect(sent).toHaveLength(2);
+  expect(sent[0]?.get('X-CSRF-Token')).toBe('token1');
+  expect(sent[0]?.get('Idempotency-Key')).toMatch(/:a1$/);
+  expect(sent[0]?.get('Idempotency-Key')).toBe(sent[1]?.get('Idempotency-Key'));
+  expect(progress).toHaveBeenCalledWith(0.5);
+  expect(stage.mock.calls).toEqual([['uploading'], ['transcribing']]);
 });
 
 afterEach(() => {
