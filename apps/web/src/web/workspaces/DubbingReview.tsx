@@ -84,14 +84,16 @@ export function DubbingReview({ session, cue, index, preview, segment }: {
       {count > 1 && <span className="wt-range">{range}</span>}
       {failed && <span className="wt-issue">{l('配音失败', 'Failed')}</span>}
       {segment && <>
-        <span className="subtitle-dubbing-ratio" data-tone={overrun ? 'danger' : 'normal'}
-          title={overrun ? l(`建议缩字，实际播放 ${segment.speedFactor.toFixed(2)}×`, `Shorten this segment. Plays at ${segment.speedFactor.toFixed(2)}×`) : undefined}>
-          {overrun ? l(`需 ${(segment.naturalDurationMs / segment.borrowedWindowMs).toFixed(2)}×`,
-            `Needs ${(segment.naturalDurationMs / segment.borrowedWindowMs).toFixed(2)}×`) : `${segment.speedFactor.toFixed(2)}×`}</span>
-        <button className="wt-listen" title={playing ? l('停止', 'Stop') : l('试听本段', 'Play')}
-          disabled={busy} aria-pressed={playing} onClick={() => preview.toggle(segment)}>
-          {playing ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
-          <span className="wt-sr">{playing ? l('停止', 'Stop') : l('试听本段', 'Play')}</span></button>
+        <div className="wt-take-info">
+          <span className="subtitle-dubbing-ratio" data-tone={overrun ? 'danger' : 'normal'}
+            title={overrun ? l(`建议缩字，实际播放 ${segment.speedFactor.toFixed(2)}×`, `Shorten this segment. Plays at ${segment.speedFactor.toFixed(2)}×`) : undefined}>
+            {overrun ? l(`需 ${(segment.naturalDurationMs / segment.borrowedWindowMs).toFixed(2)}×`,
+              `Needs ${(segment.naturalDurationMs / segment.borrowedWindowMs).toFixed(2)}×`) : `${segment.speedFactor.toFixed(2)}×`}</span>
+          <button className="wt-listen" title={playing ? l('停止', 'Stop') : l('试听本段', 'Play')}
+            disabled={busy} aria-pressed={playing} onClick={() => preview.toggle(segment)}>
+            {playing ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
+            <span className="wt-sr">{playing ? l('停止', 'Stop') : l('试听本段', 'Play')}</span></button>
+        </div>
         <button className="wt-secondary" title={l('朗读稿', 'Script')} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
           <AudioLines size={14} /><span>{l('朗读稿', 'Script')}{dirty && ' *'}</span>
           {spoken !== display && <i className="wt-script-dot" title={l('配音台词与画面字幕不同', 'Dialogue differs from subtitles')} />}</button>

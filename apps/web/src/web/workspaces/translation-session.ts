@@ -6,6 +6,7 @@ import { chatJson, sha256Hex } from '../adapters/web-gateway-http.js';
 import { captionHash, fingerprintKey, makeAudioTake, withWakeLock, type AudioTake, type SaveResult } from '../adapters/web-job-store.js';
 import type { PaywallOptions, Stage } from '../adapters/web-paywall-bridge.js';
 import type { SourceMediaInfo, Capabilities, Container } from '../engine/media/exporter.js';
+import { videoThumbnail } from '../engine/media/video-thumbnail.js';
 import { parseSrt, projectTimeline, serializeSrtVariant, toRenderCue } from '../engine/subtitle/srt.js';
 import type { CaptionMode } from '../engine/types/subtitle.js';
 import { budgetClipLimitSec, createProject, effectiveDurationSec, type CueItem,
@@ -68,6 +69,7 @@ export class TranslationSession {
     this.render();
   }
   private controller?: AbortController;
+  private thumbnailController?: AbortController;
   private pausedPercent = 0;
   private owner = '';
   private pricing?: PricingReference;
@@ -235,6 +237,7 @@ export class TranslationSession {
   }
 
   dispose() {
+    this.thumbnailController?.abort();
     this.cancel();
     this.controller = undefined;
     void this.flush();
@@ -259,7 +262,10 @@ export class TranslationSession {
             ? await sampleFile(engine, signal)
             : await this.adapters.history.jobStore.media.loadProjectMedia(id);
           signal.throwIfAborted();
-          if (file) await this.attach(file, engine, signal);
+          if (file) {
+            await this.attach(file, engine, signal);
+            this.cacheThumbnail();
+          }
         } catch {
           // A missing or unreadable local source must not prevent text or audio recovery.
           signal.throwIfAborted();
@@ -296,6 +302,24 @@ export class TranslationSession {
     });
   }
 
+  private cacheThumbnail(replace = false) {
+    this.thumbnailController?.abort();
+    const { id, source, project } = this;
+    if (!id || !source || (project.thumbnail && !replace)) return;
+    const store = this.adapters.history.jobStore;
+    if (replace && project.thumbnail) {
+      project.thumbnail = undefined;
+      void store.saveThumbnail(id, project.fingerprintKey, undefined).catch(() => undefined);
+    }
+    if (!this.media?.hasVideo) return;
+    const { signal } = this.thumbnailController = new AbortController();
+    void videoThumbnail(source, signal).then(async jpeg => {
+      if (!jpeg || signal.aborted || this.id !== id || this.source !== source) return;
+      this.project.thumbnail = jpeg;
+      await store.saveThumbnail(id, project.fingerprintKey, jpeg);
+    }).catch(() => { /* History can always use its placeholder. */ });
+  }
+
   private async attach(file: File, engine: Engine, signal: AbortSignal) {
     if (!/\.(mp4|mov|webm|mp3|m4a|wav)$/i.test(file.name)) throw new Error('unsupported_file');
     const media = await engine.inspectMediaFile(file);
@@ -316,6 +340,7 @@ export class TranslationSession {
           'File fingerprint mismatch. Subtitles and audio may be out of sync. Use this file anyway?'))) return;
     return this.run('reading', async (engine, signal) => {
       await this.attach(file, engine, signal);
+      this.cacheThumbnail(true);
       if (this.id) void this.adapters.history.jobStore.media.cacheProjectMedia(this.id, file);
     });
   }
@@ -340,6 +365,7 @@ export class TranslationSession {
       created(id);
       await saved;
       signal.throwIfAborted();
+      if (!srt) this.cacheThumbnail();
       if (original && !srt && this.storage !== 'unavailable') {
         void this.adapters.history.jobStore.media.cacheProjectMedia(id, original);
       }

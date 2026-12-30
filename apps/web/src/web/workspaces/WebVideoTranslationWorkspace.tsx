@@ -62,8 +62,8 @@ function FileDrop({ session, select }: { session: TranslationSession; select(fil
 
 function VoiceSettings({ session }: { session: TranslationSession }) {
   const l = useLocalizedCopy();
-  return <div className="wt-voice">
-    <div className="wt-row wt-voice-header">
+  return <div className="wt-voice-grid">
+    <div className="wt-voice-header">
       <strong><Mic2 size={15} />{l('配音设置', 'Dubbing settings')}</strong>
       <SpeechModel session={session} />
       <small>{l('免费试听', 'Free preview')}</small>
@@ -101,7 +101,7 @@ function Start({ session, created }: { session: TranslationSession; created(id: 
     {file ? <div className="wt-row wt-selected"><FileVideo size={24} /><strong>{file.name}</strong>
       <button className="wt-button" aria-label={l('移除文件', 'Remove file')} disabled={!!step} onClick={() => setFile(undefined)}><X size={16} /></button>
     </div> : <FileDrop session={session} select={setFile} />}
-    <div className="wt-row wt-between">
+    <div className="wt-language-grid">
       <label>{l('视频原语言', 'Source language')}
         <AppSelect aria-label={l('视频原语言', 'Source language')} value={project.sourceLanguage ?? ''} disabled={!!step}
           onValueChange={value => session.change({ sourceLanguage: value || undefined })}>
@@ -115,17 +115,20 @@ function Start({ session, created }: { session: TranslationSession; created(id: 
           {options}
         </AppSelect>
       </label>
-      <div className="wt-row">
-        <button className="wt-button" disabled={!!step} aria-pressed={!project.dubbing} onClick={() => session.change({ dubbing: false })}>
-          <Captions size={16} />{l('双语字幕', 'Bilingual subtitles')}</button>
-        <button className="wt-button" disabled={!!step} aria-pressed={project.dubbing} onClick={() => session.change({ dubbing: true })}>
-          <Mic2 size={16} />{l('双语字幕 + AI 配音', 'Bilingual subtitles + AI dubbing')}</button>
+      <div className="wt-output-mode">
+        {l('输出模式', 'Output mode')}
+        <div>
+          <button className="wt-button" disabled={!!step} aria-pressed={!project.dubbing} onClick={() => session.change({ dubbing: false })}>
+            <Captions size={16} />{l('双语字幕', 'Bilingual subtitles')}</button>
+          <button className="wt-button" disabled={!!step} aria-pressed={project.dubbing} onClick={() => session.change({ dubbing: true })}>
+            <Mic2 size={16} />{l('双语字幕 + AI 配音', 'Bilingual subtitles + AI dubbing')}</button>
+        </div>
       </div>
     </div>
+    {project.dubbing && <VoiceSettings session={session} />}
     <small>{!file ? l(`示例转写与翻译预计消耗 ${estimated} 积分，配音另计。`, `Sample transcription and translation cost about ${estimated} credits, plus dubbing.`)
       : duration ? l(`转写与翻译预计消耗 ${estimated} 积分，配音另计。`, `Transcription and translation cost about ${estimated} credits, plus dubbing.`)
         : l('翻译和配音按实际用量消耗积分。', 'Translation and dubbing use credits based on usage.')}</small>
-    {project.dubbing && <VoiceSettings session={session} />}
     <div className="wt-row wt-between">
       <button className="wt-button" disabled={!!step} onClick={() => void session.start(undefined, created)}>
         <PlayCircle size={16} />{l('10 秒示例视频体验', 'Try a 10-second sample')}</button>

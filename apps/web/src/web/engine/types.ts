@@ -62,6 +62,7 @@ export interface TimedTranscript {
 }
 
 export interface ProjectState {
+  thumbnail?: Blob;
   subtitleProgress?: number;
   sourceLanguage?: string;
   transcript?: TimedTranscript;

@@ -61,13 +61,8 @@
 }
 .wt-drop > svg, .wt-selected > svg { color: var(--accent); }
 .wt-selected { padding-block: 24px; }
-.wt:not(.wt-result) .wt-voice { padding-top: 12px; border-top: 1px solid var(--border-hairline); }
 .wt-voice { gap: 8px; }
 .wt-voice-header small { margin-inline-start: auto; }
-@media (min-width: 1000px) {
-  .wt:not(.wt-result) .wt-voice { display: grid; grid-template-columns: minmax(0, 460px) auto; column-gap: 20px; }
-  .wt:not(.wt-result) .wt-voice-dropdown { grid-column: 1; }
-}
 .wt-result { gap: 0; }
 .wt .creator-task-progress-bar { container: web-progress / inline-size; flex-shrink: 0; }
 .wt .creator-task-progress-bar-content { gap: 12px; }
@@ -99,7 +94,7 @@
   min-height: 26px; padding: 3px 6px; gap: 4px; font-size: 11px; border-color: transparent;
   background: transparent; white-space: nowrap;
 }
-.wt-review .subtitle-dubbing-ratio { font-size: 11px; margin-inline-end: auto; }
+.wt-review .subtitle-dubbing-ratio { font-size: 11px; }
 .wt-range, .wt-silent { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; }
 .wt-script { color: var(--muted); font-size: 12px; }
 .wt-script[data-expanded=true] { margin-top: 5px; }
@@ -213,6 +208,7 @@
   & .video-subtitle-cue-pair textarea { min-height: 42px; padding: 0; }
   & .video-subtitle-cue-lines { gap: 4px; }
   & .wt-retake { gap: 4px; }
+  & .wt-take-info { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: auto; }
   & .wt-retake .subtitle-dubbing-ratio { border-radius: 12px; padding: 1px 6px; background: var(--status-success-bg); }
   & .wt-retake .subtitle-dubbing-ratio[data-tone=danger] { background: var(--status-danger-bg); }
   & .wt-review .wt-retake button { min-height: 24px; padding: 2px 5px; border-radius: 6px; color: var(--muted); }

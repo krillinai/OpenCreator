@@ -119,7 +119,6 @@
   font-weight: 500;
 }
 :root[data-surface="web"] .wt-row > .app-select { width: auto; }
-:root[data-surface="web"] .wt:not(.wt-result) .wt-between > label > .app-select { width: 184px; }
 :root[data-surface="web"] .app-select > .app-select-trigger {
   height: var(--control-h-md);
   padding-inline: 10px;
@@ -192,19 +191,20 @@
 :root[data-surface="web"] .wt-review .subtitle-dubbing-ratio[data-tone="normal"] { color: var(--success); }
 :root[data-surface="web"] .wt-review .subtitle-dubbing-ratio[data-tone="danger"] { color: var(--danger); }
 
-/* Replace only the bundled fallback. Real thumbnails and the light theme stay intact. */
-:root[data-surface="web"]:not([data-theme="light"]) .dashboard-generation-result-media:has(> img[src$="/video-translation-project-cover.png"]) {
-  background: radial-gradient(ellipse at top, var(--surface-3), var(--surface-input));
+/* The bundled translation placeholder has a solid white background. */
+:root[data-surface="web"] .dashboard-generation-result-media:has(> img[src$="/video-translation-project-cover.png"]) {
+  background: radial-gradient(ellipse at top, #262e35, #14191d);
 }
-:root[data-surface="web"]:not([data-theme="light"]) .dashboard-generation-result-media > img[src$="/video-translation-project-cover.png"] {
+:root[data-surface="web"] .dashboard-generation-result-media > img[src$="/video-translation-project-cover.png"] {
   display: none;
 }
-:root[data-surface="web"]:not([data-theme="light"]) .dashboard-generation-result-media:has(> img[src$="/video-translation-project-cover.png"])::before {
+:root[data-surface="web"] .dashboard-generation-result-media:has(> img[src$="/video-translation-project-cover.png"])::before {
   content: "";
   width: 52px;
   height: 34px;
-  border: 2px solid var(--border-strong);
+  border: 2px solid #78838d;
   border-radius: var(--radius-md);
   background: linear-gradient(var(--muted) 0 0) center 65% / 55% 2px no-repeat,
     linear-gradient(var(--muted) 0 0) center 82% / 35% 2px no-repeat;
 }
+:root[data-surface="web"] .dashboard-generation-result-media > img[src^="blob:"] { object-fit: cover; filter: brightness(.85); }

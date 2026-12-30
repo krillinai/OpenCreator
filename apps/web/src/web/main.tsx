@@ -10,6 +10,7 @@ import { installWindowResizeStability } from '../styles/window-resize-stability.
 import '../styles/app.css';
 import './styles/web-fonts.css';
 import './styles/web-studio-tokens.css';
+import './styles/web-pages.css';
 
 if (!finishAuthPopup()) {
   applyColorMode(readColorModePreference());

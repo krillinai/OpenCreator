@@ -146,6 +146,44 @@ it('keeps the personal center accessible without settings actions', async () => 
   expect(document.querySelector('a[href^="#/settings"]')).toBeNull();
 });
 
+it('groups the translation controls and history action in the Web composer', async () => {
+  localStorage.setItem(languagePreferenceStorageKey, 'en-US');
+  window.history.replaceState(null, '', '/app#/dashboard');
+  renderApp();
+  const card = document.querySelector('.dashboard-generation')!;
+  expect(card.querySelector(':scope > .dashboard-generation-history-trigger')).toHaveTextContent('Generation history');
+  expect(card.querySelector('.wt-language-grid')).toContainElement(screen.getByLabelText('Target language'));
+  expect(within(card as HTMLElement).getByText('Output mode')).toBeVisible();
+  fireEvent.click(screen.getByText('Bilingual subtitles + AI dubbing'));
+  expect(card.querySelector('.wt-voice-grid')).toContainElement(screen.getByLabelText('Speech model'));
+  fireEvent.click(screen.getByRole('button', { name: 'Generation history' }));
+  expect(await screen.findByRole('tab', { name: 'Generation history' })).toBeVisible();
+});
+
+it('keeps refresh, purchases and all help links accessible in the two account panels', async () => {
+  localStorage.setItem(languagePreferenceStorageKey, 'en-US');
+  window.history.replaceState(null, '', '/app#/account');
+  let requests = 0;
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/me')) return Response.json({ account: { id: 'user', email: 'local@example.invalid' } });
+    if (url.endsWith('/summary')) return Response.json({ balance: { availableUnits: String(++requests * 1000000), reservedUnits: '0' } });
+    return Response.json({ models: [] });
+  }));
+  adapters = createWebAdapters();
+  render(<WebApp adapters={adapters} />);
+  const refresh = await screen.findByRole('button', { name: 'Refresh credits' });
+  await vi.waitFor(() => expect(refresh).toBeEnabled());
+  const count = requests;
+  fireEvent.click(refresh);
+  await vi.waitFor(() => expect(requests).toBeGreaterThan(count));
+  const balance = refresh.closest('.account-credits__balance');
+  expect(balance).toContainElement(screen.getByText('Buy credits'));
+  const links = screen.getByRole('navigation', { name: 'Account and help' });
+  expect(links.parentElement).toBe(balance?.parentElement);
+  expect(within(links).getAllByRole('button')).toHaveLength(3);
+  expect(within(links).getByRole('link')).toHaveTextContent('Report an issue');
+});
+
 it('forbids the collaboration panel even when a result explicitly requests it', () => {
   const { container } = render(<AppCapabilitiesContext.Provider value={webCapabilities}>
     <CreatorToolShell title="Video" subtitle="Preview" context="Video" placeholder="Ask" showAgentPanel

@@ -70,6 +70,25 @@ it('lists only metadata and loads a projected draft, SRT and WAV on demand, then
   expect((await store.listJobs()).jobs).toEqual([]);
 });
 
+it('persists a lightweight cover separately without changing the history date or the subtitle download', async () => {
+  const store = new WebJobStore(crypto.randomUUID());
+  const { project, key } = await fixture();
+  await store.saveProject(project);
+  const before = (await store.listJobs()).jobs[0]!;
+  const jpeg = new Blob(['jpeg'], { type: 'image/jpeg' });
+  await store.saveThumbnail(key, key, jpeg);
+  const loaded = await store.loadProject(key);
+  expect(loaded.project?.thumbnail?.size).toBe(jpeg.size);
+  expect((await store.listJobs()).jobs[0]?.updatedAt).toBe(before.updatedAt);
+  await store.saveProject(project);
+  const job = (await store.listJobs()).jobs[0]!;
+  expect(job.artifacts.map(item => item.kind)).toEqual(['cover_image', 'bilingual_subtitle']);
+  expect(await (await store.openProjectCover(key)).text()).toBe('jpeg');
+  await store.deleteJob(key);
+  await store.saveThumbnail(key, key, jpeg);
+  expect((await store.listJobs()).jobs).toHaveLength(0);
+});
+
 it.each([['ducked', 0.15], ['original', 1]] as const)('normalizes an existing %s recording without dropping takes', async (mixMode, originalVolume) => {
   const name = crypto.randomUUID();
   const store = new WebJobStore(name);

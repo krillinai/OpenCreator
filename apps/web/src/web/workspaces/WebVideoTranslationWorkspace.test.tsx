@@ -171,6 +171,7 @@ function choose(file: File) {
 it('shows the bilingual modes and the compact voice dropdown in Chinese', async () => {
   show(undefined, 'zh-CN');
   expect(screen.getByText('选择本地文件')).toBeVisible();
+  expect(screen.getByText('输出模式')).toBeVisible();
   const range = screen.getByRole('combobox', { name: '翻译范围' });
   fireEvent.click(range);
   fireEvent.click(screen.getByRole('option', { name: '体验前 180 秒' }));
@@ -346,6 +347,59 @@ it('hosts output actions in the Studio heading and dismisses downloads on Escape
   expect(heading.queryByText('Translation only (.srt)')).toBeNull();
 });
 
+it('backfills an old cached video with a bounded first frame and releases the temporary URL', async () => {
+  await seed();
+  vi.spyOn(adapters.history.jobStore.media, 'loadProjectMedia').mockResolvedValue(original);
+  inspect.mockResolvedValueOnce({ ...await inspect(), hasVideo: true });
+  const drawImage = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+  const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob')
+    .mockImplementationOnce(callback => callback(new Blob([new Uint8Array(16000)], { type: 'image/jpeg' })))
+    .mockImplementation(callback => callback(new Blob(['jpeg'], { type: 'image/jpeg' })));
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  const create = vi.spyOn(document, 'createElement');
+  await session.restore('local');
+  const thumbnail = create.mock.results.find(r => r.value instanceof HTMLVideoElement)?.value;
+  expect(thumbnail).toBeInstanceOf(HTMLVideoElement);
+  Object.defineProperties(thumbnail, { videoWidth: { value: 1280 }, videoHeight: { value: 720 } });
+  fireEvent.loadedData(thumbnail);
+  expect(thumbnail.currentTime).toBe(0.001);
+  expect(drawImage).not.toHaveBeenCalled();
+  fireEvent.seeked(thumbnail);
+  await waitFor(async () => expect((await adapters.history.jobStore.loadProject('local')).project?.thumbnail?.size).toBe(4));
+  expect(encode).toHaveBeenCalledTimes(2);
+  expect(drawImage).toHaveBeenCalledWith(thumbnail, 0, 0, 320, 180);
+  expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+  session.dispose();
+});
+
+it.each(['error', 'dispose'])('releases the first frame decoder on %s without a stale cover', async reason => {
+  await seed();
+  vi.spyOn(adapters.history.jobStore.media, 'loadProjectMedia').mockResolvedValue(original);
+  inspect.mockResolvedValueOnce({ ...await inspect(), hasVideo: true });
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  const create = vi.spyOn(document, 'createElement');
+  await session.restore('local');
+  const video = create.mock.results.find(r => r.value instanceof HTMLVideoElement)?.value;
+  expect(video).toBeInstanceOf(HTMLVideoElement);
+  if (reason === 'error') fireEvent.error(video);
+  session.dispose();
+  await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2));
+  expect(video).not.toHaveAttribute('src');
+  expect((await adapters.history.jobStore.loadProject('local')).project?.thumbnail).toBeUndefined();
+});
+
+it('skips first frame decoding when an attached file has no video track', async () => {
+  await seed();
+  vi.spyOn(adapters.history.jobStore.media, 'loadProjectMedia').mockResolvedValue(original);
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  const create = vi.spyOn(document, 'createElement');
+  await session.restore('local');
+  expect(create).not.toHaveBeenCalledWith('video');
+  expect(session.project.thumbnail).toBeUndefined();
+  session.dispose();
+});
+
 it('drives the preview through a separate transport and tracks video dimensions', async () => {
   await seed();
   vi.spyOn(engine.LiveAudioPlayer.prototype, 'unlock').mockImplementation(() => {});
@@ -515,6 +569,7 @@ it('shows controls once per unit, plays normalized samples exclusively and relea
   });
   const view = render(<LanguageProvider initialPreference="zh-CN"><TranslationResult session={session} /></LanguageProvider>);
   expect(screen.getByText('01–02')).toBeVisible();
+  expect(document.querySelectorAll('.wt-take-info > .subtitle-dubbing-ratio + .wt-listen')).toHaveLength(2);
   expect(screen.getAllByText('缩字重配')).toHaveLength(2);
   expect(screen.queryByText('配音台词与画面字幕不同')).toBeNull();
   expect(screen.queryByText('撤销 AI 改写')).toBeNull();

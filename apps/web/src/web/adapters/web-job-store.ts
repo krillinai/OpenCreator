@@ -3,6 +3,7 @@ import type { FittedDubbingSegment, ProjectState } from '../engine/types.js';
 import type { CreatorArtifact, CreatorJob } from '@opencreator/protocol';
 import { projectTimeline, serializeSrtVariant } from '../engine/subtitle/srt.js';
 import { WebMediaCache } from './web-media-cache.js';
+import { thumbnailByteLimit } from '../engine/media/video-thumbnail.js';
 
 export const webProjectId = 'web';
 type Metadata = { job: CreatorJob; accessed: number; sizes: Record<string, number> };
@@ -100,6 +101,18 @@ function bytes(row: Metadata) {
   return Object.values(row.sizes).reduce((sum, size) => sum + size, 0);
 }
 
+function publishCover(row: Metadata) {
+  const { job } = row;
+  const id = `${job.id}:cover`;
+  // History uses the last artifact for download. Keep drafts without subtitles as drafts.
+  job.artifacts = job.artifacts.filter(item => item.id !== id);
+  if (row.sizes[id] && job.artifacts.length) {
+    job.artifacts.unshift({ id, jobId: job.id, kind: 'cover_image', version: 1, status: 'completed',
+      path: 'cover.jpg', scopeKey: null, inputFingerprint: null, sha256: null,
+      sourceArtifactIds: [], metadata: { previewOnly: true }, createdAt: job.createdAt });
+  }
+}
+
 async function others(tx: IDBTransaction, id: string) {
   const rows: Metadata[] = await read(tx.objectStore('jobs').getAll());
   return rows.filter(row => row.job.id !== id).sort((a, b) => a.accessed - b.accessed);
@@ -187,6 +200,34 @@ export class WebJobStore {
     return new Response(blob);
   }
 
+  async saveThumbnail(jobId: string, fingerprint: string, blob: Blob | undefined) {
+    if (blob && (blob.type !== 'image/jpeg' || !blob.size || blob.size >= thumbnailByteLimit)) return;
+    await this.transaction('write', async tx => {
+      const jobs = tx.objectStore('jobs');
+      const row: Metadata | undefined = await read(jobs.get(jobId));
+      if (!row || row.job.state.fingerprintKey !== fingerprint) return;
+      const artifactId = `${jobId}:cover`;
+      if (blob) {
+        row.sizes[artifactId] = blob.size;
+        const total = (await others(tx, jobId)).reduce((sum, item) => sum + bytes(item), bytes(row));
+        if (total > this.limit) return;
+        tx.objectStore('blobs').put({ artifactId, jobId, blob });
+      } else {
+        delete row.sizes[artifactId];
+        tx.objectStore('blobs').delete(artifactId);
+      }
+      publishCover(row);
+      jobs.put(row);
+    });
+  }
+
+  async openProjectCover(jobId: string) {
+    const record = await this.transaction('media', tx =>
+      read<Binary | undefined>(tx.objectStore('blobs').get(`${jobId}:cover`)));
+    if (!record || record.jobId !== jobId) throw new Error('artifact_unavailable');
+    return new Response(record.blob);
+  }
+
   async loadProject(jobId: string) {
     const records = await this.transaction('write', async tx => {
       if (!await this.touch(tx, jobId)) return [];
@@ -198,6 +239,7 @@ export class WebJobStore {
       if (project.targetLanguage === 'zh') project.targetLanguage = 'zh_cn';
       delete project.mixMode;
       project.originalVolume = 0;
+      project.thumbnail = records.find(item => item.artifactId === `${jobId}:cover`)?.blob;
     }
     const audioTakes = records.flatMap(record => record.take ? [{ ...record.take, wav: record.blob }] : []);
     await Promise.all(audioTakes.map(take => validateWav(take.wav)));
@@ -295,9 +337,16 @@ export class WebJobStore {
             blobs.put(record);
           }
           const row: Metadata = { job, accessed: Date.now(), sizes };
-          if (bytes(row) > this.limit) throw new DOMException('job_too_large', 'QuotaExceededError');
           const older = await others(tx, jobId);
           let total = older.reduce((sum, item) => sum + bytes(item), bytes(row));
+          const coverId = `${jobId}:cover`;
+          if (total > this.limit && sizes[coverId]) {
+            total -= sizes[coverId];
+            delete sizes[coverId];
+            blobs.delete(coverId);
+          }
+          publishCover(row);
+          if (bytes(row) > this.limit) throw new DOMException('job_too_large', 'QuotaExceededError');
           for (const item of older) {
             if (total <= this.limit) break;
             await remove(tx, item.job.id);
