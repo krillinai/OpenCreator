@@ -79,7 +79,7 @@ export function DubbingReview({ session, cue, index, preview, segment }: {
   const overrun = segment?.status === 'needs_shorten';
   const failed = session.failedDubbingCueIds.includes(cue.id);
   if (segment?.skipTts) return <small className="wt-silent">{l('静音', 'Silent')}</small>;
-  return <div className="wt-review">
+  return <div className="wt-review" data-expanded={expanded}>
     <div className="subtitle-review-list-actions wt-retake">
       {count > 1 && <span className="wt-range">{range}</span>}
       {failed && <span className="wt-issue">{l('配音失败', 'Failed')}</span>}
@@ -88,21 +88,25 @@ export function DubbingReview({ session, cue, index, preview, segment }: {
           title={overrun ? l(`建议缩字，实际播放 ${segment.speedFactor.toFixed(2)}×`, `Shorten this segment. Plays at ${segment.speedFactor.toFixed(2)}×`) : undefined}>
           {overrun ? l(`需 ${(segment.naturalDurationMs / segment.borrowedWindowMs).toFixed(2)}×`,
             `Needs ${(segment.naturalDurationMs / segment.borrowedWindowMs).toFixed(2)}×`) : `${segment.speedFactor.toFixed(2)}×`}</span>
-        <button disabled={busy} aria-pressed={playing} onClick={() => preview.toggle(segment)}>
-          {playing ? <Square size={12} /> : <Play size={12} />}{playing ? l('停止', 'Stop') : l('试听本段', 'Play')}</button>
-        <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          <AudioLines size={14} />{l('朗读稿', 'Script')}{dirty && ' *'}</button>
+        <button className="wt-listen" title={playing ? l('停止', 'Stop') : l('试听本段', 'Play')}
+          disabled={busy} aria-pressed={playing} onClick={() => preview.toggle(segment)}>
+          {playing ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
+          <span className="wt-sr">{playing ? l('停止', 'Stop') : l('试听本段', 'Play')}</span></button>
+        <button className="wt-secondary" title={l('朗读稿', 'Script')} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <AudioLines size={14} /><span>{l('朗读稿', 'Script')}{dirty && ' *'}</span>
+          {spoken !== display && <i className="wt-script-dot" title={l('配音台词与画面字幕不同', 'Dialogue differs from subtitles')} />}</button>
       </>}
-      <button disabled={busy || dirty || !cue.targetText.trim()} onClick={() => void session.generate(cue, true)}>
-        <Wand2 size={13} />{l('缩字重配', 'Shorten and redub')}</button>
-      <button disabled={busy || (segment ? !draft.trim() : !cue.targetText.trim())}
+      <button className="wt-secondary" data-urgent={overrun} title={l('缩字重配', 'Shorten and redub')}
+        disabled={busy || dirty || !cue.targetText.trim()} onClick={() => void session.generate(cue, true)}>
+        <Wand2 size={13} /><span>{l('缩字重配', 'Shorten and redub')}</span></button>
+      <button className="wt-secondary" title={l('重新配音', 'Redub')} disabled={busy || (segment ? !draft.trim() : !cue.targetText.trim())}
         onClick={() => void (dirty ? session.redubDialogue(cue, draft) : session.generate(cue))}>
-        <Mic2 size={13} />{l('重新配音', 'Redub')}</button>
+        <Mic2 size={13} /><span>{l('重新配音', 'Redub')}</span></button>
     </div>
-    {segment && (expanded || spoken !== display || segment.previousSpokenText) &&
+    {segment && expanded &&
       <div className="wt-script" data-expanded={expanded}>
-        {expanded && <textarea rows={2} dir="auto" aria-label={l(`朗读稿 ${range}`, `Dubbing script ${range}`)}
-          readOnly={busy} value={draft} onChange={e => setDraft(e.target.value)} />}
+        <textarea rows={2} dir="auto" aria-label={l(`朗读稿 ${range}`, `Dubbing script ${range}`)}
+          readOnly={busy} value={draft} onChange={e => setDraft(e.target.value)} />
         <div className="subtitle-review-list-actions">
           {(spoken !== display || dirty) && <small>{dirty ? l('重配后生效', 'Redub to apply changes')
             : l('配音台词与画面字幕不同', 'Dialogue differs from subtitles')}</small>}

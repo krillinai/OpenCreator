@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ArrowLeft, Download } from 'lucide-react';
 import { beginPaneResize, paneInlineDirection } from '../../components/layout/pane-resize-2026-07-29.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { LiveAudioPlayer } from '../engine/media/live-audio-player.js';
@@ -8,12 +9,14 @@ import type { TranslationSession } from './translation-session.js';
 import { WebExportDialog } from './WebExportDialog.js';
 import { WebSubtitleEditorPane } from './WebSubtitleEditorPane.js';
 import { WebVideoPreviewPane } from './WebVideoPreviewPane.js';
+import { WebWorkflowSteps } from './WebProgressBar.js';
+import { StudioMenu } from './StudioMenu.js';
 
-export function TranslationResult({ session, recovery }: {
-  session: TranslationSession; recovery?: ReactNode;
+export function TranslationResult({ session, recovery, onBack, notices }: {
+  session: TranslationSession; recovery?: ReactNode; onBack?(): void; notices?: ReactNode;
 }) {
   const l = useLocalizedCopy();
-  const { engine, url, project, segments, step, previewDubbed } = session;
+  const { engine, url, project, segments, step, previewDubbed, storage, completed } = session;
   const { firstAudioPtsSec } = project;
   const layout = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -22,8 +25,17 @@ export function TranslationResult({ session, recovery }: {
   const [playbackError, setPlaybackError] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [reviewTarget, setReviewTarget] = useState<CueItem>();
-  const [width, setWidth] = useState(42);
-  const resize = (value: number) => setWidth(Math.max(35, Math.min(65, value)));
+  const [viewport, setViewport] = useState(window.innerWidth);
+  const [preferredWidth, setPreferredWidth] = useState<number>();
+  const maximum = Math.max(380, Math.min(viewport >= 1920 ? 640 : 680, viewport * .52));
+  const clamp = (value: number) => Math.max(380, Math.min(maximum, value));
+  const width = clamp(preferredWidth ?? Math.min(540, viewport * .36));
+  const resize = (value: number) => setPreferredWidth(clamp(value));
+  useEffect(() => {
+    const update = () => setViewport(window.innerWidth);
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
   const timeline = useMemo(() => projectTimeline(project), [project.cues, project.durationSec, firstAudioPtsSec, project.clipLimitSec]);
   const current = useRef(timeline);
   current.current = timeline;
@@ -56,25 +68,49 @@ export function TranslationResult({ session, recovery }: {
     node.currentTime = Math.max(0, cue.startSec + (firstAudioPtsSec ?? 0));
     void node.play().catch(() => setPlaybackError(true));
   }
-  return <section className="video-result-workspace" data-immersive="true" data-workbench="true">
-    <div ref={layout} className="video-result-subtitle-preview-layout" style={{ '--subtitle-editor-width': `${width}%` } as CSSProperties}>
+  return <>
+    <header className="wt-heading">
+      <div className="wt-project">
+        <button className="wt-button" title={l('返回首页', 'Back home')} onClick={onBack}><ArrowLeft size={16} /></button>
+        <strong title={session.title}>{session.title}</strong>
+        <small role="status" data-storage={storage}>{storage === 'pending' ? l('正在保存', 'Saving') : storage === 'saved' ? l('已保存到本机', 'Saved locally') : ''}</small>
+        {completed && completed !== 'export' && <small className="wt-sr" role="status">{completed === 'translate'
+          ? l('双语字幕已就绪', 'Bilingual subtitles ready') : l('配音已就绪', 'Dubbing ready')}</small>}
+        {project.clipLimitSec && session.source && <button className="wt-button" disabled={!!step} onClick={() => {
+          if (window.confirm(l('全片转写会使用积分并替换体验片段的字幕与配音。继续吗？',
+            'Full transcription costs credits and replaces preview subtitles and audio. Continue?'))) void session.resume(true);
+        }}>{l('翻译全片', 'Translate full file')}</button>}
+      </div>
+      <WebWorkflowSteps session={session} />
+      <div className="wt-output">
+        {!!project.cues.length && <StudioMenu label={l('下载字幕', 'Download subtitles')}
+          options={[['bilingual', l('双语字幕 (.srt)', 'Bilingual subtitles (.srt)')], ['target', l('仅译文字幕 (.srt)', 'Translation only (.srt)')],
+            ['source', l('仅原文字幕 (.srt)', 'Source only (.srt)')]] as const} onSelect={variant => session.subtitles(variant)} />}
+        <button className="wt-button primary" disabled={!!step || !project.cues.length} onClick={() => setExporting(true)}>
+          <Download size={15} />{l('导出视频', 'Export video')}</button>
+      </div>
+    </header>
+    {notices}
+    <section className="video-result-workspace" data-immersive="true" data-workbench="true">
+    <div ref={layout} className="video-result-subtitle-preview-layout"
+      style={{ '--subtitle-editor-width': preferredWidth === undefined ? 'clamp(380px, 36vw, 540px)' : `${width}px` } as CSSProperties}>
       <WebSubtitleEditorPane session={session} activeId={activeId} seek={seek} reviewTarget={reviewTarget}
         pauseVideo={() => { if (video.current && !video.current.paused) video.current.pause(); }} />
       <div className="subtitle-editor-divider" role="separator" aria-orientation="vertical" tabIndex={0}
-        aria-label={l('调整字幕和预览宽度', 'Resize subtitles and preview')} aria-valuemin={35} aria-valuemax={65} aria-valuenow={Math.round(width)}
+        aria-label={l('调整字幕和预览宽度', 'Resize subtitles and preview')} aria-valuemin={380} aria-valuemax={Math.round(maximum)} aria-valuenow={Math.round(width)}
         onKeyDown={event => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
           event.preventDefault();
-          resize(width + (event.key === 'ArrowRight' ? 2 : -2) * paneInlineDirection(layout.current));
+          resize(width + (event.key === 'ArrowRight' ? 20 : -20) * paneInlineDirection(layout.current));
         }} onMouseDown={event => beginPaneResize(event, x => {
           const rect = layout.current?.getBoundingClientRect();
-          if (rect?.width) resize((paneInlineDirection(layout.current) === -1 ? rect.right - x : x - rect.left) / rect.width * 100);
+          if (rect?.width) resize(paneInlineDirection(layout.current) === -1 ? rect.right - x : x - rect.left);
         })} />
       <WebVideoPreviewPane session={session} recovery={recovery} video={video} timeline={timeline}
-        unlock={() => player.current?.unlock()} playbackError={playbackError} onError={() => setPlaybackError(true)}
-        openExport={() => setExporting(true)} />
+        unlock={() => player.current?.unlock()} playbackError={playbackError} onError={() => setPlaybackError(true)} />
     </div>
     {exporting && <WebExportDialog session={session} close={() => setExporting(false)}
       review={cue => { setExporting(false); setReviewTarget({ ...cue }); }} />}
-  </section>;
+    </section>
+  </>;
 }

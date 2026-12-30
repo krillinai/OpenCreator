@@ -330,6 +330,140 @@ async function seed() {
   await adapters.history.jobStore.saveProject(project, [], { jobId: 'local' });
 }
 
+it('hosts output actions in the Studio heading and dismisses downloads on Escape and outside press', async () => {
+  await seed();
+  const { container } = show('local');
+  await screen.findByDisplayValue('Hello');
+  const heading = within(container.querySelector<HTMLElement>('.wt-heading')!);
+  await waitFor(() => expect(heading.getByText('Export video')).toBeEnabled());
+  const toggle = heading.getByRole('button', { name: 'Download subtitles' });
+  fireEvent.click(toggle);
+  expect(heading.getByText('Translation only (.srt)')).toBeVisible();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(toggle).toHaveFocus();
+  fireEvent.click(toggle);
+  fireEvent.pointerDown(document.body);
+  expect(heading.queryByText('Translation only (.srt)')).toBeNull();
+});
+
+it('drives the preview through a separate transport and tracks video dimensions', async () => {
+  await seed();
+  vi.spyOn(engine.LiveAudioPlayer.prototype, 'unlock').mockImplementation(() => {});
+  vi.spyOn(adapters.history.jobStore.media, 'loadProjectMedia').mockResolvedValue(original);
+  const { container } = show('local');
+  await waitFor(() => expect(container.querySelector('video')).toBeTruthy());
+  const video = container.querySelector('video')!;
+  expect(video.controls).toBe(false);
+  const bar = within(container.querySelector<HTMLElement>('.wt-transport')!);
+  expect(video.closest('.wt-video')).not.toContainElement(container.querySelector('.wt-transport'));
+  Object.defineProperties(video, { videoWidth: { value: 720 }, videoHeight: { value: 1280 },
+    duration: { value: 6 }, paused: { value: true, writable: true } });
+  fireEvent.loadedMetadata(video);
+  expect(video.closest('.wt-studio')).toHaveAttribute('data-aspect', 'portrait');
+  const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
+  const pause = vi.spyOn(video, 'pause').mockImplementation(() => {});
+  fireEvent.click(bar.getByLabelText('Play video'));
+  expect(play).toHaveBeenCalledOnce();
+  Object.assign(video, { paused: false });
+  fireEvent.play(video);
+  fireEvent.click(video);
+  expect(pause).toHaveBeenCalledOnce();
+  fireEvent.change(bar.getByLabelText('Seek'), { target: { value: '2.5' } });
+  expect(video.currentTime).toBe(2.5);
+  fireEvent.click(bar.getByLabelText('Mute'));
+  expect(video.muted).toBe(true);
+  fireEvent.change(bar.getByLabelText('Volume'), { target: { value: '0.4' } });
+  expect(video.volume).toBe(.4);
+  expect(video.muted).toBe(false);
+  fireEvent.click(bar.getByLabelText('Playback speed'));
+  fireEvent.click(bar.getByText('1.5×'));
+  expect(video.playbackRate).toBe(1.5);
+  act(() => { video.playbackRate = 2; });
+  fireEvent.rateChange(video);
+  expect(bar.getByLabelText('Playback speed')).toHaveTextContent('2×');
+});
+
+it('offers six subtitle swatches, custom color and numeric slider feedback', async () => {
+  await seed();
+  const { container } = show('local');
+  fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+  expect(container.querySelector('.wt-studio')).toHaveAttribute('data-aspect', 'landscape');
+  const colors = within(screen.getByRole('group', { name: 'Primary color' }));
+  expect(colors.getAllByRole('button', { name: /^#/ })).toHaveLength(6);
+  fireEvent.click(colors.getByLabelText('#67e8f9'));
+  expect(colors.getByLabelText('#67e8f9')).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(colors.getByLabelText('Custom color'));
+  expect(colors.getByLabelText('Choose color')).toHaveValue('#67e8f9');
+  fireEvent.change(screen.getByLabelText('Font size'), { target: { value: '1.25' } });
+  expect(screen.getByText('125%')).toBeVisible();
+  const drawer = screen.getByRole('complementary');
+  drawer.style.position = 'relative';
+  fireEvent.click(container.querySelector('.subtitle-review-player-fit')!);
+  expect(drawer).toBeVisible();
+  drawer.style.position = 'absolute';
+  fireEvent.click(container.querySelector('.subtitle-review-player-fit')!);
+  expect(screen.queryByRole('tablist')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByRole('tablist')).toBeNull();
+});
+
+it('keeps transport controls inside fullscreen and distinguishes denied requests from video errors', async () => {
+  await seed();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.spyOn(adapters.history.jobStore.media, 'loadProjectMedia').mockResolvedValue(original);
+  inspect.mockResolvedValueOnce({ ...await inspect(), hasVideo: true });
+  const doc = Object.getOwnPropertyDescriptors(document);
+  let fullscreen: Element | null = null;
+  const exit = vi.fn(async () => {
+    fullscreen = null;
+    document.dispatchEvent(new Event('fullscreenchange'));
+  });
+  Object.defineProperties(document, {
+    fullscreenEnabled: { configurable: true, value: true },
+    fullscreenElement: { configurable: true, get: () => fullscreen },
+    exitFullscreen: { configurable: true, value: exit }
+  });
+  try {
+    const { container } = show('local', 'zh-CN');
+    const enter = await screen.findByTitle('全屏预览');
+    const player = container.querySelector<HTMLElement>('.wt-player')!;
+    player.requestFullscreen = vi.fn(async () => {
+      fullscreen = player;
+      document.dispatchEvent(new Event('fullscreenchange'));
+    }).mockRejectedValueOnce(new Error('not granted'));
+    fireEvent.click(enter);
+    fireEvent.click(await screen.findByLabelText('关闭全屏提示'));
+    expect(screen.queryByText('当前浏览器无法播放此素材。')).toBeNull();
+    fireEvent.click(enter);
+    expect(document.fullscreenElement).toContainElement(screen.getByLabelText('播放控制'));
+    fireEvent.click(screen.getByLabelText('播放倍速'));
+    fireEvent.click(screen.getByText('1.25×'));
+    expect(player.querySelector('video')!.playbackRate).toBe(1.25);
+    fireEvent.click(screen.getByTitle('退出全屏'));
+    expect(exit).toHaveBeenCalledOnce();
+    expect(screen.queryByTitle('退出全屏')).toBeNull();
+  } finally {
+    for (const key of ['fullscreenEnabled', 'fullscreenElement', 'exitFullscreen'] as const) {
+      if (doc[key]) Object.defineProperty(document, key, doc[key]);
+      else Reflect.deleteProperty(document, key);
+    }
+  }
+});
+
+it('clamps keyboard resizing when the Studio viewport changes', async () => {
+  vi.stubGlobal('innerWidth', 1440);
+  await seed();
+  show('local');
+  const handle = await screen.findByRole('separator');
+  expect(handle).toHaveAttribute('aria-valuenow', '518');
+  for (let i = 0; i < 10; i++) fireEvent.keyDown(handle, { key: 'ArrowRight' });
+  expect(handle).toHaveAttribute('aria-valuenow', '680');
+  vi.stubGlobal('innerWidth', 2560);
+  fireEvent.resize(window);
+  expect(handle).toHaveAttribute('aria-valuenow', '640');
+});
+
 async function reviewSession() {
   await seed();
   const session = new TranslationSession(adapters, vi.fn(), 'en');
@@ -382,9 +516,14 @@ it('shows controls once per unit, plays normalized samples exclusively and relea
   const view = render(<LanguageProvider initialPreference="zh-CN"><TranslationResult session={session} /></LanguageProvider>);
   expect(screen.getByText('01–02')).toBeVisible();
   expect(screen.getAllByText('缩字重配')).toHaveLength(2);
+  expect(screen.queryByText('配音台词与画面字幕不同')).toBeNull();
+  expect(screen.queryByText('撤销 AI 改写')).toBeNull();
+  expect(document.querySelectorAll('.wt-script-dot')).toHaveLength(1);
+  expect(document.querySelector('.wt-retake [data-urgent=true]')).toHaveTextContent('缩字重配');
+  fireEvent.click(screen.getAllByText('朗读稿')[0]!);
   expect(screen.getByText('配音台词与画面字幕不同')).toBeVisible();
   expect(screen.getByText('撤销 AI 改写')).toBeEnabled();
-  expect(screen.getByText('1 段超出 1.10× 倍速')).toBeVisible();
+  expect(screen.getByText('1 段超出 1.10×').closest('header')).toBeVisible();
   fireEvent.click(screen.getAllByText('试听本段')[0]!);
   expect(buffers[0]).toEqual(session.segments.get('1')!.samples);
   fireEvent.click(screen.getByText('试听本段'));
@@ -450,12 +589,12 @@ it('filters grouped issues and retries just failed lines, leaving unattempted ro
   const calls = mockSpeech();
   render(<LanguageProvider initialPreference="en-US"><TranslationResult session={session} /></LanguageProvider>);
   expect(screen.getByText('1 line failed')).toBeVisible();
-  fireEvent.click(screen.getByText('Issues only'));
+  fireEvent.click(screen.getByLabelText('Issues only'));
   expect(screen.getByLabelText('Translation 4')).not.toBeVisible();
   expect(screen.getByLabelText('Translation 2')).toBeVisible();
-  fireEvent.click(screen.getByText('Show all'));
+  fireEvent.click(screen.getByLabelText('Show all'));
   expect(screen.getByLabelText('Translation 4')).toBeVisible();
-  fireEvent.click(screen.getByText('Retry failed lines'));
+  fireEvent.click(screen.getByTitle('Retry failed lines'));
   await waitFor(() => expect(session.completed).toBe('dubbing'));
   expect(calls).toEqual(['Bye']);
   expect(session.failedDubbingLines).toBe(0);
@@ -469,9 +608,9 @@ it('keeps pending edits while filtering and does not charge when reading the ori
   render(<LanguageProvider initialPreference="en-US"><TranslationResult session={session} /></LanguageProvider>);
   fireEvent.click(screen.getAllByText('Script')[1]!);
   fireEvent.change(screen.getByLabelText('Dubbing script 03'), { target: { value: 'Later!' } });
-  fireEvent.click(screen.getByText('Issues only'));
+  fireEvent.click(screen.getByLabelText('Issues only'));
   expect(screen.getByLabelText('Dubbing script 03')).not.toBeVisible();
-  fireEvent.click(screen.getByText('Show all'));
+  fireEvent.click(screen.getByLabelText('Show all'));
   expect(screen.getByLabelText('Dubbing script 03')).toHaveValue('Later!');
   vi.spyOn(adapters.history.jobStore, 'originalRecording').mockRejectedValue(new Error('storage_disabled'));
   await session.undoRewrite(session.project.cues[0]!);

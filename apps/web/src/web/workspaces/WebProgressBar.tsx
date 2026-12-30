@@ -17,12 +17,13 @@ export function WebWorkflowSteps({ session }: { session: TranslationSession }) {
   const dubbed = hasText && segments.size === project.cues.length;
   const current = session.completed === 'export' ? 4 : !hasText && !project.transcript ? 1
     : !translated ? 2 : project.dubbing && !dubbed ? 3 : 4;
-  const labels = [l('素材', 'Source'), l('转录', 'Transcribe'), l('翻译', 'Translate'), l('配音', 'Dubbing'), l('合成', 'Compose')];
+  const labels = [l('媒体', 'Media'), l('转录', 'Transcribe'), l('翻译', 'Translate'), l('配音', 'Dubbing'), l('导出', 'Export')];
   const done = [!!session.id, hasText || !!project.transcript, translated, dubbed, session.completed === 'export'];
   return <ol className="subtitle-workflow-steps" aria-label={l('翻译流程', 'Translation workflow')}>
     {labels.map((label, i) => <li key={label} data-state={done[i] ? 'completed' : 'pending'}
       aria-current={i === current && !done[i] ? 'step' : undefined}>
-      <span className="subtitle-workflow-step-indicator">{done[i] ? <Check size={13} /> : i + 1}</span>{label}
+      {i > 0 && <ChevronRight size={12} />}
+      <span className="subtitle-workflow-step-indicator">{done[i] ? <Check size={12} /> : i + 1}</span>{label}
       {done[i] && <span className="subtitle-workflow-step-status">{l('已完成', 'Completed')}</span>}
     </li>)}
   </ol>;

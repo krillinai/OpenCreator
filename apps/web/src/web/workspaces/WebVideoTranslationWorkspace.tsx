@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Captions, FileVideo, Mic2, PlayCircle, Upload, X } from 'lucide-react';
+import { ArrowRight, Captions, FileVideo, Mic2, PlayCircle, Upload, X } from 'lucide-react';
 import type { CreatorArtifact } from '@opencreator/protocol';
 import AppSelect from '../../components/forms/Select.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
@@ -9,7 +9,7 @@ import { budgetClipLimitSec } from '../engine/types.js';
 import { languages } from '../engine/wasm/translation.js';
 import { estimateTranslation } from '../engine/ui/budget-gate.js';
 import { AuthPaywallModals } from './AuthPaywallModals.js';
-import { WebProgressBar, WebWorkflowSteps } from './WebProgressBar.js';
+import { WebProgressBar } from './WebProgressBar.js';
 import { SpeechModel, WebVoiceDropdown } from './WebVoiceDropdown.js';
 import { TranslationResult } from './TranslationResult.js';
 import { mediaTypes, TranslationSession } from './translation-session.js';
@@ -164,29 +164,20 @@ export default function WebVideoTranslationWorkspace(props: WebVideoTranslationW
       session.dispose();
     };
   }, [session]);
-  const { storage, completed, step, id, project } = session;
+  const { storage, step, id } = session;
   const restore = id && !session.isSrt && !session.source;
-  return <section className={id ? 'wt wt-result video-translation-page' : 'creator-tool-embedded wt'}
-    data-subtitle-immersive={!!id} aria-label={l('视频翻译', 'Video Translation')}>
-    {!id && props.embeddedTabs}
-    {id && <header className="wt-row wt-heading">
-      <button className="wt-button" title={l('返回首页', 'Back home')} onClick={props.onBack}><ArrowLeft size={16} /></button>
-      <strong>{session.title}</strong>
-      <small role="status">{storage === 'pending' ? l('正在保存', 'Saving') : storage === 'saved' ? l('已保存到本机', 'Saved locally') : ''}</small>
-      {completed && completed !== 'export' && <small role="status">{completed === 'translate'
-        ? l('双语字幕已就绪', 'Bilingual subtitles ready') : l('配音已就绪', 'Dubbing ready')}</small>}
-      {project.clipLimitSec && session.source && <button className="wt-button" disabled={!!step} onClick={() => {
-        if (window.confirm(l('全片转写会使用积分并替换体验片段的字幕与配音。继续吗？',
-          'Full transcription costs credits and replaces preview subtitles and audio. Continue?'))) void session.resume(true);
-      }}>{l('翻译全片', 'Translate full file')}</button>}
-      <WebWorkflowSteps session={session} />
-    </header>}
+  const notices = <>
     {storage === 'text-only' && <p role="alert">{l('空间不足或配音不可用，仅保留字幕。请及时导出。', 'Only subtitles are available locally. Export now to keep your audio.')}</p>}
     {storage === 'unavailable' && <p role="alert">{l('本地存储不可用，刷新前请先导出。', 'Local storage unavailable. Export before refreshing.')}</p>}
     <WebProgressBar session={session} />
+  </>;
+  return <section className={id ? 'wt wt-result video-translation-page' : 'creator-tool-embedded wt'}
+    data-subtitle-immersive={!!id} aria-label={l('视频翻译', 'Video Translation')}>
+    {!id && props.embeddedTabs}
+    {!id && notices}
     {!id && !jobId && <Start session={session} created={props.onJobCreated} />}
     {jobId && !id && !step && <button className="wt-button" onClick={props.onBack}>{l('返回首页', 'Back home')}</button>}
-    {id && <TranslationResult key={id} session={session}
+    {id && <TranslationResult key={id} session={session} onBack={props.onBack} notices={notices}
       recovery={restore && step === 'restore' ? <small role="status">{l('正在恢复本地视频…', 'Restoring local video…')}</small>
         : restore ? <FileDrop session={session} select={file => void session.reattach(file, l)} /> : undefined} />}
     {dialog && <AuthPaywallModals dialog={dialog} />}

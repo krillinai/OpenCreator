@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, CircleAlert, ListFilter, Redo2, RefreshCw, Search, Undo2 } from 'lucide-react';
+import { ArrowDown, CircleAlert, Redo2, RefreshCw, Search, Undo2 } from 'lucide-react';
 import { DubbingReview, useSegmentPreview } from './DubbingReview.js';
 import SubtitleFindReplace from '../../features/dashboard/SubtitleFindReplace.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
@@ -60,30 +60,38 @@ export function WebSubtitleEditorPane({ session, activeId, seek, reviewTarget, p
   const edit = (cue: CueItem, patch: Partial<CueItem>) =>
     session.change({ cues: cues.map(c => c === cue ? { ...cue, ...patch } : c) });
   const close = () => { setFind(false); setMatch(undefined); };
+  const filterLabel = onlyIssues ? l('全部', 'Show all') : l('仅看异常', 'Issues only');
   return <section className="video-result-output-column" aria-label={l('字幕列表', 'Subtitle editor')}>
     <header className="subtitle-review-pane-heading">
       <h3>{l('字幕列表', 'Subtitles')} <small>({cues.length})</small></h3>
+      {issues.size > 0 && <div className="wt-issues subtitle-review-list-actions">
+        <button aria-pressed={onlyIssues} aria-label={filterLabel} title={filterLabel}
+          onClick={() => {
+            close();
+            preview.stop();
+            setFiltered(!onlyIssues);
+            if (!onlyIssues) locate(cues.findIndex(c => issues.has(c.id)));
+          }}>
+          <CircleAlert size={13} />
+          {over.length > 0 && <strong>{l(`${over.length} 段超出 1.10×`, `${over.length} over 1.10×`)}</strong>}
+          {failures.length > 0 && <strong className="wt-issue">{l(`${failures.length} 行配音失败`, `${failures.length} ${failures.length === 1 ? 'line' : 'lines'} failed`)}</strong>}
+        </button>
+        <button title={l('下一处异常', 'Next issue')} onClick={() => {
+          const next = cues.findIndex((c, i) => i > (match ?? -1) && issues.has(c.id));
+          setFind(false);
+          locate(next < 0 ? cues.findIndex(c => issues.has(c.id)) : next);
+        }}><ArrowDown size={13} /></button>
+        {!!failures.length && <button disabled={!!step} aria-label={l('仅重试失败行', 'Retry failed lines')}
+          title={l('仅重试失败行', 'Retry failed lines')} onClick={() => void session.retryFailed()}>
+          <RefreshCw size={13} /><span>{l('重试失败行', 'Retry failed')}</span></button>}
+      </div>}
       <div className="subtitle-review-list-actions">
-        <button aria-expanded={find} disabled={!cues.length} onClick={() => { setFiltered(false); find ? close() : setFind(true); }}>
-          <Search size={15} />{l('查找', 'Find')}</button>
+        <button aria-expanded={find} title={l('查找', 'Find')} disabled={!cues.length} onClick={() => { setFiltered(false); find ? close() : setFind(true); }}>
+          <Search size={15} /></button>
         <button title={l('撤销', 'Undo')} aria-label={l('撤销', 'Undo')} disabled={!session.canUndo} onClick={() => session.undo()}><Undo2 size={15} /></button>
         <button title={l('重做', 'Redo')} aria-label={l('重做', 'Redo')} disabled={!session.canRedo} onClick={() => session.redo()}><Redo2 size={15} /></button>
       </div>
     </header>
-    {issues.size > 0 && <div className="wt-issues subtitle-review-list-actions">
-      <CircleAlert size={15} />
-      {over.length > 0 && <strong>{l(`${over.length} 段超出 1.10× 倍速`, `${over.length} ${over.length === 1 ? 'segment' : 'segments'} over 1.10×`)}</strong>}
-      {failures.length > 0 && <strong>{l(`${failures.length} 行配音失败`, `${failures.length} ${failures.length === 1 ? 'line' : 'lines'} failed`)}</strong>}
-      <button aria-pressed={onlyIssues} onClick={() => { close(); preview.stop(); setFiltered(!onlyIssues); }}>
-        <ListFilter size={13} />{onlyIssues ? l('全部', 'Show all') : l('仅看异常', 'Issues only')}</button>
-      <button onClick={() => {
-        const next = cues.findIndex((c, i) => i > (match ?? -1) && issues.has(c.id));
-        setFind(false);
-        locate(next < 0 ? cues.findIndex(c => issues.has(c.id)) : next);
-      }}><ArrowDown size={13} />{l('下一处异常', 'Next issue')}</button>
-      {!!failures.length && <button disabled={!!step} onClick={() => void session.retryFailed()}>
-        <RefreshCw size={13} />{l('仅重试失败行', 'Retry failed lines')}</button>}
-    </div>}
     {find && <div className="subtitle-review-find"><SubtitleFindReplace cues={searchable} readOnly={!!step}
       onClose={close} onLocate={result => setMatch(result?.cueIndex)}
       onChange={updated => session.change({ cues: cues.map((cue, index) => {

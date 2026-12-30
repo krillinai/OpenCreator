@@ -1,29 +1,50 @@
-import { useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { ChevronDown, Download, Maximize, Mic2, Plus, Settings2, X } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { Maximize, Mic2, Minimize, Palette, Plus, Settings2, X } from 'lucide-react';
 import AppSelect from '../../components/forms/Select.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { CanvasSubtitleOverlay } from '../engine/subtitle/CanvasSubtitleOverlay.js';
 import type { CueItem } from '../engine/types.js';
 import type { TranslationSession } from './translation-session.js';
 import { SpeechModel, WebVoiceDropdown } from './WebVoiceDropdown.js';
+import { StudioSlider, WebVideoTransportBar } from './WebVideoTransportBar.js';
+
+const colors = ['#ffffff', '#f4d914', '#fef3c7', '#67e8f9', '#fbcfe8', '#101214'];
+function Swatches({ label, value, change }: { label: string; value: string; change(value: string): void }) {
+  const l = useLocalizedCopy();
+  const [open, setOpen] = useState(false);
+  return <div className="wt-colors" role="group" aria-label={label}>
+    <span>{label}</span>
+    <div>{colors.map(color => <button key={color} title={color} aria-label={color}
+      aria-pressed={value.toLowerCase() === color} style={{ backgroundColor: color }}
+      onClick={() => { change(color); setOpen(false); }} />)}
+      <button aria-label={l('自定义颜色', 'Custom color')} title={l('自定义颜色', 'Custom color')}
+        aria-expanded={open} aria-pressed={!colors.includes(value.toLowerCase())}
+        onClick={() => setOpen(!open)}><Palette size={16} /></button>
+    </div>
+    {open && <label><input type="color" aria-label={l('选择颜色', 'Choose color')} value={value}
+      onChange={event => change(event.target.value)} />{value}</label>}
+  </div>;
+}
 
 function StyleControls({ session }: { session: TranslationSession }) {
   const l = useLocalizedCopy();
   const { style } = session.project;
   const patch = (change: Partial<typeof style>) => session.change({ style: { ...style, ...change } });
   return <>
-    <label>{l('字号', 'Font size')}<input type="range" min="0.6" max="1.6" step="0.05" value={style.fontScale}
-      onChange={event => patch({ fontScale: Number(event.target.value) })} />{Math.round(style.fontScale * 100)}%</label>
-    <label>{l('底边距', 'Bottom margin')}<input type="range" min="2" max="40" value={style.bottomMarginPct}
-      onChange={event => patch({ bottomMarginPct: Number(event.target.value) })} />{style.bottomMarginPct}%</label>
+    <div className="wt-style-slider">{l('字号', 'Font size')}
+      <StudioSlider label={l('字号', 'Font size')} min={.6} max={1.6} step={.05} value={style.fontScale}
+        description={`${Math.round(style.fontScale * 100)}%`} onChange={fontScale => patch({ fontScale })} />
+      <span>{Math.round(style.fontScale * 100)}%</span></div>
+    <div className="wt-style-slider">{l('底边距', 'Bottom margin')}
+      <StudioSlider label={l('底边距', 'Bottom margin')} min={2} max={40} step={1} value={style.bottomMarginPct}
+        description={`${style.bottomMarginPct}%`} onChange={bottomMarginPct => patch({ bottomMarginPct })} />
+      <span>{style.bottomMarginPct}%</span></div>
     <label>{l('文字效果', 'Text effect')}<AppSelect aria-label={l('文字效果', 'Text effect')} disabled={!!session.step}
       value={style.backdropMode} onValueChange={value => patch({ backdropMode: value === 'pill' ? 'pill' : 'stroke' })}>
       <option value="pill">{l('底色', 'Backdrop')}</option><option value="stroke">{l('描边', 'Outline')}</option>
     </AppSelect></label>
-    <label>{l('主字幕颜色', 'Primary color')}<input type="color" value={style.primaryColor}
-      onChange={event => patch({ primaryColor: event.target.value })} /></label>
-    <label>{l('副字幕颜色', 'Secondary color')}<input type="color" value={style.secondaryColor}
-      onChange={event => patch({ secondaryColor: event.target.value })} /></label>
+    <Swatches label={l('主字幕颜色', 'Primary color')} value={style.primaryColor} change={primaryColor => patch({ primaryColor })} />
+    <Swatches label={l('副字幕颜色', 'Secondary color')} value={style.secondaryColor} change={secondaryColor => patch({ secondaryColor })} />
   </>;
 }
 
@@ -46,19 +67,46 @@ function DubbingControls({ session }: { session: TranslationSession }) {
   </>;
 }
 
-export function WebVideoPreviewPane({ session, recovery, video, timeline, unlock, onError, playbackError, openExport }: {
+export function WebVideoPreviewPane({ session, recovery, video, timeline, unlock, onError, playbackError }: {
   session: TranslationSession; recovery?: ReactNode; video: RefObject<HTMLVideoElement>;
-  timeline: CueItem[]; unlock(): void; onError(): void; playbackError: boolean; openExport(): void;
+  timeline: CueItem[]; unlock(): void; onError(): void; playbackError: boolean;
 }) {
   const l = useLocalizedCopy();
   const { media, url, project, segments, step } = session;
   const [panel, setPanel] = useState<'style' | 'voice'>();
   const settings = useRef<HTMLButtonElement>(null);
   const screen = useRef<HTMLDivElement>(null);
-  const menu = useRef<HTMLDetailsElement>(null);
+  const [ratio, setRatio] = useState<number>();
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenDenied, setFullscreenDenied] = useState(false);
+  const drawer = useRef<HTMLElement>(null);
   const close = () => { setPanel(undefined); settings.current?.focus(); };
   const dubbed = session.previewDubbed;
-  const aspect = media && media.target.width / media.target.height;
+  const aspect = ratio ?? (media ? media.target.width / media.target.height : 16 / 9);
+  const dimensions = () => {
+    const node = video.current;
+    if (node?.videoWidth && node.videoHeight) setRatio(node.videoWidth / node.videoHeight);
+  };
+  useEffect(() => {
+    const update = () => setFullscreen(document.fullscreenElement === screen.current);
+    document.addEventListener('fullscreenchange', update);
+    return () => document.removeEventListener('fullscreenchange', update);
+  }, []);
+  useEffect(() => {
+    if (!panel) return;
+    const handle = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.fullscreenElement && !document.querySelector('dialog[open]')) close();
+    };
+    document.addEventListener('keydown', handle);
+    return () => document.removeEventListener('keydown', handle);
+  }, [panel]);
+  function toggle() {
+    const node = video.current;
+    if (!node || step) return;
+    if (!node.paused) return node.pause();
+    unlock();
+    void node.play().catch(error => { if (error.name !== 'AbortError') onError(); });
+  }
   return <section className="video-result-subtitle-video" aria-label={l('预览', 'Preview')}>
     <header className="subtitle-review-pane-heading">
       <div className="subtitle-preview-selectors">
@@ -84,38 +132,38 @@ export function WebVideoPreviewPane({ session, recovery, video, timeline, unlock
         </div>
       </div>
       <div className="wt-row">
-        {media?.hasVideo && document.fullscreenEnabled && <button className="wt-button" title={l('全屏预览', 'Full screen')}
-          onClick={() => void screen.current?.requestFullscreen()}><Maximize size={15} /></button>}
         <button ref={settings} className="wt-button" aria-expanded={!!panel} aria-controls="wt-settings"
-          onClick={() => panel ? close() : setPanel('style')}><Settings2 size={15} />{l('设置', 'Settings')}</button>
-        {!!project.cues.length && <details className="subtitle-download-menu" ref={menu}
-          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
-          onKeyDown={event => { if (event.key === 'Escape') event.currentTarget.open = false; }}>
-          <summary>{l('下载字幕', 'Download subtitles')}<ChevronDown size={14} /></summary>
-          <div>{([['bilingual', l('双语字幕 (.srt)', 'Bilingual subtitles (.srt)')], ['target', l('仅译文字幕 (.srt)', 'Translation only (.srt)')],
-            ['source', l('仅原文字幕 (.srt)', 'Source only (.srt)')]] as const).map(([variant, label]) =>
-            <button className="wt-button" key={variant} onClick={() => {
-              session.subtitles(variant);
-              if (menu.current) menu.current.open = false;
-            }}>{label}</button>)}</div>
-        </details>}
-        <button className="wt-button primary" disabled={!!step || !project.cues.length} onClick={openExport}>
-          <Download size={15} />{l('导出视频', 'Export video')}</button>
+          title={l('设置', 'Settings')} aria-label={l('设置', 'Settings')}
+          onClick={() => panel ? close() : setPanel('style')}><Settings2 size={15} /><span>{l('设置', 'Settings')}</span></button>
+        {media?.hasVideo && document.fullscreenEnabled && <button className="wt-button" title={l('全屏预览', 'Full screen')}
+          onClick={() => {
+            setFullscreenDenied(false);
+            void screen.current?.requestFullscreen().catch(() => setFullscreenDenied(true));
+          }}><Maximize size={15} /></button>}
       </div>
     </header>
-    <div className="wt-studio">
-      <div className="subtitle-review-player-fit" ref={screen}>
+    <div className="wt-studio" data-aspect={aspect < 1 ? 'portrait' : 'landscape'}>
+      <div className="wt-player" ref={screen}>
+      {fullscreenDenied && <button className="wt-button wt-exit-fullscreen" aria-label={l('关闭全屏提示', 'Dismiss full screen notice')}
+        onClick={() => setFullscreenDenied(false)}>
+        <span role="status">{l('浏览器未允许全屏预览', 'Full screen unavailable')}</span><X size={14} /></button>}
+      {fullscreen && <button className="wt-button wt-exit-fullscreen" title={l('退出全屏', 'Exit full screen')}
+        onClick={() => void document.exitFullscreen()}><Minimize size={16} /></button>}
+      <div className="subtitle-review-player-fit" onClick={event => {
+        if (event.target === event.currentTarget && drawer.current && getComputedStyle(drawer.current).position === 'absolute') close();
+      }}>
         {recovery ?? (url && media ? <div className="wt-video" data-audio={!media.hasVideo}
           style={{ '--video-preview-aspect': aspect, aspectRatio: aspect } as CSSProperties}>
-          <video controls controlsList="nofullscreen" playsInline ref={video} src={url} onPlay={unlock}
-            onPointerDown={unlock} onError={onError} />
+          <video playsInline ref={video} src={url} onPlay={unlock} onClick={toggle}
+            onLoadedMetadata={dimensions} onResize={dimensions} onEmptied={() => setRatio(undefined)} onError={onError} />
           {media.hasVideo && <CanvasSubtitleOverlay videoRef={video} cues={timeline}
             width={media.target.width} height={media.target.height} style={project.style} captionMode={session.captionDisplay} />}
         </div> : <small>{l('字幕文件没有视频画面', 'No video attached to this subtitle file')}</small>)}
         {playbackError && <p role="alert">{l('当前浏览器无法播放此素材。', 'This browser cannot play the media.')}</p>}
       </div>
-      {panel && <aside className="subtitle-editor-settings" id="wt-settings" aria-label={l('项目设置', 'Project settings')}
-        onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) close(); }}>
+      {!recovery && url && media && <WebVideoTransportBar video={video} duration={session.duration} toggle={toggle} disabled={!!step} />}
+      </div>
+      {panel && <aside ref={drawer} className="subtitle-editor-settings" id="wt-settings" aria-label={l('项目设置', 'Project settings')}>
         <header><h2>{l('项目设置', 'Project settings')}</h2>
           <button className="subtitle-editor-settings-collapse" aria-label={l('收起设置', 'Collapse settings')} onClick={close}><X size={16} /></button>
         </header>
