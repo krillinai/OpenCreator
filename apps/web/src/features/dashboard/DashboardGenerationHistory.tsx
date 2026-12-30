@@ -51,6 +51,7 @@ type HistoryEntry =
   | { kind: 'output'; output: HistoryOutput; createdAt: string };
 
 export default function DashboardGenerationHistory(props: {
+  typeLabels?: Record<GenerationHistoryType, string>;
   hideDeleteFilesOption?: boolean;
   projectId: string;
   service: Pick<CreatorWebService, 'listJobs' | 'openArtifact'>
@@ -248,7 +249,7 @@ export default function DashboardGenerationHistory(props: {
             key={item.value}
             aria-pressed={type === item.value}
             onClick={() => { setType(item.value); setVisibleCount(pageSize); }}
-          >{item.label}</button>)}
+          >{props.typeLabels?.[item.value] ?? item.label}</button>)}
         </div>
 
         {historyGroups.map(group => <section className="dashboard-generation-history-date" key={group.date}>

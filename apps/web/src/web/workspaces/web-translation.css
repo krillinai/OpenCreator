@@ -26,7 +26,7 @@
 .wt :is(strong, small) { overflow-wrap: anywhere; }
 .wt:not(.wt-result) small, .wt-heading small, .wt-voice small { color: var(--muted); font-size: 12px; }
 .wt p { margin: 0; }
-.wt-button, .wt-dialog button, .wt select {
+.wt-button, .wt-dialog button {
   color: inherit;
   background: var(--surface-input);
   border: 1px solid var(--border-hairline);
@@ -46,7 +46,6 @@
 .wt-button:disabled, .wt-dialog button:disabled { opacity: .5; cursor: not-allowed; }
 .wt-button:hover:enabled, .wt-dialog button:hover:enabled { border-color: var(--accent); }
 .wt-button[aria-pressed=true], .wt-dialog button[aria-pressed=true], .wt-drop[data-drag=true] {
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
   border-color: var(--accent);
 }
 .wt-button.primary, .wt-dialog .primary { background: var(--accent); color: var(--on-accent); }
@@ -79,7 +78,6 @@
 .wt .creator-task-progress-bar-summary > div > span { white-space: normal; overflow-wrap: anywhere; }
 .wt .creator-task-progress-bar-timing { display: inline; }
 .wt .creator-task-progress-bar-stages { display: flex; flex-wrap: wrap; row-gap: 6px; }
-.wt .creator-task-progress-bar-stages [data-completed="true"] { color: color-mix(in srgb, var(--accent) 68%, var(--muted)); }
 .wt .creator-task-progress-bar-stages [aria-current="step"] { font-weight: 650; }
 .wt .creator-task-progress-bar-stages [aria-current="step"] > span { border-color: currentColor; }
 .wt .creator-task-progress-bar-percent { flex: none; white-space: nowrap; }
@@ -106,10 +104,6 @@
   min-height: 26px; padding: 3px 6px; gap: 4px; font-size: 11px; border-color: transparent;
   background: transparent; white-space: nowrap;
 }
-.wt-review .subtitle-review-list-actions button:is([aria-pressed=true], [aria-expanded=true]),
-.wt .wt-issues button[aria-pressed=true] {
-  background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--text);
-}
 .wt-review .subtitle-dubbing-ratio { font-size: 11px; margin-inline-end: auto; }
 .wt-review .wt-retake button:first-of-type { min-width: 54px; }
 @container wt-review (max-width: 455px) {
@@ -128,7 +122,6 @@
 .wt-script button { margin-inline-start: auto; }
 .wt-issues, .wt-export-warning {
   display: flex; align-items: center; padding: 8px 12px; gap: 8px; font-size: 12px;
-  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
 }
 .wt-issues { border-bottom: 1px solid var(--border); }
 .wt-issues strong { font-weight: 550; }
@@ -152,7 +145,6 @@
 .wt-studio .subtitle-editor-settings { width: min(332px, 100%); animation: wt-slide-in .16s ease-out; }
 .wt-studio fieldset > label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .wt-studio fieldset > .wt-dub-setting { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); white-space: nowrap; }
-.wt-dub-setting select { width: 100%; min-width: 0; height: 36px; }
 .wt-studio input[type=range] { min-width: 0; flex: 1; }
 .wt-studio input[type=color] { padding: 0; border: 1px solid var(--border); background: none; }
 @keyframes wt-slide-in { from { transform: translateX(100%); } }

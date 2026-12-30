@@ -63,11 +63,18 @@ it('keeps disabled tools out of stored modes, deep links, tabs and navigation', 
   expect(await screen.findByText('生成历史')).toBeVisible();
 });
 
-it('opens generation history at the browser history shortcut', async () => {
+it.each([
+  ['en-US', 'Generation history', 'Generation type', ['All', 'Image', 'Video', 'Text', 'Audio']],
+  ['zh-CN', '生成记录', '生成类型', ['全部', '图像', '视频', '文案', '音频']]
+] as const)('localizes generation history filters at the browser shortcut in %s', (language, title, group, labels) => {
   window.history.replaceState(null, '', '/app#/history');
-  localStorage.setItem(languagePreferenceStorageKey, 'en-US');
+  localStorage.setItem(languagePreferenceStorageKey, language);
   renderApp();
-  expect(screen.getByRole('tab', { name: 'Generation history', selected: true })).toBeVisible();
+  expect(screen.getByRole('tab', { name: title, selected: true })).toBeVisible();
+  const filters = within(screen.getByRole('group', { name: group })).getAllByRole('button');
+  expect(filters.map(button => button.textContent)).toEqual(labels);
+  fireEvent.click(filters[2]!);
+  expect(filters[2]).toHaveAttribute('aria-pressed', 'true');
 });
 
 it('keeps the translation shortcut on the dashboard and opens the dedicated tool from its card', async () => {
@@ -93,6 +100,7 @@ it.each([
   renderApp();
   expect(screen.getByRole('tab', { name: translation })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByText(choose)).toBeVisible();
+  expect(document.querySelectorAll('select')).toHaveLength(0);
   expect(screen.getByRole('heading', { level: 1 })).toBeVisible();
   expect(location.hash).toBe('#/dashboard');
   fireEvent.click(screen.getByRole('tab', { name: image }));

@@ -1,0 +1,210 @@
+:root[data-surface="web"],
+:root[data-surface="web"][data-theme="dark"] {
+  color-scheme: dark;
+  --surface-page: #0f1214;
+  --surface-sidebar: #13171a;
+  --surface: #171c20;
+  --surface-2: #1e2429;
+  --surface-3: #262e35;
+  --surface-active: #222930;
+  --surface-stage: #0a0c0e;
+  --surface-input: #14191d;
+  --surface-popover: #1d2328;
+  --border-hairline: rgba(235, 242, 248, 0.07);
+  --border: rgba(235, 242, 248, 0.12);
+  --border-strong: rgba(235, 242, 248, 0.24);
+  --text: #f1f4f6;
+  --muted: #9aa5ae;
+  --subtle: #6b7680;
+  --accent: #f4d914;
+  --accent-hover: #fae342;
+  --accent-strong: #ffe95a;
+  --on-accent: #101214;
+  --accent-ring: rgba(244, 217, 20, 0.45);
+  --accent-soft: rgba(235, 242, 248, 0.07);
+  --accent-glow: var(--accent-soft);
+  --status-success: #34d399;
+  --status-success-bg: rgba(52, 211, 153, 0.12);
+  --status-warning: #f59e0b;
+  --status-warning-bg: rgba(245, 158, 11, 0.12);
+  --status-warning-border: rgba(245, 158, 11, 0.30);
+  --status-danger: #f87171;
+  --status-danger-bg: rgba(248, 113, 113, 0.12);
+  --status-danger-border: rgba(248, 113, 113, 0.32);
+  --status-info: #60a5fa;
+  --status-info-bg: rgba(96, 165, 250, 0.12);
+  --danger: var(--status-danger);
+  --warning: var(--status-warning);
+  --success: var(--status-success);
+  --control-disabled-bg: #232930;
+  --control-disabled-border: rgba(235, 242, 248, 0.08);
+  --control-disabled-text: #6b7680;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --control-h-sm: 28px;
+  --control-h-md: 34px;
+  --control-h-lg: 40px;
+  --font: "Inter Variable", Inter, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --type-h1: 600 24px/1.25 var(--font);
+  --type-h2: 600 16px/1.35 var(--font);
+  --type-h3: 600 14px/1.4 var(--font);
+  --type-body: 400 14px/1.6 var(--font);
+  --type-sub: 400 13px/1.55 var(--font);
+  --type-meta: 500 12px/1.4 var(--font);
+  --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(235, 242, 248, 0.08);
+  --shadow-drawer: -12px 0 36px rgba(0, 0, 0, 0.52);
+}
+
+:root[data-surface="web"][data-theme="light"] {
+  color-scheme: light;
+  --surface-page: #f5f7f8;
+  --surface-sidebar: #edf0f2;
+  --surface: #fff;
+  --surface-2: #f1f4f6;
+  --surface-3: #e5eaee;
+  --surface-active: #e8eef3;
+  --surface-stage: #14181b;
+  --surface-input: #fff;
+  --surface-popover: #fff;
+  --border-hairline: rgba(15, 23, 32, 0.07);
+  --border: rgba(15, 23, 32, 0.13);
+  --border-strong: rgba(15, 23, 32, 0.26);
+  --text: #14181b;
+  --muted: #52606b;
+  --subtle: #7c8b96;
+  --accent: #14181b;
+  --accent-hover: #2b333a;
+  --accent-strong: #14181b;
+  --on-accent: #f8fafc;
+  --accent-ring: rgba(20, 24, 27, 0.45);
+  --accent-soft: rgba(20, 24, 27, 0.07);
+  --control-disabled-bg: #e8ecef;
+  --control-disabled-border: var(--border-hairline);
+  --control-disabled-text: #8c99a3;
+  --status-success: #047857;
+  --status-warning: #92400e;
+  --status-danger: #b91c1c;
+  --status-info: #1d4ed8;
+  --shadow-popover: 0 12px 32px rgba(15, 23, 32, 0.14);
+  --shadow-drawer: -12px 0 36px rgba(15, 23, 32, 0.12);
+}
+
+:root[data-surface="web"] body {
+  font: var(--type-body);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  font-variant-numeric: tabular-nums;
+}
+:root[data-surface="web"] :is(.creator-tools-page-header, .personal-center__heading) h1 { font: var(--type-h1); }
+:root[data-surface="web"] :is(.subtitle-editor-settings, .dashboard-generation-history-date, .wt-dialog) h2 { font: var(--type-h2); }
+:root[data-surface="web"] :is(.wt-heading > strong, .subtitle-review-pane-heading h3, .dashboard-app-card strong) { font: var(--type-h3); }
+:root[data-surface="web"] .wt .video-subtitle-cue-pair .video-subtitle-cue-translation { font: var(--type-body); color: var(--text); }
+:root[data-surface="web"] .wt .video-subtitle-cue-pair .video-subtitle-cue-source { font: var(--type-sub); color: var(--muted); }
+:root[data-surface="web"] .wt .subtitle-editor-column-labels { font: var(--type-meta); }
+:root[data-surface="web"] :is(.video-subtitle-cue-time, .subtitle-dubbing-ratio, .wt-range,
+  .creator-task-progress-bar-percent, .creator-task-progress-bar-timing, .account-credits__value, .account-credits__breakdown dd) {
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+:root[data-surface="web"] .wt .video-subtitle-cue-time small { font-size: 12px; }
+:root[data-surface="web"] .wt .subtitle-review-player-fit { background: var(--surface-stage); }
+
+:root[data-surface="web"] .app-select > .app-select-trigger,
+:root[data-surface="web"] :is(.wt-button, .wt-dialog button, .subtitle-editor-settings-tabs button) {
+  min-height: var(--control-h-md);
+  padding-block: 5px;
+  border-radius: var(--radius-md);
+  font: var(--type-sub);
+  font-weight: 500;
+}
+:root[data-surface="web"] .wt-row > .app-select { width: auto; }
+:root[data-surface="web"] .wt:not(.wt-result) .wt-between > label > .app-select { width: 184px; }
+:root[data-surface="web"] .app-select > .app-select-trigger {
+  height: var(--control-h-md);
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-input);
+}
+:root[data-surface="web"] .app-select-trigger:is(:hover:enabled, [aria-expanded="true"]) { border-color: var(--border-strong); }
+:root[data-surface="web"] .app-select-menu {
+  /* Voice filters are portaled above the voice list (1200). */
+  z-index: 1201;
+  border-radius: var(--radius-md);
+  background: var(--surface-popover);
+  font: var(--type-sub);
+}
+/* The shared reset removes all shadows with !important, including portaled menus. */
+:root[data-surface="web"] :is(.app-select-menu, .wt-voice-menu, .subtitle-download-menu[open] > div) {
+  box-shadow: var(--shadow-popover) !important;
+}
+:root[data-surface="web"] .app-select-option {
+  min-height: var(--control-h-md);
+  padding-block: 5px;
+  border-radius: var(--radius-sm);
+}
+:root[data-surface="web"] .app-select-option.is-active { border-color: var(--border-strong); }
+:root[data-surface="web"] .wt-voice-field { min-height: var(--control-h-lg); border-radius: var(--radius-md); }
+:root[data-surface="web"] .wt-review .subtitle-review-list-actions button { min-height: var(--control-h-sm); }
+
+:root[data-surface="web"] button:is(.primary, .credit-primary, .creator-task-progress-bar-recharge) { font-weight: 600; }
+:root[data-surface="web"] button:is(.primary, .credit-primary, .creator-task-progress-bar-recharge):enabled:hover {
+  background: var(--accent-hover);
+  color: var(--on-accent);
+}
+:root[data-surface="web"] button:is(.primary, .credit-primary, .creator-task-progress-bar-recharge):disabled {
+  background: var(--control-disabled-bg);
+  color: var(--control-disabled-text);
+  border-color: var(--control-disabled-border);
+  box-shadow: none;
+  opacity: 1;
+}
+
+:root[data-surface="web"] :is(.opencreator-sidebar-pane [aria-current="page"], .dashboard-app-badge,
+  .dashboard-generation-history-types button[aria-pressed="true"], .dashboard-generation-view-tabs [aria-selected="true"],
+  .creator-tool-segmented button[aria-pressed="true"], .subtitle-editor-settings-tabs button[aria-selected="true"],
+  .subtitle-editor-find button[aria-pressed="true"], .subtitle-editor-find mark, .app-select-option[aria-selected="true"],
+  .video-translation-output-format-choice[data-selected="true"], .wt-button[aria-pressed="true"],
+  .wt-dialog button[aria-pressed="true"], .wt-drop[data-drag="true"], .wt-voice-menu li[data-playing="true"],
+  .wt .wt-review button:is([aria-pressed="true"], [aria-expanded="true"]), .wt .wt-issues button[aria-pressed="true"]) {
+  background: var(--surface-active);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+:root[data-surface="web"] .wt .video-subtitle-cue[data-focused="true"],
+:root[data-surface="web"] .opencreator-sidebar-pane [aria-current="page"] {
+  background: var(--surface-active);
+  box-shadow: inset 2px 0 var(--accent) !important;
+}
+:root[data-surface="web"] .subtitle-editor-settings-tabs button[aria-selected="true"],
+:root[data-surface="web"] .wt-button[aria-pressed="true"] { box-shadow: inset 0 -2px var(--accent) !important; }
+:root[data-surface="web"] .wt .creator-task-progress-bar { background: var(--surface-2); }
+:root[data-surface="web"] .wt :is(.creator-task-progress-bar-icon, .creator-task-progress-bar-track,
+  .creator-task-progress-bar-stages li[aria-current="step"] > span) { background: var(--surface-3); }
+:root[data-surface="web"] .wt .creator-task-progress-bar-stages [data-completed="true"] { color: var(--success); }
+:root[data-surface="web"] .wt .wt-issues,
+:root[data-surface="web"] .wt-dialog .wt-export-warning {
+  color: var(--text);
+  background: var(--status-warning-bg);
+  border: 1px solid var(--status-warning-border);
+}
+:root[data-surface="web"] :is(.wt-issues, .wt-export-warning) > svg { color: var(--warning); }
+:root[data-surface="web"] .wt-review .subtitle-dubbing-ratio[data-tone="normal"] { color: var(--success); }
+:root[data-surface="web"] .wt-review .subtitle-dubbing-ratio[data-tone="danger"] { color: var(--danger); }
+
+/* Replace only the bundled fallback. Real thumbnails and the light theme stay intact. */
+:root[data-surface="web"]:not([data-theme="light"]) .dashboard-generation-result-media:has(> img[src$="/video-translation-project-cover.png"]) {
+  background: radial-gradient(ellipse at top, var(--surface-3), var(--surface-input));
+}
+:root[data-surface="web"]:not([data-theme="light"]) .dashboard-generation-result-media > img[src$="/video-translation-project-cover.png"] {
+  display: none;
+}
+:root[data-surface="web"]:not([data-theme="light"]) .dashboard-generation-result-media:has(> img[src$="/video-translation-project-cover.png"])::before {
+  content: "";
+  width: 52px;
+  height: 34px;
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: linear-gradient(var(--muted) 0 0) center 65% / 55% 2px no-repeat,
+    linear-gradient(var(--muted) 0 0) center 82% / 35% 2px no-repeat;
+}

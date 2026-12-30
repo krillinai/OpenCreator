@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Captions, FileVideo, Mic2, PlayCircle, Upload, X } from 'lucide-react';
 import type { CreatorArtifact } from '@opencreator/protocol';
+import AppSelect from '../../components/forms/Select.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from '../adapters/web-adapters.js';
@@ -102,16 +103,17 @@ function Start({ session, created }: { session: TranslationSession; created(id: 
     </div> : <FileDrop session={session} select={setFile} />}
     <div className="wt-row wt-between">
       <label>{l('视频原语言', 'Source language')}
-        <select value={project.sourceLanguage ?? ''} disabled={!!step}
-          onChange={event => session.change({ sourceLanguage: event.target.value || undefined })}>
+        <AppSelect aria-label={l('视频原语言', 'Source language')} value={project.sourceLanguage ?? ''} disabled={!!step}
+          onValueChange={value => session.change({ sourceLanguage: value || undefined })}>
           <option value="">{l('自动检测', 'Detect automatically')}</option>
           {options}
-        </select>
+        </AppSelect>
       </label>
       <label>{l('目标语言', 'Target language')}
-        <select value={project.targetLanguage} disabled={!!step} onChange={event => session.change({ targetLanguage: event.target.value })}>
+        <AppSelect aria-label={l('目标语言', 'Target language')} value={project.targetLanguage} disabled={!!step}
+          onValueChange={targetLanguage => session.change({ targetLanguage })}>
           {options}
-        </select>
+        </AppSelect>
       </label>
       <div className="wt-row">
         <button className="wt-button" disabled={!!step} aria-pressed={!project.dubbing} onClick={() => session.change({ dubbing: false })}>
@@ -128,10 +130,10 @@ function Start({ session, created }: { session: TranslationSession; created(id: 
       <button className="wt-button" disabled={!!step} onClick={() => void session.start(undefined, created)}>
         <PlayCircle size={16} />{l('10 秒示例视频体验', 'Try a 10-second sample')}</button>
       <div className="wt-row">
-        {!file?.name.toLowerCase().endsWith('.srt') && <select aria-label={l('翻译范围', 'Translation range')} disabled={!!step}
-          value={project.clipLimitSec ?? ''} onChange={event => session.change({ clipLimitSec: event.target.value ? budgetClipLimitSec : null })}>
+        {!file?.name.toLowerCase().endsWith('.srt') && <AppSelect aria-label={l('翻译范围', 'Translation range')} disabled={!!step}
+          value={project.clipLimitSec ?? ''} onValueChange={value => session.change({ clipLimitSec: value ? budgetClipLimitSec : null })}>
           <option value="">{l('全片', 'Full length')}</option><option value={budgetClipLimitSec}>{l('体验前 180 秒', 'First 180 seconds')}</option>
-        </select>}
+        </AppSelect>}
         <button className="wt-button primary" disabled={!file || !!step} onClick={() => void session.start(file, created)}>
           {l('开始翻译', 'Start translation')}<ArrowRight size={16} /></button>
       </div>

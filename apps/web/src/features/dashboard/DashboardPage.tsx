@@ -1513,5 +1513,7 @@ const englishDashboardLabels: Record<string, string> = {
 function greetingWithNickname(greeting: string, nickname?: string): string {
   if (!nickname) return greeting;
   const comma = Math.max(greeting.lastIndexOf(','), greeting.lastIndexOf('，'));
-  return comma >= 0 ? `${greeting.slice(0, comma + 1)}${nickname}` : `${greeting}, ${nickname}`;
+  if (comma < 0) return `${greeting}, ${nickname}`;
+  const spacing = greeting.slice(comma + 1).match(/^\s*/)?.[0] ?? '';
+  return `${greeting.slice(0, comma + 1)}${spacing}${nickname}`;
 }

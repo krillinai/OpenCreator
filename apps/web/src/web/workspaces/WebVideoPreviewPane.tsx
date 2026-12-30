@@ -17,7 +17,7 @@ function StyleControls({ session }: { session: TranslationSession }) {
     <label>{l('底边距', 'Bottom margin')}<input type="range" min="2" max="40" value={style.bottomMarginPct}
       onChange={event => patch({ bottomMarginPct: Number(event.target.value) })} />{style.bottomMarginPct}%</label>
     <label>{l('文字效果', 'Text effect')}<AppSelect aria-label={l('文字效果', 'Text effect')} disabled={!!session.step}
-      value={style.backdropMode} onChange={event => patch({ backdropMode: event.target.value === 'pill' ? 'pill' : 'stroke' })}>
+      value={style.backdropMode} onValueChange={value => patch({ backdropMode: value === 'pill' ? 'pill' : 'stroke' })}>
       <option value="pill">{l('底色', 'Backdrop')}</option><option value="stroke">{l('描边', 'Outline')}</option>
     </AppSelect></label>
     <label>{l('主字幕颜色', 'Primary color')}<input type="color" value={style.primaryColor}

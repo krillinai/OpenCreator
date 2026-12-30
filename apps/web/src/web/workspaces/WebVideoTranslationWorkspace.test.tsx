@@ -171,7 +171,10 @@ function choose(file: File) {
 it('shows the bilingual modes and the compact voice dropdown in Chinese', async () => {
   show(undefined, 'zh-CN');
   expect(screen.getByText('选择本地文件')).toBeVisible();
-  expect(screen.getByText('体验前 180 秒')).toBeInTheDocument();
+  const range = screen.getByRole('combobox', { name: '翻译范围' });
+  fireEvent.click(range);
+  fireEvent.click(screen.getByRole('option', { name: '体验前 180 秒' }));
+  expect(range).toHaveTextContent('体验前 180 秒');
   expect(screen.queryByText('配音设置')).toBeNull();
   fireEvent.click(screen.getByText('双语字幕 + AI 配音'));
   expect(screen.getByText('配音设置')).toBeVisible();
@@ -218,7 +221,16 @@ it('searches, filters and selects voices, returning focus without opening the de
   const { trigger } = await startVoice();
   fireEvent.click(trigger);
   const menu = screen.getByRole('group', { name: 'Choose a voice' });
-  fireEvent.change(within(menu).getByLabelText('Gender'), { target: { value: 'Female' } });
+  expect(document.querySelectorAll('select')).toHaveLength(0);
+  const gender = within(menu).getByRole('combobox', { name: 'Gender' });
+  fireEvent.click(gender);
+  fireEvent.keyDown(gender, { key: 'Escape' });
+  expect(menu).toBeVisible();
+  fireEvent.click(gender);
+  const female = screen.getByRole('option', { name: 'Female' });
+  fireEvent.pointerDown(female);
+  fireEvent.click(female);
+  expect(gender).toHaveFocus();
   expect(within(menu).queryByText('Altair')).toBeNull();
   const search = within(menu).getByRole('searchbox');
   fireEvent.change(search, { target: { value: 'warm' } });
@@ -252,7 +264,8 @@ it('previews independently of selection, switches audio and stops on selection a
   expect(pause).toHaveBeenCalledOnce();
   expect(trigger).toHaveAttribute('aria-expanded', 'true');
   expect(menu.getByRole('button', { pressed: true })).toHaveTextContent('Altair');
-  fireEvent.change(menu.getByLabelText('Preview language'), { target: { value: 'en' } });
+  fireEvent.click(menu.getByRole('combobox', { name: 'Preview language' }));
+  fireEvent.click(screen.getByRole('option', { name: 'English' }));
   expect(pause).toHaveBeenCalledTimes(2);
   fireEvent.click(menu.getByLabelText(/Preview Iris for free/));
   await waitFor(() => expect(play).toHaveBeenCalledTimes(3));
@@ -279,7 +292,8 @@ it('reports preview failure and discards an outstanding sample after changing mo
   preview.mockReturnValueOnce(new Promise(done => { resolve = done; }));
   fireEvent.click(screen.getByLabelText(/Preview Eve for free/));
   expect(screen.getByLabelText('Stop preview of Eve')).toHaveAttribute('aria-busy', 'true');
-  fireEvent.change(screen.getByLabelText('Speech model'), { target: { value: 'tts-1' } });
+  fireEvent.click(screen.getByRole('combobox', { name: 'Speech model' }));
+  fireEvent.click(screen.getByRole('option', { name: 'TTS-1' }));
   expect(preview.mock.calls[1]?.[1]?.aborted).toBe(true);
   await act(async () => resolve(new Response('late')));
   expect(play).not.toHaveBeenCalled();
@@ -610,8 +624,15 @@ it('offers both Chinese scripts and preserves raw recognition checkpoints in old
   const target = screen.getByLabelText(/Target language/);
   expect(source).toHaveValue('');
   expect(target).toHaveValue('zh_cn');
-  fireEvent.change(source, { target: { value: 'zh_tw' } });
+  fireEvent.keyDown(source, { key: 'ArrowDown' });
+  const search = screen.getByRole('searchbox', { name: 'Search options' });
+  fireEvent.change(search, { target: { value: 'traditional' } });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(source).toHaveFocus();
   expect(source).toHaveValue('zh_tw');
+  fireEvent.click(target);
+  fireEvent.click(screen.getByRole('option', { name: 'English' }));
+  expect(target).toHaveValue('en');
   const project = engine.createProject('old', 'zh');
   project.sourceLanguage = 'zh_tw';
   project.transcript = { portrait: true, chunks: [{ chunkStartSec: 0, language: 'chinese',

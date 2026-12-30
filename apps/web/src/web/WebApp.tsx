@@ -121,6 +121,8 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
       break;
     case 'projects':
       main = <DashboardGenerationHistory
+        typeLabels={{ all: l('全部', 'All'), image: l('图像', 'Image'), video: l('视频', 'Video'),
+          text: l('文案', 'Text'), audio: l('音频', 'Audio') }}
         service={history.service}
         projectId={history.projectId}
         hideDeleteFilesOption={true}

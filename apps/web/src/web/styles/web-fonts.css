@@ -1,0 +1,16 @@
+/* Fontsource 6.0.2 Latin subsets. Both licenses are in assets/fonts/OFL.txt. */
+@font-face {
+  font-family: "Inter Variable";
+  src: url('../assets/fonts/inter-latin-wght-normal.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url('../assets/fonts/jetbrains-mono-latin-500-normal.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+}

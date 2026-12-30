@@ -9,6 +9,8 @@ type TriggerEvents = 'onKeyDown' | 'onFocus' | 'onBlur' | 'onClick';
 type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'multiple' | 'size' | TriggerEvents>
   & Pick<ButtonHTMLAttributes<HTMLButtonElement>, TriggerEvents> & {
     anchorRef?: RefObject<HTMLElement>;
+    /** Controlled, non-form usage can omit the hidden form control. */
+    onValueChange?(value: string): void;
     renderOptionIcon?(value: string): ReactNode;
   };
 type Position = { left: number; top: number; width: number; maxHeight: number; above: boolean };
@@ -32,7 +34,7 @@ function choicesFrom(children: ReactNode, group?: string, disabled = false): Cho
 }
 
 /** Shared single select. The hidden native control preserves form values and change events. */
-export default function Select({ children, value, defaultValue, onChange, className, id, name, disabled,
+export default function Select({ children, value, defaultValue, onChange, onValueChange, className, id, name, disabled,
   title, style, autoFocus, tabIndex, onKeyDown, onFocus, onBlur, onClick, anchorRef, renderOptionIcon,
   ...nativeProps }: SelectProps) {
   const l = useLocalizedCopy();
@@ -78,6 +80,10 @@ export default function Select({ children, value, defaultValue, onChange, classN
   function choose(choice: Choice) {
     if (disabled || choice.disabled) return;
     close(true);
+    if (onValueChange) {
+      if (choice.value !== selected?.value) onValueChange(choice.value);
+      return;
+    }
     const control = nativeRef.current;
     if (control && choice.value !== selected?.value) {
       control.value = choice.value;
@@ -210,10 +216,10 @@ export default function Select({ children, value, defaultValue, onChange, classN
       <span className="app-select-value">{selected?.label ?? '—'}</span>
       <ChevronDown size={16} strokeWidth={1.8} aria-hidden="true" />
     </button>
-    <select {...formProps} ref={nativeRef} hidden aria-hidden="true" tabIndex={-1} id={`${controlId}-native`}
+    {!onValueChange && <select {...formProps} ref={nativeRef} hidden aria-hidden="true" tabIndex={-1} id={`${controlId}-native`}
       name={name} disabled={disabled} value={value === undefined ? localValue : value}
       onInvalid={event => { nativeProps.onInvalid?.(event); event.preventDefault(); triggerRef.current?.focus(); }}
-      onChange={event => { setLocalValue(event.currentTarget.value); onChange?.(event); }}>{children}</select>
+      onChange={event => { setLocalValue(event.currentTarget.value); onChange?.(event); }}>{children}</select>}
     {expanded && position ? createPortal(<div ref={menuRef} className="app-select-menu" dir={triggerRef.current ? getComputedStyle(triggerRef.current).direction : undefined}
       style={{ left: position.left, top: position.top, width: position.width, maxHeight: position.maxHeight,
         transform: position.above ? 'translateY(-100%)' : undefined }}

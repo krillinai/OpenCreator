@@ -62,20 +62,18 @@
 }
 .wt-voice-search, .wt-voice-filters { display: flex; align-items: center; gap: 8px; padding: 4px 6px; }
 .wt-voice-search { color: var(--muted); }
-.wt-voice-menu :is(input, select) {
+.wt-voice-menu input {
   flex: 1;
   min-width: 0;
   padding: 4px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: 5px;
-  background: var(--surface-input);
+  background: transparent;
   color: var(--text);
   font: inherit;
 }
-.wt-voice-menu input { background: transparent; border: 0; }
 .wt-voice-menu ul { min-height: 48px; margin: 4px 0 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .wt-voice-menu li:is(:hover, :focus-within) { background: var(--surface-2); }
-.wt-voice-menu li[data-playing=true] { background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .wt-voice-menu [role=alert], .wt-voice-dropdown [role=alert] { display: block; padding: 6px; color: var(--danger); }
 @media (prefers-reduced-motion: reduce) {
   .wt-voice-play[aria-busy=true] svg { animation: none; }

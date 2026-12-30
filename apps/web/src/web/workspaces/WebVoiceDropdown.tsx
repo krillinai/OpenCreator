@@ -2,6 +2,7 @@ import type { CreatorTtsVoice } from '@opencreator/protocol';
 import { Check, ChevronDown, LoaderCircle, Play, Search, Square } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
+import AppSelect from '../../components/forms/Select.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { TranslationSession } from './translation-session.js';
@@ -11,10 +12,10 @@ type Props = { session: TranslationSession };
 
 export function SpeechModel({ session }: Props) {
   const l = useLocalizedCopy();
-  return <select aria-label={l('语音模型', 'Speech model')} disabled={!!session.step} value={session.project.voiceModel}
-    onChange={event => session.change({ voiceModel: event.target.value === 'tts-1' ? 'tts-1' : 'grok-tts', voiceId: '' })}>
+  return <AppSelect aria-label={l('语音模型', 'Speech model')} disabled={!!session.step} value={session.project.voiceModel}
+    onValueChange={value => session.change({ voiceModel: value === 'tts-1' ? 'tts-1' : 'grok-tts', voiceId: '' })}>
     <option value="grok-tts">Grok TTS</option><option value="tts-1">TTS-1</option>
-  </select>;
+  </AppSelect>;
 }
 
 function useVoicePreview(session: TranslationSession) {
@@ -181,7 +182,6 @@ function VoiceDropdown({ session }: Props) {
       close(true);
       return;
     }
-    if (event.target instanceof HTMLSelectElement) return;
     if (event.key === 'Enter' && event.target === search.current && filtered[0]) {
       event.preventDefault();
       choose(filtered[0]);
@@ -231,15 +231,15 @@ function VoiceDropdown({ session }: Props) {
           value={query} onChange={event => setQuery(event.target.value)} />
       </div>
       <div className="wt-voice-filters">
-        {!!genders.length && <select aria-label={l('性别', 'Gender')} value={gender} onChange={event => setGender(event.target.value)}>
+        {!!genders.length && <AppSelect aria-label={l('性别', 'Gender')} value={gender} onValueChange={setGender}>
           <option value="">{l('全部性别', 'All genders')}</option>
           {genders.map(value => <option key={value}>{value}</option>)}
-        </select>}
-        {!!codes.length && <select aria-label={l('试听语言', 'Preview language')} value={override}
-          onChange={event => { stop(); setOverride(event.target.value); }}>
+        </AppSelect>}
+        {!!codes.length && <AppSelect aria-label={l('试听语言', 'Preview language')} value={override}
+          onValueChange={value => { stop(); setOverride(value); }}>
           <option value="">{l('自动', 'Auto')} · {languageName(codes.includes(target) ? target : codes[0]!)}</option>
           {codes.map(code => <option key={code} value={code}>{languageName(code)}</option>)}
-        </select>}
+        </AppSelect>}
       </div>
       <ul>
         {filtered.map(voice => <li key={voice.id} data-playing={preview?.id === voice.id}>

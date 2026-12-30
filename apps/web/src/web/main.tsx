@@ -1,3 +1,5 @@
+document.documentElement.dataset.surface = 'web';
+
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createWebAdapters, finishAuthPopup } from './adapters/web-adapters.js';
@@ -6,6 +8,8 @@ import { applyColorMode, readColorModePreference } from '../styles/color-mode.js
 import { installAutoHidingScrollbars } from '../styles/scrollbar-visibility.js';
 import { installWindowResizeStability } from '../styles/window-resize-stability.js';
 import '../styles/app.css';
+import './styles/web-fonts.css';
+import './styles/web-studio-tokens.css';
 
 if (!finishAuthPopup()) {
   applyColorMode(readColorModePreference());

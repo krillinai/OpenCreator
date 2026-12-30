@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +28,7 @@ try {
   process.env.VITE_SUBTITLE_WASM = subtitle.wasm;
   process.env.VITE_SUBTITLE_EXEC = subtitle.runtime;
   await build({ root, base: '/app/', build: { outDir: output } });
+  copyFileSync(join(root, 'src/web/assets/fonts/OFL.txt'), join(output, 'assets/OFL.txt'));
   writeFileSync(join(output, subtitle.wasm), wasm);
   writeFileSync(join(output, subtitle.runtime), runtime);
   const path = join(output, 'web-build-manifest.json');

@@ -800,8 +800,8 @@ function completedAgentTurn(jobId: string, content: string) {
 }
 
 describe('DashboardPage', () => {
-  it('greets a signed-in user with the nickname from their email', () => {
-    render(<DashboardPage
+  it.each([['zh-CN', /，joshua$/], ['en-US', /, joshua$/]] as const)('greets a signed-in user with localized spacing in %s', (language, pattern) => {
+    render(<LanguageProvider initialPreference={language}><DashboardPage
       onSelectPrompt={vi.fn()}
       gatewayState={{
         source: 'gateway',
@@ -812,9 +812,9 @@ describe('DashboardPage', () => {
         models: [],
         activationError: null
       }}
-    />);
+    /></LanguageProvider>);
 
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/，joshua$/);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(pattern);
   });
 
   it.each(['signed_out', 'signed_in'] as const)('requires official sign-in before generating when %s with the current model source', async authState => {
