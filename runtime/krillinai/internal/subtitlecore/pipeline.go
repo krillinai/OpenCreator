@@ -30,6 +30,8 @@ type Checkpoint struct {
 type Config struct {
 	HostControlsTimeout                        bool
 	MaxOutputTokens                            int
+	RequestBytes                               int
+	DeduplicateBatchContext, BatchLengthRepair bool
 	MaxSourceCharacters, MaxTargetCharacters   int
 	HardSourceCharacters, HardTargetCharacters int
 	Limit, Parallelism, MaxAttempts            int

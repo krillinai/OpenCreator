@@ -105,6 +105,23 @@ it.each([[1, 'saved'], [2, 'text-only'], [3, 'unavailable']] as const)(
   }
 );
 
+it('shares concurrent opens and reconnects after version changes and unexpected closure', async () => {
+  const name = crypto.randomUUID();
+  const open = vi.spyOn(indexedDB, 'open');
+  const store = new WebJobStore(name);
+  await Promise.all([store.listJobs(), store.listJobs(), new WebJobStore(name).listJobs()]);
+  expect(open).toHaveBeenCalledOnce();
+  const first = open.mock.results[0]!.value.result as IDBDatabase;
+  first.onversionchange!(new IDBVersionChangeEvent('versionchange'));
+  await store.listJobs();
+  expect(open).toHaveBeenCalledTimes(2);
+  const second = open.mock.results[1]!.value.result as IDBDatabase;
+  second.close();
+  second.onclose!(new Event('close'));
+  await store.listJobs();
+  expect(open).toHaveBeenCalledTimes(3);
+});
+
 it('rejects invalid audio before opening the database', async () => {
   const { project, take } = await fixture();
   const open = vi.spyOn(indexedDB, 'open');

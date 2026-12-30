@@ -170,7 +170,7 @@ func (c Config) buildPairedTranslationBatchesWithGuide(texts []string, timings [
 				}
 			}
 			// 上下文独立限长，避免相邻超长句重新扩大请求。
-			for j := max(0, i-2); j < i; j++ {
+			for j := max(0, i-2); j < i && (!c.DeduplicateBatchContext || i == start); j++ {
 				parts, _ := SplitSubtitleText(texts[j], func(s string) bool { return len(s) <= 256 })
 				if len(parts) > 0 {
 					source.Before = append(source.Before, parts[len(parts)-1])
@@ -183,14 +183,24 @@ func (c Config) buildPairedTranslationBatchesWithGuide(texts []string, timings [
 				}
 			}
 			estimate := PairedTranslationResponseBudget(texts[i], limit)
+			// Only the current tail needs context outside this candidate batch.
+			previous := len(input.Sentences) - 1
+			var after []string
+			if c.DeduplicateBatchContext && previous >= 0 {
+				after = input.Sentences[previous].After
+				input.Sentences[previous].After = nil
+			}
 			input.Sentences = append(input.Sentences, source)
 			input.Terminology = RelevantTranslationTerms(terms, texts[start:i+1])
 			payload, err := json.Marshal(input)
 			if err != nil {
 				return nil, err
 			}
-			if len(payload)+len(PairedTranslationPrompt)+6000 > TranslationRequestBytes || outputBudget+estimate > c.outputBudget() {
+			if len(payload)+len(PairedTranslationPrompt)+6000 > firstPositive(c.RequestBytes, TranslationRequestBytes) || outputBudget+estimate > c.outputBudget() {
 				input.Sentences = input.Sentences[:len(input.Sentences)-1]
+				if after != nil {
+					input.Sentences[previous].After = after
+				}
 				input.Terminology = RelevantTranslationTerms(terms, texts[start:start+len(input.Sentences)])
 				break
 			}

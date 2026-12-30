@@ -27,7 +27,7 @@ function originLanguage(language: string | undefined, text: string) {
 
 function limits(code: string, portrait: boolean) {
   if (/^(zh|ja|ko)/.test(code)) return portrait ? [16, 18] as const : [22, 25] as const;
-  return portrait ? [36, 40] as const : [48, 54] as const;
+  return portrait ? [42, 48] as const : [48, 54] as const;
 }
 
 export function subtitleInput({ chunks, portrait }: TimedTranscript, duration: number, target: string, source?: string): SubtitleRequest {
@@ -43,13 +43,13 @@ export function subtitleInput({ chunks, portrait }: TimedTranscript, duration: n
   });
   const [maxSourceCharacters, hardSourceCharacters] = limits(origin, portrait);
   const [maxTargetCharacters, hardTargetCharacters] = limits(target, portrait);
-  return { transcript: { text, words }, duration, origin, target, maxOutputTokens: 4096,
+  return { transcript: { text, words }, duration, origin, target, maxOutputTokens: 4096, parallelism: 3,
     maxSourceCharacters, hardSourceCharacters, maxTargetCharacters, hardTargetCharacters };
 }
 
 // Number identical prompts separately (including repair passes). Unrelated
 // requests may be reordered by Go without changing their checkpoint keys.
-export function checkpointChat(project: ProjectState, owner: string, save: () => Promise<void>,
+export function checkpointChat(project: ProjectState, owner: string, scheduleSave: () => void,
   resume: (work: (account: string) => Promise<unknown>) => Promise<unknown>) {
   const occurrences = new Map<string, number>();
   return async (stage: string, system: string, input: string | object, tokens: number, signal: AbortSignal) => {
@@ -63,7 +63,7 @@ export function checkpointChat(project: ProjectState, owner: string, save: () =>
     const result = await resume(accountId => chatJson({ accountId, signal, logicalKey }, system, input, tokens));
     const text = JSON.stringify(result);
     cache[logicalKey] = text;
-    await save();
+    scheduleSave();
     return text;
   };
 }

@@ -12,6 +12,7 @@ export interface SubtitleRequest {
   origin: string;
   target: string;
   maxOutputTokens?: number;
+  parallelism?: number;
   maxSourceCharacters?: number;
   maxTargetCharacters?: number;
   hardSourceCharacters?: number;

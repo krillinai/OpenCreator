@@ -28,16 +28,8 @@ interface Runtime {
 }
 
 async function pipeline(runtime: Runtime, input: SubtitleRequest) {
-  const han = (language: string) => /^zh(?:_|-|$)/.test(language);
-  const request = {
-    maxOutputTokens: 4096,
-    maxSourceCharacters: han(input.origin) ? 16 : 36,
-    hardSourceCharacters: han(input.origin) ? 18 : 40,
-    maxTargetCharacters: han(input.target) ? 16 : 36,
-    hardTargetCharacters: han(input.target) ? 18 : 40,
-    ...input,
-  };
-  const cues: Cue[] = JSON.parse(await runtime.runSubtitlePipeline(JSON.stringify(request), controller.signal, startChat, progress));
+  // The Go entry point supplies portrait defaults for callers without media dimensions.
+  const cues: Cue[] = JSON.parse(await runtime.runSubtitlePipeline(JSON.stringify(input), controller.signal, startChat, progress));
   if (input.origin === 'zh_cn' || input.target === 'zh_cn') {
     const { Converter } = await import('opencc-js/t2cn');
     // Include contextual forms such as 試著; converting individual runes loses them.

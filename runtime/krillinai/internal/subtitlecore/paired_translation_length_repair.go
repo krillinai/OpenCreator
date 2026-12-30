@@ -145,55 +145,87 @@ func ValidatePairedLengthRepair(item PairedTranslationOutputSentence, source Pai
 	return result, nil
 }
 
-// 每次只提交仍超长的配对。成功片段立即保留，失败片段不覆盖上一版，
-// 同一原句仍共用原有请求预算和内容尝试次数。
+type lengthCandidate struct {
+	source   PairedTranslationSource
+	sentence PairedSentence
+}
+
 func (t *Translator) RepairPairedLengths(ctx context.Context, input PairedTranslationInput, source PairedTranslationSource, sentence PairedSentence, requests map[string]int, attempts int, save func(PairedSentence, bool) error) (PairedSentence, error) {
+	items := []lengthCandidate{{source, sentence}}
+	err := t.repairLengths(ctx, input, items, requests, attempts, save)
+	return items[0].sentence, err
+}
+
+// Only submit pairs that still exceed their limits. A parent consumes one
+// request per attempt, even when several of its segments need new boundaries.
+func (t *Translator) repairLengths(ctx context.Context, input PairedTranslationInput, candidates []lengthCandidate, requests map[string]int, attempts int, save func(PairedSentence, bool) error) error {
 	acceptedLimit := t.targetLimit(input.MaxTargetChars)
+	base := pairedTranslationLengthRepairPrompt
+	if t.BatchLengthRepair {
+		limits := fmt.Sprintf("Aim for these Unicode grapheme counts per segment, source: %d (hard ceiling %d), target: %d (hard ceiling %d)",
+			input.MaxSourceChars, t.sourceLimit(input.MaxSourceChars), input.MaxTargetChars, acceptedLimit)
+		base = strings.Replace(base, "Aim for at most {{TARGET_CHARS}} Unicode grapheme clusters per source or target segment. The acceptance ceiling is {{ACCEPTED_CHARS}}", limits, 1)
+	} else {
+		base = strings.NewReplacer("{{TARGET_CHARS}}", strconv.Itoa(input.MaxTargetChars), "{{ACCEPTED_CHARS}}", strconv.Itoa(acceptedLimit)).Replace(base)
+	}
 	feedback := ""
 	outputFloor := 2048
-	for attempt := 0; attempt < attempts && !t.withinLimit(sentence, input.MaxTargetChars); attempt++ {
+	for attempt := 0; attempt < attempts; attempt++ {
 		local := input
 		local.Sentences = nil
-		positions := make(map[string]int)
+		var parents []PairedTranslationSource
 		maxTokens := 1024
-		for i, text := range sentence.Source {
-			if t.fitsPair(text, sentence.Target[i], input.MaxTargetChars) {
+	batch:
+		for _, candidate := range candidates {
+			source, sentence := candidate.source, candidate.sentence
+			if requests[source.ID] >= TranslationSentenceRequestLimit {
 				continue
 			}
-			pair := PairedTranslationSource{ID: source.ID + "." + strconv.Itoa(i+1), Text: text, TargetText: sentence.Target[i]}
-			if i > 0 {
-				pair.Before = []string{sentence.Source[i-1]}
-			} else {
-				pair.Before = source.Before
+			start := len(local.Sentences)
+			for i, text := range sentence.Source {
+				if t.fitsPair(text, sentence.Target[i], input.MaxTargetChars) {
+					continue
+				}
+				pair := PairedTranslationSource{ID: source.ID + "." + strconv.Itoa(i+1), Text: text, TargetText: sentence.Target[i]}
+				if i > 0 {
+					pair.Before = []string{sentence.Source[i-1]}
+				} else {
+					pair.Before = source.Before
+				}
+				if i+1 < len(sentence.Source) {
+					pair.After = []string{sentence.Source[i+1]}
+				} else {
+					pair.After = source.After
+				}
+				local.Sentences = append(local.Sentences, pair)
+				estimate := PairedTranslationResponseBudget(text, input.MaxTargetChars) + len(pair.TargetText)
+				payload, _ := json.Marshal(local)
+				if len(payload)+len(pairedTranslationLengthRepairPrompt)+2000 > firstPositive(t.RequestBytes, TranslationRequestBytes) || maxTokens+estimate > t.tokens(8192) {
+					local.Sentences = local.Sentences[:len(local.Sentences)-1]
+					if t.BatchLengthRepair && len(local.Sentences) == 0 {
+						// An oversized pair must not prevent later pairs from being repaired.
+						continue
+					}
+					break batch
+				}
+				if len(local.Sentences) == start+1 {
+					parents = append(parents, source)
+				}
+				maxTokens += estimate
 			}
-			if i+1 < len(sentence.Source) {
-				pair.After = []string{sentence.Source[i+1]}
-			} else {
-				pair.After = source.After
-			}
-			local.Sentences = append(local.Sentences, pair)
-			estimate := PairedTranslationResponseBudget(text, input.MaxTargetChars) + len(pair.TargetText)
-			payload, _ := json.Marshal(local)
-			if len(payload)+len(pairedTranslationLengthRepairPrompt)+2000 > TranslationRequestBytes || maxTokens+estimate > t.tokens(8192) {
-				local.Sentences = local.Sentences[:len(local.Sentences)-1]
-				break
-			}
-			positions[pair.ID] = i
-			maxTokens += estimate
 		}
 		if len(local.Sentences) == 0 {
 			break
 		}
 		payload, _ := json.Marshal(local)
-		prompt := strings.NewReplacer("{{TARGET_CHARS}}", strconv.Itoa(input.MaxTargetChars), "{{ACCEPTED_CHARS}}", strconv.Itoa(acceptedLimit)).Replace(pairedTranslationLengthRepairPrompt)
-		prompt += "\nInput JSON:\n" + string(payload) + feedback
-		response, err := t.requestTranslation(ctx, prompt, max(outputFloor, maxTokens), []PairedTranslationSource{source}, requests)
+		prompt := base + "\nInput JSON:\n" + string(payload) + feedback
+		response, err := t.requestTranslation(ctx, prompt, max(outputFloor, maxTokens), parents, requests)
 		if err != nil {
 			if ctx.Err() != nil {
-				return sentence, ctx.Err()
+				return ctx.Err()
 			}
 			if t.fatal(err) {
-				return sentence, err
+				return err
 			}
 			if t.translationOutputError(err) {
 				outputFloor = min(8192, max(outputFloor, maxTokens)*2)
@@ -215,7 +247,7 @@ func (t *Translator) RepairPairedLengths(ctx context.Context, input PairedTransl
 			}
 			items[item.ID] = item
 		}
-		replacements := make(map[int]PairedSentence)
+		replacements := make(map[string]PairedSentence)
 		var issues []string
 		for _, pair := range local.Sentences {
 			item, exists := items[pair.ID]
@@ -228,13 +260,16 @@ func (t *Translator) RepairPairedLengths(ctx context.Context, input PairedTransl
 				issues = append(issues, err.Error())
 				continue
 			}
-			replacements[positions[pair.ID]] = repaired
+			replacements[pair.ID] = repaired
 		}
-		if len(replacements) > 0 {
+		for k, candidate := range candidates {
+			sentence := candidate.sentence
+			changed := false
 			next := sentence
 			next.Source, next.Target = nil, nil
 			for i := range sentence.Source {
-				if repaired, ok := replacements[i]; ok {
+				if repaired, ok := replacements[candidate.source.ID+"."+strconv.Itoa(i+1)]; ok {
+					changed = true
 					next.Source = append(next.Source, repaired.Source...)
 					next.Target = append(next.Target, repaired.Target...)
 				} else {
@@ -242,18 +277,32 @@ func (t *Translator) RepairPairedLengths(ctx context.Context, input PairedTransl
 					next.Target = append(next.Target, sentence.Target[i])
 				}
 			}
+			if !changed {
+				continue
+			}
 			next.LayoutFallback = !t.withinLimit(next, input.MaxTargetChars)
 			if err := save(next, false); err != nil {
-				return sentence, err
+				return err
 			}
-			sentence = next
+			candidates[k].sentence = next
 		}
 		feedback = ""
 		if len(issues) > 0 {
-			t.TranslationNotice(fmt.Sprintf("第%s句局部拆分校验失败：%s", source.ID, SubtitleTextPreview(strings.Join(issues, "\n"), 1500)))
+			t.TranslationNotice(fmt.Sprintf("第%s句局部拆分校验失败：%s", parents[0].ID, SubtitleTextPreview(strings.Join(issues, "\n"), 1500)))
 			feedback = "\nPrevious local validation issues:\n" + SubtitleTextPreview(strings.Join(issues, "\n"), 1500)
 		}
 	}
+	for i, item := range candidates {
+		repaired, err := t.finishLengthRepair(input, item.source, item.sentence, save)
+		if err != nil {
+			return err
+		}
+		candidates[i].sentence = repaired
+	}
+	return nil
+}
+
+func (t *Translator) finishLengthRepair(input PairedTranslationInput, source PairedTranslationSource, sentence PairedSentence, save func(PairedSentence, bool) error) (PairedSentence, error) {
 	if !t.withinLimit(sentence, input.MaxTargetChars) {
 		mechanical := sentence
 		mechanical.Source, mechanical.Target = nil, nil

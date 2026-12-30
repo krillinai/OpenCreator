@@ -318,6 +318,15 @@ func (t *Translator) PairedPrompt(input PairedTranslationInput) string {
 		"{{TARGET_LANGUAGE}}", PairedPromptTargetLabel(input.TargetLanguage),
 	)
 	prompt := replacer.Replace(PairedTranslationPrompt)
+	if t.BatchLengthRepair {
+		n := input.MaxTargetChars
+		prompt = strings.NewReplacer(
+			"For a 60-character limit, prefer natural phrases around 30-45 characters on the longer side",
+			fmt.Sprintf("For a %d-character limit, prefer natural phrases around %d-%d characters on the target side", n, max(1, n/2), max(1, 3*n/4)),
+			"both limits are 60 characters", "use the input limits",
+			"Example with a 60-character limit and no source punctuation", "Example with no source punctuation",
+		).Replace(prompt)
+	}
 	if t.MaxSourceCharacters > 0 && input.MaxSourceChars != input.MaxTargetChars {
 		prompt = strings.NewReplacer(
 			fmt.Sprintf("%d Unicode grapheme clusters per side", input.MaxTargetChars), fmt.Sprintf("%d source and %d target Unicode grapheme clusters", input.MaxSourceChars, input.MaxTargetChars),
@@ -393,6 +402,7 @@ func (t *Translator) TranslatePairedBatch(ctx context.Context, input PairedTrans
 		next := remaining
 		next.Sentences = nil
 		var issues []error
+		var overlong []lengthCandidate
 		for _, source := range remaining.Sentences {
 			item, exists := items[source.ID]
 			// 旧格式的独立全文译文及此前已冻结的有效译文仍可恢复。
@@ -441,6 +451,10 @@ func (t *Translator) TranslatePairedBatch(ctx context.Context, input PairedTrans
 						if !t.withinLimit(candidate, input.MaxTargetChars) {
 							if err := save(candidate, false); err != nil {
 								return remaining, err
+							}
+							if t.BatchLengthRepair {
+								overlong = append(overlong, lengthCandidate{source, candidate})
+								continue
 							}
 							candidate, err = t.RepairPairedLengths(ctx, input, source, candidate, requests, 2-attempt, save)
 							if err != nil {
@@ -498,6 +512,16 @@ func (t *Translator) TranslatePairedBatch(ctx context.Context, input PairedTrans
 			}
 			issues = append(issues, parseErr)
 			next.Sentences = append(next.Sentences, source)
+		}
+		if len(overlong) > 0 {
+			if err := t.repairLengths(ctx, input, overlong, requests, 2-attempt, save); err != nil {
+				return remaining, err
+			}
+			for _, item := range overlong {
+				if err := save(item.sentence, true); err != nil {
+					return remaining, err
+				}
+			}
 		}
 		remaining = next
 		if len(issues) > 0 {

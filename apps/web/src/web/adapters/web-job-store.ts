@@ -39,17 +39,32 @@ export async function makeAudioTake(
   };
 }
 
+const connections = new Map<string, Promise<IDBDatabase>>();
+
 function openDatabase(database: string): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  const existing = connections.get(database);
+  if (existing) return existing;
+  const forget = () => {
+    if (connections.get(database) === connection) connections.delete(database);
+  };
+  const connection = new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open(database, 1);
     open.onupgradeneeded = () => {
       const db = open.result;
       db.createObjectStore('jobs', { keyPath: 'job.id' });
       db.createObjectStore('blobs', { keyPath: 'artifactId' }).createIndex('jobId', 'jobId');
     };
-    open.onsuccess = () => resolve(open.result);
+    open.onsuccess = () => {
+      const db = open.result;
+      db.onversionchange = () => { forget(); db.close(); };
+      db.onclose = forget;
+      resolve(db);
+    };
     open.onerror = () => reject(open.error);
   });
+  connections.set(database, connection);
+  void connection.catch(forget);
+  return connection;
 }
 
 function read<T>(request: IDBRequest<T>) {
@@ -106,23 +121,21 @@ export class WebJobStore {
   // since a successful put can still be followed by a quota abort.
   private async transaction<T>(mode: 'list' | 'write' | 'media', work: (tx: IDBTransaction) => Promise<T>) {
     const db = await openDatabase(this.database);
+    const tx = mode === 'list' ? db.transaction('jobs') :
+      db.transaction(mode === 'media' ? 'blobs' : ['jobs', 'blobs'], 'readwrite');
+    const committed = new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('transaction_aborted'));
+    });
     try {
-      const tx = mode === 'list' ? db.transaction('jobs') :
-        db.transaction(mode === 'media' ? 'blobs' : ['jobs', 'blobs'], 'readwrite');
-      const committed = new Promise<void>((resolve, reject) => {
-        tx.oncomplete = () => resolve();
-        tx.onabort = () => reject(tx.error ?? new Error('transaction_aborted'));
-      });
-      try {
-        const result = await work(tx);
-        await committed;
-        return result;
-      } catch (error) {
-        try { tx.abort(); } catch { /* Already aborted by IndexedDB. */ }
-        await committed.catch(() => undefined);
-        throw error;
-      }
-    } finally { db.close(); }
+      const result = await work(tx);
+      await committed;
+      return result;
+    } catch (error) {
+      try { tx.abort(); } catch { /* Already aborted by IndexedDB. */ }
+      await committed.catch(() => undefined);
+      throw error;
+    }
   }
 
   listJobs(projectId?: string, options?: { signal?: AbortSignal }) {

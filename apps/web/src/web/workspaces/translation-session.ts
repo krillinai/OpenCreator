@@ -134,12 +134,11 @@ export class TranslationSession {
     } catch (error) {
       if (!signal.aborted && (error as Error)?.name !== 'AbortError') this.error = error;
     } finally {
-      // The host saves each reply before Go reports the confirmed sentence
-      // count. Flush that last count on interruption, even between requests.
+      // A completed reply can precede Go's progress event, including on abort.
       if (this.controller === controller && this.stageProgress?.step === 'translate' && !this.completed &&
           checkpointPercent(this.stageProgress) > (this.project.subtitleProgress ?? 0)) {
         await this.save();
-      }
+      } else if (workflow !== 'standalone') await this.flush();
       if (this.controller === controller) {
         if (workflow !== 'standalone' && this.stageProgress) {
           this.pausedPercent = this.completed ? 0 : progressPercent(this.stageProgress, Date.now());
@@ -180,7 +179,7 @@ export class TranslationSession {
     return write;
   }
 
-  flush = () => this.saveTimer ? this.save() : this.saves;
+  flush = () => this.saveTimer !== undefined ? this.save() : this.saves;
 
   change(patch: Partial<Pick<ProjectState, 'voiceModel' | 'voiceId' | 'dubbing' | 'targetLanguage' | 'sourceLanguage' |
     'style' | 'originalVolume' | 'clipLimitSec' | 'cues'>>) {
@@ -457,7 +456,30 @@ export class TranslationSession {
   private async translateTranscript(engine: Engine, signal: AbortSignal, transcript: NonNullable<ProjectState['transcript']>) {
     const project = this.project;
     const opts = this.options('translate', signal);
-    const chat = engine.checkpointChat(project, this.owner, () => this.save(), work => this.adapters.paywall.resume(work, opts));
+    // A sibling request can finish while the login or payment dialog is open.
+    // Persist those replies immediately and drain them before replaying the rejected call.
+    let pauses = 0;
+    const chat = engine.checkpointChat(project, this.owner, () => {
+      if (pauses) void this.save();
+      else {
+        this.storage = 'pending';
+        this.saveTimer ??= window.setTimeout(() => void this.save(), 2000);
+      }
+    }, work => {
+      let paused = false;
+      return this.adapters.paywall.resume(async account => {
+        if (paused) {
+          await opts.flush();
+          paused = false;
+          pauses--;
+        }
+        return work(account);
+      }, { ...opts, flush: () => {
+        if (!paused) pauses++;
+        paused = true;
+        return opts.flush();
+      } });
+    });
     this.status('translate', { sublabel: 'aligning', ratio: 0 });
     const input = engine.subtitleInput(transcript, this.duration, project.targetLanguage, project.sourceLanguage);
     if (!input.transcript.words.length || !input.transcript.text.trim()) throw new Error('no_speech');

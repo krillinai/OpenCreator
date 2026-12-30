@@ -56,7 +56,7 @@ function mock(counts, translation) {
     }
     const input = JSON.parse(prompt.split('Input JSON:\n').at(-1).split('\n')[0]);
     counts.paired++;
-    if (!translation) check(input.max_source_characters === 16 && input.max_target_characters === 36, 'portrait limits');
+    if (!translation) check(input.max_source_characters === 16 && input.max_target_characters === 42, 'portrait limits');
     return JSON.stringify({ sentences: input.sentences.map(({ sentence_id, text }) => ({
       sentence_id,
       segments: text.split(/(?=第\d{3}課)/u).map(source => ({
@@ -77,7 +77,7 @@ async function round() {
   const source = cues.map(cue => cue.source).join('');
   check(source === expected, `simplification or coverage at ${[...expected].findIndex((c, i) => c !== source[i])}`);
   check(cues.every((cue, i) => cue.startMs >= (cues[i - 1]?.endMs ?? 0) && cue.endMs > cue.startMs), 'timeline');
-  check(cues.every(cue => !/[的地得]$/u.test(cue.source) && cue.source.length <= 18 && cue.target.length <= 40), 'layout');
+  check(cues.every(cue => !/[的地得]$/u.test(cue.source) && cue.source.length <= 18 && cue.target.length <= 48), 'layout');
   check(counts.split && counts.group && counts.paired && events.some(([stage]) => stage === 'translate'), 'pipeline stages');
   check(metrics.pending === 0 && metrics.pendingClients === 0, 'retained handlers');
   return { metrics, counts, progress: events.length, cues: cues.length, preserved: source.length,

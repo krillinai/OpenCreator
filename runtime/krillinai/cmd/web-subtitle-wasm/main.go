@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"krillin-ai/internal/subtitlecore"
 	"krillin-ai/internal/types"
+	"strings"
 	"syscall/js"
 )
 
@@ -18,8 +19,23 @@ type request struct {
 	Origin, Target                             types.StandardLanguageCode
 	Duration                                   float64
 	MaxOutputTokens                            int
+	Parallelism                                int
 	MaxSourceCharacters, MaxTargetCharacters   int
 	HardSourceCharacters, HardTargetCharacters int
+}
+
+func portraitDefaults(language types.StandardLanguageCode, soft, hard *int) {
+	limit, ceiling := 42, 48
+	code := string(language)
+	if strings.HasPrefix(code, "zh") || strings.HasPrefix(code, "ja") || strings.HasPrefix(code, "ko") {
+		limit, ceiling = 16, 18
+	}
+	if *soft <= 0 {
+		*soft = limit
+	}
+	if *hard <= 0 {
+		*hard = max(*soft, ceiling)
+	}
 }
 
 type chat struct {
@@ -93,8 +109,15 @@ func execute(method string, args []js.Value) (any, error) {
 	if input.MaxOutputTokens <= 0 || input.MaxOutputTokens > 4096 {
 		input.MaxOutputTokens = 4096
 	}
+	if input.Parallelism <= 0 || input.Parallelism > 3 {
+		input.Parallelism = 3
+	}
+	portraitDefaults(input.Origin, &input.MaxSourceCharacters, &input.HardSourceCharacters)
+	portraitDefaults(input.Target, &input.MaxTargetCharacters, &input.HardTargetCharacters)
 	cfg := subtitlecore.Config{
 		HostControlsTimeout: true,
+		Parallelism:         input.Parallelism, RequestBytes: 32000,
+		DeduplicateBatchContext: true, BatchLengthRepair: true,
 		Brief: func(context.Context, []string, types.StandardLanguageCode, types.StandardLanguageCode) (subtitlecore.TranslationBrief, error) {
 			return input.Brief, nil
 		},

@@ -28,14 +28,25 @@ it('uses full text, absolute word anchors, independent aspect limits and explici
   expect(subtitleInput({ chunks, portrait: true }, 4, 'en')).toEqual({
     transcript: { text: '試著走', words: [{ text: '試', start: 1, end: 2 }, { text: '走', start: 3, end: 4 }] },
     duration: 4, origin: 'zh_cn', target: 'en', maxOutputTokens: 4096,
-    maxSourceCharacters: 16, hardSourceCharacters: 18, maxTargetCharacters: 36, hardTargetCharacters: 40
+    parallelism: 3, maxSourceCharacters: 16, hardSourceCharacters: 18, maxTargetCharacters: 42, hardTargetCharacters: 48
   });
   expect(subtitleInput({ chunks, portrait: false }, 4, 'en', 'zh_tw')).toMatchObject({
     origin: 'zh_tw', maxSourceCharacters: 22, hardSourceCharacters: 25, maxTargetCharacters: 48, hardTargetCharacters: 54
   });
   expect(subtitleInput({ chunks, portrait: true }, 4, 'zh_cn', 'en')).toMatchObject({
-    maxSourceCharacters: 36, hardSourceCharacters: 40, maxTargetCharacters: 16, hardTargetCharacters: 18
+    maxSourceCharacters: 42, hardSourceCharacters: 48, maxTargetCharacters: 16, hardTargetCharacters: 18
   });
+  expect(subtitleInput({ chunks, portrait: true }, 4, 'ko', 'ja')).toMatchObject({
+    maxSourceCharacters: 16, hardSourceCharacters: 18, maxTargetCharacters: 16, hardTargetCharacters: 18
+  });
+});
+
+it('returns a cached reply to the worker without waiting for disk', async () => {
+  const project = createProject('abc', 'en');
+  const chat = checkpointChat(project, 'owner', () => new Promise<void>(() => {}), async () => ({ terms: [] }));
+  const result = chat('translate', 'system', 'prompt', 4096, new AbortController().signal);
+  expect(await Promise.race([result, new Promise(resolve => setTimeout(resolve, 500))])).toBe('{"terms":[]}');
+  expect(Object.values(project.chatCache!)).toEqual(['{"terms":[]}']);
 });
 
 it('replays successful calls locally and keeps the same logical key on failed-call recovery', async () => {

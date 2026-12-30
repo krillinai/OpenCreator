@@ -478,6 +478,44 @@ it('reports a single upload, cloud wait, glossary, completed lines and finalizat
   session.dispose();
 });
 
+it.each([401, 402])('persists sibling replies while a batch is paused on %s', async status => {
+  const project = engine.createProject('clip.mp4:1:1', 'en');
+  project.transcript = { portrait: true, chunks: [{ chunkStartSec: 0, text: 'line',
+    words: [{ word: 'line', start: 0, end: 1 }] }] };
+  const store = adapters.history.jobStore;
+  await store.saveProject(project, [], { jobId: 'clip' });
+  vi.stubGlobal('fetch', async (path: string, init: RequestInit) => {
+    if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
+    if (path.endsWith('/summary')) return Response.json({ balance: { availableUnits: 500_000_000 } });
+    if (path.endsWith('/csrf')) return Response.json({ csrfToken: 'csrf' });
+    if (path.endsWith('/completions')) {
+      if (JSON.parse(String(init.body)).messages[1].content === 'pause') return new Response(null, { status });
+      return Response.json({ choices: [{ message: { content: '{"ok":true}' } }] });
+    }
+    return Response.json({ models: [], plans: [] });
+  });
+  let persisted: Record<string, string> | undefined;
+  adapters.loadEngine = async () => ({
+    ...engine, extractTranslationBrief: async () => ({ terms: [] }),
+    runSubtitlePipeline: async (_, options) => {
+      const signal = new AbortController().signal;
+      const paused = options.chat!('pause', 4096, signal);
+      await vi.waitFor(() => expect(adapters.paywall.getSnapshot()).toBeDefined());
+      await options.chat!('sibling', 4096, signal);
+      persisted = (await store.loadProject('clip')).project?.chatCache;
+      adapters.paywall.getSnapshot()?.cancel();
+      await paused;
+      return [];
+    }
+  });
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  await session.restore('clip');
+  await session.resume();
+  session.dispose();
+  expect(session.error).toBeUndefined();
+  expect(Object.values(persisted ?? {})).toEqual(['{"ok":true}']);
+});
+
 it('restores confirmed sentence progress after a worker interruption without replaying audio', async () => {
   const project = engine.createProject('clip.mp4:1:1', 'en');
   project.transcript = { portrait: true, chunks: [{ chunkStartSec: 0, text: 'line',
