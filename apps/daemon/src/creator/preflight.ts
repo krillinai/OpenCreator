@@ -530,7 +530,7 @@ function readTtsProvider(job: CreatorJob, config: CreatorServicesConfig): Creato
 }
 function readVideoProvider(job: CreatorJob, config: CreatorServicesConfig): CreatorServicesConfig['video']['provider'] {
   const value = job.state.provider;
-  return value === 'seedance' || value === 'kling' || value === 'veo' ? value : config.video.provider;
+  return value === 'seedance' || value === 'kling' || value === 'veo' || value === 'lxmone' ? value : config.video.provider;
 }
 function executionMode(stage: CreatorTemplateStage, job: CreatorJob): CreatorPreflightExecutionMode {
   if (stage.executor === 'image' || stage.executor === 'video' || stage.executor === 'smart-dubbing') return 'remote';
@@ -544,7 +544,7 @@ function executionMode(stage: CreatorTemplateStage, job: CreatorJob): CreatorPre
 
 function providerCredentials(
   settings: { model: string; apiKey?: string; accessKey?: string; secretKey?: string },
-  provider: 'openai' | 'jimeng' | 'kling' | 'gemini' | 'seedance' | 'veo'
+  provider: 'openai' | 'jimeng' | 'kling' | 'gemini' | 'seedance' | 'veo' | 'lxmone'
 ): boolean {
   if (provider === 'kling') {
     return (settings.accessKey?.trim().length ?? 0) > 0

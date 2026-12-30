@@ -14,7 +14,8 @@ import { videoImageLimit, videoReferenceIssue } from './OfficialVideoReferences.
 const LOCAL_PROVIDER_DURATIONS: Record<VideoGenerationProvider, readonly VideoGenerationDuration[]> = {
   seedance: [5, 10],
   kling: [5, 10],
-  veo: googleOmniVideoDurations
+  veo: googleOmniVideoDurations,
+  lxmone: [5, 10]
 };
 
 function aspectRatioOf(size: string): string {

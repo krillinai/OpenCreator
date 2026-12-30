@@ -358,6 +358,7 @@ const THIRD_PARTY_BYOK_VIDEO_PROVIDERS = new Set([
   'seedance',
   'kling',
   'veo',
+  'lxmone',
   'aliyun',
   'minimax',
   'volcengine'
@@ -423,7 +424,7 @@ function isRetryableRefreshError(error: unknown): boolean {
 }
 
 function readProvider(value: CreatorJson | undefined): VideoGenerationProvider {
-  return value === 'kling' || value === 'veo' ? value : 'seedance';
+  return value === 'kling' || value === 'veo' || value === 'lxmone' ? value : 'seedance';
 }
 
 function readSize(value: CreatorJson | undefined): VideoGenerationSize {

@@ -10,7 +10,7 @@ export async function fetchCreatorService(input: {
   body?: string | Buffer;
   proxy?: string;
   signal: AbortSignal;
-  redirect?: 'manual';
+  redirect?: 'manual' | 'error';
   maxResponseBytes: number;
   fetchImpl?: typeof fetch;
 }): Promise<Response> {
@@ -50,8 +50,13 @@ export async function fetchCreatorService(input: {
         chunks.push(chunk);
       });
       response.on('end', () => {
+        const status = response.statusCode ?? 502;
+        if (input.redirect === 'error' && status >= 300 && status < 400) {
+          reject(new TypeError('Unexpected redirect response from creator service'));
+          return;
+        }
         resolveResponse(new Response(Buffer.concat(chunks), {
-          status: response.statusCode ?? 502,
+          status,
           headers: response.headers as HeadersInit
         }));
       });

@@ -72,14 +72,16 @@ const googleOmniSizes = sizes.filter(size => googleOmniVideoSizes.some(value => 
 const providers: Array<{ value: VideoGenerationProvider; zh: string; en: string }> = [
   { value: 'seedance', zh: 'Seedance', en: 'Seedance' },
   { value: 'kling', zh: '可灵', en: 'Kling' },
-  { value: 'veo', zh: 'Gemini Omni Flash', en: 'Gemini Omni Flash' }
+  { value: 'veo', zh: 'Gemini Omni Flash', en: 'Gemini Omni Flash' },
+  { value: 'lxmone', zh: 'lxmone.xyz', en: 'lxmone.xyz' }
 ];
 const localVideoModelId = '__local_video__';
 
 const providerDurations: Record<VideoGenerationProvider, readonly VideoGenerationDuration[]> = {
   seedance: [5, 10],
   kling: [5, 10],
-  veo: googleOmniVideoDurations
+  veo: googleOmniVideoDurations,
+  lxmone: [5, 10]
 };
 const modelLabels: Record<string, string> = {
   'doubao-seedance-2-5-260628': 'Seedance 2.5',
@@ -91,7 +93,13 @@ const modelLabels: Record<string, string> = {
   'doubao-seedance-1-0-pro-250528': 'Seedance 1.0 Pro',
   'kling-v2-1-master': 'Kling 2.1 Master',
   'veo-3.1-generate-preview': 'Veo 3.1',
-  [defaultVideoGenerationModels.veo]: 'Gemini Omni 1.2 Flash'
+  [defaultVideoGenerationModels.veo]: 'Gemini Omni 1.2 Flash',
+  'seedance-2.6-flash': 'Seedance 2.6 Flash',
+  'seedance-2.6': 'Seedance 2.6',
+  'wan3.0-video': 'Wan 3.0 Video',
+  'kling-4.5-preview': 'Kling 4.5 Preview',
+  'pixverse-v7': 'PixVerse V7',
+  happywan: 'Happy Wan'
 };
 
 const samplePromptZh = '一辆复古红色跑车沿着海岸公路行驶，黄昏金色阳光，低机位跟拍，海风吹动路边植物，电影级真实质感，镜头运动平稳';
@@ -1408,13 +1416,13 @@ function readString(value: CreatorJson | undefined): string {
 }
 
 function readProvider(value: CreatorJson | undefined): VideoGenerationProvider {
-  return value === 'kling' || value === 'veo' ? value : 'seedance';
+  return value === 'kling' || value === 'veo' || value === 'lxmone' ? value : 'seedance';
 }
 
 function readOptionalProvider(
   value: CreatorJson | undefined
 ): VideoGenerationProvider | undefined {
-  return value === 'seedance' || value === 'kling' || value === 'veo'
+  return value === 'seedance' || value === 'kling' || value === 'veo' || value === 'lxmone'
     ? value
     : undefined;
 }
@@ -1438,7 +1446,8 @@ function videoModelDefaults(
       ? defaultVideoGenerationModels.seedance
       : config.video.seedance.model.trim() || defaultVideoGenerationModels.seedance,
     kling: config.video.kling.model.trim() || defaultVideoGenerationModels.kling,
-    veo: defaultVideoGenerationModels.veo
+    veo: defaultVideoGenerationModels.veo,
+    lxmone: config.video.lxmone.model.trim() || defaultVideoGenerationModels.lxmone
   };
 }
 

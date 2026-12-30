@@ -226,6 +226,7 @@ function hasImageCredentials(
     && provider !== 'jimeng'
     && provider !== 'kling'
     && provider !== 'gemini'
+    && provider !== 'lxmone'
     && provider !== 'codex-native'
   ) return false;
   return imageProviderConfigured(services, provider);
@@ -239,7 +240,7 @@ function hasVideoCredentials(
     return services.video.kling.accessKey.trim() !== ''
       && services.video.kling.secretKey.trim() !== '';
   }
-  if (provider === 'seedance' || provider === 'veo') {
+  if (provider === 'seedance' || provider === 'veo' || provider === 'lxmone') {
     return services.video[provider].apiKey.trim() !== '';
   }
   return false;

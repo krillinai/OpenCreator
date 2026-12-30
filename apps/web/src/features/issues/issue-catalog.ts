@@ -251,6 +251,7 @@ const THIRD_PARTY_BYOK_PROVIDERS = new Set([
   'seedance',
   'kling',
   'veo',
+  'lxmone',
   'aliyun',
   'minimax',
   'volcengine'

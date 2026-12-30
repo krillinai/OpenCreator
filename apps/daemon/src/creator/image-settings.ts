@@ -66,6 +66,7 @@ export function readImageProvider(
     || value === 'jimeng'
     || value === 'kling'
     || value === 'gemini'
+    || value === 'lxmone'
     || value === 'codex-native'
     ? value
     : fallback;

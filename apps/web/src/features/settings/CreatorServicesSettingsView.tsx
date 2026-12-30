@@ -1112,7 +1112,8 @@ function ImageSettings(props: SettingsGroupProps & {
           ['openai', 'GPT Image'],
           ['jimeng', l('即梦', 'Jimeng')],
           ['kling', l('可灵', 'Kling')],
-          ['gemini', 'Gemini']
+          ['gemini', 'Gemini'],
+          ['lxmone', 'lxmone.xyz']
         ]}
         onChange={value => props.update(config => {
           const nextProvider = value as CreatorServicesConfig['image']['provider'];
@@ -1133,6 +1134,7 @@ function ImageSettings(props: SettingsGroupProps & {
       {provider === 'jimeng' ? <OpenAiFields id="image-jimeng" credential="image.jimeng.apiKey" configuredCredentials={props.configuredCredentials} value={props.config.image.jimeng} modelPlaceholder="doubao-seedream-4-0-250828" modelSuggestions={creatorProviderOfKind('image', 'jimeng')?.models.map(model => model.id)} baseUrlPlaceholder="https://ark.cn-beijing.volces.com/api/v3" onChange={value => props.update(config => { config.image.jimeng = value; })} /> : null}
       {provider === 'kling' ? <KlingFields id="image-kling" accessKeyCredential="image.kling.accessKey" secretKeyCredential="image.kling.secretKey" configuredCredentials={props.configuredCredentials} value={props.config.image.kling} modelPlaceholder="kling-v2-1" modelSuggestions={creatorProviderOfKind('image', 'kling')?.models.map(model => model.id)} onChange={value => props.update(config => { config.image.kling = value; })} /> : null}
       {provider === 'gemini' ? <OpenAiFields id="image-gemini" credential="image.gemini.apiKey" configuredCredentials={props.configuredCredentials} value={props.config.image.gemini} modelPlaceholder="gemini-2.5-flash-image" modelSuggestions={creatorProviderOfKind('image', 'gemini')?.models.map(model => model.id)} baseUrlPlaceholder="https://generativelanguage.googleapis.com/v1beta" onChange={value => props.update(config => { config.image.gemini = value; })} /> : null}
+      {provider === 'lxmone' ? <OpenAiFields id="image-lxmone" credential="image.lxmone.apiKey" configuredCredentials={props.configuredCredentials} value={props.config.image.lxmone} modelPlaceholder="seedream-5.5" modelSuggestions={creatorProviderOfKind('image', 'lxmone')?.models.map(model => model.id)} baseUrlPlaceholder="https://lxmone.xyz/v1" baseUrlReadonly onChange={value => props.update(config => { config.image.lxmone = { ...value, baseUrl: 'https://lxmone.xyz/v1' }; })} /> : null}
     </SettingsFieldset>
   );
 }
@@ -1144,8 +1146,8 @@ function VideoSettings(props: SettingsGroupProps) {
     <SettingsFieldset
       title={l('视频生成', 'Video generation')}
       description={l(
-        '配置 Seedance、可灵或 Veo 视频生成服务，以及新任务使用的默认模型。',
-        'Configure Seedance, Kling, or Veo video generation and the default model for new tasks.'
+        '配置 Seedance、可灵、Veo 或 lxmone.xyz 视频生成服务，以及新任务使用的默认模型。',
+        'Configure Seedance, Kling, Veo, or lxmone.xyz video generation and the default model for new tasks.'
       )}
     >
       <SelectField
@@ -1155,7 +1157,8 @@ function VideoSettings(props: SettingsGroupProps) {
         options={[
           ['seedance', 'Seedance'],
           ['kling', l('可灵', 'Kling')],
-          ['veo', 'Gemini Omni Flash']
+          ['veo', 'Gemini Omni Flash'],
+          ['lxmone', 'lxmone.xyz']
         ]}
         onChange={value => props.update(config => {
           const nextProvider = value as CreatorServicesConfig['video']['provider'];
@@ -1170,6 +1173,7 @@ function VideoSettings(props: SettingsGroupProps) {
       {provider === 'seedance' ? <OpenAiFields id="video-seedance" credential="video.seedance.apiKey" configuredCredentials={props.configuredCredentials} value={props.config.video.seedance} modelLabel={l('默认模型', 'Default model')} modelPlaceholder={defaultVideoGenerationModels.seedance} modelSuggestions={videoGenerationModelIds.seedance} baseUrlPlaceholder="https://ark.cn-beijing.volces.com/api/v3" onChange={value => props.update(config => { config.video.seedance = value; })} /> : null}
       {provider === 'kling' ? <KlingFields id="video-kling" accessKeyCredential="video.kling.accessKey" secretKeyCredential="video.kling.secretKey" configuredCredentials={props.configuredCredentials} value={props.config.video.kling} modelLabel={l('默认模型', 'Default model')} modelPlaceholder={defaultVideoGenerationModels.kling} modelSuggestions={creatorProviderOfKind('video', 'kling-video')?.models.map(model => model.id)} onChange={value => props.update(config => { config.video.kling = value; })} /> : null}
       {provider === 'veo' ? <OpenAiFields id="video-veo" credential="video.veo.apiKey" configuredCredentials={props.configuredCredentials} value={props.config.video.veo} modelLabel={l('默认模型', 'Default model')} modelPlaceholder={defaultVideoGenerationModels.veo} modelReadonly baseUrlPlaceholder="https://generativelanguage.googleapis.com/v1beta" onChange={value => props.update(config => { config.video.veo = { ...value, model: defaultVideoGenerationModels.veo }; })} /> : null}
+      {provider === 'lxmone' ? <OpenAiFields id="video-lxmone" credential="video.lxmone.apiKey" configuredCredentials={props.configuredCredentials} value={props.config.video.lxmone} modelLabel={l('默认模型', 'Default model')} modelPlaceholder={defaultVideoGenerationModels.lxmone} modelSuggestions={videoGenerationModelIds.lxmone} baseUrlPlaceholder="https://lxmone.xyz/v1" baseUrlReadonly onChange={value => props.update(config => { config.video.lxmone = { ...value, baseUrl: 'https://lxmone.xyz/v1' }; })} /> : null}
     </SettingsFieldset>
   );
 }
@@ -1201,21 +1205,30 @@ function OpenAiFields(props: {
   modelSuggestions?: readonly string[];
   modelReadonly?: boolean;
   baseUrlPlaceholder?: string;
+  baseUrlReadonly?: boolean;
   errors?: ModelFieldErrors;
   onChange(value: OpenAiCompatibleConfig): void;
 }) {
   const l = useLocalizedCopy();
   return (
     <>
-      <TextField
-        id={`${props.id}-base-url`}
-        label={l('Base URL', 'Base URL')}
-        value={props.value.baseUrl}
-        placeholder={props.baseUrlPlaceholder ?? 'https://api.openai.com/v1'}
-        error={props.errors?.baseUrl}
-        onChange={baseUrl => props.onChange({ ...props.value, baseUrl })}
-        wide
-      />
+      {props.baseUrlReadonly ? (
+        <ReadonlyModelField
+          label={l('Base URL', 'Base URL')}
+          value={props.value.baseUrl || props.baseUrlPlaceholder || 'https://api.openai.com/v1'}
+          wide
+        />
+      ) : (
+        <TextField
+          id={`${props.id}-base-url`}
+          label={l('Base URL', 'Base URL')}
+          value={props.value.baseUrl}
+          placeholder={props.baseUrlPlaceholder ?? 'https://api.openai.com/v1'}
+          error={props.errors?.baseUrl}
+          onChange={baseUrl => props.onChange({ ...props.value, baseUrl })}
+          wide
+        />
+      )}
       <PasswordField
         id={`${props.id}-api-key`}
         label="API Key"
@@ -1726,9 +1739,9 @@ function SelectField(props: {
   );
 }
 
-function ReadonlyModelField(props: { label: string; value: string }) {
+function ReadonlyModelField(props: { label: string; value: string; wide?: boolean }) {
   return (
-    <div className="creator-services-field">
+    <div className={props.wide ? 'creator-services-field is-wide' : 'creator-services-field'}>
       <span>{props.label}</span>
       <output>{props.value}</output>
     </div>

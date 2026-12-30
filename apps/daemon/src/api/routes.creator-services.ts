@@ -25,6 +25,7 @@ import {
 import { apiError } from './errors.js';
 import { gatewayCreatorBinding } from '../gateway/creator-service-source.js';
 import { probeCreatorNetwork } from '../creator-services/network-probe.js';
+import { probeLxmoneAuth } from '../creator-services/lxmone.js';
 
 export async function registerCreatorServicesRoutes(
   server: FastifyInstance,
@@ -36,7 +37,8 @@ export async function registerCreatorServicesRoutes(
   readCodexImageStatus?: () => Promise<CodexImageStatus>,
   readCodexModelStatus?: () => Promise<CodexProviderConfig>,
   networkStore: CreatorServicesConfigStore = store,
-  localStore: CreatorServicesConfigStore = networkStore
+  localStore: CreatorServicesConfigStore = networkStore,
+  probeFetch?: typeof fetch
 ): Promise<void> {
   server.get('/creator-services/network', async (_request, reply) => {
     reply.header('Cache-Control', 'no-store');
@@ -205,6 +207,30 @@ export async function registerCreatorServicesRoutes(
         return { connected: true, model, models, capabilities: ['audio.transcriptions'] };
       } finally { clearTimeout(timer); }
     } catch (error) { return reply.code(502).send(apiError('SMART_DUBBING_UPSTREAM_ERROR', error instanceof Error && error.name === 'AbortError' ? 'FunASR connection timed out' : 'FunASR connection failed')); }
+  });
+
+  server.post<{ Body: unknown }>('/creator-services/lxmone/test', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const body = typeof request.body === 'object' && request.body !== null && !Array.isArray(request.body)
+      ? request.body as { apiKey?: unknown; kind?: unknown }
+      : {};
+    const kind = body.kind === 'image' ? 'image' : 'video';
+    try {
+      const saved = await localStore.read();
+      const apiKey = typeof body.apiKey === 'string' && body.apiKey.trim().length > 0
+        ? body.apiKey.trim()
+        : saved[kind].lxmone.apiKey;
+      const result = await probeLxmoneAuth({ apiKey, proxy: saved.proxy, fetchImpl: probeFetch });
+      if (!result.connected) {
+        return reply.code(result.status === 401 ? 401 : 502).send(apiError(
+          result.status === 401 ? 'UNAUTHORIZED' : 'VIDEO_GENERATION_UPSTREAM_ERROR',
+          result.error ?? 'lxmone.xyz connection failed'
+        ));
+      }
+      return { connected: true, status: result.status, models: result.models };
+    } catch (error) {
+      return sendStoreError(reply, error);
+    }
   });
 
   server.delete('/creator-services/config', async (_request, reply) => {

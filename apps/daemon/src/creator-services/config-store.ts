@@ -15,6 +15,7 @@ import {
   updateOpenCreatorCredentials
 } from '../config/credentials-file.js';
 import { applyVolcengineEnvironmentOverrides } from './volcengine-env.js';
+import { isValidLxmoneBaseUrl, LXMONE_BASE_URL } from './lxmone.js';
 
 
 const boundedString = (maximum: number) => z.string().max(maximum);
@@ -22,6 +23,11 @@ const openAiCompatibleSchema = z.object({
   baseUrl: boundedString(2048),
   apiKey: boundedString(4096),
   model: boundedString(128)
+}).strict();
+const lxmoneCompatibleSchema = openAiCompatibleSchema.extend({
+  baseUrl: boundedString(2048)
+    .refine(isValidLxmoneBaseUrl, `lxmone.xyz Base URL must be ${LXMONE_BASE_URL}`)
+    .transform(() => LXMONE_BASE_URL)
 }).strict();
 const ttsProviderSchema = (defaultVoiceId: string) => openAiCompatibleSchema.extend({
   defaultVoiceId: boundedString(256).default(defaultVoiceId)
@@ -79,11 +85,12 @@ const llmConfigSchema = openAiCompatibleSchema.extend({
   source: value.source ?? inferLegacyTextModelSource(value)
 }));
 const imageConfigSchema = z.object({
-  provider: z.enum(['openai', 'jimeng', 'kling', 'gemini', 'codex-native']),
+  provider: z.enum(['openai', 'jimeng', 'kling', 'gemini', 'lxmone', 'codex-native']),
   openai: openAiImageSchema,
   jimeng: openAiCompatibleSchema,
   kling: klingAiSchema,
   gemini: openAiCompatibleSchema,
+  lxmone: lxmoneCompatibleSchema.default(imageConfigDefault.lxmone),
   codexNative: z.object({}).strict().default({})
 }).strict();
 const legacyImageConfigSchema = z.object({
@@ -95,10 +102,11 @@ const legacyImageConfigSchema = z.object({
   openai: value.openai
 }));
 const videoConfigSchema = z.object({
-  provider: z.enum(['seedance', 'kling', 'veo']),
+  provider: z.enum(['seedance', 'kling', 'veo', 'lxmone']),
   seedance: openAiCompatibleSchema,
   kling: klingAiSchema,
-  veo: openAiCompatibleSchema
+  veo: openAiCompatibleSchema,
+  lxmone: lxmoneCompatibleSchema.default(videoConfigDefault.lxmone)
 }).strict();
 const legacyVideoConfigSchema = z.object({
   provider: z.literal('openai-compatible'),
@@ -336,10 +344,12 @@ export const creatorCredentialPaths = [
   'image.kling.accessKey',
   'image.kling.secretKey',
   'image.gemini.apiKey',
+  'image.lxmone.apiKey',
   'video.seedance.apiKey',
   'video.kling.accessKey',
   'video.kling.secretKey',
-  'video.veo.apiKey'
+  'video.veo.apiKey',
+  'video.lxmone.apiKey'
 ] as const;
 
 function splitCreatorServiceCredentials(config: CreatorServicesConfig): {
@@ -437,10 +447,12 @@ export function presentCreatorServicesConfig(
   redact('image.kling.accessKey', redacted.image.kling.accessKey, () => { redacted.image.kling.accessKey = ''; });
   redact('image.kling.secretKey', redacted.image.kling.secretKey, () => { redacted.image.kling.secretKey = ''; });
   redact('image.gemini.apiKey', redacted.image.gemini.apiKey, () => { redacted.image.gemini.apiKey = ''; });
+  redact('image.lxmone.apiKey', redacted.image.lxmone.apiKey, () => { redacted.image.lxmone.apiKey = ''; });
   redact('video.seedance.apiKey', redacted.video.seedance.apiKey, () => { redacted.video.seedance.apiKey = ''; });
   redact('video.kling.accessKey', redacted.video.kling.accessKey, () => { redacted.video.kling.accessKey = ''; });
   redact('video.kling.secretKey', redacted.video.kling.secretKey, () => { redacted.video.kling.secretKey = ''; });
   redact('video.veo.apiKey', redacted.video.veo.apiKey, () => { redacted.video.veo.apiKey = ''; });
+  redact('video.lxmone.apiKey', redacted.video.lxmone.apiKey, () => { redacted.video.lxmone.apiKey = ''; });
 
   return { config: redacted, configuredCredentials };
 }
@@ -485,10 +497,12 @@ export function retainCreatorServicesCredentials(
   retainBlank(() => merged.image.kling.accessKey, value => { merged.image.kling.accessKey = value; }, current.image.kling.accessKey);
   retainBlank(() => merged.image.kling.secretKey, value => { merged.image.kling.secretKey = value; }, current.image.kling.secretKey);
   retainBlank(() => merged.image.gemini.apiKey, value => { merged.image.gemini.apiKey = value; }, current.image.gemini.apiKey);
+  retainBlank(() => merged.image.lxmone.apiKey, value => { merged.image.lxmone.apiKey = value; }, current.image.lxmone.apiKey);
   retainBlank(() => merged.video.seedance.apiKey, value => { merged.video.seedance.apiKey = value; }, current.video.seedance.apiKey);
   retainBlank(() => merged.video.kling.accessKey, value => { merged.video.kling.accessKey = value; }, current.video.kling.accessKey);
   retainBlank(() => merged.video.kling.secretKey, value => { merged.video.kling.secretKey = value; }, current.video.kling.secretKey);
   retainBlank(() => merged.video.veo.apiKey, value => { merged.video.veo.apiKey = value; }, current.video.veo.apiKey);
+  retainBlank(() => merged.video.lxmone.apiKey, value => { merged.video.lxmone.apiKey = value; }, current.video.lxmone.apiKey);
   for (const path of clearCredentials) writePath(merged, path, '');
   return merged;
 }

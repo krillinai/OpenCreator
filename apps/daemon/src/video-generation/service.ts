@@ -19,6 +19,14 @@ import type { CreatorServicesConfig } from '@opencreator/protocol';
 import type { CreatorServicesConfigStore } from '../creator-services/config-store.js';
 import { createKlingAuthorization } from '../creator-services/kling-auth.js';
 import {
+  downloadLxmoneVideo,
+  LxmoneUpstreamError,
+  LxmoneValidationError,
+  pollLxmoneVideoJob,
+  submitLxmoneVideoJob,
+  type LxmoneSleep
+} from '../creator-services/lxmone.js';
+import {
   appendEndpointPath,
   creatorProviderEndpoint,
   creatorServiceErrorInfo,
@@ -39,7 +47,7 @@ const MAX_OMNI_JSON_BYTES = 64 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 180_000;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 const SAFE_RESULT_ID = /^[A-Za-z0-9_-]{12,64}$/;
-const videoProviders = ['seedance', 'kling', 'veo'] as const;
+const videoProviders = ['seedance', 'kling', 'veo', 'lxmone'] as const;
 
 type StoredVideoGeneration = {
   result: VideoGenerationResult;
@@ -93,6 +101,7 @@ export function createVideoGenerationService(input: {
   dataDir: string;
   configStore: CreatorServicesConfigStore;
   fetchImpl?: typeof fetch;
+  sleep?: LxmoneSleep;
   now?: () => Date;
   createId?: () => string;
   gatewaySource?: { binding(): Promise<GatewayCreatorBinding | undefined> };
@@ -202,6 +211,29 @@ export function createVideoGenerationService(input: {
       options.onDownloadStart?.();
       return storeCompletedVideo(stored, readOmniVideo(payload));
     }
+    if (stored.result.provider === 'lxmone') {
+      options.onDownloadStart?.();
+      const operation = operationSignal(options.signal, DOWNLOAD_TIMEOUT_MS);
+      let content: Buffer;
+      try {
+        content = await downloadLxmoneVideo({
+          upstreamId: stored.upstreamId,
+          baseUrl: config.video.lxmone.baseUrl,
+          apiKey: config.video.lxmone.apiKey,
+          payload,
+          proxy: config.proxy.trim(),
+          signal: operation.signal,
+          maxBytes: MAX_VIDEO_BYTES,
+          sleep: input.sleep,
+          fetchImpl: input.fetchImpl
+        });
+      } catch (error) {
+        throw mapLxmoneVideoError(error, operation.signal.aborted && options.signal?.aborted !== true);
+      } finally {
+        operation.cleanup();
+      }
+      return storeCompletedVideo(stored, content);
+    }
     const download = resolveVideoDownload(stored, payload);
     options.onDownloadStart?.();
     const operation = operationSignal(options.signal, DOWNLOAD_TIMEOUT_MS);
@@ -308,9 +340,12 @@ export function createVideoGenerationService(input: {
       const operation = operationSignal(options.signal, REQUEST_TIMEOUT_MS);
       let remote: RemoteVideoJob;
       try {
-        remote = await createRemoteVideoJob(request, config, operation.signal, input.fetchImpl);
+        remote = await createRemoteVideoJob(request, config, operation.signal, input.fetchImpl, options.logicalId);
       } catch (error) {
         if (error instanceof VideoGenerationError) throw error;
+        if (error instanceof LxmoneValidationError || error instanceof LxmoneUpstreamError) {
+          throw mapLxmoneVideoError(error, operation.signal.aborted && options.signal?.aborted !== true);
+        }
         throw new VideoGenerationError('VIDEO_GENERATION_UPSTREAM_ERROR', 'The video generation provider could not be reached', 502,
           publicFactsFromFailure(error, request.provider, { timedOut: operation.signal.aborted && options.signal?.aborted !== true }));
       } finally {
@@ -374,9 +409,12 @@ export function createVideoGenerationService(input: {
       const operation = operationSignal(options.signal, REQUEST_TIMEOUT_MS);
       let remote: RemoteVideoJob;
       try {
-        remote = await refreshRemoteVideoJob(stored, config, operation.signal, input.fetchImpl);
+        remote = await refreshRemoteVideoJob(stored, config, operation.signal, input.fetchImpl, input.sleep);
       } catch (error) {
         if (error instanceof VideoGenerationError) throw error;
+        if (error instanceof LxmoneValidationError || error instanceof LxmoneUpstreamError) {
+          throw mapLxmoneVideoError(error, operation.signal.aborted && options.signal?.aborted !== true);
+        }
         throw new VideoGenerationError('VIDEO_GENERATION_UPSTREAM_ERROR', 'The video generation status could not be refreshed', 502,
           publicFactsFromFailure(error, stored.result.provider, { timedOut: operation.signal.aborted && options.signal?.aborted !== true }));
       } finally {
@@ -461,10 +499,12 @@ async function createRemoteVideoJob(
   request: CreateVideoGenerationRequest,
   config: CreatorServicesConfig,
   signal: AbortSignal,
-  fetchImpl?: typeof fetch
+  fetchImpl?: typeof fetch,
+  logicalId?: string
 ): Promise<RemoteVideoJob> {
   if (request.provider === 'kling') return await createKlingVideoJob(request, config, signal, fetchImpl);
   if (request.provider === 'veo') return await createOmniVideoJob(request, config, signal, fetchImpl);
+  if (request.provider === 'lxmone') return await createLxmoneVideoJob(request, config, signal, fetchImpl, logicalId);
   return await createSeedanceVideoJob(request, config, signal, fetchImpl);
 }
 
@@ -472,9 +512,34 @@ async function refreshRemoteVideoJob(
   stored: StoredVideoGeneration,
   config: CreatorServicesConfig,
   signal: AbortSignal,
-  fetchImpl?: typeof fetch
+  fetchImpl?: typeof fetch,
+  sleep?: LxmoneSleep
 ): Promise<RemoteVideoJob> {
   const provider = stored.result.provider;
+  if (provider === 'lxmone') {
+    const settings = config.video.lxmone;
+    requireApiKey(settings.apiKey, 'lxmone');
+    const polled = await pollLxmoneVideoJob({
+      upstreamId: stored.upstreamId,
+      baseUrl: settings.baseUrl,
+      apiKey: settings.apiKey,
+      proxy: config.proxy.trim(),
+      signal,
+      maxResponseBytes: MAX_JSON_BYTES,
+      sleep,
+      fetchImpl
+    });
+    return {
+      upstreamId: stored.upstreamId,
+      model: stored.result.model,
+      payload: polled.payload,
+      status: polled.status,
+      progress: polled.progress,
+      progressKnown: polled.progressKnown,
+      error: polled.error,
+      publicFacts: polled.publicFacts
+    };
+  }
   let endpoint: URL;
   let headers: Record<string, string>;
   if (provider === 'kling') {
@@ -499,6 +564,59 @@ async function refreshRemoteVideoJob(
   }
   const payload = await requestVideoJson({ endpoint, method: 'GET', headers, config, signal, fetchImpl, provider });
   return normalizeRemoteVideoJob(provider, stored.upstreamId, stored.result.model, payload);
+}
+
+async function createLxmoneVideoJob(
+  request: CreateVideoGenerationRequest,
+  config: CreatorServicesConfig,
+  signal: AbortSignal,
+  fetchImpl?: typeof fetch,
+  logicalId?: string
+): Promise<RemoteVideoJob> {
+  const settings = config.video.lxmone;
+  requireApiKey(settings.apiKey, 'lxmone');
+  const model = requestedModel(
+    request.model,
+    settings.model,
+    defaultVideoGenerationModels.lxmone
+  );
+  const submitted = await submitLxmoneVideoJob({
+    request,
+    baseUrl: settings.baseUrl,
+    apiKey: settings.apiKey,
+    model,
+    idempotencyKey: logicalId,
+    proxy: config.proxy.trim(),
+    signal,
+    maxResponseBytes: MAX_JSON_BYTES,
+    fetchImpl
+  });
+  return {
+    upstreamId: submitted.upstreamId,
+    model,
+    payload: submitted.payload,
+    status: submitted.status,
+    progress: submitted.progress,
+    progressKnown: submitted.progressKnown,
+    error: submitted.error,
+    publicFacts: submitted.publicFacts
+  };
+}
+
+function mapLxmoneVideoError(error: unknown, timedOut: boolean): VideoGenerationError {
+  if (error instanceof VideoGenerationError) return error;
+  if (error instanceof LxmoneValidationError) {
+    return new VideoGenerationError('VALIDATION_FAILED', error.message, 400);
+  }
+  if (error instanceof LxmoneUpstreamError) {
+    return new VideoGenerationError('VIDEO_GENERATION_UPSTREAM_ERROR', error.message, 502, error.publicFacts);
+  }
+  return new VideoGenerationError(
+    'VIDEO_GENERATION_UPSTREAM_ERROR',
+    'The generated video could not be downloaded',
+    502,
+    publicFactsFromFailure(error, 'lxmone', { timedOut })
+  );
 }
 
 async function createSeedanceVideoJob(
@@ -905,7 +1023,11 @@ function validateRequest(request: CreateVideoGenerationRequest, validateProvider
   if (validateProvider && request.provider === 'veo' && !(googleOmniVideoSizes as readonly unknown[]).includes(request.size)) {
     throw new VideoGenerationError('VALIDATION_FAILED', 'video size is not supported by Gemini Omni Flash', 400);
   }
-  const validDurations: readonly number[] = request.provider === 'veo' ? googleOmniVideoDurations : [5, 10];
+  const validDurations: readonly number[] = request.provider === 'veo'
+    ? googleOmniVideoDurations
+    : request.provider === 'lxmone'
+      ? videoGenerationDurations
+      : [5, 10];
   if (validateProvider && !validDurations.includes(request.duration)) {
     throw new VideoGenerationError('VALIDATION_FAILED', `video duration is not supported by ${request.provider}`, 400);
   }
