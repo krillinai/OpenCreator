@@ -43,7 +43,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
   const l = useLocalizedCopy();
   const location = useLocation();
   const navigate = useNavigate();
-  const route = parseRoute(`#${location.pathname}${location.search}`);
+  const route = parseRoute(location.pathname === '/history' ? '#/projects' : `#${location.pathname}${location.search}`);
   const workspace = route.view === 'workbench' && route.tool && webCapabilities.allowedWorkspaces?.includes(route.tool)
     ? route.tool : undefined;
   const jobId = route.view === 'workbench' && workspace ? route.jobId : undefined;

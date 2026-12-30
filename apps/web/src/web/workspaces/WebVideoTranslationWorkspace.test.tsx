@@ -316,7 +316,7 @@ it('keeps search and settings collapsed and edits the right column with undo and
   await seed();
   const { container } = show('local');
   const target = await screen.findByDisplayValue('Hello');
-  expect(container.querySelectorAll('.subtitle-workflow-steps li')).toHaveLength(5);
+  await waitFor(() => expect(container.querySelectorAll('.subtitle-workflow-steps li')).toHaveLength(5));
   expect(container.querySelector('.creator-task-progress-bar')).toBeNull();
   expect(screen.queryByRole('search')).toBeNull();
   expect(screen.queryByRole('button', { name: /Redub|Shorten/i })).toBeNull();
@@ -343,7 +343,9 @@ it('keeps search and settings collapsed and edits the right column with undo and
 it('shows three export choices and explains unavailable audio without a dub', async () => {
   await seed();
   show('local');
-  fireEvent.click(await screen.findByRole('button', { name: 'Export video' }));
+  const button = await screen.findByRole('button', { name: 'Export video' });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
   const dialog = within(screen.getByRole('dialog'));
   expect(dialog.getAllByRole('radio')).toHaveLength(3);
   expect(dialog.getByRole('radio', { name: /Dubbed video/ })).toBeDisabled();
@@ -426,7 +428,7 @@ it('reuses completed audio chunks after a failed upload and a draft reload', asy
   const next = new TranslationSession(adapters, vi.fn(), 'en');
   await next.restore(first.id!);
   expect(next.project.partialAsr?.chunks).toHaveLength(1);
-  await next.reattach(original, (_, en) => en);
+  expect(next.source && fingerprintKey(next.source)).toBe(fingerprintKey(original));
   await next.resume();
   expect(next.error).toBeUndefined();
   expect(uploads).toEqual([0, 1, 1]);
@@ -525,13 +527,57 @@ it.each([
   expect(context.fillText.mock.calls.map(([text]) => text)).toEqual(lines);
 });
 
+it('keeps the reselect prompt hidden while restoring cached media in StrictMode', async () => {
+  await seed();
+  let finish!: (file: File) => void;
+  vi.spyOn(adapters.history.jobStore.media, 'loadProjectMedia').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const { container } = show('local');
+  expect(await screen.findByText('Restoring local video…')).toBeVisible();
+  expect(screen.queryByLabelText('Reselect original file')).toBeNull();
+  await act(async () => finish(original));
+  await waitFor(() => expect(container.querySelector('video')).toHaveAttribute('src', 'blob:local'));
+  expect(screen.queryByLabelText('Reselect original file')).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('reconstructs built-in samples from the template without charging for transcription again', async () => {
+  await adapters.history.jobStore.saveProject(engine.createProject('sample-10s.mp4:3:0', 'en'), [], { jobId: 'demo' });
+  const sampleVideo = vi.fn(async () => new File(['abc'], 'sample-10s.mp4', { lastModified: 0 }));
+  adapters.loadEngine = async () => ({ ...engine, sampleVideo, inspectMediaFile: inspect });
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  await session.restore('demo');
+  expect(session.source?.name).toBe('sample-10s.mp4');
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('video-translation-demo.mp4'), expect.anything());
+  session.dispose();
+});
+
+it('starts extraction without waiting for the background video copy', async () => {
+  let finish!: (result: boolean) => void;
+  const cache = vi.spyOn(adapters.history.jobStore.media, 'cacheProjectMedia')
+    .mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
+    if (path.endsWith('/summary')) return Response.json({ balance: { availableUnits: 500_000_000 } });
+    return Response.json({ models: [] });
+  }));
+  const extractAudio = vi.fn().mockRejectedValue(new Error('stop after extraction starts'));
+  adapters.loadEngine = async () => ({ ...engine, inspectMediaFile: inspect, extractAudio });
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  await session.start(original, created);
+  expect(cache).toHaveBeenCalledWith(session.id, original);
+  expect(extractAudio).toHaveBeenCalledOnce();
+  finish(false);
+  session.dispose();
+});
+
 it('restores text in StrictMode, rejects mismatches until confirmed and reattaches without a gateway call', async () => {
   await seed();
   const { container } = show('local');
   expect(await screen.findByDisplayValue('Hello')).toBeVisible();
   fireEvent.click(screen.getByText('Download subtitles'));
   expect(screen.getByText('Bilingual subtitles (.srt)')).toBeEnabled();
-  const input = screen.getByLabelText('Reselect original file');
+  const input = await screen.findByLabelText('Reselect original file');
   const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
   const mismatch = new File(['different'], 'other.mp4');
   fireEvent.change(input, { target: { files: [mismatch] } });
@@ -540,6 +586,7 @@ it('restores text in StrictMode, rejects mismatches until confirmed and reattach
   fireEvent.change(input, { target: { files: [mismatch] } });
   await waitFor(() => expect(container.querySelector('video')).toHaveAttribute('src', 'blob:local'));
   expect(inspect).toHaveBeenCalledOnce();
+  expect((await adapters.history.jobStore.media.loadProjectMedia('local'))?.name).toBe('other.mp4');
   expect(created).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
 });

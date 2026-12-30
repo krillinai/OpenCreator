@@ -2,6 +2,7 @@ import { sha256Hex, validateWav } from './web-gateway-http.js';
 import type { FittedDubbingSegment, ProjectState } from '../engine/types.js';
 import type { CreatorArtifact, CreatorJob } from '@opencreator/protocol';
 import { projectTimeline, serializeSrtVariant } from '../engine/subtitle/srt.js';
+import { WebMediaCache } from './web-media-cache.js';
 
 export const webProjectId = 'web';
 type Metadata = { job: CreatorJob; accessed: number; sizes: Record<string, number> };
@@ -99,12 +100,15 @@ export type SaveResult = 'saved' | 'text-only' | 'unavailable';
 export class WebJobStore {
   constructor(private readonly database = 'opencreator-web-jobs', private readonly limit = 150 * 1024 * 1024) {}
 
+  readonly media = new WebMediaCache(work => this.transaction('media', tx => work(tx.objectStore('blobs'))));
+
   // Keep all awaits inside work restricted to IndexedDB requests. Resolve after commit,
   // since a successful put can still be followed by a quota abort.
-  private async transaction<T>(mode: 'list' | 'write', work: (tx: IDBTransaction) => Promise<T>) {
+  private async transaction<T>(mode: 'list' | 'write' | 'media', work: (tx: IDBTransaction) => Promise<T>) {
     const db = await openDatabase(this.database);
     try {
-      const tx = mode === 'list' ? db.transaction('jobs') : db.transaction(['jobs', 'blobs'], 'readwrite');
+      const tx = mode === 'list' ? db.transaction('jobs') :
+        db.transaction(mode === 'media' ? 'blobs' : ['jobs', 'blobs'], 'readwrite');
       const committed = new Promise<void>((resolve, reject) => {
         tx.oncomplete = () => resolve();
         tx.onabort = () => reject(tx.error ?? new Error('transaction_aborted'));
@@ -131,8 +135,9 @@ export class WebJobStore {
     });
   }
 
-  deleteJob(jobId: string, _options?: { deleteFiles?: boolean }) {
-    return this.transaction('write', tx => remove(tx, jobId));
+  async deleteJob(jobId: string, _options?: { deleteFiles?: boolean }) {
+    await this.transaction('write', tx => remove(tx, jobId));
+    await this.media.deleteProjectMedia(jobId);
   }
 
   private async touch(tx: IDBTransaction, id: string) {
@@ -193,6 +198,7 @@ export class WebJobStore {
     for (let attempt = 0; attempt < 3; attempt++) {
       const textOnly = attempt === 2;
       try {
+        const removed: string[] = [];
         await this.transaction('write', async tx => {
           const jobs = tx.objectStore('jobs');
           const blobs = tx.objectStore('blobs');
@@ -214,6 +220,7 @@ export class WebJobStore {
             createdAt: previous?.job.createdAt ?? now, updatedAt: now
           };
           const replace = textOnly || previous?.job.state.fingerprintKey !== fingerprintKey;
+          if (previous && previous.job.state.fingerprintKey !== fingerprintKey) removed.push(jobId);
           const sizes = replace ? {} : { ...previous?.sizes };
           if (replace) await remove(tx, jobId);
           if (!artifacts.length) {
@@ -231,20 +238,26 @@ export class WebJobStore {
           for (const item of older) {
             if (total <= this.limit) break;
             await remove(tx, item.job.id);
+            removed.push(item.job.id);
             total -= bytes(item);
           }
           jobs.put(row);
         });
+        for (const id of removed) void this.media.deleteProjectMedia(id);
         return textOnly ? 'text-only' : 'saved';
       } catch (error) {
         if ((error as DOMException)?.name !== 'QuotaExceededError') throw error;
         if (error instanceof DOMException && error.message === 'job_too_large') {
           attempt = Math.max(attempt, 1);
         } else if (attempt === 0) {
-          await this.transaction('write', async tx => {
+          // Reclaim disposable video before falling back to draft eviction.
+          if (await this.media.evictOldestOtherSource(jobId)) continue;
+          const removed = await this.transaction('write', async tx => {
             const [oldest] = await others(tx, jobId);
             if (oldest) await remove(tx, oldest.job.id);
+            return oldest?.job.id;
           });
+          if (removed) await this.media.deleteProjectMedia(removed);
         }
       }
     }

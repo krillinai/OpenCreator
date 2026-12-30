@@ -63,6 +63,13 @@ it('keeps disabled tools out of stored modes, deep links, tabs and navigation', 
   expect(await screen.findByText('生成历史')).toBeVisible();
 });
 
+it('opens generation history at the browser history shortcut', async () => {
+  window.history.replaceState(null, '', '/app#/history');
+  localStorage.setItem(languagePreferenceStorageKey, 'en-US');
+  renderApp();
+  expect(screen.getByRole('tab', { name: 'Generation history', selected: true })).toBeVisible();
+});
+
 it('keeps the translation shortcut on the dashboard and opens the dedicated tool from its card', async () => {
   window.history.replaceState(null, '', '/app');
   renderApp();

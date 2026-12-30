@@ -19,6 +19,12 @@ export type { WebStageKey, WebStageProgress } from './translation-progress.js';
 type Variant = Parameters<typeof serializeSrtVariant>[1];
 export const mediaTypes = '.mp4,.mov,.webm,.mp3,.m4a,.wav';
 
+async function sampleFile(engine: Engine, signal: AbortSignal) {
+  const response = await fetch(publicAssetUrl('/dashboard/templates/video-translation-demo.mp4'), { signal, credentials: 'omit' });
+  if (!response.ok) throw new Error('unsupported_sample');
+  return engine.sampleVideo(await response.blob());
+}
+
 function download(blob: Blob, filename: string) {
   const link = document.createElement('a');
   link.download = filename;
@@ -224,6 +230,18 @@ export class TranslationSession {
       this.id = id;
       this.storage = 'saved';
       this.render();
+      if (!this.isSrt) {
+        try {
+          const file = /^sample-10s\.mp4:\d+:0$/.test(project.fingerprintKey)
+            ? await sampleFile(engine, signal)
+            : await this.adapters.history.jobStore.media.loadProjectMedia(id);
+          signal.throwIfAborted();
+          if (file) await this.attach(file, engine, signal);
+        } catch {
+          // A missing or unreadable local source must not prevent text or audio recovery.
+          signal.throwIfAborted();
+        }
+      }
       const takes = new Map(audioTakes.filter(take => take.voiceId === project.voiceId)
         .map(take => [`${take.cueId}:${take.textHash}`, take]));
       if (!takes.size) return;
@@ -249,6 +267,7 @@ export class TranslationSession {
     this.media = media;
     this.project.durationSec = media.durationSec;
     this.project.firstAudioPtsSec ??= media.firstAudioPtsSec;
+    if (this.url) URL.revokeObjectURL(this.url);
     this.source = file;
     this.url = URL.createObjectURL(file);
   }
@@ -257,17 +276,17 @@ export class TranslationSession {
     if (this.project.fingerprintKey !== fingerprintKey(file) &&
         !window.confirm(l('文件指纹不匹配，字幕和配音可能不同步。仍使用这个文件？',
           'File fingerprint mismatch. Subtitles and audio may be out of sync. Use this file anyway?'))) return;
-    return this.run('reading', (engine, signal) => this.attach(file, engine, signal));
+    return this.run('reading', async (engine, signal) => {
+      await this.attach(file, engine, signal);
+      if (this.id) void this.adapters.history.jobStore.media.cacheProjectMedia(this.id, file);
+    });
   }
 
   start(file: File | undefined, created: (id: string) => void) {
     const srt = /\.srt$/i.test(file?.name ?? '');
+    const original = file;
     return this.run('reading', async (engine, signal) => {
-      if (!file) {
-        const response = await fetch(publicAssetUrl('/dashboard/templates/video-translation-demo.mp4'), { signal, credentials: 'omit' });
-        if (!response.ok) throw new Error('unsupported_sample');
-        file = await engine.sampleVideo(await response.blob());
-      }
+      file ??= await sampleFile(engine, signal);
       if (srt) {
         const cues = parseSrt(await file.text());
         if (!cues.length) throw new Error('invalid_srt');
@@ -283,6 +302,9 @@ export class TranslationSession {
       created(id);
       await saved;
       signal.throwIfAborted();
+      if (original && !srt && this.storage !== 'unavailable') {
+        void this.adapters.history.jobStore.media.cacheProjectMedia(id, original);
+      }
       await this.translate(engine, signal);
     }, 'start', srt);
   }

@@ -51,8 +51,9 @@ function FileDrop({ session, select }: { session: TranslationSession; select(fil
         if (file) select(file);
       }} />
     <Upload size={24} strokeWidth={1.6} />
-    <strong>{restoring ? l('重新选择原视频以恢复预览与烧录导出', 'Reselect the original media to restore preview and video export')
+    <strong>{restoring ? l('重新选择原文件即可恢复预览与导出，不会重新扣费。', 'Reselect the original media to preview and export at no extra charge.')
       : l('拖入视频、音频或字幕文件', 'Drop a video, audio or subtitle file')}</strong>
+    {restoring && !!session.project.cues.length && <small>{l('字幕与翻译已保存在本地。', 'Your subtitles and translations are saved locally.')}</small>}
     <small>{restoring ? session.title : l('MP4、MOV、WebM、MP3、M4A、WAV 或 SRT', 'MP4, MOV, WebM, MP3, M4A, WAV or SRT')}</small>
     <button className="wt-button" disabled={!!session.step} onClick={() => input.current?.click()}><FileVideo size={15} />{label}</button>
   </div>;
@@ -184,7 +185,8 @@ export default function WebVideoTranslationWorkspace(props: WebVideoTranslationW
     {!id && !jobId && <Start session={session} created={props.onJobCreated} />}
     {jobId && !id && !step && <button className="wt-button" onClick={props.onBack}>{l('返回首页', 'Back home')}</button>}
     {id && <TranslationResult key={id} session={session}
-      recovery={restore ? <FileDrop session={session} select={file => void session.reattach(file, l)} /> : undefined} />}
+      recovery={restore && step === 'restore' ? <small role="status">{l('正在恢复本地视频…', 'Restoring local video…')}</small>
+        : restore ? <FileDrop session={session} select={file => void session.reattach(file, l)} /> : undefined} />}
     {dialog && <AuthPaywallModals dialog={dialog} />}
   </section>;
 }
