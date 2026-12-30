@@ -57,15 +57,23 @@ it('times cloud processing, reports batch percentages and exposes diagnostics on
   const bar = () => <LanguageProvider initialPreference="en-US"><WebProgressBar session={session} /></LanguageProvider>;
   const view = render(bar());
   expect(screen.getByText('About 8s')).toBeVisible();
-  expect(screen.getByRole('progressbar')).toHaveAttribute('data-indeterminate', 'true');
-  act(() => { vi.advanceTimersByTime(30_000); });
+  const track = screen.getByRole('progressbar');
+  expect(track).not.toHaveAttribute('data-indeterminate');
+  expect(track).toHaveAttribute('aria-valuemin', '0');
+  expect(track).toHaveAttribute('aria-valuemax', '100');
+  expect(track).toHaveAttribute('aria-valuenow', '17');
+  expect(track.firstElementChild).toHaveStyle({ width: '17%' });
+  act(() => { vi.advanceTimersByTime(4000); });
+  expect(track).toHaveAttribute('aria-valuenow', '25');
+  expect(track.firstElementChild).toHaveStyle({ width: '25.4%' });
+  act(() => { vi.advanceTimersByTime(26_000); });
   expect(screen.getByText('Elapsed 00:30')).toBeVisible();
   expect(screen.getByText(/Still processing/)).toBeVisible();
   act(() => { vi.advanceTimersByTime(90_000); });
   expect(screen.getByText(/Keep this tab open/)).toBeVisible();
   session.stageProgress = { step: 'translate', startedAtMs: Date.now(), ratio: 0.45, chunkIndex: 3, chunkTotal: 7 };
   view.rerender(bar());
-  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '45');
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '73');
   expect(screen.getByText('Batch 3 / 7')).toBeVisible();
   expect(screen.queryByText('Resume translation')).toBeNull();
   session.stageProgress = undefined;
@@ -74,6 +82,14 @@ it('times cloud processing, reports batch percentages and exposes diagnostics on
   expect(screen.getByText('Resume translation')).toBeEnabled();
   fireEvent.click(screen.getByText('View original diagnostics'));
   expect(screen.getByText(/requestId=trace-12/)).toBeVisible();
+  session.error = undefined;
+  session.completed = 'translate';
+  session.project.cues = [{ id: '1', sourceText: 'Hi', targetText: 'Hola', startSec: 0, endSec: 1 }];
+  view.rerender(bar());
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+  expect(screen.queryByText('Stop')).toBeNull();
+  act(() => { vi.advanceTimersByTime(1500); });
+  expect(screen.queryByRole('progressbar')).toBeNull();
   session.dispose();
 });
 
@@ -270,7 +286,7 @@ it('reuses completed audio chunks after a failed upload and a draft reload', asy
   next.dispose();
 });
 
-it('reports a single upload, indeterminate cloud and glossary work, then counts completed lines', async () => {
+it('reports a single upload, cloud wait, glossary, completed lines and finalization', async () => {
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
     if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
     if (path.endsWith('/summary')) return Response.json({ balance: { availableUnits: 500_000_000 } });
@@ -306,8 +322,41 @@ it('reports a single upload, indeterminate cloud and glossary work, then counts 
     startedAtMs: upload?.startedAtMs, ratio: undefined, estimatedSeconds: 25
   });
   expect(stages.find(stage => stage.step === 'terminology')).toBeDefined();
-  expect(stages.at(-1)).toMatchObject({ step: 'translate', ratio: 1, completedItems: 1, totalItems: 1, chunkTotal: 1 });
+  expect(stages).toContainEqual(expect.objectContaining({ step: 'translate', ratio: 1, completedItems: 1, totalItems: 1, chunkTotal: 1 }));
+  expect(stages.at(-1)).toMatchObject({ step: 'finalizing', minimum: 98 });
   session.dispose();
+});
+
+it('restores confirmed sentence progress after a worker interruption without replaying audio', async () => {
+  const project = engine.createProject('clip.mp4:1:1', 'en');
+  project.transcript = { portrait: true, chunks: [{ chunkStartSec: 0, text: 'line',
+    words: [{ word: 'line', start: 0, end: 1 }] }] };
+  await adapters.history.jobStore.saveProject(project, [], { jobId: 'clip' });
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
+    if (path.endsWith('/summary')) return Response.json({ balance: { availableUnits: 500_000_000 } });
+    return Response.json({ models: [] });
+  }));
+  const transcribeChunk = vi.fn();
+  adapters.loadEngine = async () => ({
+    ...engine, transcribeChunk, extractTranslationBrief: async () => ({ terms: [] }),
+    runSubtitlePipeline: async (_, options) => {
+      options.onProgress?.('translate', 3, 10);
+      throw new Error('interrupted');
+    }
+  });
+  const first = new TranslationSession(adapters, vi.fn(), 'en');
+  await first.restore('clip');
+  await first.resume();
+  expect(first.error).toMatchObject({ message: 'interrupted' });
+  first.dispose();
+  const next = new TranslationSession(adapters, vi.fn(), 'en');
+  await next.restore('clip');
+  const task = next.resume();
+  expect(next.stageProgress?.minimum).toBeCloseTo(74.9);
+  await task;
+  expect(transcribeChunk).not.toHaveBeenCalled();
+  next.dispose();
 });
 
 it.each([

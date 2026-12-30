@@ -5,6 +5,7 @@ import '../../features/dashboard/subtitle-editor.css';
 import { OriginalErrorDetails } from '../../features/issues/OriginalErrorDetails.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { formatDiagnosticDetail, translationError } from './translation-errors.js';
+import { progressPercent } from './translation-progress.js';
 import type { TranslationSession, WebStageProgress } from './translation-session.js';
 
 export function WebWorkflowSteps({ session }: { session: TranslationSession }) {
@@ -14,7 +15,7 @@ export function WebWorkflowSteps({ session }: { session: TranslationSession }) {
   const translated = hasText && !session.pending.length;
   const dubbed = hasText && segments.size === project.cues.length;
   const current = step === 'export' || session.completed === 'export' ? 4
-    : step === 'dubbing' ? 3 : step === 'translate' || step === 'terminology' ? 2
+    : step === 'dubbing' ? 3 : step === 'translate' || step === 'terminology' || step === 'finalizing' ? 2
     : step === 'extract' || step === 'transcribe' ? 1 : step ? 0
     : !hasText ? 1 : !translated ? 2 : project.dubbing && !dubbed ? 3 : 4;
   const labels = [l('素材', 'Media'), l('转录', 'Transcribe'), l('翻译', 'Translate'), l('配音', 'Dub'), l('合成', 'Export')];
@@ -28,20 +29,16 @@ export function WebWorkflowSteps({ session }: { session: TranslationSession }) {
   </ol>;
 }
 
-function StageSummary({ progress }: { progress: WebStageProgress }) {
+function StageSummary({ progress, now }: { progress: WebStageProgress; now: number }) {
   const l = useLocalizedCopy();
   const { step, sublabel, startedAtMs, chunkIndex, chunkTotal, completedItems, totalItems, estimatedSeconds } = progress;
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [startedAtMs]);
   const seconds = Math.max(0, Math.floor((now - startedAtMs) / 1000));
   const elapsed = [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, '0')).join(':');
   const label = {
     reading: l('读取素材', 'Reading media'), restore: l('恢复草稿', 'Restoring draft'), preflight: l('核算积分', 'Checking credits'),
     extract: l('提取音频', 'Extracting audio'), transcribe: l('转录语音', 'Transcribing'), translate: l('翻译字幕', 'Translating'),
     terminology: l('分析术语与对话风格', 'Analyzing terminology and style'),
+    finalizing: l('整理字幕', 'Finalizing subtitles'),
     dubbing: l('生成配音', 'Dubbing'), export: l('导出视频与音频', 'Exporting media')
   }[step];
   const detail = sublabel && {
@@ -69,30 +66,47 @@ function StageSummary({ progress }: { progress: WebStageProgress }) {
 
 export function WebProgressBar({ session }: { session: TranslationSession }) {
   const l = useLocalizedCopy();
-  const { stageProgress, error, project, id } = session;
+  const { stageProgress, error, project, id, completed } = session;
+  const [now, setNow] = useState(Date.now);
+  const [dismissed, setDismissed] = useState(false);
+  const running = !!stageProgress;
+  useEffect(() => {
+    if (running) {
+      setDismissed(false);
+      const timer = window.setInterval(() => setNow(Date.now()), 1000);
+      return () => window.clearInterval(timer);
+    }
+    if (completed) {
+      const timer = window.setTimeout(() => setDismissed(true), 1500);
+      return () => window.clearTimeout(timer);
+    }
+  }, [running, completed]);
   const failed = error != null && !stageProgress;
   const resume = !stageProgress && id && (!project.cues.length || !!session.pending.length);
-  if (!stageProgress && !resume && !failed) return null;
-  const percent = stageProgress?.ratio === undefined ? undefined : Math.round(stageProgress.ratio * 100);
-  const Icon = stageProgress ? LoaderCircle : failed ? CircleAlert : CirclePause;
-  return <div className="creator-task-progress-bar" data-state={stageProgress ? 'running' : failed ? 'failed' : 'paused'}>
+  const succeeded = completed && !running && !dismissed && !failed && !resume;
+  if (!running && !resume && !failed && !succeeded) return null;
+  const percent = stageProgress || succeeded ? progressPercent(stageProgress ?? 'complete', now) : undefined;
+  const Icon = running ? LoaderCircle : succeeded ? Check : failed ? CircleAlert : CirclePause;
+  return <div className="creator-task-progress-bar" data-state={running ? 'running' : succeeded ? 'succeeded' : failed ? 'failed' : 'paused'}>
     <div className="creator-task-progress-bar-content">
       <span className="creator-task-progress-bar-icon" data-spinning={!!stageProgress}><Icon size={18} /></span>
-      {stageProgress ? <StageSummary progress={stageProgress} /> : <div className="creator-task-progress-bar-summary" role="alert">
+      {stageProgress ? <StageSummary progress={stageProgress} now={now} /> : succeeded ?
+        <div className="creator-task-progress-bar-summary" role="status"><strong>{l('已完成', 'Completed')}</strong></div> :
+        <div className="creator-task-progress-bar-summary" role="alert">
         <strong>{failed ? l('处理失败', 'Processing failed') : l('翻译未完成', 'Translation incomplete')}</strong>
         {failed && <div><span data-wrap>{translationError(error, l)}</span></div>}
       </div>}
-      {percent !== undefined && <div className="creator-task-progress-bar-percent">{percent}<span>%</span></div>}
-      <div className="creator-task-progress-bar-actions">
+      {percent !== undefined && <div className="creator-task-progress-bar-percent">{Math.floor(percent)}<span>%</span></div>}
+      {!succeeded && <div className="creator-task-progress-bar-actions">
         {stageProgress && <button onClick={session.cancel}><Square size={12} />{l('停止', 'Stop')}</button>}
         {resume && <button disabled={!project.cues.length && !session.source && !project.transcript} onClick={() => void session.resume()}>
           <Play size={13} />{l('继续翻译', 'Resume translation')}</button>}
         {failed && <OriginalErrorDetails detail={formatDiagnosticDetail(error)} />}
-      </div>
+      </div>}
     </div>
-    {stageProgress && <div className="creator-task-progress-bar-track" role="progressbar" aria-valuenow={percent}
-      aria-label={l('任务进度', 'Task progress')} data-indeterminate={percent === undefined}>
-      <span style={{ width: `${percent ?? 30}%` }} />
+    {percent !== undefined && <div className="creator-task-progress-bar-track" role="progressbar"
+      aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.floor(percent)} aria-label={l('任务进度', 'Task progress')}>
+      <span style={{ width: `${percent}%` }} />
     </div>}
   </div>;
 }

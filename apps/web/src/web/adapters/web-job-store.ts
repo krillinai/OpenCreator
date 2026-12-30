@@ -83,6 +83,7 @@ function draftRecord(project: ProjectState): ProjectState {
   return {
     fingerprintKey, targetLanguage, voiceModel, voiceId, clipLimitSec, originalVolume, updatedAt: Date.now(),
     sourceLanguage: project.sourceLanguage, transcript: project.transcript, partialAsr: project.partialAsr, chatCache: project.chatCache,
+    subtitleProgress: project.subtitleProgress,
     firstAudioPtsSec: project.firstAudioPtsSec, durationSec: project.durationSec, dubbing: project.dubbing,
     style: { bilingual, displayMode: style.displayMode, fontScale, bottomMarginPct, backdropMode, primaryColor, secondaryColor },
     cues: cues.map(({ id, startSec, endSec, sourceText, targetText }) => ({ id, startSec, endSec, sourceText, targetText })),

@@ -49,6 +49,7 @@ export interface TimedTranscript {
 }
 
 export interface ProjectState {
+  subtitleProgress?: number;
   sourceLanguage?: string;
   transcript?: TimedTranscript;
   partialAsr?: { key: string; chunks: WhisperVerboseResponse[] };

@@ -11,21 +11,10 @@ import type { CaptionMode } from '../engine/types/subtitle.js';
 import { budgetClipLimitSec, createProject, effectiveDurationSec, type CueItem,
   type ExportMode, type FittedDubbingSegment, type ProjectState } from '../engine/types.js';
 import { availableCredits, estimateSpeech, estimateTranslation } from '../engine/ui/budget-gate.js';
+import { checkpointPercent, progressPercent, resumePercent, type WebStageKey, type WebStageProgress } from './translation-progress.js';
 
 type Engine = Awaited<ReturnType<WebAdapters['loadEngine']>>;
-export type WebStageKey = Stage | 'reading' | 'extract' | 'terminology' | 'export' | 'restore';
-export interface WebStageProgress {
-  step: WebStageKey;
-  startedAtMs: number;
-  sublabel?: 'decoding_audio' | 'encoding_audio' | 'encoding_wav' | 'uploading' | 'transcribing' |
-    'aligning' | 'grouping' | 'translating';
-  ratio?: number;
-  chunkIndex?: number;
-  chunkTotal?: number;
-  completedItems?: number;
-  totalItems?: number;
-  estimatedSeconds?: number;
-}
+export type { WebStageKey, WebStageProgress } from './translation-progress.js';
 type Variant = Parameters<typeof serializeSrtVariant>[1];
 export const mediaTypes = '.mp4,.mov,.webm,.mp3,.m4a,.wav';
 
@@ -56,6 +45,7 @@ export class TranslationSession {
   storage?: SaveResult | 'pending';
   segments = new Map<string, FittedDubbingSegment>();
   private controller?: AbortController;
+  private pausedPercent = 0;
   private owner = '';
   private pricing?: PricingReference;
   private credits?: number;
@@ -102,17 +92,27 @@ export class TranslationSession {
   }
 
   private status(step: WebStageKey, details: Omit<WebStageProgress, 'step' | 'startedAtMs'> = {}) {
-    const startedAtMs = this.stageProgress?.step === step ? this.stageProgress.startedAtMs : Date.now();
-    this.stageProgress = { step, startedAtMs, ...details };
+    const now = Date.now();
+    const previous = this.stageProgress;
+    const startedAtMs = previous?.step === step ? previous.startedAtMs : now;
+    this.stageProgress = {
+      step, startedAtMs, requestStartedAtMs: now, autoDub: previous?.autoDub,
+      minimum: previous ? progressPercent(previous, now) : 0, ...details
+    };
     this.render();
   }
 
-  private async run(step: WebStageKey, work: (engine: Engine, signal: AbortSignal) => Promise<void>) {
+  private async run(step: WebStageKey, work: (engine: Engine, signal: AbortSignal) => Promise<void>,
+    workflow: 'start' | 'resume' | 'standalone' = 'standalone') {
     if (this.controller) return;
     const controller = this.controller = new AbortController();
     const { signal } = controller;
     this.error = this.completed = undefined;
-    this.status(step);
+    const autoDub = workflow !== 'standalone' && this.autoDub && this.project.dubbing;
+    const minimum = workflow === 'resume'
+      ? Math.max(this.pausedPercent, resumePercent(this.project) * (autoDub ? 0.72 : 1)) : 0;
+    if (workflow === 'start') this.pausedPercent = 0;
+    this.status(step, { autoDub, minimum });
     try {
       await withWakeLock(async () => {
         const engine = this.engine ??= await this.adapters.loadEngine();
@@ -122,7 +122,16 @@ export class TranslationSession {
     } catch (error) {
       if (!signal.aborted && (error as Error)?.name !== 'AbortError') this.error = error;
     } finally {
+      // The host saves each reply before Go reports the confirmed sentence
+      // count. Flush that last count on interruption, even between requests.
+      if (this.controller === controller && this.stageProgress?.step === 'translate' && !this.completed &&
+          checkpointPercent(this.stageProgress) > (this.project.subtitleProgress ?? 0)) {
+        await this.save();
+      }
       if (this.controller === controller) {
+        if (workflow !== 'standalone' && this.stageProgress) {
+          this.pausedPercent = this.completed ? 0 : progressPercent(this.stageProgress, Date.now());
+        }
         this.controller = undefined;
         this.stageProgress = undefined;
         this.render();
@@ -140,6 +149,9 @@ export class TranslationSession {
     this.saveTimer = undefined;
     const jobId = this.id;
     if (!jobId) return this.saves;
+    if (this.stageProgress && (this.step === 'transcribe' || this.step === 'translate' || this.step === 'finalizing')) {
+      this.project.subtitleProgress = Math.max(this.project.subtitleProgress ?? 0, checkpointPercent(this.stageProgress));
+    }
     const snapshot = structuredClone(this.project);
     const status = !snapshot.cues.length || this.pending.length ? 'needs_input' : 'completed';
     this.storage = 'pending';
@@ -201,6 +213,7 @@ export class TranslationSession {
       signal.throwIfAborted();
       if (!project) throw new Error('missing_project');
       this.past.length = this.future.length = 0;
+      this.pausedPercent = 0;
       this.project = project;
       this.id = id;
       this.storage = 'saved';
@@ -265,7 +278,7 @@ export class TranslationSession {
       await saved;
       signal.throwIfAborted();
       await this.translate(engine, signal);
-    });
+    }, 'start');
   }
 
   private options(stage: Stage, signal: AbortSignal): PaywallOptions {
@@ -290,7 +303,7 @@ export class TranslationSession {
   }
 
   resume(full = false) {
-    return this.run('preflight', (engine, signal) => this.translate(engine, signal, full));
+    return this.run('preflight', (engine, signal) => this.translate(engine, signal, full), full ? 'start' : 'resume');
   }
 
   private async translate(engine: Engine, signal: AbortSignal, full = false) {
@@ -312,6 +325,7 @@ export class TranslationSession {
       }
     }
     if (transcribe && this.source) {
+      if (full) project.subtitleProgress = undefined;
       const limit = full ? undefined : project.clipLimitSec ?? undefined;
       this.status('extract');
       const audio = await engine.extractAudio({ file: this.source, signal, maxDurationSec: limit,
@@ -339,6 +353,7 @@ export class TranslationSession {
           })
         }),
           this.options('transcribe', signal)));
+        this.status('transcribe', { ...part, ratio: 1 });
         if (results.length < chunks.length) {
           project.partialAsr = { key, chunks: results };
           await this.save();
@@ -379,31 +394,39 @@ export class TranslationSession {
       const options = { accountId: this.owner, targetLanguage, signal, request };
       project.brief = await engine.extractTranslationBrief(project.cues, options);
       const totalItems = project.cues.length;
-      const report = (chunkIndex: number, chunkTotal: number) => {
+      const report = (chunkIndex: number, chunkTotal: number, waiting = true) => {
         const completedItems = totalItems - this.pending.length;
-        this.status('translate', { chunkIndex, chunkTotal, completedItems, totalItems, ratio: completedItems / totalItems });
+        const ratio = completedItems / totalItems;
+        this.status('translate', { chunkIndex, chunkTotal, completedItems, totalItems, ratio,
+          requestShare: waiting ? (1 - ratio) / Math.max(1, chunkTotal - chunkIndex + 1) : 0 });
       };
       await engine.translateCueBatches(this.pending, {
         ...options, onBatchStart: report, onBatch: async batch => {
           const translated = new Map(batch.map(c => [c.id, c]));
           this.past.length = this.future.length = 0;
           project.cues = project.cues.map(cue => translated.get(cue.id) ?? cue);
-          report(this.stageProgress?.chunkIndex ?? 1, this.stageProgress?.chunkTotal ?? 1);
+          report(this.stageProgress?.chunkIndex ?? 1, this.stageProgress?.chunkTotal ?? 1, false);
+          if (!this.pending.length) this.status('finalizing');
           await this.save();
         }
       }, project.brief);
     }
+    if (this.step !== 'finalizing') this.status('finalizing');
     telemetry.trackEvent(id, 'web_translate_done', this.isSrt ? 'srt' : 'deepseek-v4_1-flash');
-    if (project.dubbing && this.autoDub) await this.dub(engine, signal);
-    else this.completed = 'translate';
+    if (project.dubbing && this.autoDub) {
+      this.status('dubbing', { ratio: 0 });
+      await this.dub(engine, signal);
+    } else this.completed = 'translate';
   }
 
   private async translateTranscript(engine: Engine, signal: AbortSignal, transcript: NonNullable<ProjectState['transcript']>) {
     const project = this.project;
     const opts = this.options('translate', signal);
     const chat = engine.checkpointChat(project, this.owner, () => this.save(), work => this.adapters.paywall.resume(work, opts));
+    this.status('translate', { sublabel: 'aligning', ratio: 0 });
     const input = engine.subtitleInput(transcript, this.duration, project.targetLanguage, project.sourceLanguage);
     if (!input.transcript.words.length || !input.transcript.text.trim()) throw new Error('no_speech');
+    this.status('translate', { sublabel: 'aligning', ratio: 1 });
     this.status('terminology');
     project.brief = await engine.extractTranslationBrief([{
       id: 'transcript', sourceText: input.transcript.text, targetText: '', startSec: 0, endSec: this.duration
@@ -411,19 +434,36 @@ export class TranslationSession {
       accountId: this.owner, targetLanguage: project.targetLanguage, signal,
       request: async (_, system, data, tokens) => JSON.parse(await chat('terminology', system, data, tokens, signal))
     });
-    this.status('translate', { sublabel: 'aligning' });
     let stage = 'align';
+    let grouped = 0;
+    // Go splits requests adaptively. Count completed calls without assuming a
+    // fixed total, reserving the end of the range for the stage transition.
+    const grouping = (waiting: boolean) => this.status('translate', {
+      sublabel: 'grouping', ratio: grouped / (grouped + 3),
+      requestShare: waiting ? 3 / ((grouped + 3) * (grouped + 4)) : 0
+    });
     const cues = await engine.runSubtitlePipeline({ ...input, brief: project.brief }, {
       signal,
-      chat: (prompt, tokens, requestSignal) => chat(stage, 'Return only the requested JSON object.', prompt, tokens, requestSignal),
+      chat: async (prompt, tokens, requestSignal) => {
+        if (stage === 'group') grouping(true);
+        const result = await chat(stage, 'Return only the requested JSON object.', prompt, tokens, requestSignal);
+        if (stage === 'group') {
+          grouped++;
+          grouping(false);
+        }
+        return result;
+      },
       onProgress: (step, completedItems, totalItems) => {
         stage = step;
-        this.status('translate', step === 'translate'
-          ? { sublabel: 'translating', completedItems, totalItems, ratio: totalItems ? completedItems / totalItems : undefined }
-          : { sublabel: step === 'align' ? 'aligning' : 'grouping' });
+        if (step === 'group') grouping(false);
+        if (step === 'translate') {
+          this.status('translate', { sublabel: 'translating', completedItems, totalItems,
+            ratio: totalItems ? completedItems / totalItems : 0, requestShare: totalItems ? 12 / totalItems : 0 });
+        }
       }
     });
     signal.throwIfAborted();
+    this.status('finalizing');
     project.cues = cues.map(({ source, target, startMs, endMs }, i) => ({
       id: `cue-${i + 1}`, startSec: startMs / 1000, endSec: endMs / 1000, sourceText: source, targetText: target
     }));
