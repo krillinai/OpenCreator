@@ -1,7 +1,7 @@
 import { request as httpsRequest } from 'node:https';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { safePublicRequestId, sanitizePublicErrorFacts, type PublicErrorFacts } from '@opencreator/protocol';
-import { publicFactsFromHttpResponse } from '../creator/public-error-facts.js';
+import { publicFactsFromHttpResponse, transportErrorKind } from '../creator/public-error-facts.js';
 
 export async function fetchCreatorService(input: {
   endpoint: URL;
@@ -10,6 +10,7 @@ export async function fetchCreatorService(input: {
   body?: string | Buffer;
   proxy?: string;
   signal: AbortSignal;
+  redirect?: 'manual';
   maxResponseBytes: number;
   fetchImpl?: typeof fetch;
 }): Promise<Response> {
@@ -22,7 +23,8 @@ export async function fetchCreatorService(input: {
         : typeof input.body === 'string'
           ? input.body
           : new Uint8Array(input.body),
-      signal: input.signal
+      signal: input.signal,
+      ...(input.redirect === undefined ? {} : { redirect: input.redirect })
     });
   }
 
@@ -37,23 +39,52 @@ export async function fetchCreatorService(input: {
       agent: new HttpsProxyAgent(input.proxy!),
       signal: input.signal
     }, response => {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      response.on('data', (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > input.maxResponseBytes) {
-          response.destroy(new Error('Creator service response is too large'));
-          return;
-        }
-        chunks.push(chunk);
-      });
-      response.on('end', () => {
-        resolveResponse(new Response(Buffer.concat(chunks), {
-          status: response.statusCode ?? 502,
+      const status = response.statusCode ?? 502;
+      const nullBodyStatus = status === 204 || status === 205 || status === 304;
+      if (nullBodyStatus) {
+        response.resume();
+        resolveResponse(new Response(null, {
+          status,
           headers: response.headers as HeadersInit
         }));
+        return;
+      }
+      let size = 0;
+      let closed = false;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          response.on('data', (chunk: Buffer) => {
+            if (closed) return;
+            size += chunk.length;
+            if (size > input.maxResponseBytes) {
+              closed = true;
+              const error = new Error('Creator service response is too large');
+              response.destroy(error);
+              controller.error(error);
+              return;
+            }
+            controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+          });
+          response.on('end', () => {
+            if (closed) return;
+            closed = true;
+            controller.close();
+          });
+          response.on('error', error => {
+            if (closed) return;
+            closed = true;
+            controller.error(error);
+          });
+        },
+        cancel() {
+          closed = true;
+          response.destroy();
+        }
       });
-      response.on('error', reject);
+      resolveResponse(new Response(body, {
+        status,
+        headers: response.headers as HeadersInit
+      }));
     });
     request.on('error', reject);
     request.end(input.body);
@@ -117,16 +148,21 @@ export function creatorServiceFailureFacts(
   const root = isRecord(payload) ? payload : {};
   const data = isRecord(root.data) ? root.data : {};
   const detail = isRecord(root.error) ? root.error : isRecord(data.error) ? data.error : isRecord(root.data) ? data : root;
+  const transportKind = typeof detail.transportCode === 'string'
+    ? transportErrorKind(detail.transportCode)
+    : undefined;
   const code = detail.upstreamCode ?? detail.code ?? detail.error_code ?? detail.type
     ?? (options.httpStatus === undefined ? undefined : root.code ?? root.error_code);
   const message = detail.task_status_msg ?? detail.message ?? detail.error_msg ?? detail.msg
     ?? root.message ?? root.error_msg ?? (typeof root.error === 'string' ? root.error : undefined);
   const requestId = [detail.request_id, detail.requestId, root.request_id, root.requestId, options.requestId]
     .map(safePublicRequestId).find(candidate => candidate !== undefined);
+  const baseFacts = options.httpStatus === undefined
+    ? { kind: 'provider-failed' as const, ...(provider === undefined ? {} : { provider }) }
+    : publicFactsFromHttpResponse(options.httpStatus, provider);
   return sanitizePublicErrorFacts({
-    ...(options.httpStatus === undefined
-      ? { kind: 'provider-failed' as const, ...(provider === undefined ? {} : { provider }) }
-      : publicFactsFromHttpResponse(options.httpStatus, provider)),
+    ...baseFacts,
+    ...(transportKind === undefined ? {} : { kind: transportKind }),
     upstreamCode: typeof code === 'number' && Number.isSafeInteger(code) ? String(code)
       : typeof code === 'string' ? code : undefined,
     upstreamMessage: typeof message === 'string' ? message : undefined,

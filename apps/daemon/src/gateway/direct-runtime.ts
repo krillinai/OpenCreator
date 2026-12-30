@@ -8,7 +8,7 @@ import { GatewayError, validateGatewayOrigin } from './client.js';
 import type { GatewayModel } from '@opencreator/protocol';
 import { creatorServiceFailureFacts } from '../creator-services/upstream-fetch.js';
 import { publicFactsFromFailure } from '../creator/public-error-facts.js';
-import { isKnownDirectBase, supplierBases } from './supplier.js';
+import { isKnownDirectBase, supplierAttributionHeaders, supplierBases } from './supplier.js';
 import { responsesToChat, chatToResponses } from './chat-responses.js';
 
 export type DirectRuntimeUse = { key: string; keyVersion?: string; baseUrl?: string; release(): Promise<void>; models?: GatewayModel[]; onModelFailure?: OfficialModelFailureReporter; onModelSuccess?: OfficialModelSuccessReporter };
@@ -50,7 +50,7 @@ export async function createDirectRuntime(key: string, fetcher: typeof fetch = f
       const identity = randomUUID();
       const submit = (modelKey: string) => {
         signal.throwIfAborted();
-        return fetcher(`${baseUrl}/${bridge ? 'chat/completions' : 'responses'}`, { method: 'POST', redirect: 'error', signal, headers: { Authorization: `Bearer ${modelKey}`, 'Content-Type': 'application/json', ...(gateway ? { 'Idempotency-Key': identity } : {}) }, body: JSON.stringify(bridge?.body ?? body) });
+        return fetcher(`${baseUrl}/${bridge ? 'chat/completions' : 'responses'}`, { method: 'POST', redirect: 'error', signal, headers: { ...supplierAttributionHeaders(baseUrl), Authorization: `Bearer ${modelKey}`, 'Content-Type': 'application/json', ...(gateway ? { 'Idempotency-Key': identity } : {}) }, body: JSON.stringify(bridge?.body ?? body) });
       };
       let modelKey = use?.key ?? key;
       let response = await submit(modelKey);

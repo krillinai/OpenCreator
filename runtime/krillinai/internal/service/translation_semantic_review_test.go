@@ -76,6 +76,19 @@ func TestSemanticReviewRiskOnlySelectsRiskyCues(t *testing.T) {
 	}
 }
 
+func TestSemanticReviewCatchesMissingCJKGlossaryTarget(t *testing.T) {
+	terms := []translationTerm{{Source: "麦克风效应", Target: "microphonic effect", Note: "acoustic microphonics"}}
+	if !semanticReviewCriticalTokenMissing("所以抗冲击 抗震动 抗麦克风效应", "shock, vibration, and acoustic noise", terms) {
+		t.Fatal("expected missing CJK glossary target to trigger semantic review")
+	}
+	if semanticReviewCriticalTokenMissing("所以抗冲击 抗震动 抗麦克风效应", "shock, vibration, and microphonic effect", terms) {
+		t.Fatal("exact glossary target should satisfy review check")
+	}
+	if semanticReviewCriticalTokenMissing("所以抗冲击 抗震动 抗麦克风效应", "resistant to microphonic effects", terms) {
+		t.Fatal("pluralized glossary target should satisfy review check")
+	}
+}
+
 func TestSemanticReviewCorrectionReachesNativeSRTAndAudioCheckpoint(t *testing.T) {
 	previous := config.Conf
 	t.Cleanup(func() { config.Conf = previous })
@@ -118,7 +131,7 @@ func TestSemanticReviewCorrectionReachesNativeSRTAndAudioCheckpoint(t *testing.T
 				if err != nil || len(items) != 1 || items[0].TranslatedText != "她没有同意。" {
 					t.Fatalf("音频路径仍输出审核前结果: %+v err=%v", items, err)
 				}
-				files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+				files, _ := filepath.Glob(filepath.Join(dir, "translation_data_*.json"))
 				if len(files) != 1 {
 					t.Fatal(files)
 				}

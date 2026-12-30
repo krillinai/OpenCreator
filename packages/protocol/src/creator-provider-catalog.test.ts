@@ -7,8 +7,12 @@ import {
 describe('creator provider catalog', () => {
   it('provides selectable LLM providers with defaults', () => {
     expect(creatorProviderCatalogById.llm.openai).toMatchObject({
-      models: [expect.objectContaining({ id: 'gpt-5.6-sol', recommended: true })]
+      models: [
+        expect.objectContaining({ id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', recommended: true }),
+        expect.objectContaining({ id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol' })
+      ]
     });
+    expect(creatorProviderCatalogById.llm.openai?.models[1]?.recommended).toBeUndefined();
     expect(creatorProviderCatalogById.llm.deepseek).toMatchObject({
       label: 'DeepSeek',
       defaultBaseUrl: 'https://api.deepseek.com',

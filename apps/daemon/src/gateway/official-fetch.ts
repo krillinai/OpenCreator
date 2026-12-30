@@ -1,39 +1,25 @@
-import { execFile } from 'node:child_process';
 import { request as httpsRequest } from 'node:https';
 import { Readable } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { HttpsProxyAgent } from 'https-proxy-agent';
+import { isLoopbackUnauthenticatedProxyUrl, resolveSystemProxy } from './system-proxy.js';
+
+export { isLoopbackUnauthenticatedProxyUrl, resolveSystemProxy };
 
 export function createOfficialFetch(input: {
   readProxy?(): Promise<string>;
   platform?: NodeJS.Platform;
 } = {}): typeof fetch {
-  let systemProxy: Promise<string> | undefined;
-  let proxyCheckedAt = 0;
   const proxyAgents = new Map<string, HttpsProxyAgent<string>>();
-  async function proxy() {
+  async function proxy(targetUrl: string) {
     const configured = (await input.readProxy?.())?.trim();
     if (configured) return configured;
-    if ((input.platform ?? process.platform) !== 'darwin') return '';
-    if (!systemProxy || Date.now() - proxyCheckedAt > 30_000) {
-      proxyCheckedAt = Date.now();
-      systemProxy = new Promise<string>(resolve => {
-        execFile('/usr/sbin/scutil', ['--proxy'], { encoding: 'utf8', timeout: 1_000 }, (error, stdout) => {
-          if (error) { resolve(''); return; }
-          const field = (name: string) => new RegExp(`^\\s*${name}\\s*:\\s*(\\S+)\\s*$`, 'm').exec(stdout)?.[1];
-          const host = field('HTTPSProxy');
-          const port = Number(field('HTTPSPort'));
-          resolve(field('HTTPSEnable') === '1' && host && /^[a-zA-Z0-9.-]+$/.test(host)
-            && Number.isInteger(port) && port > 0 && port <= 65535 ? `http://${host}:${port}` : '');
-        });
-      });
-    }
-    return systemProxy;
+    return (await resolveSystemProxy({ platform: input.platform, targetUrl })) ?? '';
   }
   return async (target, options) => {
     const request = new Request(target, options);
     request.headers.set('Accept-Encoding', 'identity');
-    const address = await proxy();
+    const address = await proxy(request.url);
     request.signal.throwIfAborted();
     if (!address || new URL(request.url).protocol !== 'https:') return fetch(request);
     const content = request.body ? Buffer.from(await request.arrayBuffer()) : undefined;

@@ -169,13 +169,13 @@ export function StartupAgentSetup(props: {
   return (
     <main className="startup-agent-setup">
       <section className="startup-agent-setup__card" aria-label={l('开始使用 Agent', 'Get started with Agent')}>
-        <div className="startup-agent-setup__language">
-          <LanguageSelect id="startup-display-language" label={t('settings.language')}
-            value={preference} systemLabel={t('settings.language.system', { language: systemLanguageName })}
-            onChange={setPreference} />
-        </div>
         <OpenCreatorMark size={48} aria-hidden="true" />
         <h1>OpenCreator</h1>
+        {entry === 'choose' || entry === 'login' ? (
+          <p className="startup-agent-setup__trial-credits">
+            {l('登录即领 100 免费积分（免配 API Key）', 'Sign in to get 100 free credits (no API key needed)', 'Logga in och få 100 gratis krediter (ingen API-nyckel krävs)')}
+          </p>
+        ) : null}
         {entry === 'choose' ? <div className="startup-agent-setup__entry">
           <button type="button" className="startup-agent-setup__primary" disabled={busy} onClick={() => void login()}><LogIn size={18}/>{l('登录模式', 'Sign-in mode')}</button>
           <button type="button" disabled={busy} onClick={() => setEntry('local')}><Monitor size={18}/>{l('本地模式', 'Local mode')}</button>
@@ -219,7 +219,7 @@ export function StartupAgentSetup(props: {
             <label>{l('模型名称', 'Model name')}
               <SuggestedInput required aria-label={l('模型名称', 'Model name')} value={model}
                 suggestions={creatorProviderCatalogById.llm[providerId]?.models.map(option => option.id) ?? []}
-                onChange={setModel} placeholder="gpt-5.6-sol" />
+                onChange={setModel} placeholder="gpt-6.3-astra" />
             </label>
             <label>Base URL
               <input required={providerId !== 'openai'} type="url" value={baseUrl} onChange={event => setBaseUrl(event.target.value)} placeholder="https://api.openai.com/v1" />
@@ -245,6 +245,11 @@ export function StartupAgentSetup(props: {
         <button className="startup-agent-setup__skip" type="button" disabled={busy} onClick={() => void skip()}>
           {l('稍后配置，进入本地模式', 'Continue locally and set up later')}
         </button>
+        <div className="startup-agent-setup__language">
+          <LanguageSelect id="startup-display-language" label={t('settings.language')}
+            value={preference} systemLabel={t('settings.language.system', { language: systemLanguageName })}
+            onChange={setPreference} />
+        </div>
       </section>
     </main>
   );

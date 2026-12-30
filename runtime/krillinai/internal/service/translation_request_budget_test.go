@@ -151,8 +151,15 @@ func TestTranslationSentenceRequestBudgetExportsSRT(t *testing.T) {
 			if (tc.untranslated != "") != strings.Contains(string(bilingual), "[待翻译]") {
 				t.Fatalf("最终字幕未明确标识待翻译: %s", bilingual)
 			}
-			if tc.name == "keep_layout_target" && !strings.Contains(compactSubtitleText(string(bilingual)), longTarget) {
-				t.Fatalf("最终字幕丢失保留译文: %s", bilingual)
+			if tc.name == "keep_layout_target" {
+				targetBlocks, targetErr := util.ParseSrtFile(filepath.Join(dir, "target_language_srt.srt"))
+				var targetParts strings.Builder
+				for _, block := range targetBlocks {
+					targetParts.WriteString(block.OriginLanguageSentence)
+				}
+				if targetErr != nil || compactSubtitleText(targetParts.String()) != longTarget {
+					t.Fatalf("最终字幕丢失保留译文: err=%v blocks=%+v", targetErr, targetBlocks)
+				}
 			}
 			for _, name := range []string{"origin_language_srt.srt", "target_language_srt.srt", "bilingual_srt.srt", "short_origin_mixed_srt.srt"} {
 				data, err := os.ReadFile(filepath.Join(dir, name))

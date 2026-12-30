@@ -110,12 +110,12 @@ func TestPairedTranslationRetryReportsAllBatchIssues(t *testing.T) {
 		if calls == 1 {
 			response, _ := encodePairedTestResponse([]pairedSentence{
 				{ID: "1", FullTarget: "这是我教给客户的一个方法。", Source: []string{"So, let me give you a model, that I teach my movement maker clients."}, Target: []string{"这是我教给客户的一个方法。"}},
-				{ID: "2", FullTarget: "他们每个人都可能为你的企业带来六位数或七位数的价值。", Source: []string{input.Sentences[1].Text}, Target: []string{"他们每个人都可能为你的企业带来六位数或七位数的价值。"}},
-				{ID: "3", FullTarget: strings.Repeat("好", 56), Source: []string{input.Sentences[2].Text}, Target: []string{strings.Repeat("好", 56)}},
+				{ID: "2", FullTarget: "他们每个人都可能为你的企业带来六位数或七位数的价值。", Source: []string{input.Sentences[1].Text}, Target: []string{"他们每个人都可能为你的企业"}},
+				{ID: "3", Source: []string{input.Sentences[2].Text}, Target: []string{"不是客户，\n而是连接者。"}},
 			})
 			return string(response), nil
 		}
-		for _, expected := range []string{"句子1原文覆盖错误", "句子2第1段", "计56字符", "句子3第1段", "该段至少拆成2段"} {
+		for _, expected := range []string{"句子1原文覆盖错误", "句子2译文分段覆盖错误", "句子3第1对存在换行"} {
 			if !strings.Contains(prompt, expected) {
 				return "", fmt.Errorf("重试漏报批次问题: %s", expected)
 			}
@@ -317,6 +317,26 @@ func TestPairedTranslationCommitsMarkedSourceAfterFailedWindow(t *testing.T) {
 	}
 }
 
+func TestPairedTranslationFailsFastWhenZeroTranslatedAndBatchErrors(t *testing.T) {
+	previous := config.Conf
+	t.Cleanup(func() { config.Conf = previous })
+	config.Conf.App.TranslateParallelNum = 1
+	var calls int
+	upstreamErr := fmt.Errorf("upstream 502 codex_completion_failed")
+	translator := &Translator{chatCompleter: translationCompleterFunc(func(prompt string) (string, error) {
+		calls++
+		return "", upstreamErr
+	})}
+	inputs := []string{"One.", "Two.", "Three.", "Four.", "Five."}
+	_, err := translator.translatePairedSentences(context.Background(), inputs, "en", "zh_cn", 20, 1, nil)
+	if err == nil {
+		t.Fatalf("expected fail-fast error when 0 sentences translated and batches fail, got nil (calls=%d)", calls)
+	}
+	if calls >= len(inputs) {
+		t.Fatalf("expected fail-fast before burning through all %d batches, got calls=%d, err=%v", len(inputs), calls, err)
+	}
+}
+
 func assertPairedOutput(t *testing.T, source, output []*util.SrtBlock, limit int) {
 	t.Helper()
 	var before, after strings.Builder
@@ -377,7 +397,7 @@ func TestPairedTranslationRetriesOnlyInvalidBatchWithSpecificFeedback(t *testing
 			if err != nil || len(prompts) != 2 {
 				t.Fatalf("calls=%d error=%v", len(prompts), err)
 			}
-			if strings.Contains(prompts[0], "Validation issues:") || !strings.Contains(prompts[1], "Validation issues:") || !strings.Contains(prompts[1], text) {
+			if strings.Contains(prompts[0], "Validation issues to fix:") || !strings.Contains(prompts[1], "Validation issues to fix:") || !strings.Contains(prompts[1], text) {
 				t.Fatal("失败反馈必须保留原始输入和具体错误")
 			}
 			if tc.name == "配对缺译文" && (!strings.Contains(prompts[1], `source="Tootsie Slide" target=""`) || !strings.Contains(prompts[1], "重新划分该句的全部segments")) {
@@ -514,6 +534,24 @@ func TestSubtitleSubjectBoundaryGuardIsConservative(t *testing.T) {
 		{"I spoke to him", "yesterday.", 70, false},
 		{"这是它", "的名字。", 70, false},
 		{"他说：他", "不是那个已经离开的人。", 10, false},
+	} {
+		if got := subtitleBoundarySplitsSubject(tc.left, tc.right, tc.limit); got != tc.want {
+			t.Errorf("%q / %q: got %v want %v", tc.left, tc.right, got, tc.want)
+		}
+	}
+}
+
+func TestSubtitleBoundaryGuardCatchesDanglingParticlesAndUnpunctuatedSubjects(t *testing.T) {
+	for _, tc := range []struct {
+		left, right string
+		limit       int
+		want        bool
+	}{
+		{"把电信号 我们", "再通过一定的电路处理", 70, true},
+		{"转换成相应的", "气体浓度值", 70, true},
+		{"这个滤光片的", "主要功能是过滤波长", 70, true},
+		{"convert it into the corresponding", "gas concentration value", 70, true},
+		{"有很复杂的内部结构", "然后进行后续处理", 70, false},
 	} {
 		if got := subtitleBoundarySplitsSubject(tc.left, tc.right, tc.limit); got != tc.want {
 			t.Errorf("%q / %q: got %v want %v", tc.left, tc.right, got, tc.want)
@@ -708,6 +746,52 @@ func TestPairedTranslationUsesWordTimingAndVariableCueCount(t *testing.T) {
 	}
 }
 
+func TestPairedTranslationSendsSourceSpeechDurationToLLM(t *testing.T) {
+	previous := config.Conf
+	t.Cleanup(func() { config.Conf = previous })
+	config.Conf.App.MaxSentenceLength = 60
+	words := []VttWord{
+		{Text: "We", Start: "00:00:00.400", End: "00:00:00.700"},
+		{Text: "can", Start: "00:00:00.800", End: "00:00:01.100"},
+		{Text: "start.", Start: "00:00:01.300", End: "00:00:02.000"},
+	}
+	var got pairedTranslationInput
+	completer := translationCompleterFunc(func(prompt string) (string, error) {
+		var err error
+		got, err = decodePairedTestInput(prompt)
+		if err != nil {
+			return "", err
+		}
+		return echoPairedTestResponse(got)
+	})
+	source := []*util.SrtBlock{{Index: 1, Timestamp: "00:00:00,000 --> 00:00:03,000", OriginLanguageSentence: "We can start."}}
+	if _, err := (&Translator{chatCompleter: completer}).BatchTranslateSrtBlocks(context.Background(), source, "en", "zh_cn", nil, words); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Sentences) != 1 || got.Sentences[0].SourceSpeechStartMS != 400 || got.Sentences[0].SourceSpeechEndMS != 2000 || got.Sentences[0].SourceSpeechDurationMS != 1600 || got.Sentences[0].SourceSpeechTimingEstimated {
+		t.Fatalf("source timing not sent as measured speech time: %+v", got.Sentences)
+	}
+}
+
+func TestPairedTranslationMarksCueDurationFallbackAsEstimated(t *testing.T) {
+	var got pairedTranslationInput
+	completer := translationCompleterFunc(func(prompt string) (string, error) {
+		var err error
+		got, err = decodePairedTestInput(prompt)
+		if err != nil {
+			return "", err
+		}
+		return echoPairedTestResponse(got)
+	})
+	source := []*util.SrtBlock{{Index: 1, Timestamp: "00:00:04,000 --> 00:00:07,000", OriginLanguageSentence: "Hello."}}
+	if _, err := (&Translator{chatCompleter: completer}).BatchTranslateSrtBlocks(context.Background(), source, "en", "zh_cn", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Sentences) != 1 || got.Sentences[0].SourceSpeechDurationMS != 3000 || !got.Sentences[0].SourceSpeechTimingEstimated {
+		t.Fatalf("cue fallback timing not marked estimated: %+v", got.Sentences)
+	}
+}
+
 func TestNormalSubtitleLimitIsIndependentOfShortSubtitles(t *testing.T) {
 	previous := config.Conf
 	t.Cleanup(func() { config.Conf = previous })
@@ -720,7 +804,7 @@ func TestNormalSubtitleLimitIsIndependentOfShortSubtitles(t *testing.T) {
 		translator := &Translator{chatCompleter: translationCompleterFunc(func(prompt string) (string, error) {
 			calls++
 			input, err := decodePairedTestInput(prompt)
-			if err != nil || input.MaxTargetChars != 50 || input.MaxSourceChars != 50 || input.MaxFullwidthChars != 50 || !strings.Contains(prompt, "两侧整句都在上限内时保持一对") || !strings.Contains(prompt, "中英文、空格和标点各计1") || strings.Contains(prompt, "SAFE_TARGET_CHARS") {
+			if err != nil || input.MaxTargetChars != 50 || input.MaxSourceChars != 50 || input.MaxFullwidthChars != 50 || !strings.Contains(prompt, "keep the whole sentence as a single pair whenever both complete sides fit the limit") || !strings.Contains(prompt, "Counting every character, space, and punctuation mark as 1") || strings.Contains(prompt, "SAFE_TARGET_CHARS") {
 				t.Fatalf("普通字幕未使用独立50字符约束: %+v, %v", input, err)
 			}
 			data, err := encodePairedTestResponse([]pairedSentence{{ID: "1", FullTarget: "压力主要源于没有采取行动，针对自己能够掌控的事情。", Source: []string{"The stress primarily comes from", "not taking action over something", "that you can have some control over."}, Target: []string{"压力主要源于", "没有采取行动，", "针对自己能够掌控的事情。"}}})
@@ -920,7 +1004,7 @@ func TestAudioTranslationWorkerExportsMarkedSourceOnUpstreamFailure(t *testing.T
 			})}
 			group, ctx := errgroup.WithContext(context.Background())
 			pending := make(chan DataWithId[string], 1)
-			pending <- DataWithId[string]{Data: strings.Repeat("a long original phrase ", 20) + "ends.", Id: 0}
+			pending <- DataWithId[string]{Data: strings.Repeat("A long original phrase ends here. ", 6), Id: 0}
 			close(pending)
 			progress := make(chan DataWithId[TranslationProgress], 10)
 			output := make(chan DataWithId[[]*TranslatedItem], 1)
@@ -984,7 +1068,7 @@ func TestAudioModalFilterPreservesPairedSource(t *testing.T) {
 	calls := 0
 	svc := Service{ChatCompleter: translationCompleterFunc(func(prompt string) (string, error) {
 		calls++
-		if !strings.Contains(prompt, "启用语气词过滤") || !strings.Contains(prompt, "原文仍须原样完整保留") {
+		if !strings.Contains(prompt, "Filler filtering is enabled") || !strings.Contains(prompt, "Preserve the source verbatim") {
 			t.Fatal("语气词过滤只能作用于译文")
 		}
 		return `{"sentences":[{"sentence_id":"1","target_text":"不，我可能会来。","segments":[{"source":"Um, no, I might come.","target":"不，我可能会来。"}]}]}`, nil

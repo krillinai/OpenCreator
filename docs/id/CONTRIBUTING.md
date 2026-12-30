@@ -19,7 +19,7 @@ Terima kasih telah mempertimbangkan untuk berkontribusi. OpenCreator adalah work
 
 ## Tempat bertanya dan peninjau
 
-Gunakan [Issue](https://github.com/krillinai/OpenCreator/issues/new) untuk membahas ide atau menanyakan bidang yang sesuai. Saat mengirim PR, sebutkan anggota [Tim Inti](../../README.md#the-crew) yang terkait dengan kode dan bug, template kreasi, desain dan aset, atau Skills dan dokumentasi. Tim membantu standar kontribusi, peninjauan, dan pertanyaan komunitas; penggabungan mengikuti izin repositori dan pemeriksaan wajib.
+Gunakan [Issue](https://github.com/krillinai/OpenCreator/issues/new) untuk membahas ide atau menanyakan bidang yang sesuai. Saat mengirim PR, ajukan untuk area yang relevan — kode dan bug, template kreasi, desain dan aset, atau Skills dan dokumentasi — dan para pengelola repositori akan membantu standar kontribusi, peninjauan, serta pertanyaan komunitas; penggabungan mengikuti izin repositori dan pemeriksaan wajib.
 
 ---
 

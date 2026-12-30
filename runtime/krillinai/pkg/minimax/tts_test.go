@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -223,5 +224,30 @@ func TestSynthesizeSendsMiniMaxFormatAndSpeed(t *testing.T) {
 	}
 	if string(content) != "ID3-minimax-audio" {
 		t.Fatalf("audio = %q", content)
+	}
+}
+
+func TestMiniMaxStructuredTTSErrors(t *testing.T) {
+	var diag types.TTSDiagnosticError
+	err := NewTtsClient("http://127.0.0.1", "", "speech-2.8-hd").Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", OutputFile: filepath.Join(t.TempDir(), "a.wav")})
+	if !errors.As(err, &diag) || diag.TTSProvider() != "minimax" || diag.TTSUpstreamCode() != "tts_api_key_missing" || diag.TTSRetryable() {
+		t.Fatalf("missing key error = %+v", err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"bad key"}`))
+	}))
+	defer server.Close()
+	err = NewTtsClient(server.URL, "key", "speech-2.8-hd").Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", OutputFile: filepath.Join(t.TempDir(), "a.wav")})
+	if !errors.As(err, &diag) || diag.TTSProvider() != "minimax" || diag.TTSHTTPStatus() != 401 || diag.TTSUpstreamCode() != "minimax_http_401" || diag.TTSRetryable() {
+		t.Fatalf("401 error = %+v", err)
+	}
+
+	if _, err = decodeAudio([]byte(`{"base_resp":{"status_code":1002,"status_msg":"rate limit"}}`)); !errors.As(err, &diag) || diag.TTSUpstreamCode() != "minimax_api_1002" || !diag.TTSRetryable() {
+		t.Fatalf("1002 error = %+v", err)
+	}
+	if _, err = decodeAudio([]byte(`{"base_resp":{"status_code":1008,"status_msg":"insufficient balance"}}`)); !errors.As(err, &diag) || diag.TTSUpstreamCode() != "minimax_api_1008" || diag.TTSRetryable() {
+		t.Fatalf("1008 error = %+v", err)
 	}
 }

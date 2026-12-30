@@ -51,6 +51,201 @@ afterEach(() => {
 });
 
 describe('VideoDownloadWorkspace', () => {
+  it('analyzes an embedded video URL and opens the generated download task', async () => {
+    const current = job();
+    const applyAction = vi.fn(async (_id: string, request: CreatorActionRequest) => ({
+      job: {
+        ...current,
+        revision: current.revision + 1,
+        state: {
+          ...current.state,
+          ...(request.action === 'update-settings' ? request.input.patch as Record<string, CreatorJson> : {})
+        }
+      }
+    }));
+    const onGenerated = vi.fn();
+    renderWorkspace(current, { applyAction, embedded: true, onGenerated });
+
+    fireEvent.change(screen.getByRole('textbox', { name: '视频链接' }), {
+      target: { value: 'https://www.youtube.com/watch?v=demo' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '获取' }));
+
+    await waitFor(() => expect(applyAction).toHaveBeenCalledWith(current.id, expect.objectContaining({
+      action: 'run-stage', input: { stageId: 'probe' }
+    })));
+    expect(onGenerated).toHaveBeenCalledOnce();
+  });
+
+  it('validates URLs on blur/paste without mid-typing flash in both embedded and standalone download modes and accepts http YouTube/Bilibili', async () => {
+    const applyAction = vi.fn(async () => ({ job: job() }));
+    const embeddedView = renderWorkspace(job(), { applyAction, embedded: true, language: 'en-US' });
+    const embeddedInput = screen.getByRole('textbox', { name: 'Video link' });
+
+    fireEvent.change(embeddedInput, { target: { value: 'https://ex' } });
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+
+    fireEvent.change(embeddedInput, { target: { value: 'https://example.com/nope' } });
+    fireEvent.blur(embeddedInput);
+    expect(await screen.findByText(/not from a supported video platform/i)).toBeVisible();
+
+    fireEvent.change(embeddedInput, { target: { value: 'http://www.youtube.com/watch?v=demo1' } });
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+    fireEvent.blur(embeddedInput);
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+    embeddedView.unmount();
+
+    const standaloneView = renderWorkspace(job(), { applyAction, embedded: false, language: 'en-US' });
+    const standaloneInput = screen.getByRole('textbox', { name: 'Video URL to download' });
+    fireEvent.change(standaloneInput, { target: { value: 'https://bad.example.org/video' } });
+    fireEvent.blur(standaloneInput);
+    expect(await screen.findByText(/not from a supported video platform/i)).toBeVisible();
+    fireEvent.change(standaloneInput, { target: { value: '分享视频 https://v.douyin.com/abc123/ 复制打开抖音' } });
+    expect(screen.queryByText(/not from a supported video platform/i)).toBeNull();
+    standaloneView.unmount();
+  });
+
+  it('renders inline TranslationFailureInlineRecovery (without local video dropzone) on platform auth failures in both single-link and multi-link batch modes', async () => {
+    const applyAction = vi.fn(async () => ({ job: job() }));
+    const platformConnectionsService = {
+      getYouTube: vi.fn(async () => ({ platform: 'youtube', status: 'disconnected' })),
+      connectYouTube: vi.fn(async () => ({ platform: 'youtube', status: 'connected' })),
+      completeYouTubeLogin: vi.fn(),
+      cancelYouTube: vi.fn(),
+      importYouTube: vi.fn(),
+      getDouyin: vi.fn(async () => ({ platform: 'douyin', status: 'disconnected' })),
+      connectDouyin: vi.fn(async () => ({ platform: 'douyin', status: 'connected' })),
+      completeDouyinLogin: vi.fn(),
+      cancelDouyin: vi.fn(),
+      importDouyin: vi.fn()
+    };
+    const failedDouyinJob = job({
+      status: 'failed',
+      state: { sourceUrl: 'https://www.douyin.com/video/123456' },
+      stages: [{
+        id: 'stage_probe_fail',
+        jobId: 'download_job',
+        stageId: 'probe',
+        executor: 'download',
+        status: 'failed',
+        dispatchStatus: 'finished',
+        claimOwner: null,
+        claimExpiresAt: null,
+        attempt: 1,
+        idempotencyKey: null,
+        scopeKey: null,
+        inputFingerprint: null,
+        progress: {},
+        errorCode: 'platform_session_required',
+        errorMessage: 'Douyin did not accept the browser session',
+        startedAt: '2026-08-30T00:00:00.000Z',
+        finishedAt: '2026-08-30T00:00:05.000Z'
+      }]
+    });
+
+    const singleView = renderWorkspace(failedDouyinJob, {
+      applyAction,
+      language: 'en-US',
+      platformConnectionsService
+    });
+    expect(await screen.findByRole('button', { name: 'Connect Douyin account' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Use local video' })).toBeNull();
+    singleView.unmount();
+
+    const batchView = renderWorkspace(failedDouyinJob, {
+      applyAction,
+      language: 'en-US',
+      platformConnectionsService,
+      batch: {
+        jobs: [failedDouyinJob],
+        hasSelectedSource: true,
+        hasMultipleSources: true,
+        toolbarActions: null,
+        editor: null,
+        sourceList: null,
+        resolveSession: () => undefined
+      }
+    });
+    expect(await screen.findByRole('button', { name: 'Connect Douyin account' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Use local video' })).toBeNull();
+    batchView.unmount();
+  });
+
+  it('distinguishes direct timeout vs active-proxy timeout accurately and links strictly to #/settings?tab=general', async () => {
+    const applyAction = vi.fn(async () => ({ job: job() }));
+    const failedNetworkJob = job({
+      status: 'failed',
+      state: { sourceUrl: 'https://www.instagram.com/reel/abc123/' },
+      stages: [{
+        id: 'stage_probe_net',
+        jobId: 'download_job',
+        stageId: 'probe',
+        executor: 'download',
+        status: 'failed',
+        dispatchStatus: 'finished',
+        claimOwner: null,
+        claimExpiresAt: null,
+        attempt: 1,
+        idempotencyKey: null,
+        scopeKey: null,
+        inputFingerprint: null,
+        progress: {},
+        errorCode: 'network_unavailable',
+        errorMessage: 'yt-dlp connection to the video platform timed out.',
+        startedAt: '2026-08-30T00:00:00.000Z',
+        finishedAt: '2026-08-30T00:00:05.000Z'
+      }]
+    });
+
+    // No proxy configured -> direct timeout copy + #/settings?tab=general
+    const noProxyService = { getConfig: vi.fn(async () => ({ config: { proxy: '' } })) };
+    const directView = renderWorkspace(failedNetworkJob, {
+      applyAction,
+      language: 'en-US',
+      creatorServicesService: noProxyService
+    });
+    const directAlert = within(await screen.findByRole('alert'));
+    expect(directAlert.getByText(/Direct connection to the platform timed out/i)).toBeVisible();
+    const directSettingsLink = directAlert.getByRole('link', { name: 'Open proxy settings' });
+    expect(directSettingsLink.getAttribute('href')).toContain('#/settings?');
+    expect(directSettingsLink.getAttribute('href')).toContain('tab=general');
+    expect(directSettingsLink.getAttribute('href')).not.toContain('tab=network');
+    directView.unmount();
+
+    // Active proxy configured -> proxy timeout copy (NEVER direct timeout!)
+    const activeProxyService = { getConfig: vi.fn(async () => ({ config: { proxy: 'http://127.0.0.1:7897' } })) };
+    const proxyView = renderWorkspace(failedNetworkJob, {
+      applyAction,
+      language: 'en-US',
+      creatorServicesService: activeProxyService
+    });
+    const proxyAlert = within(await screen.findByRole('alert'));
+    expect(await proxyAlert.findByText(/Proxy connection timed out or failed/i)).toBeVisible();
+    expect(proxyAlert.queryByText(/Direct connection to the platform timed out/i)).toBeNull();
+    const proxySettingsLink = proxyAlert.getByRole('link', { name: 'Open proxy settings' });
+    expect(proxySettingsLink.getAttribute('href')).toContain('tab=general');
+    expect(proxySettingsLink.getAttribute('href')).not.toContain('tab=network');
+    proxyView.unmount();
+
+    // OS system/env proxy active (config.proxy === '') -> Daemon emits 'proxy connection' in errorMessage -> displays proxy timeout copy!
+    const osProxyNetworkJob = job({
+      ...failedNetworkJob,
+      stages: [{
+        ...failedNetworkJob.stages[0]!,
+        errorMessage: 'yt-dlp proxy connection to the video platform timed out. Check the network or proxy settings.'
+      }]
+    });
+    const osProxyView = renderWorkspace(osProxyNetworkJob, {
+      applyAction,
+      language: 'en-US',
+      creatorServicesService: noProxyService
+    });
+    const osProxyAlert = within(await screen.findByRole('alert'));
+    expect(await osProxyAlert.findByText(/Proxy connection timed out or failed/i)).toBeVisible();
+    expect(osProxyAlert.queryByText(/Direct connection to the platform timed out/i)).toBeNull();
+    osProxyView.unmount();
+  });
+
   it('localizes subtitle provenance and reorders tracks when the display language changes', () => {
     const probe = probeArtifact();
     const tracks = ['en', ...appLanguageOptions.filter(option => option.value !== 'en-US').map(option => option.value)];
@@ -288,6 +483,48 @@ describe('VideoDownloadWorkspace', () => {
     expect(screen.queryByText('链接解析完成，请选择下载规格')).not.toBeInTheDocument();
   });
 
+  it('keeps a completed format in the project until the user explicitly saves it locally', async () => {
+    const initial = job({
+      state: { sourceUrl: 'https://www.youtube.com/watch?v=demo' },
+      artifacts: [probeArtifact()]
+    });
+    let applySnapshot: ((next: CreatorJob) => void) | undefined;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const applyAction = vi.fn(async () => ({ job: initial }));
+    const openArtifact = vi.fn(async () => new Response(new Blob(['video'], { type: 'video/mp4' })));
+    createObjectURL.mockReturnValue('blob:local-save');
+    renderWorkspace(initial, {
+      applyAction,
+      openArtifact,
+      onSnapshot: callback => { applySnapshot = callback; }
+    });
+
+    try {
+      fireEvent.click(await screen.findByRole('button', { name: '下载 1080p' }));
+      await waitFor(() => expect(applyAction).toHaveBeenCalledOnce());
+      await act(async () => applySnapshot?.(job({
+        ...initial,
+        revision: 1,
+        artifacts: [probeArtifact(), videoArtifact()],
+        stages: [downloadStage('download_1080', 'video-1080-1', 'succeeded', 100)]
+      })));
+
+      expect(screen.getByLabelText('OK 1080p')).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: '下载规格' })).toHaveAttribute('aria-selected', 'true');
+      expect(click).not.toHaveBeenCalled();
+      expect(openArtifact).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('tab', { name: '作品' }));
+      expect(screen.getByText('Creator Download.mp4')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: '保存到本机 Creator Download.mp4' }));
+      await waitFor(() => expect(click).toHaveBeenCalledOnce());
+      expect(openArtifact).toHaveBeenCalledExactlyOnceWith(initial.id, 'video_artifact');
+      expect(click.mock.instances[0]).toHaveProperty('download', 'Creator Download.mp4');
+    } finally {
+      click.mockRestore();
+    }
+  });
+
   it('marks downloaded formats complete and only offers saving project files locally', async () => {
     const current = job({
       state: {
@@ -308,17 +545,10 @@ describe('VideoDownloadWorkspace', () => {
     expect(screen.queryByRole('tab', { name: '视频信息' })).not.toBeInTheDocument();
     expect(screen.getByText('Creator Download')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '更换链接' })).toBeInTheDocument();
-    const panel = screen.getByRole('complementary', { name: 'OpenCreator' });
-    const summary = within(panel).getByRole('complementary', { name: '任务摘要' });
-    expect(screen.getAllByRole('complementary', { name: '任务摘要' })).toHaveLength(1);
-    expect(summary.querySelector('details')).not.toHaveAttribute('open');
-    fireEvent.click(within(summary).getByText('任务摘要'));
-    expect(summary.querySelector('details')).toHaveAttribute('open');
-    expect(summary).toHaveTextContent('https://www.youtube.com/watch?v=demo');
-    expect(summary).toHaveTextContent('当前选择1080p');
-    expect(screen.getAllByText('1080p')).toHaveLength(2);
+    expect(screen.queryByRole('complementary', { name: 'OpenCreator' })).not.toBeInTheDocument();
+    expect(screen.getByText('1080p')).toBeInTheDocument();
     expect(screen.getByText('MP4 · 1920 x 1080 · 30 FPS · 84 MB')).toBeInTheDocument();
-    expect(screen.getByLabelText('已完成 1080p')).toBeInTheDocument();
+    expect(screen.getByLabelText('OK 1080p')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '下载 1080p' }))
       .not.toBeInTheDocument();
     expect(screen.queryByText('OpenCreator 视频示例')).not.toBeInTheDocument();
@@ -549,7 +779,7 @@ describe('VideoDownloadWorkspace', () => {
 
     expect(await screen.findByText('可重新加载预览或保存到本机'))
       .toBeInTheDocument();
-    expect(screen.getByRole('complementary', { name: 'OpenCreator' }).querySelector('.creator-collaboration-issue')).toBeInTheDocument();
+    expect(document.querySelector('.creator-workspace-local-issue')).toBeInTheDocument();
     expect(screen.queryByText(/诊断编号：OC-/)).not.toBeInTheDocument();
     expect(screen.queryByText('preview unavailable')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
@@ -623,6 +853,7 @@ describe('VideoDownloadWorkspace', () => {
     const availableButton = screen.getByRole('button', { name: '下载 720p' });
     expect(runningButton).toBeDisabled();
     expect(runningButton).toHaveTextContent('下载中');
+    expect(runningButton).toHaveTextContent('42%');
     expect(availableButton).toBeEnabled();
 
     fireEvent.click(availableButton);
@@ -638,6 +869,7 @@ describe('VideoDownloadWorkspace', () => {
         })
       })
     ));
+    fireEvent.click(screen.getByRole('tab', { name: '作品' }));
     expect(await screen.findByText('Creator Download · 1080p')).toBeInTheDocument();
     expect(screen.getByText('Creator Download · 720p')).toBeInTheDocument();
     expect(screen.getByText('42%')).toBeInTheDocument();
@@ -945,7 +1177,10 @@ describe('VideoDownloadWorkspace', () => {
       .toHaveValue('https://www.youtube.com/watch?v=demo');
   });
 
-  it('shows an actionable message for a failed network probe', () => {
+  it.each([
+    ['zh-CN', '视频解析失败', '无法连接视频平台，请检查网络或代理设置后重试', '解析链接', '检查代理设置'],
+    ['fr-FR', 'Analyser les informations vidéo · Échoué', 'Impossible de se connecter à la plateforme vidéo.', 'Analyser', 'Mandataire réseau']
+  ] as const)('shows an actionable message for a failed network probe in %s', async (language, title, message, analyze, proxy) => {
     const createdAt = '2026-08-30T00:00:00.000Z';
     renderWorkspace(job({
       status: 'failed',
@@ -975,11 +1210,18 @@ describe('VideoDownloadWorkspace', () => {
         finishedAt: createdAt
       }]
     }), {
-      applyAction: vi.fn()
+      applyAction: vi.fn(), language
     });
 
-    expect(screen.getAllByText('无法连接视频平台，请检查网络或代理设置后重试'))
-      .toHaveLength(2);
+    const failureNotice = within(await screen.findByRole('alert'));
+    const settings = await failureNotice.findByRole('link', { name: proxy });
+    expect(failureNotice.getByText(title, { selector: 'strong' })).toBeVisible();
+    expect(failureNotice.getByText(message, { exact: false })).toBeInTheDocument();
+    expect(failureNotice.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: analyze })).toBeEnabled();
+    expect(settings).toHaveAttribute('href', expect.stringContaining('#/settings?'));
+    expect(new URLSearchParams(settings.getAttribute('href')?.split('?')[1]).get('returnPath'))
+      .toBe('#/workbench?tool=video-download&jobId=download_job');
   });
 
   it('keeps routine yt-dlp version management out of the download workspace', () => {
@@ -997,6 +1239,19 @@ describe('VideoDownloadWorkspace', () => {
     expect(screen.queryByText('yt-dlp 2026.08.29.232711')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '检查 yt-dlp 更新' }))
       .not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['network_unavailable: proxy connection refused', '检查代理设置'],
+    ['yt_dlp_update_recommended: extractor outdated', '第三方组件']
+  ])('links an immediate %s analysis failure to %s', async (code, label) => {
+    renderWorkspace(job(), { applyAction: vi.fn().mockRejectedValue(new Error(code)) });
+    fireEvent.change(screen.getByRole('textbox', { name: '待下载视频链接' }), {
+      target: { value: 'https://www.youtube.com/watch?v=demo' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '解析链接' }));
+
+    expect(await screen.findByRole('link', { name: label })).toBeVisible();
   });
 
   it('updates yt-dlp and retries the failed download with the original stage input', async () => {
@@ -1036,18 +1291,18 @@ describe('VideoDownloadWorkspace', () => {
       latestVersion: '2026.08.31.120000',
       installedAt: '2026-08-31T00:00:00.000Z'
     }));
-    const onOpenRuntimeComponents = vi.fn();
     renderWorkspace(current, {
       applyAction,
       runtimeDependencies: {
         ytDlpStatus: ytDlpStatus(),
         updateYtDlp
-      },
-      onOpenRuntimeComponents
+      }
     });
 
-    expect(await screen.findByRole('button', { name: '前往第三方组件' }))
-      .toBeInTheDocument();
+    const settings = await screen.findByRole('link', { name: '第三方组件' });
+    expect(settings.getAttribute('href')).toContain('tab=local-components');
+    expect(new URLSearchParams(settings.getAttribute('href')?.split('?')[1]).get('returnPath'))
+      .toBe('#/workbench?tool=video-download&jobId=download_job');
     fireEvent.click(await screen.findByRole('button', { name: '更新并重试' }));
 
     await waitFor(() => expect(updateYtDlp).toHaveBeenCalledOnce());
@@ -1067,6 +1322,31 @@ describe('VideoDownloadWorkspace', () => {
       'yt-dlp 已更新到 2026.08.31.120000，任务已重新提交'
     )).toBeInTheDocument();
   });
+
+  it('shows proxy settings when a yt-dlp update cannot be downloaded', async () => {
+    const failed = job({ status: 'failed', stages: [{
+      ...downloadStage('stage_failed', 'video-720-2', 'failed', 37),
+      errorCode: 'yt_dlp_update_recommended',
+      errorMessage: 'The extractor may be outdated'
+    }] });
+    renderWorkspace(failed, {
+      applyAction: vi.fn(),
+      runtimeDependencies: {
+        updateYtDlp: vi.fn().mockRejectedValue(new Error('creator_yt_dlp_update_download_failed'))
+      }
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '更新并重试' }));
+    const workspace = within(screen.getByRole('region', { name: '视频下载 操作区' }));
+    expect(await workspace.findByText('无法下载 yt-dlp 更新，请检查网络或代理设置')).toBeVisible();
+    expect(workspace.getByRole('link', { name: '检查代理设置' })).toBeVisible();
+
+    fireEvent.change(screen.getByRole('textbox', { name: '待下载视频链接' }), {
+      target: { value: 'https://www.youtube.com/watch?v=another' }
+    });
+    expect(workspace.queryByText('无法下载 yt-dlp 更新，请检查网络或代理设置')).not.toBeInTheDocument();
+    expect(workspace.queryByRole('link', { name: '检查代理设置' })).not.toBeInTheDocument();
+  });
 });
 
 function renderWorkspace(
@@ -1077,9 +1357,13 @@ function renderWorkspace(
     openDownloadThumbnail?: ReturnType<typeof vi.fn>;
     controlDownload?: ReturnType<typeof vi.fn>;
     runtimeDependencies?: Partial<RuntimeDependenciesController>;
-    onOpenRuntimeComponents?: () => void;
+    embedded?: boolean;
+    onGenerated?: () => void;
     onSnapshot?: (callback: (next: CreatorJob) => void) => void;
     language?: AppLanguage;
+    platformConnectionsService?: unknown;
+    creatorServicesService?: unknown;
+    batch?: unknown;
   }
 ) {
   const runtimeDependencies = input.runtimeDependencies === undefined
@@ -1108,7 +1392,11 @@ function renderWorkspace(
         <VideoDownloadWorkspace
           onBack={vi.fn()}
           runtimeDependencies={runtimeDependencies}
-          onOpenRuntimeComponents={input.onOpenRuntimeComponents}
+          embedded={input.embedded}
+          onGenerated={input.onGenerated}
+          platformConnectionsService={input.platformConnectionsService as never}
+          creatorServicesService={input.creatorServicesService as never}
+          batch={input.batch as never}
         />
       </CreatorSessionProvider>
     </LanguageProvider>

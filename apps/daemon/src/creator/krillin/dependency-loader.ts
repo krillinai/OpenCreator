@@ -20,6 +20,7 @@ import type {
 } from '@opencreator/protocol';
 import { CreatorExecutorError } from '../executor.js';
 import { spawnCreatorProcess } from '../process-tree.js';
+import { isLoopbackUnauthenticatedProxyUrl, resolveSystemProxy } from '../../gateway/system-proxy.js';
 import { createKrillinCreatorServicesCapabilities } from './capabilities.js';
 import type { ZipFile } from 'yauzl';
 import { manageLocalComponents } from './local-components.js';
@@ -44,10 +45,11 @@ const whisperKitRelease = {
   }
 } as const;
 
-const whisperCppRelease = {
+export const whisperCppRelease = {
   executable: {
     version: '1.9.2',
     archiveUrl: 'https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip',
+    fallbackUrls: [] as readonly string[],
     archiveSha256: '49dcc16de826f20bd53d44f947a1ae49dfa81f86cad67a64d80820cb192d674a',
     archiveRoot: 'Release',
     binarySha256: '95e3c0b0e778ad9499eb0125f97c1dcf437dd9eb4ea77050b043574f93c2631d',
@@ -70,30 +72,68 @@ const whisperCppRelease = {
   models: {
     tiny: {
       url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin',
+      fallbackUrls: ['https://hf-mirror.com/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin'] as readonly string[],
       sha256: 'be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21',
       size: 77_691_713,
       environment: 'OPENCREATOR_WHISPERCPP_TINY_MODEL'
     },
     medium: {
       url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-medium.bin',
+      fallbackUrls: ['https://hf-mirror.com/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-medium.bin'] as readonly string[],
       sha256: '6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208',
       size: 1_533_763_059,
       environment: 'OPENCREATOR_WHISPERCPP_MEDIUM_MODEL'
     },
     'large-v2': {
       url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v2.bin',
+      fallbackUrls: ['https://hf-mirror.com/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v2.bin'] as readonly string[],
       sha256: '9a423fe4d40c82774b6af34115b8b935f34152246eb19e80e376071d3f999487',
       size: 3_094_623_691,
       environment: 'OPENCREATOR_WHISPERCPP_LARGE_V2_MODEL'
     },
     'large-v3-turbo': {
       url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin',
+      fallbackUrls: ['https://hf-mirror.com/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin'] as readonly string[],
       sha256: '1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69',
       size: 1_624_555_275,
       environment: 'OPENCREATOR_WHISPERCPP_LARGE_V3_TURBO_MODEL'
     }
   }
 } as const;
+
+export function parseWhisperCppMirrorUrls(raw: string | undefined): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const part of raw.split(',')) {
+    const candidate = part.trim();
+    if (!candidate) continue;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') continue;
+    } catch {
+      continue;
+    }
+    if (seen.has(candidate)) continue;
+    seen.add(candidate);
+    urls.push(candidate);
+  }
+  return urls;
+}
+
+export function resolveWhisperCppExecutableUrls(env: NodeJS.ProcessEnv = process.env): string[] {
+  const candidates = [
+    whisperCppRelease.executable.archiveUrl,
+    ...whisperCppRelease.executable.fallbackUrls,
+    ...parseWhisperCppMirrorUrls(env.OPENCREATOR_WHISPERCPP_MIRROR_URLS)
+  ];
+  return [...new Set(candidates)];
+}
+
+export function resolveWhisperCppModelUrls(model: WhisperCppModel): string[] {
+  const release = whisperCppRelease.models[model];
+  return [...new Set([release.url, ...release.fallbackUrls])];
+}
 
 type WhisperCppModel = keyof typeof whisperCppRelease.models;
 
@@ -293,7 +333,7 @@ export function createKrillinDependencyLoader(input: {
         id: provider, name: provider === 'whisperkit' ? 'WhisperKit' : provider === 'whisper.cpp' ? 'whisper.cpp' : 'Faster Whisper',
         available: candidate.available, version: executableInstalled || ((input.whisperKitInstaller || input.whisperCppInstaller) && models.some(model => model.installed)) ? version : null,
         supportedVersion: version, installedAt: installedInfo?.mtime.toISOString() ?? null, path: root,
-        source: provider === 'whisperkit' ? 'Homebrew / ModelScope · SHA-256 verified' : 'GitHub / Hugging Face · SHA-256 verified',
+        source: provider === 'whisperkit' ? 'Homebrew / ModelScope · SHA-256 verified' : 'GitHub / Hugging Face (HF Mirror) · SHA-256 verified',
         models, state: !candidate.available ? 'unsupported' : models.some(model => model.installed) ? 'ready' : executableInstalled ? 'partial' : 'not_installed',
         model: null, item: null, downloadedBytes: 0, totalBytes: null, percent: null, bytesPerSecond: null, remainingSeconds: null, error: null
       };
@@ -353,7 +393,7 @@ async function installWhisperCppExecutable(
   const archive = await configuredOrDownloadedFile({
     configured: process.env.OPENCREATOR_WHISPERCPP_CLI_ARCHIVE,
     name: 'Whisper.cpp CLI',
-    url: whisperCppRelease.executable.archiveUrl,
+    urls: resolveWhisperCppExecutableUrls(process.env),
     sha256: whisperCppRelease.executable.archiveSha256,
     path: join(staging, 'whisper-bin-x64.zip'),
     proxy: input.proxy,
@@ -398,7 +438,7 @@ async function installWhisperCppModel(
   const downloaded = await configuredOrDownloadedFile({
     configured: process.env[release.environment],
     name: `Whisper.cpp ${input.model} model`,
-    url: release.url,
+    urls: resolveWhisperCppModelUrls(input.model),
     sha256: release.sha256,
     path: stagedModel,
     proxy: input.proxy,
@@ -583,7 +623,7 @@ async function installWhisperKitExecutable(
   const archive = await configuredOrDownloadedFile({
     configured: process.env.OPENCREATOR_WHISPERKIT_CLI_ARCHIVE,
     name: 'WhisperKit CLI',
-    url: whisperKitRelease.executable.archiveUrl,
+    urls: [whisperKitRelease.executable.archiveUrl],
     sha256: whisperKitRelease.executable.archiveSha256,
     path: join(staging, 'whisperkit-cli.tar.gz'),
     proxy: input.proxy,
@@ -634,7 +674,7 @@ async function installWhisperKitModel(
   const archive = await configuredOrDownloadedFile({
     configured: process.env.OPENCREATOR_WHISPERKIT_MODEL_ARCHIVE,
     name: 'WhisperKit large-v2 model',
-    url: whisperKitRelease.model.archiveUrl,
+    urls: [whisperKitRelease.model.archiveUrl],
     sha256: whisperKitRelease.model.archiveSha256,
     path: join(staging, 'whisperkit-model.zip'),
     proxy: input.proxy,
@@ -714,15 +754,43 @@ async function verifyWhisperKitModel(root: string): Promise<void> {
   }
 }
 
+type DownloadProxyMode =
+  | { kind: 'none' }
+  | { kind: 'proxy'; proxy: string }
+  | { kind: 'direct' };
+
+export class CommandExecutionError extends Error {
+  constructor(
+    readonly command: string,
+    readonly exitCode: number | null,
+    readonly stderr: string,
+    message: string
+  ) {
+    super(message);
+    this.name = 'CommandExecutionError';
+  }
+}
+
+export function isCurlProxyConnectionFailure(error: unknown): boolean {
+  if (!(error instanceof CommandExecutionError) || error.command !== 'curl') return false;
+  const stderr = error.stderr;
+  if (/403|forbidden|407|proxy authentication|certificate|x509|ssl|tls/i.test(stderr)) return false;
+  if (error.exitCode === 5 || error.exitCode === 7 || error.exitCode === 97) return true;
+  return /could not connect to proxy|failed to connect to.*proxy|proxy connect aborted|unable to connect to proxy|couldn't resolve proxy/i.test(stderr);
+}
+
 export async function configuredOrDownloadedFile(input: {
   configured: string | undefined;
   name: string;
-  url: string;
+  url?: string;
+  urls?: readonly string[];
   sha256: string;
   path: string;
   proxy: string;
   ghcrScope?: string;
   signal: AbortSignal;
+  env?: NodeJS.ProcessEnv;
+  resolveSystemProxy?: (options?: { targetUrl?: string }) => Promise<string | undefined>;
 } & DownloadReporter): Promise<string> {
   if (input.configured !== undefined && input.configured.trim() !== '') {
     const configured = resolve(input.configured);
@@ -733,70 +801,142 @@ export async function configuredOrDownloadedFile(input: {
     await verifyHash(input.name, configured, input.sha256, input.signal);
     return configured;
   }
-  const args = [
-    '--fail',
-    '--location',
-    '--retry', '3',
-    '--connect-timeout', '20',
-    '--output', input.path,
-    '--dump-header', `${input.path}.headers`
-  ];
-  if (input.proxy) args.push('--proxy', input.proxy);
-  if (input.ghcrScope !== undefined) {
-    const tokenArgs = ['--fail', '--silent', '--show-error'];
-    if (input.proxy) tokenArgs.push('--proxy', input.proxy);
-    tokenArgs.push(
-      `https://ghcr.io/token?service=ghcr.io&scope=${encodeURIComponent(input.ghcrScope)}`
-    );
-    const tokenResponse = await runCommand('curl', tokenArgs, {
-      cwd: dirname(input.path),
-      signal: input.signal,
-      captureStdout: true
-    });
-    const token = (JSON.parse(tokenResponse.stdout) as { token?: unknown }).token;
-    if (typeof token !== 'string' || token.length === 0) {
-      throw new Error(`Unable to obtain ${input.name} download token`);
-    }
-    args.push('--header', `Authorization: Bearer ${token}`);
+  const candidateUrls = [...new Set(
+    (input.urls ?? (input.url ? [input.url] : []))
+      .map(candidate => candidate.trim())
+      .filter(candidate => candidate.length > 0)
+  )];
+  if (candidateUrls.length === 0) {
+    throw new Error(`No download URL configured for ${input.name}`);
   }
-  args.push(input.url);
-  let lastBytes = 0;
-  let lastTime = Date.now();
-  let lastDataAt = lastTime;
-  let retrying = false;
-  let polling = false;
-  let transferring = true;
-  const report = async () => {
-    if (polling) return;
-    polling = true;
-    try {
-      const downloadedBytes = await stat(input.path).then(info => info.size, () => 0);
-      const headers = await readFile(`${input.path}.headers`, 'utf8').catch(() => '');
-      if (!transferring) return;
-      const responseHeaders = headers.trim().split(/\r?\n\r?\n/).at(-1) ?? '';
-      const length = /(?:^|\n)content-length:\s*(\d+)/i.exec(responseHeaders)?.[1];
-      const totalBytes = length === undefined ? null : Number(length);
-      const now = Date.now();
-      if (downloadedBytes > lastBytes) { lastDataAt = now; retrying = false; }
-      const bytesPerSecond = Math.max(0, downloadedBytes - lastBytes) * 1000 / Math.max(1, now - lastTime);
-      lastBytes = downloadedBytes;
-      lastTime = now;
-      input.onProgress?.({ state: 'downloading', item: input.name, downloadedBytes, totalBytes, bytesPerSecond,
-        statusMessage: retrying ? 'The download connection failed temporarily. Retrying automatically. ' : now - lastDataAt > 10_000 ? 'Waiting for more data from the download server. The task is still running. ' : downloadedBytes === 0 ? 'Connecting to the download server. Transfer has not started yet. ' : undefined,
-        remainingSeconds: totalBytes !== null && bytesPerSecond > 0 ? Math.max(0, totalBytes - downloadedBytes) / bytesPerSecond : null });
-    } finally { polling = false; }
+  const env = input.env ?? process.env;
+  const configuredOrEnvProxy = input.proxy.trim()
+    || env.HTTPS_PROXY?.trim()
+    || env.https_proxy?.trim()
+    || env.ALL_PROXY?.trim()
+    || '';
+  const resolveOsProxy = input.resolveSystemProxy ?? resolveSystemProxy;
+  const headersPath = `${input.path}.headers`;
+
+  const cleanTemporaryFiles = async () => {
+    await rm(input.path, { force: true });
+    await rm(headersPath, { force: true });
   };
-  input.onProgress?.({ state: 'downloading', item: input.name, downloadedBytes: 0 });
-  const timer = setInterval(() => { void report().catch(() => {}); }, 500);
-  try {
-    await runCommand('curl', args, { cwd: dirname(input.path), signal: input.signal, onStderr(text) { if (/retry/i.test(text)) retrying = true; } });
-  } finally {
-    transferring = false;
-    clearInterval(timer);
+
+  const downloadFromUrl = async (targetUrl: string, proxyMode: DownloadProxyMode): Promise<string> => {
+    await cleanTemporaryFiles();
+    const args = [
+      '--fail',
+      '--location',
+      '--retry', '3',
+      '--connect-timeout', '20',
+      '--output', input.path,
+      '--dump-header', headersPath
+    ];
+    if (proxyMode.kind === 'proxy') args.push('--proxy', proxyMode.proxy);
+    if (proxyMode.kind === 'direct') args.push('--noproxy', '*');
+    if (input.ghcrScope !== undefined) {
+      const tokenArgs = ['--fail', '--silent', '--show-error'];
+      if (proxyMode.kind === 'proxy') tokenArgs.push('--proxy', proxyMode.proxy);
+      if (proxyMode.kind === 'direct') tokenArgs.push('--noproxy', '*');
+      tokenArgs.push(
+        `https://ghcr.io/token?service=ghcr.io&scope=${encodeURIComponent(input.ghcrScope)}`
+      );
+      const tokenResponse = await runCommand('curl', tokenArgs, {
+        cwd: dirname(input.path),
+        signal: input.signal,
+        env,
+        captureStdout: true
+      });
+      const token = (JSON.parse(tokenResponse.stdout) as { token?: unknown }).token;
+      if (typeof token !== 'string' || token.length === 0) {
+        throw new Error(`Unable to obtain ${input.name} download token`);
+      }
+      args.push('--header', `Authorization: Bearer ${token}`);
+    }
+    args.push(targetUrl);
+    let lastBytes = 0;
+    let lastTime = Date.now();
+    let lastDataAt = lastTime;
+    let retrying = false;
+    let polling = false;
+    let transferring = true;
+    const report = async () => {
+      if (polling) return;
+      polling = true;
+      try {
+        const downloadedBytes = await stat(input.path).then(info => info.size, () => 0);
+        const headers = await readFile(headersPath, 'utf8').catch(() => '');
+        if (!transferring) return;
+        const responseHeaders = headers.trim().split(/\r?\n\r?\n/).at(-1) ?? '';
+        const length = /(?:^|\n)content-length:\s*(\d+)/i.exec(responseHeaders)?.[1];
+        const totalBytes = length === undefined ? null : Number(length);
+        const now = Date.now();
+        if (downloadedBytes > lastBytes) { lastDataAt = now; retrying = false; }
+        const bytesPerSecond = Math.max(0, downloadedBytes - lastBytes) * 1000 / Math.max(1, now - lastTime);
+        lastBytes = downloadedBytes;
+        lastTime = now;
+        input.onProgress?.({ state: 'downloading', item: input.name, downloadedBytes, totalBytes, bytesPerSecond,
+          statusMessage: retrying ? 'The download connection failed temporarily. Retrying automatically. ' : now - lastDataAt > 10_000 ? 'Waiting for more data from the download server. The task is still running. ' : downloadedBytes === 0 ? 'Connecting to the download server. Transfer has not started yet. ' : undefined,
+          remainingSeconds: totalBytes !== null && bytesPerSecond > 0 ? Math.max(0, totalBytes - downloadedBytes) / bytesPerSecond : null });
+      } finally { polling = false; }
+    };
+    input.onProgress?.({ state: 'downloading', item: input.name, downloadedBytes: 0 });
+    const timer = setInterval(() => { void report().catch(() => {}); }, 500);
+    try {
+      await runCommand('curl', args, { cwd: dirname(input.path), signal: input.signal, env, onStderr(text) { if (/retry/i.test(text)) retrying = true; } });
+    } catch (error) {
+      await cleanTemporaryFiles();
+      throw error;
+    } finally {
+      transferring = false;
+      clearInterval(timer);
+    }
+    input.onProgress?.({ state: 'verifying', item: input.name });
+    try {
+      await verifyHash(input.name, input.path, input.sha256, input.signal);
+    } catch (error) {
+      await cleanTemporaryFiles();
+      throw error;
+    }
+    return input.path;
+  };
+
+  let directFallbackUsed = false;
+  let lastError: unknown;
+  for (const targetUrl of candidateUrls) {
+    if (input.signal.aborted) throw new Error('dependency_download_canceled');
+    let proxyMode: DownloadProxyMode;
+    if (directFallbackUsed) {
+      proxyMode = { kind: 'direct' };
+    } else {
+      const activeProxy = configuredOrEnvProxy
+        || (await resolveOsProxy({ targetUrl }))?.trim()
+        || '';
+      proxyMode = activeProxy ? { kind: 'proxy', proxy: activeProxy } : { kind: 'none' };
+    }
+    try {
+      return await downloadFromUrl(targetUrl, proxyMode);
+    } catch (error) {
+      if (input.signal.aborted) throw new Error('dependency_download_canceled');
+      lastError = error;
+      if (
+        proxyMode.kind === 'proxy'
+        && !directFallbackUsed
+        && isCurlProxyConnectionFailure(error)
+        && isLoopbackUnauthenticatedProxyUrl(proxyMode.proxy)
+      ) {
+        directFallbackUsed = true;
+        try {
+          return await downloadFromUrl(targetUrl, { kind: 'direct' });
+        } catch (directError) {
+          if (input.signal.aborted) throw new Error('dependency_download_canceled');
+          lastError = directError;
+        }
+      }
+    }
   }
-  input.onProgress?.({ state: 'verifying', item: input.name });
-  await verifyHash(input.name, input.path, input.sha256, input.signal);
-  return input.path;
+  throw lastError instanceof Error ? lastError : new Error(`Unable to download ${input.name}`);
 }
 
 async function verifyHash(
@@ -826,6 +966,7 @@ function runCommand(
   input: {
     cwd: string;
     signal: AbortSignal;
+    env?: NodeJS.ProcessEnv;
     captureStdout?: boolean;
     onStderr?(text: string): void;
   }
@@ -833,7 +974,7 @@ function runCommand(
   return new Promise((resolvePromise, reject) => {
     const child = spawnCreatorProcess(command, args, {
       cwd: input.cwd,
-      env: dependencyEnvironment(process.env),
+      env: dependencyEnvironment(input.env ?? process.env),
       stdio: ['ignore', 'pipe', 'pipe']
     }, input.signal);
     let stdout = '';
@@ -850,7 +991,13 @@ function runCommand(
       if (input.signal.aborted) {
         reject(new Error('dependency_download_canceled'));
       } else if (code !== 0) {
-        reject(new Error(stderr.trim() || `${command} exited with code ${code ?? 'unknown'}`));
+        const trimmedStderr = stderr.trim();
+        reject(new CommandExecutionError(
+          command,
+          code,
+          trimmedStderr,
+          trimmedStderr || `${command} exited with code ${code ?? 'unknown'}`
+        ));
       } else {
         resolvePromise({ stdout, stderr });
       }

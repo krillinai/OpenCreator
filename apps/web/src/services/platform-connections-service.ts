@@ -15,6 +15,7 @@ export function createPlatformConnectionsService(client: Pick<RuntimeClient, 'ge
     importYouTube(cookies: string): Promise<YouTubeConnectionState> { return client.post(`${path}/import`, { cookies }); },
     getDouyin(): Promise<PlatformConnectionState> { return client.get(douyinPath); },
     connectDouyin(profileId?: string): Promise<PlatformConnectionState> { return client.post(`${douyinPath}/connect`, { profileId }); },
+    completeDouyinLogin(): Promise<PlatformConnectionState> { return client.post(`${douyinPath}/complete-login`); },
     cancelDouyin(): Promise<PlatformConnectionState> { return client.post(`${douyinPath}/cancel`); },
     disconnectDouyin(): Promise<PlatformConnectionState> { return client.delete(douyinPath); },
     importDouyin(cookies: string): Promise<PlatformConnectionState> { return client.post(`${douyinPath}/import`, { cookies }); }

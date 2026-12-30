@@ -1,4 +1,5 @@
 import type { CreatorArtifact, CreatorJob } from '@opencreator/protocol';
+import { writingTemplates } from '@opencreator/writing-templates';
 import {
   Captions,
   CirclePlay,
@@ -21,7 +22,6 @@ import { createLocalizedCopy } from '../../i18n/localized-copy.js';
 import { useLocalizedCopy, type LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
 import { ApiClientError } from '../../runtime/client.js';
 import type { CreatorWebService } from '../../services/creator-service.js';
-import { CreateProjectDropdown } from './CreateProjectDropdown.js';
 import type { OpenCreatorProject } from './project-model.js';
 import type { CreatorProjectType } from './project-types.js';
 import { IssueList } from '../issues/IssuePresenter.js';
@@ -48,8 +48,18 @@ type ProjectOutput = {
   updatedAt: string;
 };
 
+const outputOnlyTemplates = new Set([
+  'cover',
+  'image-generation',
+  'video-generation',
+  'video-download',
+  'short-video-script',
+  'xiaohongshu-post'
+]);
+
 const projectArtifactKinds = new Set([
   'source_video',
+  'source_audio',
   'source_subtitle',
   'target_subtitle',
   'bilingual_subtitle',
@@ -61,6 +71,9 @@ const projectArtifactKinds = new Set([
   'bilingual_video',
   'cover_image',
   'generated_image',
+  'generated_video',
+  'short_video_script',
+  'xiaohongshu_post',
   'publish_copy',
   'script_manifest',
   'shot_image',
@@ -74,7 +87,6 @@ const projectCoverArtifactKinds = new Set([
   'vertical_video',
   'dubbed_video',
   'auto_clip_video',
-  'stickman_video',
   'clip_video',
   'generated_video'
 ]);
@@ -136,12 +148,16 @@ export default function ProjectsPage(props: {
       l('新建项目失败，请重试。', 'Could not create the project. Try again.')
     );
   }, [l, pageIssues.captureOperationFailure, pageIssues.resolveOperation, props.createProjectError]);
-  const projects = useMemo(
+  const allProjects = useMemo(
     () => props.jobs
       .filter(isMeaningfulCreatorJob)
       .map(job => createCreatorProject(job, props.workspaces, l))
       .filter((project): project is CreatorProject => project !== undefined),
     [l, props.jobs, props.workspaces]
+  );
+  const projects = useMemo(
+    () => allProjects.filter(project => !outputOnlyTemplates.has(project.job.templateId)),
+    [allProjects]
   );
   const visibleProjects = useMemo(() => projects
     .filter(project => category === '全部' || project.category === category)
@@ -154,8 +170,8 @@ export default function ProjectsPage(props: {
     .sort((left, right) => right.job.updatedAt.localeCompare(left.job.updatedAt)),
   [category, normalizedQuery, projects]);
   const outputs = useMemo(
-    () => projects.flatMap(project => createProjectOutputs(project, l)),
-    [l, projects]
+    () => allProjects.flatMap(project => createProjectOutputs(project, l)),
+    [l, allProjects]
   );
   const visibleOutputs = useMemo(() => outputs
     .filter(output => outputCategory === '全部' || output.kind === outputCategory)
@@ -164,6 +180,16 @@ export default function ProjectsPage(props: {
       .includes(normalizedQuery))
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)),
   [normalizedQuery, outputCategory, outputs]);
+  const outputGroups = useMemo(() => {
+    const groups: Array<{ date: string; items: ProjectOutput[] }> = [];
+    for (const output of visibleOutputs) {
+      const date = output.updatedAt.slice(0, 10);
+      const group = groups.at(-1);
+      if (group?.date === date) group.items.push(output);
+      else groups.push({ date, items: [output] });
+    }
+    return groups;
+  }, [visibleOutputs]);
   const selectedProjectCount = selectedProjectIds.size;
   const allVisibleProjectsSelected = visibleProjects.length > 0
     && visibleProjects.every(project => selectedProjectIds.has(project.job.id));
@@ -229,17 +255,10 @@ export default function ProjectsPage(props: {
       <div className="opencreator-page-content projects-page-inner">
         <header className="projects-page-header">
           <div>
-            <h1>{l('我的项目', 'My Projects')}</h1>
+            <h1>{l('生成历史', 'Generation History')}</h1>
             <p>{view === 'projects'
               ? l('继续最近的创作项目，保留完整设置、进度和历史', 'Continue recent creator projects with their settings, progress, and history')
               : l('集中查看所有创作项目产生的真实文件', 'Review real files generated across creator projects')}</p>
-          </div>
-          <div className="projects-header-actions">
-            {props.onCreateProject ? (
-              <CreateProjectDropdown
-                onCreate={props.onCreateProject}
-              />
-            ) : null}
           </div>
         </header>
         <IssueList
@@ -464,8 +483,12 @@ export default function ProjectsPage(props: {
                   : l('完成对应类型的创作后，项目会显示在这里。', 'Projects of this type will appear here after you create them.')}</p>
             </div>
           ) : visibleOutputs.length > 0 ? (
-            <div className="project-output-grid" role="list" aria-label={l('产出列表', 'Output list')}>
-              {visibleOutputs.map(output => (
+            <div className="project-output-groups" role="list" aria-label={l('产出列表', 'Output list')}>
+              {outputGroups.map(group => (
+                <section className="project-output-date-group" key={group.date} aria-label={formatOutputDate(group.date, language)}>
+                  <h2>{formatOutputDate(group.date, language)}</h2>
+                  <div className="project-output-grid">
+                    {group.items.map(output => (
                 <article className="project-output-card" role="listitem" key={output.id}>
                   <button
                     type="button"
@@ -506,6 +529,9 @@ export default function ProjectsPage(props: {
                     </span>
                   </button>
                 </article>
+                    ))}
+                  </div>
+                </section>
               ))}
             </div>
           ) : (
@@ -667,13 +693,20 @@ export function isMeaningfulCreatorJob(job: CreatorJob): boolean {
   ))) {
     return true;
   }
+  // Older automatic default updates also set __creatorUserEdited; explicit choices have separate provenance.
+  if (job.state.__creatorUserSelected === true) return true;
+  if (job.state.__creatorUserEdited === false) return false;
   return hasMeaningfulDraftState(job.templateId, job.state);
 }
 
 function hasMeaningfulDraftState(templateId: string, state: CreatorJob['state']): boolean {
   const ignoredFields = templateId === 'video-translation' && state.dubbing !== true
     ? new Set(['ttsProvider', 'ttsModel', 'voiceCode', 'voiceName'])
-    : undefined;
+    : templateId === 'smart-dubbing'
+      ? new Set(['ttsProvider', 'ttsModel', 'voiceCode', 'voiceName'])
+      : templateId === 'transcription'
+        ? new Set(['transcriptionProvider', 'transcriptionModel'])
+        : undefined;
   if (templateId === 'video-translation') {
     const sourceLanguage = typeof state.sourceLanguage === 'string' ? state.sourceLanguage : 'en';
     const targetLanguage = typeof state.targetLanguage === 'string' ? state.targetLanguage : 'zh_cn';
@@ -685,6 +718,8 @@ function hasMeaningfulDraftState(templateId: string, state: CreatorJob['state'])
   }
   const defaults = creatorDraftDefaults(templateId);
   return Object.entries(state).some(([field, value]) => {
+    if (field === 'officialModels' || field === '__creatorUserEdited' || field === '__creatorUserSelected'
+      || field === 'videoServiceSource') return false;
     if (ignoredFields?.has(field)) return false;
     const alternatives = defaults[field];
     if (alternatives !== undefined) {
@@ -695,6 +730,31 @@ function hasMeaningfulDraftState(templateId: string, state: CreatorJob['state'])
 }
 
 function creatorDraftDefaults(templateId: string): Record<string, unknown[]> {
+  if (templateId === 'transcription') {
+    return {
+      sourceType: ['file'], sourceUrl: [''], sourceArtifactId: [null],
+      sourceFileName: [null], sourceFileSize: [null], sourceFileLastModified: [null],
+      sourceLanguage: ['zh_cn'], targetLanguage: ['zh_cn'], preferPlatformCaptions: [false],
+      currentStep: [0], furthestStep: [0]
+    };
+  }
+  if (templateId === 'smart-dubbing') {
+    return { text: [''], style: ['natural'], speed: [1], format: ['mp3'] };
+  }
+  if (templateId === 'wechat-article') {
+    return {
+      sourceLinks: [[]], sourceDocumentArtifactIds: [[]], writingPrompt: [''],
+      topicCount: [5], topics: [[]], selectedTopicId: [''], outline: [''],
+      presetId: [''],
+      templatePrompt: ['', ...writingTemplates.flatMap(template => [
+        template.instructions,
+        ...Object.values(template.localizations).map(localization => localization.instructions)
+      ])],
+      layoutStyleId: ['minimal'], articleMarkdown: [''],
+      autoGenerateImages: [true], articleImageCount: [5], articleImageStyleId: ['editorial'],
+      currentStep: [0], furthestStep: [0], workspacePhase: ['compose'], resultTab: ['outputs']
+    };
+  }
   if (templateId === 'cover') {
     return {
       prompt: [
@@ -780,21 +840,6 @@ function creatorDraftDefaults(templateId: string): Record<string, unknown[]> {
       tone: ['natural'],
       extraRequirements: [''],
       currentStage: [null]
-    };
-  }
-  if (templateId === 'stickman-video') {
-    return {
-      topic: [
-        '一个火柴人在城市天台追逐被风吹起的创意手稿，最后成功抓住。',
-        'A stick figure chases a creative manuscript blown across a city rooftop and catches it at the last moment.'
-      ],
-      characterPrompt: [
-        '黑色线条、白色圆形头部、红色围巾，动作灵活',
-        'Black lines, a round white head, a red scarf, and agile movement'
-      ],
-      ratio: ['16:9'],
-      style: ['手绘线稿'],
-      targetDurationSeconds: [30]
     };
   }
   if (templateId === 'video-translation') {
@@ -888,7 +933,6 @@ function templateLabel(templateId: string, l: LocalizeCopy): string | undefined 
   if (templateId === 'cover') return l('封面生成', 'Thumbnail generation');
   if (templateId === 'image-generation') return l('图像生成', 'Image generation');
   if (templateId === 'video-generation') return l('视频生成', 'Video generation');
-  if (templateId === 'stickman-video') return l('火柴人视频', 'Stick figure video');
   if (templateId === 'xiaohongshu-post') return l('小红书帖子', 'Xiaohongshu post');
   if (templateId === 'short-video-script') return l('短视频脚本', 'Short video script');
   return undefined;
@@ -956,10 +1000,7 @@ function artifactName(artifact: CreatorArtifact, l: LocalizeCopy): string {
     auto_clip_video: l('剪辑成片', 'Edited video'),
     cover_image: l('封面图片', 'Thumbnail'),
     generated_image: l('生成图片', 'Generated image'),
-    clean_video: l('火柴人纯净视频', 'Stickman clean video'),
-    bilingual_video: l('火柴人双语视频', 'Stickman bilingual video'),
-    publish_copy: l('发布文案', 'Publish copy'),
-    shot_image: l('火柴人镜头画面', 'Stickman shot visual')
+    publish_copy: l('发布文案', 'Publish copy')
   };
   return labels[artifact.kind] ?? artifact.kind;
 }
@@ -989,7 +1030,7 @@ function localizeOutputCategory(category: OutputCategory, l: LocalizeCopy): stri
   return l(category, 'Documents');
 }
 
-function projectCover(templateId: string): string {
+export function projectCover(templateId: string): string {
   if (templateId === 'video-translation') {
     return '/dashboard/templates/video-translation-project-cover.png';
   }
@@ -999,13 +1040,12 @@ function projectCover(templateId: string): string {
   if (templateId === 'cover') return '/dashboard/templates/image-generation-project-cover.png';
   if (templateId === 'image-generation') return '/dashboard/templates/image-generation-project-cover.png';
   if (templateId === 'video-generation') return '/dashboard/templates/animated-story.jpg';
-  if (templateId === 'stickman-video') return '/dashboard/templates/ai-video-insane.jpg';
   if (templateId === 'auto-clip') return '/dashboard/templates/animated-story.jpg';
   if (templateId === 'short-video-script') return '/skill-market/examples/gpt-image-2-info-poster.png';
   return '/dashboard/templates/digital-presenter.jpg';
 }
 
-function ProjectCoverImage(props: {
+export function ProjectCoverImage(props: {
   job: CreatorJob;
   youtubeCovers: string[];
   fallback: string;
@@ -1096,6 +1136,16 @@ export function youtubeThumbnailUrls(value: string): string[] {
 
 function readString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+function formatOutputDate(value: string, language: AppLanguage): string {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return value;
+  return new Intl.DateTimeFormat(language, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric'
+  }).format(timestamp);
 }
 
 function formatProjectTime(value: string, language: AppLanguage): string {

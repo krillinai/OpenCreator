@@ -54,11 +54,12 @@ function PlatformConnectionRow(props: { connected: boolean; service?: PlatformCo
   const disabled = !props.connected || !service || !state || busy;
   const connecting = state?.status === 'connecting';
   const connected = state?.status === 'connected';
+  const canDisconnect = connected || state?.status === 'expired' || (state?.status === 'error' && Boolean(state.connectedAt));
   const managed = state?.connectionMethod === 'browser-login';
   const profiles = managed ? [] : state?.profiles ?? [];
   const profileId = profiles.some(profile => profile.id === selectedProfile) ? selectedProfile
     : profiles.find(profile => profile.id === state?.profileId)?.id ?? profiles[0]?.id;
-  const awaitingLogin = youtube && connecting && !!state?.actionRequired;
+  const awaitingLogin = connecting && !!state?.actionRequired;
   const label = connected ? l('已连接', 'Connected') : connecting ? state?.message ?? (youtube
     ? l('正在读取浏览器登录态', 'Reading browser session') : l('正在读取浏览器会话', 'Reading browser session'))
     : state?.status === 'expired' ? youtube ? l('登录已过期', 'Session expired') : l('会话已过期', 'Session expired') : state?.status === 'error' ? l('连接失败', 'Connection failed')
@@ -80,13 +81,13 @@ function PlatformConnectionRow(props: { connected: boolean; service?: PlatformCo
           onChange={event => setSelectedProfile(event.target.value)}>
           {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
         </AppSelect> : null}
-        {awaitingLogin ? <button type="button" disabled={disabled} onClick={() => service && void act(service.completeYouTubeLogin)}>
+        {awaitingLogin ? <button type="button" disabled={disabled} onClick={() => service && void act(youtube ? service.completeYouTubeLogin : service.completeDouyinLogin)}>
           <CheckCircle2 size={16} />{l('完成登录', 'Finish sign-in')}</button> : null}
         {connecting ? <button type="button" disabled={disabled} onClick={() => service && void act(youtube ? service.cancelYouTube : service.cancelDouyin)}><X size={16} />{l('取消', 'Cancel')}</button>
           : <button type="button" disabled={disabled} onClick={() => service && void act(() => youtube ? service.connectYouTube(profileId) : service.connectDouyin(profileId))}>
             {connected || state?.status === 'expired' ? <RefreshCw size={16} /> : <Link2 size={16} />}
             {connected || state?.status === 'expired' ? l('重新连接', 'Reconnect') : l('连接', 'Connect')}</button>}
-        {connected || state?.status === 'expired' ? <button type="button" disabled={disabled} onClick={() => service && void act(youtube ? service.disconnectYouTube : service.disconnectDouyin)}><Unlink size={16} />{l('断开', 'Disconnect')}</button> : null}
+        {canDisconnect ? <button type="button" disabled={disabled} onClick={() => service && void act(youtube ? service.disconnectYouTube : service.disconnectDouyin)}><Unlink size={16} />{l('断开', 'Disconnect')}</button> : null}
         {!connecting ? <button type="button" disabled={disabled} aria-label={l('导入 Cookie 文件', 'Import cookie file')} title={l('导入 Cookie 文件', 'Import cookie file')} onClick={() => fileInput.current?.click()}><Upload size={16} /></button> : null}
       </div>
     </div>

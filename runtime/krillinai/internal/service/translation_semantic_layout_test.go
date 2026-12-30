@@ -32,7 +32,7 @@ func TestSemanticCorrectionLayoutRetriesWithoutChangingFrozenTranslation(t *test
 				if err != nil || len(input.Sentences) != 1 || input.Sentences[0].Text != tc.source || input.Sentences[0].TargetText != tc.corrected {
 					t.Fatalf("layout retry changed the source or frozen target: %+v err=%v", input, err)
 				}
-				if layoutCalls > 1 && !strings.Contains(prompt, "The previous response failed local validation") {
+				if layoutCalls > 1 && !strings.Contains(prompt, "Validation issues to fix:") {
 					t.Fatal("layout retry did not include validation feedback")
 				}
 				parts := append([]pairedTranslationSegment(nil), tc.correctedSegments...)
@@ -55,7 +55,7 @@ func TestSemanticCorrectionLayoutRetriesWithoutChangingFrozenTranslation(t *test
 				data, err := json.Marshal(pairedTranslationOutput{Sentences: []pairedTranslationOutputSentence{{ID: "1", Segments: parts}}})
 				return string(data), err
 			})}
-			result, err := translator.reviewPairedSemanticErrors(context.Background(), []pairedSentence{original}, tc.originLang, tc.targetLang, 60, func(pairedSentence) error { saves++; return nil })
+			result, err := translator.reviewPairedSemanticErrors(context.Background(), []pairedSentence{original}, tc.originLang, tc.targetLang, 50, func(pairedSentence) error { saves++; return nil })
 			wantCalls := 3
 			if mode == "network_error" {
 				wantCalls = 1

@@ -42,7 +42,9 @@ process.exit(1);
     });
 
     await expect(executor.run(stageInput(tempDir, reportProgress)))
-      .rejects.toMatchObject({ code: 'network_unavailable' });
+      .rejects.toMatchObject({ code: 'network_unavailable', publicFacts: {
+        kind: 'timeout', provider: 'yt-dlp'
+      } });
 
     expect(JSON.parse(await readFile(argsPath, 'utf8'))).toEqual([
       '--proxy',
@@ -63,6 +65,100 @@ process.exit(1);
       retryAttempt: 2,
       retryTotal: 3
     });
+  });
+
+  it('falls back to resolveSystemProxy when config.proxy is empty', async () => {
+    for (const key of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) {
+      vi.stubEnv(key, '');
+    }
+    try {
+      tempDir = await mkdtemp(join(tmpdir(), 'creator-cover-sysproxy-'));
+      const scriptPath = join(tempDir, 'fake-yt-dlp.mjs');
+      const argsPath = join(tempDir, 'args.json');
+      await writeFile(scriptPath, `
+import { writeFileSync } from 'node:fs';
+writeFileSync(process.env.COVER_ARGS_PATH, JSON.stringify(process.argv.slice(2)));
+process.stderr.write('ERROR: [youtube] Unable to download API page: [Errno 60] Operation timed out\\n');
+process.exit(1);
+`);
+      const config = createDefaultCreatorServicesConfig();
+      config.proxy = '';
+      config.llm.apiKey = 'text-key';
+      const resolveOsProxy = vi.fn(async () => 'http://127.0.0.1:7899');
+      const executor = createCoverAnalysisExecutor({
+        configStore: { read: async () => config },
+        ytDlpPath: process.execPath,
+        ytDlpPrefixArgs: [scriptPath],
+        ytDlpEnv: { COVER_ARGS_PATH: argsPath },
+        resolveSystemProxy: resolveOsProxy
+      } as never);
+
+      await expect(executor.run(stageInput(tempDir, vi.fn())))
+        .rejects.toMatchObject({
+          code: 'network_unavailable',
+          message: expect.stringContaining('proxy connection')
+        });
+      expect(resolveOsProxy).toHaveBeenCalledWith({ targetUrl: 'https://www.youtube.com/watch?v=cover-test' });
+      expect(JSON.parse(await readFile(argsPath, 'utf8'))).toEqual(expect.arrayContaining([
+        '--proxy',
+        'http://127.0.0.1:7899'
+      ]));
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('resolves LLM proxy against config.llm.baseUrl rather than sourceUrl', async () => {
+    for (const key of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy']) {
+      vi.stubEnv(key, '');
+    }
+    try {
+      tempDir = await mkdtemp(join(tmpdir(), 'creator-cover-llmproxy-'));
+      const scriptPath = join(tempDir, 'fake-yt-dlp-ok.mjs');
+      await writeFile(scriptPath, `
+process.stdout.write(JSON.stringify({
+  id: 'cover-test',
+  title: 'Demo video',
+  description: 'desc',
+  uploader: 'author',
+  duration: 30
+}));
+`);
+      const config = createDefaultCreatorServicesConfig();
+      config.proxy = '';
+      config.llm.apiKey = 'text-key';
+      config.llm.baseUrl = 'https://llm.internal.example/v1';
+      config.llm.model = 'gpt-test';
+      const resolveOsProxy = vi.fn(async (opts?: { targetUrl?: string }) => (
+        opts?.targetUrl?.includes('youtube.com') ? 'http://127.0.0.1:7899' : undefined
+      ));
+      const executor = createCoverAnalysisExecutor({
+        configStore: { read: async () => config },
+        ytDlpPath: process.execPath,
+        ytDlpPrefixArgs: [scriptPath],
+        resolveSystemProxy: resolveOsProxy
+      });
+
+      await executor.run(stageInput(tempDir, vi.fn())).catch(() => undefined);
+      expect(resolveOsProxy).toHaveBeenCalledWith({ targetUrl: 'https://www.youtube.com/watch?v=cover-test' });
+      expect(resolveOsProxy).toHaveBeenCalledWith({ targetUrl: 'https://llm.internal.example/v1' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('reports an extractor update suggestion with yt-dlp facts', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'creator-cover-executor-'));
+    const scriptPath = join(tempDir, 'fake-yt-dlp.mjs');
+    await writeFile(scriptPath, `process.stderr.write('ERROR: [youtube] Signature extraction failed. Please update to the latest version.\\n'); process.exit(1);`);
+    const config = createDefaultCreatorServicesConfig();
+    config.llm.apiKey = 'text-key';
+    const executor = createCoverAnalysisExecutor({ configStore: { read: async () => config },
+      ytDlpPath: process.execPath, ytDlpPrefixArgs: [scriptPath] });
+    await expect(executor.run(stageInput(tempDir, vi.fn())))
+      .rejects.toMatchObject({ code: 'yt_dlp_update_recommended', publicFacts: {
+        kind: 'unsupported', provider: 'yt-dlp'
+      } });
   });
 });
 

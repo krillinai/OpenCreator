@@ -10,7 +10,6 @@
     target_language_first = true # 双语字幕中目标语言是否在上方，建议值：true（目标语言在上）
     short_subtitle_max_chars = 20 # 短字幕英文每行最大字符数，建议值：15-25
     proxy = "" # 网络代理地址，格式如http://127.0.0.1:7890，可不填
-    youtube_proxy = "" # YouTube/yt-dlp 专用代理；留空时回退到 proxy
 
 [server]
     host = "127.0.0.1"
@@ -23,6 +22,7 @@
     api_key = "" # API密钥
     model = "" # 指定模型名，可通过此字段结合base_url使用外部任何与OpenAI API兼容的大模型服务，留空默认为gpt-4o-mini
     json = false # 所使用的llm接口是否支持json格式，如果支持请设置为true，若不知道这是什么，请保持为false
+    reasoning_effort = "" # 可选思考档位：留空=自动（对支持的混合思考模型默认传none）；可显式设为 none/low/medium/high，或设为 off/default 交由上游默认
 
 [transcribe] # 视频转文本支持多种方案，配置时先填provider，再填对应的配置
     provider = "openai" #语音识别，当前可选值：openai,fasterwhisper,whisperkit,whisper.cpp,aliyun,volcengine。(fasterwhisper不支持macOS,whisperkit只支持M芯片)
@@ -76,14 +76,16 @@
         base_url = "https://openspeech.bytedance.com"
 
 [dubbing]
-    min_subtitle_duration = 2.5 # 最短配音字幕时长，短句会优先合并
-    max_chunk_size = 5 # 单个配音 chunk 最多合并字幕条数
-    gap_tolerance = 1.5 # 可吸收的相邻字幕空隙，单位秒
-    speed_min = 0.95 # 允许的最慢调速倍率
-    speed_accept = 1.15 # 推荐的最大自然调速倍率
-    speed_max = 1.30 # 硬上限，超过后优先改写文本
+    min_subtitle_duration = 3.0 # 兼容旧配置；配音合并不再按字幕时长触发
+    max_chunk_size = 5 # 兼容旧配置；设为 1 可禁用合并
+    max_subtitle_chars = 70 # 合并后的目标语言字幕单行硬上限
+    gap_tolerance = 1.5 # 候选合并允许的最大相邻字幕间隔；时间槽不吸收空隙
+    speed_min = 0.95 # 兼容旧配置；自然配音流程不再变速
+    speed_accept = 1.15 # 兼容旧配置；自然配音流程不再变速
+    speed_max = 1.30 # 兼容旧 chunk 配置
+    max_timing_overrun_ratio = 0.10 # 实测超出10%才触发LLM改写；最终仍由变速保证不超出时间槽
     enable_text_rewrite = true # 是否允许 LLM 改写为自然口播
-    rewrite_max_attempts = 2 # 单条字幕最多改写次数
+    rewrite_max_attempts = 3 # 实测配音修复阶段每段最多执行三轮改写，失败后使用提速兜底
     estimator = "statistical" # 估时器，当前支持 statistical
 
 [image] # 封面生图配置

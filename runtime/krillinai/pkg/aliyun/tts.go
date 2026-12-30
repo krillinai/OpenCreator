@@ -86,9 +86,20 @@ func (c *TtsClient) Text2Speech(text, voice, outputFile string) error {
 	})
 }
 
+func (c *TtsClient) SupportsConcurrentRequests() bool {
+	// The DashScope deployment used by OpenCreator enforces a request-rate
+	// quota that rejects the three-request burst used by the generic runner.
+	return false
+}
+
 func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptions) error {
 	if c.APIKey == "" {
-		return fmt.Errorf("aliyun bailian tts api key is empty")
+		return &types.SpeechError{
+			Provider:     "aliyun",
+			UpstreamCode: "tts_api_key_missing",
+			Message:      "aliyun bailian tts api key is empty",
+			Retryable:    false,
+		}
 	}
 	voice := strings.TrimSpace(options.Voice)
 	if voice == "" {
@@ -123,9 +134,22 @@ func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptio
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	// DashScope deployments accept the API key header. Keep Authorization for
+	// older compatible gateways while sending the header required by the
+	// current Qwen TTS endpoint.
+	req.Header.Set("api-key", c.APIKey)
 	req.Header.Set("Content-Type", "application/json")
 	response, err := c.httpClient.Do(req)
 	if err != nil {
+		if reason, retryable := types.ClassifyNetworkReason(err); reason != "" {
+			return &types.SpeechError{
+				Provider:     "aliyun",
+				UpstreamCode: reason,
+				Message:      fmt.Sprintf("aliyun bailian tts request failed: %v", err),
+				Retryable:    retryable,
+				Cause:        err,
+			}
+		}
 		return fmt.Errorf("aliyun bailian tts request failed: %w", err)
 	}
 	defer response.Body.Close()
@@ -134,17 +158,39 @@ func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptio
 		return err
 	}
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("aliyun bailian tts returned HTTP %d: %s", response.StatusCode, boundedMessage(responseBody))
+		var errPayload struct {
+			Code string `json:"code"`
+		}
+		_ = json.Unmarshal(responseBody, &errPayload)
+		upstream := aliyunUpstreamCode(errPayload.Code, response.StatusCode)
+		return &types.SpeechError{
+			Provider:     "aliyun",
+			HTTPStatus:   response.StatusCode,
+			UpstreamCode: upstream,
+			Message:      fmt.Sprintf("aliyun bailian tts returned HTTP %d: %s", response.StatusCode, boundedMessage(responseBody)),
+			Retryable:    types.IsRetryableHTTPStatus(response.StatusCode),
+		}
 	}
 	var decoded ttsResponse
 	if err := json.Unmarshal(responseBody, &decoded); err != nil {
 		return fmt.Errorf("aliyun bailian tts decode response: %w", err)
 	}
 	if decoded.Code != "" {
-		return fmt.Errorf("aliyun bailian tts error %s: %s", decoded.Code, decoded.Message)
+		return &types.SpeechError{
+			Provider:     "aliyun",
+			UpstreamCode: aliyunUpstreamCode(decoded.Code, 0),
+			RequestID:    types.SafeGatewayRequestID(decoded.RequestID),
+			Message:      fmt.Sprintf("aliyun bailian tts error %s: %s", decoded.Code, decoded.Message),
+			Retryable:    isAliyunRetryableCode(decoded.Code),
+		}
 	}
 	if decoded.Output.Audio.URL == "" {
-		return fmt.Errorf("aliyun bailian tts response did not include an audio URL")
+		return &types.SpeechError{
+			Provider:     "aliyun",
+			UpstreamCode: "tts_empty_audio",
+			Message:      "aliyun bailian tts response did not include an audio URL",
+			Retryable:    true,
+		}
 	}
 	return c.downloadAndProcessAudio(
 		ctx,
@@ -166,6 +212,25 @@ func (c *TtsClient) generationEndpoint() string {
 	return c.BaseURL + "/services/aigc/multimodal-generation/generation"
 }
 
+func aliyunUpstreamCode(raw string, status int) string {
+	if safe := types.SafeDiagnosticCode("aliyun_tts_" + strings.TrimSpace(raw)); strings.TrimSpace(raw) != "" && safe != "" {
+		return safe
+	}
+	if status > 0 {
+		return fmt.Sprintf("aliyun_tts_http_%d", status)
+	}
+	return "aliyun_tts_error"
+}
+
+func isAliyunRetryableCode(code string) bool {
+	lower := strings.ToLower(strings.TrimSpace(code))
+	return strings.Contains(lower, "throttling") ||
+		strings.Contains(lower, "ratequota") ||
+		strings.Contains(lower, "internalerror") ||
+		strings.Contains(lower, "systemerror") ||
+		strings.Contains(lower, "serviceunavailable")
+}
+
 func (c *TtsClient) downloadAudio(ctx context.Context, source, outputFile string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil {
@@ -173,11 +238,26 @@ func (c *TtsClient) downloadAudio(ctx context.Context, source, outputFile string
 	}
 	response, err := c.httpClient.Do(req)
 	if err != nil {
+		if reason, retryable := types.ClassifyNetworkReason(err); reason != "" {
+			return &types.SpeechError{
+				Provider:     "aliyun",
+				UpstreamCode: reason,
+				Message:      fmt.Sprintf("aliyun bailian tts download audio: %v", err),
+				Retryable:    retryable,
+				Cause:        err,
+			}
+		}
 		return fmt.Errorf("aliyun bailian tts download audio: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("aliyun bailian audio download returned HTTP %d", response.StatusCode)
+		return &types.SpeechError{
+			Provider:     "aliyun",
+			HTTPStatus:   response.StatusCode,
+			UpstreamCode: fmt.Sprintf("aliyun_audio_http_%d", response.StatusCode),
+			Message:      fmt.Sprintf("aliyun bailian audio download returned HTTP %d", response.StatusCode),
+			Retryable:    types.IsRetryableHTTPStatus(response.StatusCode),
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(outputFile), 0755); err != nil {
 		return err
@@ -187,8 +267,17 @@ func (c *TtsClient) downloadAudio(ctx context.Context, source, outputFile string
 		return err
 	}
 	defer file.Close()
-	if _, err := io.Copy(file, io.LimitReader(response.Body, 100<<20)); err != nil {
+	n, err := io.Copy(file, io.LimitReader(response.Body, 100<<20))
+	if err != nil {
 		return err
+	}
+	if n == 0 {
+		return &types.SpeechError{
+			Provider:     "aliyun",
+			UpstreamCode: "tts_empty_audio",
+			Message:      "aliyun bailian audio download returned empty body",
+			Retryable:    true,
+		}
 	}
 	return nil
 }
@@ -252,7 +341,13 @@ func transcodeAudio(ctx context.Context, input, output, format string, speed flo
 	args = append(args, output)
 	command := exec.CommandContext(ctx, ffmpeg, args...)
 	if result, err := command.CombinedOutput(); err != nil {
-		return fmt.Errorf("aliyun bailian tts audio conversion failed: %w, output: %s", err, boundedMessage(result))
+		return &types.SpeechError{
+			Provider:     "ffmpeg",
+			UpstreamCode: "tts_ffmpeg_failed",
+			Message:      fmt.Sprintf("aliyun bailian tts audio conversion failed: %v, output: %s", err, boundedMessage(result)),
+			Retryable:    false,
+			Cause:        err,
+		}
 	}
 	return nil
 }

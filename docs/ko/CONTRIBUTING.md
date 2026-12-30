@@ -19,7 +19,7 @@ OpenCreator에 기여해 주셔서 감사합니다. OpenCreator는 Codex 에이�
 
 ## 질문과 검토 담당
 
-아이디어를 논의하거나 적절한 영역을 모르면 [Issue](https://github.com/krillinai/OpenCreator/issues/new)를 여세요. PR을 제출할 때 코드 및 버그 수정, 제작 템플릿, 디자인 및 에셋, Skills 및 문서에 맞는 [운영 팀](../../README.md#the-crew) 담당자를 언급하세요. 팀은 기여 기준, 검토 및 커뮤니티 질문을 지원하며 병합은 저장소 권한과 필수 검사에 따릅니다.
+아이디어를 논의하거나 적절한 영역을 모르면 [Issue](https://github.com/krillinai/OpenCreator/issues/new)를 여세요. PR은 코드 및 버그 수정, 제작 템플릿, 디자인 및 에셋, Skills 및 문서 등 관련 영역에 맞춰 제출하면 저장소 관리자가 기여 기준, 검토 및 커뮤니티 질문을 지원합니다. 병합은 저장소 권한과 필수 검사에 따릅니다.
 
 ---
 

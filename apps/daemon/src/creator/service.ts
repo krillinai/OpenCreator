@@ -17,7 +17,6 @@ import { createDefaultCreatorServicesConfig } from '@opencreator/protocol';
 import { basename, extname, join, dirname } from 'node:path';
 import type { CreatorRepository } from './repository.js';
 import { CreatorProviderRequestLedger } from './provider-requests.js';
-import { handleStickmanAction } from './stickman/action-handler.js';
 import {
   appendCreatorResultSnapshot,
   creatorResultSnapshotForVersion,
@@ -26,6 +25,7 @@ import {
 import type { CreatorTemplateRegistry } from './templates/types.js';
 import { videoTranslationArtifactRefsPatch } from './templates/video-translation-results.js';
 import { formatSrtTimestamp, parseSrt } from './validators/srt.js';
+import type { MediaProbe } from './validators/media.js';
 import { normalizeSubtitleRenderCues } from '@opencreator/protocol';
 import { detectSubtitleLanguage } from './subtitle-language.js';
 import {
@@ -72,6 +72,17 @@ export function createCreatorService(input: {
     'creationKey'
   > & { creationKey?: string };
 
+  function resolveTemplate(id: string, version?: number) {
+    try {
+      return templates.get(id, version);
+    } catch (error) {
+      throw new CreatorServiceError(
+        'creator_template_unsupported',
+        error instanceof Error ? error.message : `Unsupported creator template: ${id}@${version ?? 'latest'}`
+      );
+    }
+  }
+
   function createJob(request: PresetCreateRequest): Promise<CreatorJob>;
   function createJob(request: BlankCreateRequest): CreatorJob;
   function createJob(request: CreateCreatorJobRequest): CreatorJob | Promise<CreatorJob>;
@@ -79,7 +90,7 @@ export function createCreatorService(input: {
     request: PresetCreateRequest | BlankCreateRequest
   ): CreatorJob | Promise<CreatorJob> {
     if ('preset' in request) return createPresetJob(request);
-    const template = templates.get(request.templateId, request.templateVersion);
+    const template = resolveTemplate(request.templateId, request.templateVersion);
     const state = template.inputSchema.parse(request.state ?? {}) as Record<string, CreatorJson>;
     const fingerprint = request.creationKey === undefined
       ? null
@@ -284,13 +295,7 @@ export function createCreatorService(input: {
       size: number;
       sha256: string;
       lastModified: number | null;
-      media: {
-        duration: number;
-        width?: number;
-        height?: number;
-        hasVideo: boolean;
-        hasAudio: boolean;
-      };
+      media: MediaProbe;
     }): { job: CreatorJob; artifact: CreatorArtifact; deduplicated: boolean } {
       return repository.transaction(() => {
         const current = repository.getJob(jobId);
@@ -318,11 +323,12 @@ export function createCreatorService(input: {
           && artifact.status === 'completed'
           && artifact.metadata.sha256 === input.sha256
         ));
-        if (duplicate !== undefined) {
+        if (duplicate !== undefined && current.state.sourceType === 'file'
+          && current.state.sourceArtifactId === duplicate.id) {
           return { job: current, artifact: duplicate, deduplicated: true };
         }
 
-        const artifact = repository.insertArtifact({
+        const artifact = duplicate ?? repository.insertArtifact({
           jobId,
           kind: 'source_video',
           status: 'completed',
@@ -339,11 +345,12 @@ export function createCreatorService(input: {
             height: input.media.height ?? null,
             hasVideo: input.media.hasVideo,
             hasAudio: input.media.hasAudio,
+            ...(input.media.audioLanguage ? { audioLanguage: input.media.audioLanguage } : {}),
             source: 'local-upload'
           }
         });
         const revision = current.revision + 1;
-        const template = templates.get(current.templateId, current.templateVersion);
+        const template = resolveTemplate(current.templateId, current.templateVersion);
         const nextState = {
           ...current.state,
           sourceType: 'file',
@@ -353,6 +360,8 @@ export function createCreatorService(input: {
           sourceFileSize: input.size,
           sourceFileLastModified: input.lastModified,
           sourceFileSha256: input.sha256,
+          ...(current.templateId === 'video-translation' && current.state.sourceLanguage === 'auto' && input.media.audioLanguage
+            ? { sourceLanguage: input.media.audioLanguage } : {}),
           currentStage: null
         };
         repository.updateJob({
@@ -366,7 +375,7 @@ export function createCreatorService(input: {
           revision,
           actor: 'user',
           action: 'register-source-video',
-          summary: 'Uploaded local video',
+          summary: duplicate === undefined ? 'Uploaded local video' : 'Selected local video',
           details: {
             objectId: input.fileName,
             affectedArtifactIds: [artifact.id]
@@ -375,7 +384,7 @@ export function createCreatorService(input: {
         return {
           job: repository.getJob(jobId)!,
           artifact,
-          deduplicated: false
+          deduplicated: duplicate !== undefined
         };
       });
     },
@@ -448,7 +457,7 @@ export function createCreatorService(input: {
           ? artifact.metadata.sha256
           : null;
         const revision = current.revision + 1;
-        const template = templates.get(current.templateId, current.templateVersion);
+        const template = resolveTemplate(current.templateId, current.templateVersion);
         repository.updateJob({
           id: jobId,
           status: 'draft',
@@ -547,7 +556,7 @@ export function createCreatorService(input: {
           }
         });
         const revision = current.revision + 1;
-        const template = templates.get(current.templateId, current.templateVersion);
+        const template = resolveTemplate(current.templateId, current.templateVersion);
         repository.updateJob({
           id: jobId,
           status: current.status,
@@ -640,7 +649,7 @@ export function createCreatorService(input: {
           }
         });
         const revision = current.revision + 1;
-        const template = templates.get(current.templateId, current.templateVersion);
+        const template = resolveTemplate(current.templateId, current.templateVersion);
         repository.updateJob({
           id: jobId,
           status: current.status,
@@ -730,7 +739,7 @@ export function createCreatorService(input: {
           }
         });
         const revision = current.revision + 1;
-        const template = templates.get(current.templateId, current.templateVersion);
+        const template = resolveTemplate(current.templateId, current.templateVersion);
         repository.updateJob({
           id: jobId,
           status: 'draft',
@@ -833,7 +842,7 @@ export function createCreatorService(input: {
             current.revision
           );
         }
-        const template = templates.get(current.templateId, current.templateVersion);
+        const template = resolveTemplate(current.templateId, current.templateVersion);
         const action = template.actions.find(candidate => candidate.id === request.action);
         if (action === undefined) {
           throw new CreatorServiceError('creator_action_not_allowed', 'Creator action is not allowed');
@@ -851,23 +860,8 @@ export function createCreatorService(input: {
         let nextState = { ...current.state };
         let nextStatus: CreatorJobStatus = current.status;
         const affectedArtifactIds: string[] = [];
-        const stickmanAction = handleStickmanAction({
-          repository,
-          current,
-          action: request.action,
-          parsedInput,
-          actor,
-          newRevision
-        });
-        if (stickmanAction.handled) {
-          nextState = stickmanAction.state;
-          nextStatus = stickmanAction.status;
-          affectedArtifactIds.push(...stickmanAction.affectedArtifactIds);
-        }
 
-        if (stickmanAction.handled) {
-          // Template-specific mutations have already produced the authoritative state.
-        } else if (request.action === 'select-result-version') {
+        if (request.action === 'select-result-version') {
           if (current.status === 'running' || current.stages.some(stage => (
             stage.status === 'queued' || stage.status === 'running'
           ))) {
@@ -981,7 +975,8 @@ export function createCreatorService(input: {
           const source = current.artifacts.find(artifact => artifact.id === artifactId);
           if (
             source === undefined
-            || (source.kind !== 'target_subtitle' && source.kind !== 'vertical_subtitle')
+            || (source.kind !== 'target_subtitle' && source.kind !== 'vertical_subtitle'
+              && !(current.templateId === 'transcription' && source.kind === 'source_subtitle'))
             || source.path === null
           ) {
             throw new CreatorServiceError(
@@ -1127,9 +1122,9 @@ export function createCreatorService(input: {
           }
           nextState = {
             ...nextState,
-            ...(source.kind === 'target_subtitle'
-              ? { subtitleArtifactId: nextSubtitle.id }
-              : { verticalSubtitleArtifactId: nextSubtitle.id }),
+            ...(source.kind === 'vertical_subtitle'
+              ? { verticalSubtitleArtifactId: nextSubtitle.id }
+              : { subtitleArtifactId: nextSubtitle.id }),
             ...appendCreatorResultSnapshot({
               job: current,
               version: resultVersion,
@@ -1146,7 +1141,9 @@ export function createCreatorService(input: {
               action: request.action,
               description: source.kind === 'target_subtitle'
                 ? 'Saved horizontal subtitle changes'
-                : 'Saved vertical subtitle changes',
+                : source.kind === 'source_subtitle'
+                  ? 'Saved source subtitle changes'
+                  : 'Saved vertical subtitle changes',
               state: nextState
             })
           };
@@ -1377,6 +1374,7 @@ function writeActivity(input: {
 }
 
 const creatorUiOnlyStateFields = new Set([
+  '__creatorUserEdited',
   'currentStep',
   'furthestStep',
   'workspacePhase',

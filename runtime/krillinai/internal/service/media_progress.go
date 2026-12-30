@@ -114,20 +114,26 @@ func downloadProgressReporter(task *types.SubtitleTask, audio bool, start, end i
 	}
 }
 
-func runFFmpegProgress(ctx context.Context, args []string, input, phase, label string, task *types.SubtitleTask, start, end int) ([]byte, error) {
-	duration := 0.0
-	if strings.TrimSpace(input) != "" {
-		probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		data, err := exec.CommandContext(probeCtx, storage.FfprobePath, "-i", input, "-show_entries", "format=duration", "-v", "quiet", "-of", "csv=p=0").Output()
-		cancel()
-		if err == nil {
-			duration, _ = strconv.ParseFloat(strings.TrimSpace(string(data)), 64)
-		}
+func probeMediaDuration(ctx context.Context, input string) float64 {
+	if strings.TrimSpace(input) == "" || strings.TrimSpace(storage.FfprobePath) == "" {
+		return 0
 	}
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	data, err := exec.CommandContext(probeCtx, storage.FfprobePath, "-i", input, "-show_entries", "format=duration", "-v", "quiet", "-of", "csv=p=0").Output()
+	cancel()
+	if err != nil {
+		return 0
+	}
+	duration, err := strconv.ParseFloat(strings.TrimSpace(string(data)), 64)
 	// A failed duration probe must never prevent the actual media operation.
-	if math.IsNaN(duration) || math.IsInf(duration, 0) || duration < 0 {
-		duration = 0
+	if err != nil || math.IsNaN(duration) || math.IsInf(duration, 0) || duration <= 0 {
+		return 0
 	}
+	return duration
+}
+
+func runFFmpegProgress(ctx context.Context, args []string, input, phase, label string, task *types.SubtitleTask, start, end int) ([]byte, error) {
+	duration := probeMediaDuration(ctx, input)
 	task.ReportProgress(types.TaskProgress{Phase: phase, Percent: start, Message: label})
 	args = append([]string{"-progress", "pipe:1", "-nostats"}, args...)
 	last := -1

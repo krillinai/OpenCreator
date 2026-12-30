@@ -3,6 +3,7 @@ import {
   sanitizeCreatorTelemetryEvent,
   type CreatorTelemetryEvent
 } from './events.js';
+import { createTaskTraceOutbox } from './task-trace-outbox.js';
 
 export const CREATOR_TELEMETRY_BATCH_SIZE = 50;
 export const DEFAULT_CREATOR_TELEMETRY_OUTBOX_LIMIT = 10_000;
@@ -17,8 +18,10 @@ export function createCreatorTelemetryOutbox(
     CREATOR_TELEMETRY_BATCH_SIZE,
     options.maxPendingEvents ?? DEFAULT_CREATOR_TELEMETRY_OUTBOX_LIMIT
   );
+  const traceOutbox = createTaskTraceOutbox(db.memory ? ':memory:' : `${db.name}.task-trace`, () => db.open);
 
   return {
+    ...traceOutbox,
     enqueue(event: CreatorTelemetryEvent, dedupeKey: string): void {
       const sanitized = sanitizeCreatorTelemetryEvent(event);
       db.transaction(() => {
@@ -68,6 +71,13 @@ export function createCreatorTelemetryOutbox(
         (count, id) => count + remove.run(id).changes,
         0
       ))();
+    },
+    clear(): void {
+      void traceOutbox.clearTrace();
+      db.prepare('DELETE FROM telemetry_outbox').run();
+    },
+    dropExpired(cutoff: string): number {
+      return db.prepare('DELETE FROM telemetry_outbox WHERE created_at < ?').run(cutoff).changes;
     },
     count(): number {
       return (db.prepare('SELECT COUNT(*) AS count FROM telemetry_outbox').get() as { count: number }).count;

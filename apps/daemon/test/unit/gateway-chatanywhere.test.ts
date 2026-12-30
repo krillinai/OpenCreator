@@ -38,16 +38,24 @@ it.each([domestic, overseas])('accepts only the paired ChatAnywhere base (%s)', 
   await expect(client.bootstrap('device')).rejects.toMatchObject({ code: 'invalid_gateway_response' });
 });
 
-it.each([domestic, overseas])('uses native STT and preserves real subtitle timestamps (%s)', async baseUrl => {
+it.each([domestic, overseas])('uses native STT and forwards word/segment granularities with real timestamps (%s)', async baseUrl => {
   const fetcher = vi.fn<typeof fetch>(async (_url, options) => {
     const form = await new Request('http://localhost', { method: 'POST', headers: options?.headers, body: options?.body }).formData();
-    expect(form.get('model')).toBe('whisper-1'); expect(form.has('timestamp_granularities[]')).toBe(false);
-    expect(form.get('response_format')).toBe('verbose_json'); expect(form.get('file')).toBeInstanceOf(File);
-    return Response.json({ text: 'hello', segments: [{ text: 'hello', start: 0, end: 0.5 }] });
+    expect(form.get('model')).toBe('whisper-1');
+    expect(form.getAll('timestamp_granularities[]')).toEqual(['word', 'segment']);
+    expect(form.get('response_format')).toBe('verbose_json');
+    expect(form.get('file')).toBeInstanceOf(File);
+    return Response.json({ text: 'hello', segments: [{ text: 'hello', start: 0, end: 0.5 }], words: [{ word: 'hello', start: 0, end: 0.5 }] });
   });
   const f = await fixture(fetcher, baseUrl);
-  const response = await f.transport.request({ ...f.input, ...await audio(), model: whisper, resource: 'audio/transcriptions' });
-  expect((await response.json()).segments[0]).toEqual({ text: 'hello', start: 0, end: 0.5 });
+  const form = new FormData();
+  form.set('model', 'whisper-1');
+  form.set('response_format', 'verbose_json');
+  form.append('timestamp_granularities[]', 'word');
+  form.append('timestamp_granularities[]', 'segment');
+  form.set('file', new Blob(['sample'], { type: 'audio/wav' }), 'sample.wav');
+  const response = await f.transport.request({ ...f.input, ...await multipart(form), model: whisper, resource: 'audio/transcriptions' });
+  expect((await response.json()).words[0]).toEqual({ word: 'hello', start: 0, end: 0.5 });
   expect(fetcher.mock.lastCall?.[0]).toBe(`${baseUrl}/audio/transcriptions`);
 });
 
@@ -59,12 +67,35 @@ it('rejects missing timestamps and does not resubmit an ambiguous transcription'
   expect(fetcher).toHaveBeenCalledOnce();
 });
 
-it('rejects word granularity and unsupported non-JSON transcription before inference', async () => {
+it('forwards word granularity with verbose_json and rejects unsupported transcription parameters before inference', async () => {
+  const formWord = new FormData();
+  formWord.set('model', 'whisper-1');
+  formWord.set('response_format', 'verbose_json');
+  formWord.set('timestamp_granularities[]', 'word');
+  formWord.set('file', new Blob(['sample']), 'a.wav');
+  const words = await multipart(formWord);
+  const forwarded = await chatAnywhereTranscription(words.body, words.contentType);
+  const outForm = await new Request('http://localhost', { method: 'POST', headers: { 'Content-Type': forwarded.contentType }, body: forwarded.body }).formData();
+  expect(outForm.getAll('timestamp_granularities[]')).toEqual(['word']);
+
   const value = await audio('srt');
   await expect(chatAnywhereTranscription(value.body, value.contentType)).rejects.toMatchObject({ code: 'capability_unsupported' });
-  const form = new FormData(); form.set('model', 'whisper-1'); form.set('timestamp_granularities[]', 'word'); form.set('file', new Blob(['sample']), 'a.wav');
-  const words = await multipart(form);
-  await expect(chatAnywhereTranscription(words.body, words.contentType)).rejects.toMatchObject({ code: 'capability_unsupported' });
+
+  const invalidGran = new FormData();
+  invalidGran.set('model', 'whisper-1');
+  invalidGran.set('response_format', 'verbose_json');
+  invalidGran.set('timestamp_granularities[]', 'char');
+  invalidGran.set('file', new Blob(['sample']), 'a.wav');
+  const badGran = await multipart(invalidGran);
+  await expect(chatAnywhereTranscription(badGran.body, badGran.contentType)).rejects.toMatchObject({ code: 'capability_unsupported' });
+
+  const jsonWithGran = new FormData();
+  jsonWithGran.set('model', 'whisper-1');
+  jsonWithGran.set('response_format', 'json');
+  jsonWithGran.set('timestamp_granularities[]', 'word');
+  jsonWithGran.set('file', new Blob(['sample']), 'a.wav');
+  const badJsonGran = await multipart(jsonWithGran);
+  await expect(chatAnywhereTranscription(badJsonGran.body, badJsonGran.contentType)).rejects.toMatchObject({ code: 'capability_unsupported' });
 });
 
 it('keeps image edits multipart and generation native', async () => {

@@ -21,7 +21,7 @@ export type VideoMetadataService = {
 
 export function createVideoMetadataService(input: {
   fetchImpl?: typeof fetch;
-  getProxy?(): string | Promise<string>;
+  getProxy?(targetUrl?: string): string | Promise<string>;
   getYtDlpRuntime?(sourceUrl?: string): YtDlpRuntime | undefined;
   withYouTubeCookies?<T>(operation: () => Promise<T>): Promise<T>;
   withDouyinCookies?<T>(operation: () => Promise<T>): Promise<T>;
@@ -37,7 +37,7 @@ export function createVideoMetadataService(input: {
         return input.withYouTubeCookies(async () => {
           try {
             const { previewUrl: _previewUrl, ...metadata } = await resolveOnlineVideoMetadata({ url: normalized, platform,
-              runtime: input.getYtDlpRuntime!(normalized)!, proxy: await resolveProxy(input.getProxy) });
+              runtime: input.getYtDlpRuntime!(normalized)!, proxy: await resolveProxy(input.getProxy, normalized) });
             return metadata;
           } catch { throw new VideoMetadataError('UPSTREAM_ERROR', 'YouTube metadata is unavailable. Check the network or platform connection and retry.'); }
         });
@@ -47,7 +47,7 @@ export function createVideoMetadataService(input: {
           const runtime = input.getYtDlpRuntime?.(normalized);
           if (runtime === undefined) throw new VideoMetadataError('UPSTREAM_ERROR', 'Online video preview resolver is unavailable');
           try {
-            return await resolveOnlineVideoMetadata({ url: normalized, platform, runtime, proxy: await resolveProxy(input.getProxy) });
+            return await resolveOnlineVideoMetadata({ url: normalized, platform, runtime, proxy: await resolveProxy(input.getProxy, normalized) });
           } catch {
             throw new VideoMetadataError('UPSTREAM_ERROR', 'Online video preview is unavailable for this source');
           }
@@ -68,7 +68,7 @@ export function createVideoMetadataService(input: {
 
       try {
         const response = input.fetchImpl === undefined
-          ? await fetchMetadata(endpoint, await resolveProxy(input.getProxy), controller.signal)
+          ? await fetchMetadata(endpoint, await resolveProxy(input.getProxy, endpoint.href), controller.signal)
           : await input.fetchImpl(endpoint, {
               headers: { Accept: 'application/json' },
               signal: controller.signal
@@ -96,8 +96,11 @@ export function createVideoMetadataService(input: {
   };
 }
 
-async function resolveProxy(getProxy?: () => string | Promise<string>): Promise<string> {
-  const configured = (await getProxy?.())?.trim();
+async function resolveProxy(
+  getProxy?: (targetUrl?: string) => string | Promise<string>,
+  targetUrl?: string
+): Promise<string> {
+  const configured = (await getProxy?.(targetUrl))?.trim();
   if (configured) return configured;
   return (
     process.env.HTTPS_PROXY

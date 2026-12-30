@@ -11,12 +11,22 @@ export function readVideoReferences(value: unknown): VideoGenerationReference[] 
     && typeof ref.assetId === 'string' && /^ocasset_[a-f0-9]{48}$/.test(ref.assetId) && typeof ref.fileName === 'string');
 }
 
+export function videoImageLimit(model: GatewayModel): number {
+  const options = model.videoOptions;
+  if (!options) return model.capabilities.includes('image_to_video') ? 1 : 0;
+  return options.profile === 'sd' ? Math.min(Math.max(0, options.maxImages), 12) : Math.max(0, options.maxImages);
+}
+
 export function videoReferenceIssue(model: GatewayModel | undefined, refs: VideoGenerationReference[], legacyImage = false): 'limits' | 'frames' | 'mixed' | 'audio' | undefined {
   const options = model?.videoOptions;
-  if (!options) return refs.length ? 'limits' : undefined;
   const count = (role: VideoGenerationReference['role']) => refs.filter(ref => ref.role === role).length;
   const images = count('image') + Number(legacyImage);
   const frames = count('firstFrame') + count('lastFrame');
+  if (!options) {
+    if (!model) return refs.length ? 'limits' : undefined;
+    if (count('video') > 0 || count('audio') > 0 || frames > 0) return 'limits';
+    return images > videoImageLimit(model) ? 'limits' : undefined;
+  }
   if (images > options.maxImages || count('video') > options.maxVideos || count('audio') > options.maxAudios || count('firstFrame') > 1 || count('lastFrame') > 1 || frames && !options.firstLastFrames) return 'limits';
   if (count('lastFrame') && !count('firstFrame')) return 'frames';
   if (frames && options.framesExclusive && images + count('video') + count('audio') > 0) return 'mixed';
@@ -28,20 +38,24 @@ export function videoReferenceIssue(model: GatewayModel | undefined, refs: Video
 }
 
 export default function OfficialVideoReferences(props: {
-  model: GatewayModel; references: VideoGenerationReference[]; disabled: boolean;
+  model: GatewayModel; references: VideoGenerationReference[]; disabled: boolean; imagesOnly?: boolean;
   onBusyChange(busy: boolean): void; onError(message: string): void;
 }) {
   const l = useLocalizedCopy();
   const session = useOptionalCreatorSession();
   const [uploading, setUploading] = useState(false);
   const options = props.model.videoOptions!;
+  const baseReferences = props.imagesOnly ? props.references.filter(ref => ref.role === 'image') : props.references;
   const imageAccept = options.profile === 'google' ? 'image/jpeg,image/png' : 'image/jpeg,image/png,image/webp';
-  const frames = !!options.firstLastFrames && session?.state.videoReferenceMode === 'frames' || props.references.some(ref => ref.role === 'firstFrame' || ref.role === 'lastFrame');
+  const frames = !props.imagesOnly && (
+    (options.firstLastFrames && session?.state.videoReferenceMode === 'frames')
+    || baseReferences.some(ref => ref.role === 'firstFrame' || ref.role === 'lastFrame')
+  );
   const roles: Array<{ role: VideoGenerationReference['role']; label: string; limit: number; accept: string; maxBytes: number }> = frames ? [
     { role: 'firstFrame', label: l('首帧', 'First frame'), limit: 1, accept: imageAccept, maxBytes: 5 * 1024 * 1024 },
     { role: 'lastFrame', label: l('尾帧', 'Last frame'), limit: 1, accept: imageAccept, maxBytes: 5 * 1024 * 1024 }
   ] : [
-    { role: 'image', label: l('参考图片', 'Reference images'), limit: options.maxImages, accept: imageAccept, maxBytes: 5 * 1024 * 1024 },
+    { role: 'image', label: l('参考图片', 'Reference images'), limit: videoImageLimit(props.model), accept: imageAccept, maxBytes: 5 * 1024 * 1024 },
     { role: 'video', label: l('参考视频', 'Reference videos'), limit: options.maxVideos, accept: 'video/mp4,video/webm,video/quicktime', maxBytes: 50_000_000 },
     { role: 'audio', label: l('参考音频', 'Reference audio'), limit: options.maxAudios, accept: 'audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/flac', maxBytes: 15_000_000 }
   ];
@@ -49,13 +63,13 @@ export default function OfficialVideoReferences(props: {
 
   async function upload(files: File[], role: typeof roles[number]) {
     if (!session?.uploadVideoReference || disabled || !files.length) return;
-    const selected = props.references.filter(ref => ref.role === role.role);
+    const selected = baseReferences.filter(ref => ref.role === role.role);
     if (files.length + selected.length > role.limit) { props.onError(l(`最多添加 ${role.limit} 个${role.label}`, `Maximum ${role.limit} files for ${role.label.toLowerCase()}`)); return; }
     if (files.some(file => !role.accept.split(',').includes(file.type) || file.size < 1 || file.size > role.maxBytes)) {
       props.onError(l(`文件格式不支持或超过 ${Math.floor(role.maxBytes / 1_000_000)}MB`, `Unsupported file format or file exceeds ${Math.floor(role.maxBytes / 1_000_000)} MB`)); return;
     }
     setUploading(true); props.onBusyChange(true); props.onError('');
-    let next = [...props.references];
+    let next = [...baseReferences];
     try {
       for (const file of files) {
         const receipt = await session.uploadVideoReference(file);
@@ -72,20 +86,20 @@ export default function OfficialVideoReferences(props: {
   }
 
   return <div className="official-video-references">
-    {options.firstLastFrames || frames ? <div className="official-video-modes" role="group" aria-label={l('参考模式', 'Reference mode')}>
+    {!props.imagesOnly && (options.firstLastFrames || frames) ? <div className="official-video-modes" role="group" aria-label={l('参考模式', 'Reference mode')}>
       <button type="button" aria-pressed={!frames} disabled={disabled} onClick={() => setMode(false)}>{l('参考素材', 'References')}</button>
       <button type="button" aria-pressed={frames} disabled={disabled || !options.firstLastFrames} onClick={() => setMode(true)}>{l('首尾帧', 'First and last frames')}</button>
     </div> : null}
     <div className="official-video-reference-fields">
-      {roles.filter(role => role.limit > 0 || props.references.some(ref => ref.role === role.role)).map(role => <div className="official-video-reference-field" key={role.role}>
-        <span>{role.label} <small>{props.references.filter(ref => ref.role === role.role).length}/{role.limit}</small></span>
-        <ul>{props.references.filter(ref => ref.role === role.role).map(ref => <li key={ref.assetId}>
+      {roles.filter(role => !props.imagesOnly || role.role === 'image').filter(role => role.limit > 0 || baseReferences.some(ref => ref.role === role.role)).map(role => <div className="official-video-reference-field" key={role.role}>
+        <span>{role.label} <small>{baseReferences.filter(ref => ref.role === role.role).length}/{role.limit}</small></span>
+        <ul>{baseReferences.filter(ref => ref.role === role.role).map(ref => <li key={ref.assetId}>
           <span title={ref.fileName}>{ref.fileName}</span>
           <button type="button" title={l('移除素材', 'Remove reference')} aria-label={l(`移除 ${ref.fileName}`, `Remove ${ref.fileName}`)} disabled={disabled}
-            onClick={() => session?.updateDraft({ videoReferences: props.references.filter(item => item.assetId !== ref.assetId) }, { semantic: true })}><X size={14} /></button>
+            onClick={() => session?.updateDraft({ videoReferences: baseReferences.filter(item => item.assetId !== ref.assetId) }, { semantic: true })}><X size={14} /></button>
         </li>)}</ul>
-        <label className="official-video-reference-add" aria-disabled={disabled || !session?.uploadVideoReference || props.references.filter(ref => ref.role === role.role).length >= role.limit}>
-          <input type="file" accept={role.accept} multiple={role.limit > 1} disabled={disabled || !session?.uploadVideoReference || props.references.filter(ref => ref.role === role.role).length >= role.limit}
+        <label className="official-video-reference-add" aria-disabled={disabled || !session?.uploadVideoReference || baseReferences.filter(ref => ref.role === role.role).length >= role.limit}>
+          <input type="file" accept={role.accept} multiple={role.limit > 1} disabled={disabled || !session?.uploadVideoReference || baseReferences.filter(ref => ref.role === role.role).length >= role.limit}
             aria-label={l(`上传${role.label}`, `Upload ${role.label.toLowerCase()}`)} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void upload(files, role); }} />
           {uploading ? <LoaderCircle size={15} className="smart-dubbing-spinner" /> : <Plus size={15} />}
           {l('添加', 'Add')}

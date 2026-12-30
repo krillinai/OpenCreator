@@ -7,6 +7,7 @@ import (
 	"krillin-ai/internal/service"
 	subtitlestyle "krillin-ai/internal/subtitle_style"
 	"krillin-ai/internal/types"
+	openaitts "krillin-ai/pkg/openai"
 	"krillin-ai/pkg/util"
 	"krillin-ai/pkg/whisper"
 	"os"
@@ -85,7 +86,13 @@ func GenerateSubtitles(ctx context.Context, svc StageService, req SubtitleReques
 		}
 		reportSubtitleProgress(req, "importing_subtitles", importPercent, "正在读取本地字幕")
 		if err := importSubtitleFile(ctx, svc, req, stepParam, manifest); err != nil {
-			return failSubtitleStage(req, manifest, ErrorKindRetryable, "subtitle_import_failed", err)
+			kind, code := classifySubtitleFailure(err, ErrorKindRetryable, "subtitle_import_failed")
+			return failSubtitleStage(req, manifest, kind, code, err)
+		}
+		if !req.SourceOnly && !req.SRTTranslated {
+			if resp, failureErr, failed := checkSubtitleTranslationUpstreamFailure(req, manifest, stepParam); failed {
+				return resp, failureErr
+			}
 		}
 		if req.SRTTranslated {
 			manifest.Outputs.OriginSRT = ""
@@ -115,10 +122,16 @@ func GenerateSubtitles(ctx context.Context, svc StageService, req SubtitleReques
 			youtubeReq.VttFile = vttFile
 			_, err = svc.ProcessYouTubeSubtitle(ctx, youtubeReq)
 			if err != nil && !errors.Is(err, service.ErrYouTubeCaptionInvalid) {
-				return failSubtitleStage(req, manifest, ErrorKindRetryable, "platform_caption_processing_failed", err)
+				kind, code := classifySubtitleFailure(err, ErrorKindRetryable, "platform_caption_processing_failed")
+				return failSubtitleStage(req, manifest, kind, code, err)
 			}
 		}
 		if err == nil {
+			if !req.SourceOnly {
+				if resp, failureErr, failed := checkSubtitleTranslationUpstreamFailure(req, manifest, stepParam); failed {
+					return resp, failureErr
+				}
+			}
 			manifest.OriginLanguage = youtubeReq.OriginLanguage
 			manifest.CaptionSource = "youtube_vtt"
 			if req.PrepareVideo {
@@ -191,19 +204,13 @@ func GenerateSubtitles(ctx context.Context, svc StageService, req SubtitleReques
 				err,
 			)
 		}
-		code, retryable := "audio_transcription_failed", true
-		var classified *whisper.TranscriptionError
-		if errors.As(err, &classified) {
-			code, retryable = classified.Code, classified.Retryable()
-		}
-		kind := ErrorKindRetryable
-		if !retryable {
-			kind = ErrorKindUsage
-			if code == "audio_transcription_invalid_response" {
-				kind = ErrorKindInternal
-			}
-		}
+		kind, code := classifySubtitleFailure(err, ErrorKindRetryable, "audio_transcription_failed")
 		return failSubtitleStage(req, manifest, kind, code, err)
+	}
+	if !req.SourceOnly {
+		if resp, failureErr, failed := checkSubtitleTranslationUpstreamFailure(req, manifest, stepParam); failed {
+			return resp, failureErr
+		}
 	}
 	manifest.CaptionSource = string(CaptionSourceWhisper)
 	reportSubtitleProgress(req, "collecting_outputs", 95, "正在整理字幕产物")
@@ -384,12 +391,85 @@ func failSubtitleStage(req SubtitleRequest, manifest *Manifest, kind ErrorKind, 
 	return subtitleFailureResponse(req, manifest, kind, code, err), err
 }
 
+func checkSubtitleTranslationUpstreamFailure(req SubtitleRequest, manifest *Manifest, stepParam *types.SubtitleTaskStepParam) (Response, error, bool) {
+	if stepParam == nil || stepParam.TaskPtr == nil {
+		return Response{}, nil, false
+	}
+	translated, untranslated, upstreamErr := stepParam.TaskPtr.TranslationOutcome()
+	if translated > 0 || untranslated == 0 || upstreamErr == nil {
+		return Response{}, nil, false
+	}
+	kind, code := classifySubtitleFailure(upstreamErr, ErrorKindRetryable, "llm_translation_failed")
+	resp, err := failSubtitleStage(req, manifest, kind, code, upstreamErr)
+	return resp, err, true
+}
+
+func classifySubtitleFailure(err error, defaultKind ErrorKind, defaultCode string) (ErrorKind, string) {
+	var classified *whisper.TranscriptionError
+	if errors.As(err, &classified) {
+		code, retryable := classified.Code, classified.Retryable()
+		kind := ErrorKindRetryable
+		if !retryable && code != "audio_transcription_pending" && code != "audio_transcription_submission_unconfirmed" && code != "audio_transcription_result_expired" {
+			kind = ErrorKindUsage
+			if code == "audio_transcription_invalid_response" {
+				kind = ErrorKindInternal
+			}
+		}
+		return kind, code
+	}
+	if openaitts.IsCreditsInsufficient(err) {
+		return ErrorKindUsage, "credits_insufficient"
+	}
+	if chatErr, ok := openaitts.ExtractChatCompletionError(err); ok {
+		kind := ErrorKindRetryable
+		if !chatErr.Retryable() && chatErr.HTTPStatus >= 400 && chatErr.HTTPStatus < 500 && chatErr.UpstreamCode != "request_outcome_unknown" {
+			kind = ErrorKindUsage
+		}
+		code := chatErr.Code
+		if code == "" {
+			code = defaultCode
+		}
+		return kind, code
+	}
+	return defaultKind, defaultCode
+}
+
 func subtitleFailureResponse(req SubtitleRequest, manifest *Manifest, kind ErrorKind, code string, err error) Response {
+	message := err.Error()
+	retryable := kind == ErrorKindRetryable
+	if code == "credits_insufficient" {
+		message = "Insufficient credits"
+		retryable = false
+	}
 	pipelineErr := &Error{
 		Kind:      kind,
 		Code:      code,
-		Message:   err.Error(),
-		Retryable: kind == ErrorKindRetryable,
+		Message:   message,
+		Retryable: retryable,
+	}
+	var transcriptionErr *whisper.TranscriptionError
+	if errors.As(err, &transcriptionErr) {
+		pipelineErr.HTTPStatus = transcriptionErr.HTTPStatus
+		pipelineErr.UpstreamCode = transcriptionErr.UpstreamCode
+		pipelineErr.RequestID = transcriptionErr.RequestID
+		if transcriptionErr.HTTPStatus > 0 || code == "credits_insufficient" {
+			pipelineErr.Provider = "openai"
+		}
+	} else if chatErr, ok := openaitts.ExtractChatCompletionError(err); ok {
+		pipelineErr.HTTPStatus = chatErr.HTTPStatus
+		pipelineErr.UpstreamCode = chatErr.UpstreamCode
+		pipelineErr.RequestID = chatErr.RequestID
+		if chatErr.HTTPStatus > 0 || chatErr.UpstreamCode != "" || chatErr.Code == "llm_translation_timeout" || code == "credits_insufficient" {
+			pipelineErr.Provider = "openai"
+		}
+		if code == "credits_insufficient" && pipelineErr.UpstreamCode == "" {
+			pipelineErr.UpstreamCode = "credits_insufficient"
+		}
+	}
+	var positioned interface{ TranscriptionPosition() (int, int) }
+	if errors.As(err, &positioned) {
+		segment, attempt := positioned.TranscriptionPosition()
+		pipelineErr.Transcription = &transcriptionPosition{SegmentNumber: segment, AttemptNumber: attempt}
 	}
 	return subtitleResponse(false, req, manifest, req.CaptionSource, pipelineErr)
 }

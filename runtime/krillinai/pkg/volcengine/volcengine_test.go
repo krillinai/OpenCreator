@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -395,5 +396,33 @@ func TestAudioFormatUsesExtension(t *testing.T) {
 	}
 	if !strings.HasPrefix(DefaultAsrBaseURL, "https://") {
 		t.Fatal(DefaultAsrBaseURL)
+	}
+}
+
+func TestVolcengineStructuredTTSErrors(t *testing.T) {
+	var diag types.TTSDiagnosticError
+	err := NewTtsClient("http://127.0.0.1", "", "", "seed-tts-2.0", "").Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", OutputFile: filepath.Join(t.TempDir(), "a.wav")})
+	if !errors.As(err, &diag) || diag.TTSProvider() != "volcengine" || diag.TTSUpstreamCode() != "tts_api_key_missing" || diag.TTSRetryable() {
+		t.Fatalf("missing key error = %+v", err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"message":"boom"}`))
+	}))
+	defer server.Close()
+	err = NewTtsClient(server.URL, "app", "token", "volcano_tts", "").Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", OutputFile: filepath.Join(t.TempDir(), "a.wav")})
+	if !errors.As(err, &diag) || diag.TTSProvider() != "volcengine" || diag.TTSHTTPStatus() != 500 || diag.TTSUpstreamCode() != "volcengine_http_500" || !diag.TTSRetryable() {
+		t.Fatalf("500 error = %+v", err)
+	}
+
+	bizServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":3003,"message":"concurrency limit"}`))
+	}))
+	defer bizServer.Close()
+	err = NewTtsClient(bizServer.URL, "app", "token", "volcano_tts", "").Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", OutputFile: filepath.Join(t.TempDir(), "a.wav")})
+	if !errors.As(err, &diag) || diag.TTSProvider() != "volcengine" || diag.TTSUpstreamCode() != "volcengine_api_3003" || !diag.TTSRetryable() {
+		t.Fatalf("3003 error = %+v", err)
 	}
 }

@@ -1,8 +1,10 @@
 import type { CreatorRepairAction, OpenCreatorIssue } from '@opencreator/protocol';
 import {
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
   CircleDot,
+  CreditCard,
   LocateFixed,
   MessageSquareText,
   RotateCw,
@@ -11,7 +13,8 @@ import {
 } from 'lucide-react';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
-import { issueDiagnosticText, presentIssue } from './issue-catalog.js';
+import { isCreditsInsufficientError, issueDiagnosticText, presentIssue } from './issue-catalog.js';
+import { buyCreditsCtaLabel, useBillingRecharge } from '../account/billing-recharge.js';
 import { useLocalizedCopy, type LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
 import { OriginalErrorDetails } from './OriginalErrorDetails.js';
 import { registerPageIssueActions } from './page-issue-action-hub.js';
@@ -39,29 +42,17 @@ export function IssuePresenter(props: {
   const { language } = useAppLanguage();
   const localize = useLocalizedCopy();
   const copy = presentIssue(props.issue, language);
-  const StatusIcon = props.issue.status === 'resolved'
-    ? CheckCircle2
-    : props.issue.status === 'resolving'
-      ? CircleDot
-      : AlertCircle;
-
-  return (
-    <section
-      className={`issue-presenter issue-presenter-${props.issue.status}${props.compact ? ' issue-presenter-compact' : ''}`}
-      role={props.issue.status === 'open' ? 'alert' : 'status'}
-      data-issue-id={props.issue.id}
-    >
-      <StatusIcon aria-hidden="true" size={18} />
-      <div className="issue-presenter-body">
-        <div className="issue-presenter-heading">
-          <strong>{copy.title}</strong>
-          <span>{copy.statusLabel}</span>
-        </div>
-        <p>{copy.description}</p>
-        <OriginalErrorDetails detail={issueDiagnosticText(props.issue, language)} />
-        <IssueActionButtons issue={props.issue} actions={props.actions} />
-      </div>
-      {props.onDismiss !== undefined ? (
+  return <IssueNotice
+    id={props.issue.id}
+    status={props.issue.status}
+    statusLabel={copy.statusLabel}
+    title={copy.title}
+    description={copy.description}
+    compact={props.compact}
+    detail={issueDiagnosticText(props.issue, language)}
+    creditsInsufficient={isCreditsInsufficientError(props.issue)}
+    actions={<IssueActionButtons issue={props.issue} actions={props.actions} />}
+    dismiss={props.onDismiss !== undefined ? (
         <button
           type="button"
           className="issue-presenter-dismiss"
@@ -71,7 +62,86 @@ export function IssuePresenter(props: {
         >
           <X aria-hidden="true" size={16} />
         </button>
-      ) : null}
+    ) : null}
+  />;
+}
+
+export type IssueNoticeProps = {
+  title: string;
+  description?: string;
+  nextStep?: string;
+  detail?: string;
+  compact?: boolean;
+  creditsInsufficient?: boolean;
+  primaryAction?: {
+    label: string;
+    pendingLabel?: string;
+    pending?: boolean;
+    disabled?: boolean;
+    onClick: () => void | Promise<void>;
+  };
+  settingsLink?: { href: string; label: string };
+  actions?: ReactNode;
+};
+
+export function IssueNotice({ status = 'open', ...props }: IssueNoticeProps & {
+  id?: string;
+  status?: OpenCreatorIssue['status'];
+  statusLabel?: string;
+  dismiss?: ReactNode;
+}) {
+  const localize = useLocalizedCopy();
+  const recharge = useBillingRecharge();
+  const StatusIcon = status === 'resolved' ? CheckCircle2 : status === 'resolving' ? CircleDot : AlertCircle;
+  const showRecharge = props.creditsInsufficient === true && status === 'open';
+  const showPrimaryAction = props.primaryAction !== undefined && status === 'open';
+  return (
+    <section
+      className={`issue-presenter issue-presenter-${status}${props.compact ? ' issue-presenter-compact' : ''}`}
+      role={status === 'open' ? 'alert' : 'status'}
+      data-issue-id={props.id}
+    >
+      <StatusIcon aria-hidden="true" size={18} />
+      <div className="issue-presenter-body">
+        <div className="issue-presenter-heading">
+          <strong>{props.title}</strong>
+          {props.statusLabel ? <span>{props.statusLabel}</span> : null}
+        </div>
+        {props.description ? <p>{props.description}</p> : null}
+        {props.nextStep ? <p>{props.nextStep}</p> : null}
+        <OriginalErrorDetails detail={props.detail} />
+        {showRecharge || showPrimaryAction || props.settingsLink ? <div className="issue-presenter-actions">
+          {showRecharge ? (
+            <button
+              type="button"
+              className="issue-presenter-recharge-action"
+              disabled={recharge.opening}
+              onClick={() => void recharge.openRecharge()}
+            >
+              <CreditCard size={14} aria-hidden="true" />
+              {buyCreditsCtaLabel(localize)}
+            </button>
+          ) : null}
+          {showPrimaryAction && props.primaryAction ? (
+            <button
+              type="button"
+              className="issue-presenter-recharge-action"
+              disabled={props.primaryAction.disabled || props.primaryAction.pending}
+              onClick={() => void props.primaryAction?.onClick()}
+            >
+              <RotateCw size={14} aria-hidden="true" />
+              {props.primaryAction.pending && props.primaryAction.pendingLabel
+                ? props.primaryAction.pendingLabel
+                : props.primaryAction.label}
+            </button>
+          ) : null}
+          {props.settingsLink ? <a href={props.settingsLink.href}>
+            {props.settingsLink.label}<ArrowRight size={14} aria-hidden="true" />
+          </a> : null}
+        </div> : null}
+        {props.actions}
+      </div>
+      {props.dismiss}
     </section>
   );
 }

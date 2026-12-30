@@ -17,7 +17,7 @@ import {
   readPrivateJsonFile,
   writePrivateJsonFile
 } from '../../config/private-json-file.js';
-import { fetchCreatorService } from '../../creator-services/upstream-fetch.js';
+import { createOfficialFetch } from '../../gateway/official-fetch.js';
 import type { YtDlpRuntime } from './runtime.js';
 
 const CHECK_INTERVAL_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -62,7 +62,7 @@ export type YtDlpUpdateManager = {
   getRuntime(): YtDlpRuntime;
   status(): CreatorYtDlpStatus;
   check(input?: { force?: boolean }): Promise<CreatorYtDlpStatus>;
-  update(): Promise<CreatorYtDlpStatus>;
+  update(input?: { force?: boolean }): Promise<CreatorYtDlpStatus>;
   close(): void;
 };
 
@@ -90,12 +90,13 @@ export async function createYtDlpUpdateManager(input: {
   fetchImpl?: typeof fetch;
   now?: () => Date;
   checkIntervalMs?: number;
+  restoreInBackground?: boolean;
 }): Promise<YtDlpUpdateManager> {
   if (input.bundledRuntime.script === undefined) {
     throw new Error('yt-dlp updates require the portable Python runtime');
   }
   const manager = new DefaultYtDlpUpdateManager(input);
-  await manager.initialize();
+  if (!input.restoreInBackground) await manager.initialize();
   return manager;
 }
 
@@ -103,9 +104,11 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
   private readonly root: string;
   private readonly statePath: string;
   private readonly versionsRoot: string;
+  private readonly fetcher: typeof fetch;
   private readonly now: () => Date;
   private readonly checkIntervalMs: number;
   private readonly lifecycleController = new AbortController();
+  private initialization: Promise<void> | undefined;
   private state: UpdateState = { version: 1 };
   private activeRuntime: YtDlpRuntime | undefined;
   private checkPending: Promise<CreatorYtDlpStatus> | undefined;
@@ -122,29 +125,35 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
     this.root = resolve(input.root);
     this.statePath = join(this.root, 'state.json');
     this.versionsRoot = join(this.root, 'versions');
+    this.fetcher = input.fetchImpl ?? createOfficialFetch({ readProxy: input.readProxy });
     this.now = input.now ?? (() => new Date());
     this.checkIntervalMs = input.checkIntervalMs ?? CHECK_INTERVAL_MS;
   }
 
-  async initialize(): Promise<void> {
+  initialize(): Promise<void> {
+    return this.initialization ??= this.restoreRuntime();
+  }
+
+  private async restoreRuntime(): Promise<void> {
     this.state = parseState(await readPrivateJsonFile(this.statePath).catch(() => undefined));
     const active = this.state.active;
-    if (
-      active === undefined
-      || compareVersions(active.version, this.input.bundledRuntime.version) <= 0
-    ) return;
-    const path = this.versionPath(active.version);
-    try {
-      if (await hashFile(path) !== active.sha256) {
-        throw new Error('managed yt-dlp hash mismatch');
+    const signal = this.lifecycleController.signal;
+    if (active !== undefined && compareVersions(active.version, this.input.bundledRuntime.version) > 0) {
+      const path = this.versionPath(active.version);
+      try {
+        if (await hashFile(path) !== active.sha256) {
+          throw new Error('managed yt-dlp hash mismatch');
+        }
+        const runtime = runtimeWithScript(this.input.bundledRuntime, path, active.version);
+        await verifyRuntime(runtime, active.version, signal);
+        this.activeRuntime = runtime;
+      } catch {
+        if (signal.aborted) return;
+        this.state = { ...this.state, active: undefined };
+        await this.persistState().catch(() => undefined);
       }
-      const runtime = runtimeWithScript(this.input.bundledRuntime, path, active.version);
-      await verifyRuntime(runtime, active.version);
-      this.activeRuntime = runtime;
-    } catch {
-      this.state = { ...this.state, active: undefined };
-      await this.persistState().catch(() => undefined);
     }
+    if (!signal.aborted) await this.removeInactiveVersions(this.activeRuntime?.version).catch(() => undefined);
   }
 
   getRuntime(): YtDlpRuntime {
@@ -175,8 +184,14 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
   }
 
   check(input: { force?: boolean } = {}): Promise<CreatorYtDlpStatus> {
+    return this.updatePending ?? this.checkRelease(input);
+  }
+
+  private async checkRelease(input: { force?: boolean }): Promise<CreatorYtDlpStatus> {
+    await this.initialize();
+    if (this.checkPending !== undefined) return this.checkPending;
     if (!input.force && !this.status().checkDue) {
-      return Promise.resolve(this.status());
+      return this.status();
     }
     this.checkPending ??= this.performCheck().finally(() => {
       this.checkPending = undefined;
@@ -184,8 +199,9 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
     return this.checkPending;
   }
 
-  update(): Promise<CreatorYtDlpStatus> {
-    this.updatePending ??= this.performUpdate().finally(() => {
+  update(input: { force?: boolean } = {}): Promise<CreatorYtDlpStatus> {
+    const force = input.force ?? true;
+    this.updatePending ??= this.performUpdate(force).finally(() => {
       this.updatePending = undefined;
     });
     return this.updatePending;
@@ -225,8 +241,8 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
     }
   }
 
-  private async performUpdate(): Promise<CreatorYtDlpStatus> {
-    await this.check({ force: true });
+  private async performUpdate(force: boolean): Promise<CreatorYtDlpStatus> {
+    await this.checkRelease({ force });
     const latest = this.state.latest;
     if (
       latest === undefined
@@ -251,8 +267,10 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
       await writeFile(stagedScript, content, { mode: 0o600 });
       await verifyRuntime(
         runtimeWithScript(this.input.bundledRuntime, stagedScript, latest.version),
-        latest.version
+        latest.version,
+        this.lifecycleController.signal
       );
+      this.lifecycleController.signal.throwIfAborted();
 
       const versionRoot = join(this.versionsRoot, latest.version);
       await rm(versionRoot, { recursive: true, force: true });
@@ -271,7 +289,6 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
         latest.version
       );
       uncommittedVersionRoot = undefined;
-      await this.removeInactiveVersions(latest.version).catch(() => undefined);
       return this.status();
     } catch (error) {
       if (uncommittedVersionRoot !== undefined) {
@@ -301,11 +318,10 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
   private async fetchLatestRelease(): Promise<ReleaseDescriptor> {
     const response = await fetchWithLimit({
       url: NIGHTLY_RELEASE_URL,
-      proxy: await this.input.readProxy(),
       timeoutMs: CHECK_TIMEOUT_MS,
       maxBytes: MAX_RELEASE_RESPONSE_BYTES,
       signal: this.lifecycleController.signal,
-      fetchImpl: this.input.fetchImpl,
+      fetcher: this.fetcher,
       headers: {
         Accept: 'application/vnd.github+json',
         'User-Agent': 'OpenCreator-yt-dlp-updater',
@@ -323,11 +339,10 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
     try {
       const response = await fetchWithLimit({
         url: release.url,
-        proxy: await this.input.readProxy(),
         timeoutMs: DOWNLOAD_TIMEOUT_MS,
         maxBytes: MAX_YT_DLP_BYTES,
         signal: this.lifecycleController.signal,
-        fetchImpl: this.input.fetchImpl,
+        fetcher: this.fetcher,
         headers: {
           Accept: 'application/octet-stream',
           'User-Agent': 'OpenCreator-yt-dlp-updater'
@@ -362,11 +377,12 @@ class DefaultYtDlpUpdateManager implements YtDlpUpdateManager {
     }
   }
 
-  private async removeInactiveVersions(activeVersion: string): Promise<void> {
+  private async removeInactiveVersions(activeVersion: string | undefined): Promise<void> {
     const entries = await readdir(this.versionsRoot, { withFileTypes: true })
       .catch(() => []);
     await Promise.all(entries
-      .filter(entry => entry.isDirectory() && entry.name !== activeVersion)
+      .filter(entry => entry.isDirectory() && entry.name !== activeVersion
+        && (NIGHTLY_VERSION.test(entry.name) || entry.name.startsWith('.update-')))
       .map(entry => rm(join(this.versionsRoot, entry.name), {
         recursive: true,
         force: true
@@ -396,13 +412,14 @@ function runtimeWithScript(
   };
 }
 
-function verifyRuntime(runtime: YtDlpRuntime, expectedVersion: string): Promise<void> {
+function verifyRuntime(runtime: YtDlpRuntime, expectedVersion: string, signal: AbortSignal): Promise<void> {
   return new Promise((resolveVerification, rejectVerification) => {
     execFile(
       runtime.executable,
       [...runtime.prefixArgs, '--version'],
       {
         env: { ...process.env, ...runtime.env },
+        signal,
         encoding: 'utf8',
         timeout: 20_000,
         windowsHide: true
@@ -427,12 +444,11 @@ function verifyRuntime(runtime: YtDlpRuntime, expectedVersion: string): Promise<
 
 async function fetchWithLimit(input: {
   url: string;
-  proxy: string;
   timeoutMs: number;
   maxBytes: number;
   signal: AbortSignal;
   headers: Record<string, string>;
-  fetchImpl?: typeof fetch;
+  fetcher: typeof fetch;
 }): Promise<{ ok: boolean; status: number; body: Buffer }> {
   let endpoint = new URL(input.url);
   const signal = AbortSignal.any([
@@ -440,25 +456,23 @@ async function fetchWithLimit(input: {
     AbortSignal.timeout(input.timeoutMs)
   ]);
   for (let redirectCount = 0; ; redirectCount += 1) {
-    const response = await fetchCreatorService({
-      endpoint,
+    const response = await input.fetcher(endpoint, {
       method: 'GET',
       headers: input.headers,
-      proxy: input.proxy,
       signal,
-      maxResponseBytes: input.maxBytes,
-      fetchImpl: input.fetchImpl
+      redirect: 'manual'
     });
     const location = response.headers.get('location');
     if (!isRedirect(response.status) || location === null) {
       const declaredSize = Number(response.headers.get('content-length'));
       if (Number.isFinite(declaredSize) && declaredSize > input.maxBytes) {
+        await response.body?.cancel().catch(() => undefined);
         throw new Error('response is too large');
       }
-      const body = Buffer.from(await response.arrayBuffer());
-      if (body.length > input.maxBytes) throw new Error('response is too large');
+      const body = await readBodyWithLimit(response, input.maxBytes);
       return { ok: response.ok, status: response.status, body };
     }
+    await response.body?.cancel().catch(() => undefined);
     if (redirectCount >= MAX_REDIRECTS) {
       throw new Error('yt-dlp update redirected too many times');
     }
@@ -471,6 +485,28 @@ async function fetchWithLimit(input: {
     }
     endpoint = redirected;
   }
+}
+
+async function readBodyWithLimit(response: Response, maxBytes: number): Promise<Buffer> {
+  const reader = response.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error('response is too large');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks.map(chunk => Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)));
 }
 
 function isRedirect(status: number): boolean {

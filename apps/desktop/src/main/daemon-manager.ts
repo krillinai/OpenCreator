@@ -28,7 +28,9 @@ export type DaemonStartInput = {
   entryPath: string;
   cwd: string;
   env: NodeJS.ProcessEnv;
+  telemetryEnabled?: boolean;
   appHome: string;
+  appVersion?: string;
   codexBin: string;
   codexHome: string;
   codexVersion: string;
@@ -36,7 +38,6 @@ export type DaemonStartInput = {
   dataDir: string;
   creatorRuntimeRoot?: string;
   creatorPresetAssetsRoot?: string;
-  stickmanRuntimeRoot?: string;
   codexRuntimeRoot?: string;
   codexRuntimeMode?: 'bundled' | 'external';
   defaultCwd: string;
@@ -317,6 +318,8 @@ export function buildDaemonEnvironment(
   const env = { ...input.env };
   Object.assign(env, {
     OPENCREATOR_HOME: input.appHome,
+    ...(input.appVersion?.trim() ? { OPENCREATOR_APP_VERSION: input.appVersion.trim() } : {}),
+    OPENCREATOR_TELEMETRY_ENABLED: input.telemetryEnabled === false ? '0' : '1',
     OPENCREATOR_MANAGED_PARENT_PID: String(process.pid),
     OPENCREATOR_CODEX_BIN: input.codexBin,
     OPENCREATOR_CODEX_VERSION: input.codexVersion,
@@ -333,9 +336,6 @@ export function buildDaemonEnvironment(
     ...(input.creatorPresetAssetsRoot === undefined
       ? {}
       : { OPENCREATOR_PRESET_ASSETS_ROOT: input.creatorPresetAssetsRoot }),
-    ...(input.stickmanRuntimeRoot === undefined
-      ? {}
-      : { OPENCREATOR_STICKMAN_RUNTIME_ROOT: input.stickmanRuntimeRoot }),
     ...(input.codexRuntimeRoot === undefined
       ? {}
       : { OPENCREATOR_CODEX_RUNTIME_ROOT: input.codexRuntimeRoot }),

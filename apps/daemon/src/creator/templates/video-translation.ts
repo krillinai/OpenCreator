@@ -24,11 +24,12 @@ function createVideoTranslationTemplateDefinition(version: 1 | 2): CreatorTempla
       sourceArtifactId: z.string().nullable().optional(),
       importedSourceSubtitleId: z.string().nullable().optional(),
       importedTargetSubtitleId: z.string().nullable().optional(),
-      sourceLanguage: z.string().default('zh_cn'),
+      sourceLanguage: z.string().default(version === 1 ? 'zh_cn' : 'auto'),
       targetLanguage: z.string().default('en'),
       preferPlatformCaptions: z.boolean().default(true),
       skipVideoDownload: z.boolean().default(false),
       bilingual: z.boolean().default(true),
+      embedSubtitles: z.boolean().default(true),
       subtitlePosition: z.enum(['top', 'bottom']).default('top'),
       ...(version === 2
         ? { subtitleStyle: creatorSubtitleStyleSchema }
@@ -83,12 +84,19 @@ function createVideoTranslationTemplateDefinition(version: 1 | 2): CreatorTempla
           kind: 'target_subtitle',
           selector: 'latest-completed'
         }, {
+          kind: 'source_subtitle',
+          selector: 'latest-completed',
+          optional: true
+        }, {
           kind: 'source_video',
           selector: 'latest-completed',
           optional: true
         }],
         outputArtifacts: [
           { kind: 'source_video', status: 'completed' },
+          { kind: 'source_subtitle', status: 'completed' },
+          { kind: 'target_subtitle', status: 'completed' },
+          { kind: 'bilingual_subtitle', status: 'completed' },
           { kind: 'dubbed_audio', status: 'completed' },
           { kind: 'dubbed_video', status: 'completed' }
         ]

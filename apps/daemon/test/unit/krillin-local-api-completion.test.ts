@@ -64,4 +64,60 @@ describe('Krillin local HTTP model transport', () => {
       .rejects.toMatchObject({ status, code: 'upstream_rejected', message: 'Rejected [redacted]' });
     expect(fetcher).toHaveBeenCalledOnce();
   });
+
+  it('forwards stream=true for chat/completions wireApi and parses SSE chunks or JSON fallback', async () => {
+    const chatLocal = { authentication: 'api_key' as const, provider: local.provider };
+    const sseFetcher = vi.fn<typeof fetch>(async (_url, options) => {
+      const sent = JSON.parse(String(options?.body)) as Record<string, unknown>;
+      expect(sent.stream).toBe(true);
+      return stream([
+        { id: 'c1', model: 'local-model', choices: [{ index: 0, delta: { content: '你' } }] },
+        { id: 'c1', model: 'local-model', choices: [{ index: 0, delta: { content: '好' }, finish_reason: 'length' }] },
+        { id: 'c1', model: 'local-model', choices: [], usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 } }
+      ]);
+    });
+    const sseResult = await completeLocalApiRequest({
+      local: chatLocal,
+      body: { ...body, stream: true },
+      fetcher: sseFetcher,
+      signal: new AbortController().signal
+    });
+    expect(sseResult).toMatchObject({
+      id: 'c1',
+      model: 'local-model',
+      choices: [{ message: { content: '你好' }, finish_reason: 'length' }],
+      usage: { total_tokens: 7 }
+    });
+
+    const jsonFallbackFetcher = vi.fn<typeof fetch>(async (_url, options) => {
+      const sent = JSON.parse(String(options?.body)) as Record<string, unknown>;
+      expect(sent.stream).toBe(true);
+      return Response.json({ choices: [{ message: { content: '兼容JSON' } }] });
+    });
+    const jsonResult = await completeLocalApiRequest({
+      local: chatLocal,
+      body: { ...body, stream: true },
+      fetcher: jsonFallbackFetcher,
+      signal: new AbortController().signal
+    });
+    expect(jsonResult).toMatchObject({
+      object: 'chat.completion',
+      model: 'local-model',
+      choices: [{ message: { content: '兼容JSON' }, finish_reason: 'stop' }]
+    });
+
+    const nonStreamFetcher = vi.fn<typeof fetch>(async (_url, options) => {
+      const sent = JSON.parse(String(options?.body)) as Record<string, unknown>;
+      expect(sent.stream).toBe(false);
+      expect(sent.stream_options).toBeUndefined();
+      return Response.json({ choices: [{ message: { content: '非流式' }, finish_reason: 'stop' }] });
+    });
+    const nonStreamResult = await completeLocalApiRequest({
+      local: chatLocal,
+      body: { ...body, stream: false, stream_options: { include_usage: true } },
+      fetcher: nonStreamFetcher,
+      signal: new AbortController().signal
+    });
+    expect(nonStreamResult.choices[0]?.message.content).toBe('非流式');
+  });
 });

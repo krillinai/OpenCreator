@@ -1,13 +1,66 @@
 import { defaultVideoGenerationModels } from './media-generation.js';
 import { publicErrorKindForCode, safePublicErrorMessage } from './errors.js';
+import { normalizeCreatorLanguage } from './creator-languages.js';
 import type { PublicErrorFacts } from './issues.js';
 import type { GatewayVoiceProfile } from './gateway-account.js';
+import type { CreatorArtifact, CreatorJson } from './creator.js';
 
 export type OpenAiCompatibleConfig = {
   baseUrl: string;
   apiKey: string;
   model: string;
 };
+
+export const translationSetupSteps = ['entered', 'blocked', 'configured', 'submitted', 'cta_clicked'] as const;
+export const translationSetupCardActions = [
+  'signin_clicked',
+  'custom_expanded',
+  'local_asr_download_clicked',
+  'settings_clicked'
+] as const;
+export type TranslationSetupCardAction = (typeof translationSetupCardActions)[number];
+export const translationSetupBlockReasons = [
+  'llm_missing',
+  'asr_missing',
+  'codex_unconfigured',
+  'model_unselected',
+  'official_unavailable',
+  'config_error'
+] as const;
+export type TranslationSetupBlockReason = (typeof translationSetupBlockReasons)[number];
+export type TranslationSetupEvent = {
+  sessionId: string;
+  step: typeof translationSetupSteps[number];
+  jobId?: string;
+  reason?: TranslationSetupBlockReason;
+  action?: TranslationSetupCardAction;
+};
+
+export function translationModelIssues(config: Pick<OpenAiCompatibleConfig, 'baseUrl' | 'model'>, hasCredential: boolean) {
+  const issues: (keyof OpenAiCompatibleConfig)[] = [];
+  try {
+    const url = new URL(config.baseUrl.trim());
+    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) issues.push('baseUrl');
+  } catch { issues.push('baseUrl'); }
+  if (!config.model.trim()) issues.push('model');
+  if (!hasCredential) issues.push('apiKey');
+  return issues;
+}
+
+export function isSameLanguageTranslation(state: Record<string, CreatorJson>): boolean {
+  const source = typeof state.sourceLanguage === 'string' ? state.sourceLanguage.trim() : '';
+  const target = typeof state.targetLanguage === 'string' ? state.targetLanguage.trim() : '';
+  if (!source || !target) return false;
+  const normalizedSource = normalizeCreatorLanguage(source);
+  if (normalizedSource === 'auto') return false;
+  return normalizedSource === normalizeCreatorLanguage(target);
+}
+
+export function needsTranslationModel(state: Record<string, CreatorJson>, artifacts: readonly CreatorArtifact[]): boolean {
+  if (isSameLanguageTranslation(state)) return false;
+  return state.sourceType === 'subtitle' || !artifacts.some(artifact =>
+    artifact.id === state.importedTargetSubtitleId && artifact.kind === 'target_subtitle' && artifact.status === 'completed');
+}
 
 export const creatorTtsProviders = ['openai', 'aliyun', 'edge-tts', 'minimax', 'volcengine'] as const;
 export type CreatorTtsProvider = (typeof creatorTtsProviders)[number];
@@ -59,6 +112,7 @@ export type CreatorTtsVoicesResponse = {
   provider: CreatorTtsProvider;
   model: string;
   voices: CreatorTtsVoice[];
+  previewCatalogStatus?: 'ready' | 'empty' | 'error';
 };
 
 export type CreatorTtsPreviewRequest = {

@@ -1,4 +1,7 @@
 import {
+  isSupportedTranslationOrDownloadUrl,
+  needsTranslationModel,
+  translationModelIssues,
   videoSourceIdentity,
   parseBilibiliVideoSource,
   supportedVideoSourcePlatform,
@@ -15,6 +18,20 @@ import { VideoMetadataError, type VideoMetadataService } from '../../video-metad
 
 export type VideoTranslationWorkflow = ReturnType<typeof createVideoTranslationWorkflow>;
 
+export function canSwitchVideoTranslationBinding(job: CreatorJob): boolean {
+  return job.templateId === 'video-translation'
+    && ['draft', 'failed', 'needs_input'].includes(job.status)
+    && job.providerRequests.length === 0
+    && job.stages.every(stage => stage.dispatchStatus === 'finished' && (
+      (stage.stageId === 'preview-source-video' && !['queued', 'running'].includes(stage.status))
+      // The runner checks the binding before it sets startedAt or invokes the executor.
+      || (stage.stageId === 'subtitle' && stage.status === 'failed'
+        && stage.errorCode === 'task_source_mismatch' && stage.startedAt === null)
+    ))
+    && job.artifacts.every(artifact => artifact.kind === 'source_video'
+      || (['source_subtitle', 'target_subtitle'].includes(artifact.kind) && artifact.metadata.source === 'local-upload'));
+}
+
 export function createVideoTranslationWorkflow(input: {
   creator: CreatorService;
   dispatcher: Pick<CreatorCommandDispatcher, 'dispatch'>;
@@ -30,15 +47,11 @@ export function createVideoTranslationWorkflow(input: {
     if (stageId === 'subtitle') {
       validateSource(job);
       await validateBilibiliSource(job, input.videoMetadataService);
-      if (job.state.sourceType !== 'subtitle' && job.artifacts.some(artifact => artifact.id === job.state.importedTargetSubtitleId && artifact.kind === 'target_subtitle' && artifact.status === 'completed')) return;
+      if (!needsTranslationModel(job.state, job.artifacts)) return;
       const config = await (input.readConfigForJob?.(job.id) ?? input.configStore.read());
       if (
         config.llm.source === 'custom'
-        && (
-          !config.llm.baseUrl.trim()
-          || !config.llm.model.trim()
-          || !config.llm.apiKey.trim()
-        )
+        && translationModelIssues(config.llm, !!config.llm.apiKey.trim()).length > 0
       ) {
         setConfigurationNeeded(input.creator, job.id, {
           code: 'creator_llm_config_missing',
@@ -48,6 +61,18 @@ export function createVideoTranslationWorkflow(input: {
         throw new VideoTranslationWorkflowError(
           'creator_llm_config_missing',
           'LLM configuration is incomplete'
+        );
+      }
+      return;
+    }
+    if ((stageId === 'render-horizontal' || stageId === 'render-vertical') && job.state.embedSubtitles === false) {
+      const hasDubbedArtifact = job.artifacts.some(artifact => (
+        (artifact.kind === 'dubbed_audio' || artifact.kind === 'dubbed_video') && artifact.status === 'completed'
+      ));
+      if (job.state.dubbing !== true && !hasDubbedArtifact) {
+        throw new VideoTranslationWorkflowError(
+          'creator_action_not_allowed',
+          'Dubbing is required to compose a video without subtitles'
         );
       }
       return;
@@ -209,23 +234,8 @@ function validateSource(job: CreatorJob): void {
     return;
   }
   const value = job.state.sourceUrl;
-  if (typeof value !== 'string' || !isSupportedVideoUrl(value)) {
+  if (typeof value !== 'string' || !isSupportedTranslationOrDownloadUrl(value)) {
     throw new VideoTranslationWorkflowError('unsupported_source', 'Only public YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, and Reddit video URLs are supported');
-  }
-}
-
-function isSupportedVideoUrl(value: string): boolean {
-  try {
-    const source = new URL(value.trim());
-    // Existing translation jobs may use HTTP YouTube or Bilibili links.
-    if (source.protocol === 'http:') {
-      source.protocol = 'https:';
-      const platform = supportedVideoSourcePlatform(source.toString());
-      return platform === 'youtube' || platform === 'bilibili';
-    }
-    return supportedVideoSourcePlatform(value) !== null;
-  } catch {
-    return supportedVideoSourcePlatform(value) !== null;
   }
 }
 
@@ -281,6 +291,9 @@ function queueNextStage(
       stageId: nextStageId,
       workflow: true,
       workflowParentStageRunId: completed.id,
+      ...(completed.progress.segmentedDubbing === true ? { segmentedDubbing: true } : {}),
+      ...(completed.progress.compositionConfirmed === true ? { compositionConfirmed: true } : {}),
+      ...(Array.isArray(completed.progress.dubbingTakeIds) ? { dubbingTakeIds: completed.progress.dubbingTakeIds } : {}),
       ...(resultVersion === undefined
         ? {}
         : {
@@ -296,9 +309,9 @@ function nextWorkflowStage(job: CreatorJob, completedStageId: string): string | 
   if (job.state.sourceType === 'subtitle') return undefined;
   if (completedStageId === 'subtitle') {
     if (job.state.dubbing === true) return 'tts';
-    return firstRenderStage(job);
+    return job.state.compositionReview === true ? undefined : firstRenderStage(job);
   }
-  if (completedStageId === 'tts') return firstRenderStage(job);
+  if (completedStageId === 'tts') return job.state.compositionReview === true ? undefined : firstRenderStage(job);
   if (completedStageId === 'render-horizontal' && job.state.videoFormat === 'all') {
     return 'render-vertical';
   }

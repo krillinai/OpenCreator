@@ -625,3 +625,190 @@ func TestSplitLongSentenceRejectsAmbiguousAnswers(t *testing.T) {
 		t.Fatalf("ambiguous split silently succeeded: %+v", items)
 	}
 }
+
+func TestOriginCuesFromTranscriptionSplitsFineGrainedCJKByPauseAndPunctuation(t *testing.T) {
+	text := "哈喽大家好，今天给大家带来北立严选之热释电四通道探测器"
+	chars := []rune(text)
+	words := make([]types.Word, 0, len(chars))
+	cur := 0.1
+	for i, r := range chars {
+		ch := string(r)
+		if ch == "，" {
+			cur += 0.35
+			continue
+		}
+		words = append(words, types.Word{Num: len(words), Text: ch, Start: cur, End: cur + 0.14})
+		if i == 11 {
+			cur += 0.35
+		} else {
+			cur += 0.16
+		}
+	}
+	cues := originCuesFromTranscription(&types.TranscriptionData{Text: text, Words: words}, 0, cur+0.5, 12, types.LanguageNameSimplifiedChinese)
+	if len(cues) != 2 {
+		t.Fatalf("expected 2 natural cues split at punctuation/pause, got %d: %+v", len(cues), cues)
+	}
+	if cues[0].Text != "哈喽大家好，" || cues[1].Text != "今天给大家带来北立严选之热释电四通道探测器" {
+		t.Fatalf("unexpected natural cues: %+v", cues)
+	}
+}
+
+func TestShouldRetainSourceTranscriptEnablesOpenAIWordTimings(t *testing.T) {
+	if !shouldRetainSourceTranscript("openai", types.LanguageNameSimplifiedChinese, types.LanguageNameEnglish) {
+		t.Fatal("expected openai provider to retain source transcript for zh_cn -> en")
+	}
+	if !shouldRetainSourceTranscript("openai", types.LanguageNameEnglish, types.LanguageNameSimplifiedChinese) {
+		t.Fatal("expected retention for en -> zh_cn")
+	}
+	if !shouldRetainSourceTranscript("openai", types.LanguageNameJapanese, types.LanguageNameEnglish) {
+		t.Fatal("expected retention for ja -> en")
+	}
+	if shouldRetainSourceTranscript("aliyun", types.LanguageNameSimplifiedChinese, types.LanguageNameEnglish) {
+		t.Fatal("unexpected retention for non-word-timed provider")
+	}
+}
+
+func TestSplitTranscriptionAndTranslatePassesTimedSpeechDurations(t *testing.T) {
+	previousParallel := config.Conf.App.TranslateParallelNum
+	config.Conf.App.TranslateParallelNum = 1
+	t.Cleanup(func() { config.Conf.App.TranslateParallelNum = previousParallel })
+
+	text := "哈喽大家好 今天带来热释电探测器。"
+	var words []types.Word
+	tPos := 0.2
+	for _, r := range text {
+		ch := string(r)
+		if ch == " " || ch == "。" {
+			tPos += 0.2
+			continue
+		}
+		words = append(words, types.Word{Num: len(words), Text: ch, Start: tPos, End: tPos + 0.15})
+		tPos += 0.18
+	}
+	transcription := &types.TranscriptionData{Text: text, Words: words}
+
+	var sawTimedDuration bool
+	completer := &scriptedCompleter{}
+	var prompts []string
+	wrapper := timedInspectCompleter{onCall: func(prompt string) (string, error) {
+		prompts = append(prompts, prompt)
+		if strings.HasPrefix(prompt, sourceSentencePrompt) {
+			return `{"boundaries":[]}`, nil
+		}
+		if strings.HasPrefix(prompt, translationTerminologyPrompt) {
+			return `{"terms":[]}`, nil
+		}
+		if strings.HasPrefix(prompt, translationSemanticReviewPrompt) {
+			return `{"corrections":[]}`, nil
+		}
+		if strings.Contains(prompt, `"source_speech_duration_ms"`) {
+			sawTimedDuration = true
+		}
+		input, err := decodePairedTestInput(prompt)
+		if err != nil {
+			return "", err
+		}
+		return echoPairedTestResponse(input)
+	}}
+	_ = completer
+
+	service := Service{ChatCompleter: wrapper}
+	items, err := service.splitTranscriptionAndTranslateRecoverable(
+		context.Background(),
+		t.TempDir(),
+		transcription,
+		0,
+		10,
+		types.LanguageNameSimplifiedChinese,
+		types.LanguageNameEnglish,
+		false,
+		0,
+		nil,
+		nil,
+	)
+	if err != nil {
+		t.Fatalf("splitTranscriptionAndTranslateRecoverable failed: %v (prompts=%d)", err, len(prompts))
+	}
+	if !sawTimedDuration || len(items) == 0 {
+		t.Fatalf("expected source_speech_duration_ms in translation prompt, sawTimedDuration=%v items=%+v", sawTimedDuration, items)
+	}
+}
+
+type timedInspectCompleter struct {
+	onCall func(string) (string, error)
+}
+
+func (t timedInspectCompleter) ChatCompletion(prompt string) (string, error) {
+	return t.onCall(prompt)
+}
+
+func TestPairedAudioTimingAlignsWhisperWordsWithDroppedCharacters(t *testing.T) {
+	blocks := []*util.SrtBlock{
+		{Index: 1, OriginLanguageSentence: "大家可以看到我们的四通道探测器结构之后", TargetLanguageSentence: "As you can see, our four-channel detector has"},
+		{Index: 2, OriginLanguageSentence: "有很复杂的内部结构", TargetLanguageSentence: "a very complex internal structure."},
+		{Index: 3, OriginLanguageSentence: "像我们的二氧化碳是4.3", TargetLanguageSentence: "For CO2 it's 4.3,"},
+	}
+	words := []types.Word{
+		{Num: 0, Text: "大家", Start: 8.06, End: 8.50},
+		{Num: 1, Text: "可以", Start: 8.50, End: 8.80},
+		{Num: 2, Text: "看到", Start: 8.80, End: 9.32},
+		{Num: 3, Text: "我们", Start: 9.32, End: 9.84},
+		{Num: 4, Text: "的", Start: 9.84, End: 10.24},
+		{Num: 5, Text: "四", Start: 10.24, End: 10.46},
+		{Num: 6, Text: "道", Start: 10.62, End: 10.84},
+		{Num: 7, Text: "探", Start: 10.84, End: 11.18},
+		{Num: 8, Text: "器", Start: 11.18, End: 11.42},
+		{Num: 9, Text: "结构", Start: 11.42, End: 11.74},
+		{Num: 10, Text: "之后", Start: 11.74, End: 12.12},
+		{Num: 11, Text: "有很", Start: 12.12, End: 12.66},
+		{Num: 12, Text: "复杂", Start: 12.66, End: 12.76},
+		{Num: 13, Text: "的", Start: 12.76, End: 12.94},
+		{Num: 14, Text: "内部", Start: 12.94, End: 13.22},
+		{Num: 15, Text: "结构", Start: 13.22, End: 13.56},
+		{Num: 16, Text: "像", Start: 31.90, End: 32.10},
+		{Num: 17, Text: "我们", Start: 32.10, End: 32.40},
+		{Num: 18, Text: "的", Start: 32.40, End: 32.55},
+		{Num: 19, Text: "二", Start: 32.55, End: 32.75},
+		{Num: 20, Text: "氧化", Start: 32.75, End: 33.15},
+		{Num: 21, Text: "碳", Start: 33.15, End: 33.40},
+		{Num: 22, Text: "是", Start: 33.40, End: 33.75},
+		{Num: 23, Text: "4", Start: 33.75, End: 34.10},
+		{Num: 24, Text: "3", Start: 34.10, End: 34.46},
+	}
+
+	timed, spans, err := pairedAudioTiming(blocks, words, types.LanguageNameSimplifiedChinese, 0)
+	if err != nil || len(timed) != 3 || len(spans) == 0 {
+		t.Fatalf("pairedAudioTiming failed: timed=%+v spans=%d err=%v", timed, len(spans), err)
+	}
+	wantRanges := [][2]int64{{8000, 12200}, {12050, 13650}, {31850, 34550}}
+	wantMinDur := []int64{3500, 1200, 2000}
+	for i, blk := range timed {
+		s, e, parseErr := parseSRTTimeline(blk.Timestamp)
+		if parseErr != nil {
+			t.Fatalf("block %d invalid timestamp %q: %v", i, blk.Timestamp, parseErr)
+		}
+		if s < wantRanges[i][0] || e > wantRanges[i][1] || e-s < wantMinDur[i] {
+			t.Fatalf("block %d bad timing %q (%dms..%dms), want within %v with minDur=%dms", i, blk.Timestamp, s, e, wantRanges[i], wantMinDur[i])
+		}
+	}
+}
+
+func TestAlignedVttWordsFallsBackToRuneLCSOnSubstitutedWord(t *testing.T) {
+	text := "这是我们的探测器"
+	words := []types.Word{
+		{Num: 0, Text: "这", Start: 1.0, End: 1.2},
+		{Num: 1, Text: "是", Start: 1.2, End: 1.4},
+		{Num: 2, Text: "我们", Start: 1.4, End: 1.8},
+		{Num: 3, Text: "得", Start: 1.8, End: 2.0},
+		{Num: 4, Text: "探", Start: 2.0, End: 2.2},
+		{Num: 5, Text: "器", Start: 2.4, End: 2.6},
+	}
+	vttWords := alignedVttWordsFromTranscription(&types.TranscriptionData{Text: text, Words: words}, 0, 10)
+	spans, err := whisperSentenceTimingSpans(vttWords, text)
+	if err != nil || len(spans) == 0 {
+		t.Fatalf("expected LCS alignment to produce valid timing spans, vttWords=%+v err=%v", vttWords, err)
+	}
+	if spans[0].start < 950 || spans[0].start > 1050 || spans[len(spans)-1].end < 2550 || spans[len(spans)-1].end > 2650 {
+		t.Fatalf("unexpected outer bounds: start=%d end=%d", spans[0].start, spans[len(spans)-1].end)
+	}
+}

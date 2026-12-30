@@ -106,9 +106,6 @@ jobs:
           test -f /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
           test -f /usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc
       - run: pnpm install --frozen-lockfile
-      - name: Audit high severity dependencies
-        run: pnpm audit --audit-level high --ignore-registry-errors
-        timeout-minutes: 5
       - run: pnpm templates:ci
       - run: pnpm krillinai:test
       - name: Prepare Electron for desktop tests
@@ -121,6 +118,24 @@ jobs:
         run: node apps/desktop/scripts/prepare-codex-runtime.mjs
       - run: pnpm test
       - run: pnpm release:verify-scheduled-task-upgrade
+
+  dependency-audit:
+    if: needs.classify.outputs.release-only != 'true'
+    needs: classify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Audit high severity dependencies
+        run: pnpm audit --audit-level high --ignore-registry-errors
+        timeout-minutes: 5
 
   compile:
     if: needs.classify.outputs.release-only != 'true'

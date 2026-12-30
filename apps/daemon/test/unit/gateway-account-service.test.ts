@@ -10,7 +10,7 @@ import Fastify from 'fastify';
 import { registerGatewayAccountRoutes } from '../../src/api/routes.gateway-account.js';
 import { createOfficialModelAccess, type OfficialModelAccess } from '../../src/gateway/model-access.js';
 import { createGatewayCreatorSource } from '../../src/gateway/creator-service-source.js';
-import { createDefaultCreatorServicesConfig } from '@opencreator/protocol';
+import { createDefaultCreatorServicesConfig, type GatewayAccountState } from '@opencreator/protocol';
 import { createRuntimeSource } from '../../src/gateway/runtime-source.js';
 import type { AppServerRuntimeManager } from '../../src/codex/app-server-runtime-manager.js';
 
@@ -41,6 +41,61 @@ async function setup(activate = vi.fn(async () => undefined), close = vi.fn(asyn
   return { service, root, client, activate, close, probe };
 }
 
+it('reads the public image catalog without account credentials', async () => {
+  const f = await setup();
+  const request = vi.spyOn(f.client, 'request').mockResolvedValue({
+    catalogVersion: 'catalog-1', updatedAt: '2026-11-10T00:00:00Z', refreshState: 'ready',
+    defaults: { image: 'vendor/image' },
+    models: [
+      { id: 'vendor/image', name: 'Image One', modality: 'image', capabilities: [], imageOptions: { maxImages: 1, maxReferences: 0, aspectRatios: ['1:1'] } },
+      { id: 'vendor/text', modality: 'text', capabilities: ['responses'] }
+    ]
+  });
+  try {
+    await expect(f.service.readPublicImageCatalog()).resolves.toMatchObject({
+      recommendedModelId: 'vendor/image', models: [{ id: 'vendor/image', imageOptions: { aspectRatios: ['1:1'] } }]
+    });
+    expect(request).toHaveBeenCalledWith('/api/v1/models/catalog?sizeLabels=1', '');
+    request.mockResolvedValueOnce({ models: [{ id: 'broken' }] });
+    await expect(f.service.readPublicImageCatalog()).rejects.toMatchObject({ code: 'invalid_gateway_response' });
+  } finally { await f.service.close(); }
+});
+
+it('reads the public video catalog with native model metadata and no account credentials', async () => {
+  const f = await setup();
+  const request = vi.spyOn(f.client, 'request').mockResolvedValue({
+    catalogVersion: 'catalog-video', defaults: { video: 'vendor/video' }, models: [
+      { id: 'vendor/video', name: 'Motion One', vendor: 'Vendor', modality: 'video', capabilities: ['generate'], sizes: ['1280x720'], durations: [5, 10],
+        price: { version: 'v1', videoUnitsPerSecond: { '720p': 30_000_000 }, estimates: { clip: { creditUnits: '150000000', seconds: 5, resolution: '720p' } } } },
+      { id: 'vendor/image', modality: 'image', capabilities: [] }
+    ]
+  });
+  try {
+    await expect(f.service.readPublicVideoCatalog()).resolves.toMatchObject({
+      recommendedModelId: 'vendor/video', models: [{ id: 'vendor/video', vendor: 'Vendor', sizes: ['1280x720'], durations: [5, 10],
+        price: { videoUnitsPerSecond: { '720p': 30_000_000 }, estimates: { clip: { creditUnits: '150000000' } } } }]
+    });
+    expect(request).toHaveBeenCalledWith('/api/v1/models/catalog?sizeLabels=1', '');
+  } finally { await f.service.close(); }
+});
+
+it('reads public text models from the catalog without account credentials', async () => {
+  const f = await setup();
+  const request = vi.spyOn(f.client, 'request').mockResolvedValue({
+    catalogVersion: 'catalog-text', defaults: { text: 'vendor/text' }, models: [
+      { id: 'vendor/text', name: 'Text One', vendor: 'Vendor', modality: 'text', capabilities: ['chat', 'responses'],
+        price: { version: 'v1', inputPerMillion: 1, outputPerMillion: 2 } },
+      { id: 'vendor/image', modality: 'image', capabilities: [] }
+    ]
+  });
+  try {
+    await expect(f.service.readPublicTextCatalog()).resolves.toMatchObject({
+      recommendedModelId: 'vendor/text', models: [{ id: 'vendor/text', vendor: 'Vendor', price: { inputPerMillion: 1 } }]
+    });
+    expect(request).toHaveBeenCalledWith('/api/v1/models/catalog?sizeLabels=1', '');
+  } finally { await f.service.close(); }
+});
+
 it('caches only coarse recharge state and its observation time from order responses', async () => {
   const f = await setup();
   await seedSavedAccount(f);
@@ -67,10 +122,14 @@ it('caches only coarse recharge state and its observation time from order respon
 it('reports an authoritative empty order list as not recharged', async () => {
   const f = await setup();
   await seedSavedAccount(f);
-  vi.spyOn(f.client, 'request').mockResolvedValue({ items: [] });
+  const request = vi.spyOn(f.client, 'request').mockResolvedValue({ items: [] });
   try {
     await f.service.billing('/api/v1/billing/orders');
-    expect(f.service.peekTelemetryRechargeState().state).toBe('not_recharged');
+    expect(f.service.peekTelemetryRechargeState()).toMatchObject({ state: 'not_recharged', confirmedNoOrders: true });
+    expect(f.service.peekTelemetryRechargeState().accountId).toBe(f.service.peekState().account?.id);
+    request.mockResolvedValue({ order: { status: 'failed' } });
+    await f.service.billing('/api/v1/billing/orders/order-secret');
+    expect(f.service.peekTelemetryRechargeState().confirmedNoOrders).toBeUndefined();
   } finally { await f.service.close(); }
 });
 
@@ -85,6 +144,69 @@ it('saves a compatible model choice without invoking the paid probe', async () =
     await expect(f.service.selectModel('text', 'missing')).rejects.toMatchObject({ code: 'invalid_model' });
     expect(f.service.peekState().selectedModels?.text).toBe('second');
   } finally { await f.service.close(); }
+});
+
+it('remembers translation targets across restarts and isolates the signed-out profile', async () => {
+  const f = await setupCachedAccount({
+    models: [{ id: 'first', modality: 'text', capabilities: ['responses'] }], defaults: { text: 'first' }
+  });
+  const server = Fastify();
+  try {
+    await registerGatewayAccountRoutes(server, f.service);
+    const accountId = f.service.peekState().account!.id;
+    const save = (language: string, id = accountId) => server.inject({
+      method: 'PATCH', url: '/gateway/translation-target', payload: { language, accountId: id }
+    });
+    expect((await save('ja')).statusCode).toBe(200);
+    expect((await save('auto')).statusCode).toBe(400);
+    expect((await save('de', 'another-account')).statusCode).toBe(409);
+    await f.service.close();
+    const restored = module.createGatewayAccountService({
+      dataDir: f.root, client: f.client, activateRuntime: f.activate, closeRuntime: f.close,
+      hasActiveTasks: () => false, automaticPolling: false
+    });
+    try {
+      expect((await restored.readState()).translationTargetLanguage).toBe('ja');
+      await restored.logout();
+      expect((await restored.readState()).translationTargetLanguage).toBeUndefined();
+      await restored.rememberTranslationTarget('fr', null);
+      expect((await restored.readState()).translationTargetLanguage).toBe('fr');
+    } finally { await restored.close(); }
+  } finally { await server.close(); await f.service.close(); }
+});
+
+it('remembers task models across restarts without changing account defaults', async () => {
+  const f = await setupCachedAccount({
+    models: [{ id: 'first', modality: 'text', capabilities: ['responses'] }, { id: 'second', modality: 'text', capabilities: ['responses'] }],
+    defaults: { text: 'first' }
+  });
+  const server = Fastify();
+  try {
+    await registerGatewayAccountRoutes(server, f.service);
+    const response = await server.inject({ method: 'PATCH', url: '/gateway/task-model', payload: {
+      templateId: 'short-video-script', modality: 'text', model: 'second'
+    } });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().taskModels).toMatchObject({ 'short-video-script': { text: 'second' } });
+    expect(response.json().selectedModels.text).toBe('first');
+    const invalid = await server.inject({ method: 'PATCH', url: '/gateway/task-model', payload: {
+      templateId: 'short-video-script', modality: 'text', model: 'missing'
+    } });
+    expect(invalid.statusCode).toBe(400);
+    expect((await f.service.readState()).taskModels).toMatchObject({ 'short-video-script': { text: 'second' } });
+    await f.service.close();
+    const restored = module.createGatewayAccountService({
+      dataDir: f.root, client: f.client, activateRuntime: f.activate, closeRuntime: f.close,
+      hasActiveTasks: () => false, automaticPolling: false
+    });
+    try {
+      expect(await restored.readState()).toMatchObject({
+        taskModels: { 'short-video-script': { text: 'second' } }, selectedModels: { text: 'first' }
+      });
+      await restored.logout();
+      expect((await restored.readState()).taskModels).toBeUndefined();
+    } finally { await restored.close(); }
+  } finally { await server.close(); await f.service.close(); }
 });
 
 it('checks a task model without changing account defaults', async () => {
@@ -1173,6 +1295,31 @@ it('refreshes the official catalog when idle, preserving choices and deferring p
   } finally { clock.mockRestore(); await f.service.close(); }
 });
 
+it('keeps gateway model parameters cached between ordinary account reads and honors an explicit refresh', async () => {
+  const f = await setup();
+  const bootstrap = { ...await f.client.bootstrap('access-1'), schemaVersion: 3 as const, transport: 'gateway' as const,
+    supplier: 'chatanywhere' as const, keyRotation: false, modelKey: undefined, models: [
+      { id: 'gateway-text', modality: 'text' as const, capabilities: ['responses'] },
+      { id: 'gpt-image-2', modality: 'image' as const, capabilities: ['generate'],
+        imageOptions: { maxImages: 1, maxReferences: 0, aspectRatios: ['1:1'] } }
+    ] };
+  f.client.bootstrap.mockResolvedValue(bootstrap);
+  const request = vi.spyOn(f.client, 'request').mockImplementation(async path => path?.startsWith('/api/v1/client/models')
+    ? { models: bootstrap.models } : { account: bootstrap.account });
+  const grant = await f.service.startAuthorization(); await f.service.pollAuthorization(grant.attemptId);
+  const started = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(started + 31_000);
+  try {
+    await f.service.readState();
+    expect(request.mock.calls.filter(([path]) => path?.startsWith('/api/v1/client/models'))).toHaveLength(0);
+    await f.service.readState({ refreshModels: true });
+    expect(request.mock.calls.filter(([path]) => path?.startsWith('/api/v1/client/models'))).toHaveLength(1);
+    clock.mockReturnValue(started + 60 * 60_000 + 31_001);
+    await f.service.readState();
+    expect(request.mock.calls.filter(([path]) => path?.startsWith('/api/v1/client/models'))).toHaveLength(2);
+  } finally { clock.mockRestore(); await f.service.close(); }
+});
+
 it('revokes model readiness when account polling detects an expired session', async () => {
   const f = await setup();
   const server = Fastify();
@@ -1325,6 +1472,38 @@ it('can sign out and sign back in with unfinished jobs, while keeping old jobs b
   } finally { await source.revoke(); await f.service.close(); }
 });
 
+it('never runs an unbound official translation under local settings or a different account, then pins the same account on retry', async () => {
+  const account = { id: 'original', email: 'fixture@example.test', verified: true };
+  let state: GatewayAccountState = { source: 'gateway', authState: 'signed_in', activationState: 'blocked',
+    account, supplier: 'openrouter', bindingVersion: null, models: [], activationError: { code: 'gateway_unavailable',
+      message: 'Unavailable', stage: 'credentials', request: { path: '/api/v1/auth/refresh', reason: 'network', networkCode: 'ECONNREFUSED' } } };
+  const manual = createDefaultCreatorServicesConfig();
+  let binding: ReturnType<ReturnType<typeof createGatewayCreatorSource>['snapshot']>;
+  const source = createGatewayCreatorSource({
+    account: { peekState: () => state, modelCredentials: vi.fn() },
+    manual: { read: async () => manual, write: async value => value, reset: async () => manual },
+    getLocalOrigin: () => 'http://127.0.0.1:39999', readJobTemplateId: () => 'video-translation',
+    readJobBinding: () => binding, finalizeJobBinding: (_id, next) => { binding = next; }
+  });
+  binding = source.snapshot('video-translation', true);
+  expect(binding).toMatchObject({ source: 'gateway', accountId: account.id, bindingVersion: null });
+  const work = vi.fn(async () => 'ready');
+  await expect(source.runForJob('job', 'stage', work)).rejects.toMatchObject({ code: 'GATEWAY_SERVICES_NOT_READY',
+    publicFacts: { kind: 'connection-refused', upstreamCode: 'ECONNREFUSED' } });
+  state = { ...state, source: 'manual', authState: 'signed_out', account: null };
+  await expect(source.runForJob('job', 'stage', work)).rejects.toMatchObject({ code: 'auth_required' });
+  state = { ...state, source: 'gateway', authState: 'signed_in', account: { ...account, id: 'different' },
+    activationState: 'ready', activationError: null, bindingVersion: 'different:1' };
+  await expect(source.runForJob('job', 'stage', work)).rejects.toMatchObject({ code: 'task_source_mismatch' });
+  expect(work).not.toHaveBeenCalled();
+  state = { ...state, account, bindingVersion: 'original:1' };
+  await expect(source.runForJob('job', 'stage', work)).resolves.toBe('ready');
+  expect(binding).toMatchObject({ source: 'gateway', accountId: account.id, bindingVersion: 'original:1' });
+  state = { ...state, bindingVersion: 'original:2' };
+  await expect(source.runForJob('job', 'stage', work)).resolves.toBe('ready');
+  expect(binding).toMatchObject({ bindingVersion: 'original:1' });
+});
+
 it('signs out locally when usage reporting and remote logout are unavailable', async () => {
   const f = await setup();
   const binding = { ...await f.client.bootstrap('access-1'), keyRotation: true };
@@ -1426,6 +1605,33 @@ it('keeps the device session when bootstrap fails and can activate without anoth
   await f.service.activate();
   expect((await f.service.readState()).activationState).toBe('ready');
   await f.service.close();
+});
+
+it('activates the official Runtime with a text fallback when the gateway has no defaults', async () => {
+  const f = await setup();
+  const gateway: GatewayBootstrap = {
+    schemaVersion: 3, transport: 'gateway', supplier: 'chatanywhere', keyRotation: false,
+    account: { id: '1', email: '1@example.test', verified: true },
+    keyVersion: 'gateway-v1', bindingVersion: '1:gateway-v1', baseUrl: 'https://gateway.example/v1',
+    models: [
+      { id: 'gpt-6-luna', modality: 'text', capabilities: ['responses', 'chat'], status: 'ready' },
+      { id: 'deepseek-v4.1-flash', modality: 'text', capabilities: ['responses', 'chat'], status: 'ready' }
+    ], defaults: {}
+  };
+  f.client.bootstrap.mockResolvedValue(gateway);
+  vi.spyOn(f.client, 'request').mockImplementation(async path => path === '/api/v1/client/usage'
+    ? { keyVersion: gateway.keyVersion } : path === '/api/v1/me' ? { account: gateway.account }
+      : { models: gateway.models, defaults: {} });
+  try {
+    const grant = await f.service.startAuthorization();
+    await f.service.pollAuthorization(grant.attemptId);
+    expect(f.service.peekState()).toMatchObject({
+      authState: 'signed_in', activationState: 'ready', selectedModels: { text: 'deepseek-v4.1-flash' }
+    });
+    expect(f.activate).toHaveBeenCalledWith(expect.objectContaining({
+      defaults: expect.objectContaining({ text: 'deepseek-v4.1-flash' })
+    }));
+  } finally { await f.service.close(); }
 });
 
 it('concurrent reads wait for the same persisted account initialization', async () => {

@@ -8,7 +8,8 @@ import {
   type CreatorArtifact,
   type CreatorJob,
   type CreatorJson,
-  type CreatorStageRun
+  type CreatorStageRun,
+  type PublicErrorFacts
 } from '@opencreator/protocol';
 import type { CreatorExecutor } from './executor.js';
 import { CreatorExecutorError } from './executor.js';
@@ -16,6 +17,7 @@ import type { CreatorRepository } from './repository.js';
 import type { CreatorIssueService } from './issues.js';
 import { CreatorProviderRequestError, CreatorProviderRequestLedger } from './provider-requests.js';
 import { publicFactsFromFailure } from './public-error-facts.js';
+import { failureDiagnosticFromError, type FailureDiagnostic } from '../telemetry/diagnostic.js';
 import { sha256CreatorFile } from './file-hash.js';
 import {
   appendCreatorResultSnapshot,
@@ -23,7 +25,6 @@ import {
   creatorResultSnapshotForVersion,
   nextCreatorResultVersion
 } from './result-snapshots.js';
-import { currentStickmanScopedArtifacts } from './stickman/lineage.js';
 import type { CreatorTemplateRegistry, CreatorTemplateStage } from './templates/types.js';
 import { attachDownloadedTranslationSource, isBackgroundSourceDownload } from './templates/video-translation-source.js';
 import { videoTranslationArtifactRefsPatch } from './templates/video-translation-results.js';
@@ -64,7 +65,10 @@ export function createCreatorStageRunner(input: {
   async function run(jobId: string, stageId: string): Promise<CreatorStageRun> {
     if (closed) throw new CreatorExecutorError('creator_runner_closed', 'Creator stage runner is closed');
     const job = requireJob(input.repository, jobId);
-    const template = input.templates.get(job.templateId, job.templateVersion);
+    const template = findTemplate(input.templates, job.templateId, job.templateVersion);
+    if (template === undefined) {
+      throw new CreatorExecutorError('creator_template_unsupported', `Unsupported creator template: ${job.templateId}@${job.templateVersion}`);
+    }
     const stage = template.stages.find(candidate => candidate.id === stageId);
     if (stage === undefined) {
       throw new CreatorExecutorError('creator_stage_not_found', 'Creator stage was not found');
@@ -114,7 +118,12 @@ export function createCreatorStageRunner(input: {
         return stageRun;
       }
       const job = requireJob(input.repository, jobId);
-      const template = input.templates.get(job.templateId, job.templateVersion);
+      input.telemetry?.taskStarted(job);
+      input.telemetry?.traceStageStarted(job, stageRun);
+      const template = findTemplate(input.templates, job.templateId, job.templateVersion);
+      if (template === undefined) {
+        throw new CreatorExecutorError('creator_template_unsupported', `Unsupported creator template: ${job.templateId}@${job.templateVersion}`);
+      }
       const stage = template.stages.find(candidate => candidate.id === stageId);
       if (stage === undefined) throw new CreatorExecutorError('creator_stage_not_found', 'Creator stage was not found');
       if (!stage.allowedJobStatuses.includes(job.status)) {
@@ -189,9 +198,20 @@ export function createCreatorStageRunner(input: {
       if (controller.signal.aborted) {
         throw new CreatorExecutorError('creator_stage_canceled', 'Creator stage was canceled');
       }
+      const resumedVideo = job.templateId === 'video-generation' && typeof stageRun.progress.resumedFromStageRunId === 'string'
+        ? input.repository.getStageRun(stageRun.progress.resumedFromStageRunId) : undefined;
+      const videoSource = resumedVideo
+        ? resumedVideo.progress.videoServiceSource ?? input.repository.getServiceBinding(jobId).source
+        : job.state.videoServiceSource;
+      const videoModel = resumedVideo?.progress.videoModelId ?? resumedVideo?.progress.upstreamModel ?? (videoSource === 'gateway'
+        && job.state.officialModels && typeof job.state.officialModels === 'object' && !Array.isArray(job.state.officialModels)
+          ? job.state.officialModels.video : job.state.model);
       updateStageRun({ id: stageRun.id, status: 'running',
         ...(job.templateId === 'video-download' && stageId === 'download'
-          ? { progress: { downloadWorkdirStageRunId: workdirStageId } } : {}) });
+          ? { progress: { downloadWorkdirStageRunId: workdirStageId } }
+          : job.templateId === 'video-generation' && (videoSource === 'manual' || videoSource === 'gateway')
+            ? { progress: { videoServiceSource: videoSource, ...(typeof videoModel === 'string' ? { videoModelId: videoModel } : {}) } }
+            : {}) });
       const startedJob = requireJob(input.repository, jobId);
       updateJob(input.repository, startedJob, stage.jobCompletionPolicy === 'preserve' ? startedJob.status : 'running',
         isBackgroundSourceDownload(stageRun) ? {} : { currentStage: stageId }, input.onJobChanged);
@@ -315,9 +335,6 @@ export function createCreatorStageRunner(input: {
             : {}),
           ...(job.templateId === 'video-translation'
             ? videoTranslationArtifactRefsPatch(job.state, stageId)
-            : {}),
-          ...(job.templateId === 'stickman-video' && stageId === 'package-validation'
-            ? exactArtifactRefsPatch(latest, insertedArtifacts)
             : {})
         };
         const baseResultVersion = readPositiveInteger(stageRun!.progress.baseResultVersion);
@@ -405,7 +422,7 @@ export function createCreatorStageRunner(input: {
           });
           const job = input.repository.getJob(jobId);
           if (job !== undefined) {
-            const preserveJob = input.templates.get(job.templateId, job.templateVersion).stages
+            const preserveJob = findTemplate(input.templates, job.templateId, job.templateVersion)?.stages
               .find(candidate => candidate.id === stageId)?.jobCompletionPolicy === 'preserve';
             const outputValidation = error instanceof CreatorOutputValidationError;
             const scopedFailure = stageRun!.scopeKey !== null && !canceled;
@@ -512,7 +529,15 @@ export function createCreatorStageRunner(input: {
             }
           }
         });
-        emitStageFinished(stageRun.id);
+        let diagnostic: FailureDiagnostic | undefined;
+        let failureFacts: PublicErrorFacts | undefined;
+        try {
+          if (!canceled) {
+            diagnostic = failureDiagnosticFromError(error, `${stageRun.executor}.${stageId}`);
+            failureFacts = stageFailureFacts(error, failureCode);
+          }
+        } catch { /* Failure reporting must not change the stage result. */ }
+        emitStageFinished(stageRun.id, diagnostic, failureFacts);
       }
       if (stageRun === undefined) throw error;
     } finally {
@@ -523,23 +548,29 @@ export function createCreatorStageRunner(input: {
     return input.repository.listStageRuns(jobId).find(candidate => candidate.id === stageRun!.id)!;
   }
 
-  function emitStageFinished(stageRunId: string): void {
+  function emitStageFinished(stageRunId: string, diagnostic?: FailureDiagnostic, failureFacts?: PublicErrorFacts): void {
     if (input.telemetry === undefined) return;
     const stage = input.repository.getStageRun(stageRunId);
     const job = stage === undefined ? undefined : input.repository.getJob(stage.jobId);
     if (stage === undefined || job === undefined) return;
-    const template = input.templates.get(job.templateId, job.templateVersion);
+    const template = findTemplate(input.templates, job.templateId, job.templateVersion);
+    if (template === undefined) return;
     const unknownRemoteAcceptance = providerLedger.requestsForStage(stageRunId)
       .some(request => request.status === 'unknown_remote_acceptance');
-    const issue = (job.issues ?? []).find(candidate => (
+    const stageIssues = (job.issues ?? []).filter(candidate => (
       candidate.stageRunId === stageRunId && candidate.status !== 'resolved'
     ));
+    const issue = stageIssues.find(candidate => candidate.code === stage.errorCode)
+      ?? (stage.errorCode === null ? stageIssues[0] : undefined);
+    input.telemetry.taskState(job);
     input.telemetry.stageFinished(
       job,
       stage,
       template.id,
       creatorStageTelemetryOutcome(job, stage, unknownRemoteAcceptance),
-      issue
+      issue,
+      diagnostic,
+      failureFacts
     );
   }
 
@@ -575,8 +606,10 @@ export function createCreatorStageRunner(input: {
     const currentPhase = current?.progress.phase;
     const incomingPhase = incoming.phase;
     const phaseChanged = incomingPhase !== undefined && incomingPhase !== currentPhase;
+    const unknownVideoProviderProgress = current?.executor === 'video' && incomingPercent === null
+      && (incomingPhase === 'queued' || incomingPhase === 'generating');
     if (typeof currentPercent === 'number' && Number.isFinite(currentPercent)
-      && (incomingPercent === null
+      && ((incomingPercent === null && !unknownVideoProviderProgress)
         || (phaseChanged
           && typeof incomingPercent === 'number' && Number.isFinite(incomingPercent)
           && incomingPercent < currentPercent))) {
@@ -701,7 +734,7 @@ export function createCreatorStageRunner(input: {
         });
         const job = input.repository.getJob(current.jobId);
         if (job !== undefined) {
-          const preserveJob = input.templates.get(job.templateId, job.templateVersion).stages
+          const preserveJob = findTemplate(input.templates, job.templateId, job.templateVersion)?.stages
             .find(candidate => candidate.id === current.stageId)?.jobCompletionPolicy === 'preserve';
           updateJob(
             input.repository,
@@ -728,6 +761,14 @@ export function createCreatorStageRunner(input: {
   function release(): void {
     running -= 1;
     waiters.shift()?.();
+  }
+}
+
+function findTemplate(templates: CreatorTemplateRegistry, id: string, version: number) {
+  try {
+    return templates.get(id, version);
+  } catch {
+    return undefined;
   }
 }
 
@@ -777,16 +818,6 @@ export function resolveCreatorStageInputs(
       && requirement.stateKey !== undefined
       ? (importedSubtitle ? snapshotState ?? job.state : job.state)[requirement.stateKey]
       : undefined;
-    if (
-      job.templateId === 'stickman-video'
-      && requirement.selector === 'latest-completed'
-      && (requirement.kind === 'shot_image' || requirement.kind === 'narration_audio')
-    ) {
-      const scoped = currentStickmanScopedArtifacts(job, requirement.kind);
-      if (scoped.length > 0) artifacts.push(...scoped);
-      else if (requirement.optional !== true) missing.push(requirement.kind);
-      continue;
-    }
     const artifact = requirement.selector === 'state-artifact-id'
       ? typeof selectedId === 'string'
         ? job.artifacts.find(candidate => (

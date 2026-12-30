@@ -9,23 +9,33 @@ import (
 )
 
 func pairedAudioTiming(blocks []*util.SrtBlock, words []types.Word, language types.StandardLanguageCode, offset float64) ([]*util.SrtBlock, []subtitleTimingSpan, error) {
-	var vttWords []VttWord
 	var expected strings.Builder
 	for _, block := range blocks {
 		expected.WriteString(block.OriginLanguageSentence)
 	}
-	for _, word := range words {
-		vttWords = append(vttWords, VttWord{Text: word.Text, Start: strings.ReplaceAll(util.FormatTime(float32(word.Start+offset)), ",", "."), End: strings.ReplaceAll(util.FormatTime(float32(word.End+offset)), ",", ".")})
+	expectedText := expected.String()
+	vttWords := alignedVttWordsFromTranscription(&types.TranscriptionData{Text: expectedText, Words: words}, offset, 0)
+	var spans []subtitleTimingSpan
+	var err error
+	if len(vttWords) > 0 {
+		spans, err = whisperSentenceTimingSpans(vttWords, expectedText)
+	} else {
+		err = fmt.Errorf("missing aligned word timestamps")
 	}
-	spans, err := subtitleWordTimingSpans(vttWords, expected.String())
 	if err != nil {
-		// 部分转录器的全文与词列表标点不同，沿用既有匹配器生成 cue 时间。
+		// 部分转录器的全文与词列表无法对齐，沿用既有匹配器生成 cue 时间。
 		generated, err := NewTimestampGenerator().GenerateTimestamps(blocks, words, language, offset)
 		if err != nil {
 			return nil, nil, err
 		}
 		if err := normalizeSrtBlocks(generated, false); err != nil {
 			return nil, nil, err
+		}
+		for i := range generated {
+			generated[i].TimingEstimated = true
+			if i < len(blocks) && generated[i].SentenceKey == "" {
+				generated[i].SentenceKey = blocks[i].SentenceKey
+			}
 		}
 		spans, _, err = subtitleBlockTimingSpans(generated)
 		return generated, spans, err
@@ -41,6 +51,7 @@ func pairedAudioTiming(blocks []*util.SrtBlock, words []types.Word, language typ
 			return nil, nil, fmt.Errorf("字幕%d分段后时间不足", block.Index)
 		}
 		copy.Timestamp = formatSRTTimeline(start, end)
+		copy.TimingEstimated = false
 		generated = append(generated, &copy)
 	}
 	return generated, spans, nil

@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenCreator PR"
+  short_description: "评审开放 PR，确认后提交英文反馈并合并合格改动到 master"
+  default_prompt: "使用 $oc-pr 处理当前开放 PR，先展示英文 review/comment 草稿并等待我明确确认后再提交，合格改动按验证门禁合并到 master。"

@@ -132,7 +132,7 @@ func (t *Translator) repairMissingPairedTargets(ctx context.Context, input paire
 		region, exists := firstMissingPairedTargetRegion(item.Segments)
 		if !exists {
 			item.FullTarget = ""
-			return completePairedTranslationTarget(item), nil
+			return completePairedTranslationTarget(item, targetLang), nil
 		}
 		repaired, err := t.requestMissingPairedRegion(ctx, input, source, item, region, requests, originLang, targetLang)
 		if err != nil {

@@ -22,6 +22,7 @@ import { verifyRuntimeExecutable } from './runtime-executable-check.mjs';
 import { stripMacNodeRuntime } from './prepare-creator-node.mjs';
 import { krillinBuildIdentity, verifyKrillinBuild } from '../../../scripts/krillinai-build-contract.mjs';
 import { verifyCreatorRuntimeBuild } from './creator-runtime-build.mjs';
+import { verifyStagedCreatorRuntimeSmoke } from './creator-runtime-smoke.mjs';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const desktopDir = resolve(scriptDir, '..');
@@ -112,6 +113,7 @@ const buildRecord = {
     join(rootDir, 'scripts', 'download-go-modules.mjs'),
     join(rootDir, 'scripts', 'krillinai-build-contract.mjs'),
     join(scriptDir, 'creator-runtime-build.mjs'),
+    join(scriptDir, 'creator-runtime-smoke.mjs'),
     join(scriptDir, 'install-creator-runtime-dependencies.mjs'),
     join(scriptDir, 'creator-runtime-releases.mjs'),
     join(scriptDir, 'prepare-creator-runtime.mjs'),
@@ -158,6 +160,9 @@ const manifest = {
 };
 writeFileSync(join(outputRoot, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 verifyCreatorRuntimeBuild(outputRoot, targetPlatform, targetArch, { buildRoot: krillinBuildRoot });
+if (targetPlatform === process.platform && targetArch === process.arch) {
+  verifyStagedCreatorRuntimeSmoke(outputRoot, { platform: targetPlatform });
+}
 console.log(JSON.stringify({ ok: true, outputRoot, resources: manifest.resources.length }));
 
 function prepareSubtitleFonts() {

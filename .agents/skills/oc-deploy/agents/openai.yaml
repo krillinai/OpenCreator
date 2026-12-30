@@ -1,0 +1,4 @@
+interface:
+  display_name: "OpenCreator Deploy"
+  short_description: "从 master 创建人工指定的新 tag，并附英文功能更新说明"
+  default_prompt: "使用 $oc-deploy 按我指定的版本从 master 创建新的 tag，附带英文功能更新说明；未提供版本号时先询问，并遵守现有发布门禁。"

@@ -4,6 +4,27 @@ import type { AppLanguage } from './language.js';
 import { openCreatorLanguages } from '@opencreator/protocol';
 
 describe('additional language catalogs', () => {
+  it('localizes video preparation failures in every additional language', () => {
+    const message = 'Could not prepare the video references. Reserved credits have been released.';
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const translated = translateEnglishCopy(language as AppLanguage, message);
+      expect(translated, language).toBe(catalog?.[message]);
+      expect(translated, language).not.toBe(message);
+    }
+  });
+
+  it('localizes clip review scores, ordering and evidence navigation in every additional language', () => {
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const locale = language as AppLanguage;
+      for (const message of ['AI clip score', 'Sort clips', 'Source order', 'By score', 'Selection reason', 'No selection reason is available for this clip.']) {
+        expect(catalog?.[message], `${language}: ${message}`).toBeTruthy();
+        expect(translateEnglishCopy(locale, message)).toBe(catalog?.[message]);
+        expect(translateEnglishCopy(locale, message)).not.toBe(message);
+      }
+      expect(translateEnglishCopy(locale, 'Jump to 00:12')).toBe(catalog?.['Jump to {{0}}']?.replace('{{0}}', '00:12'));
+    }
+  });
+
   it('covers immersive subtitle editing controls in every client language', () => {
     for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
       for (const key of ['Back to project', 'Subtitle editor', 'Undo', 'Redo', 'Agent Mode', 'Advanced editing',
@@ -26,9 +47,9 @@ describe('additional language catalogs', () => {
   it('covers subtitle translation and download messages in every additional language', () => {
     const messages = [
       'Add an SRT file to translate first', 'Add source', 'Add subtitles', 'Automatic captions',
-      'Bilingual SRT', 'Manual subtitles', 'Remove subtitles', 'Replace file', 'Save subtitles',
+      'Bilingual SRT', 'Manual subtitles', 'Not enough credits.', 'Remove subtitles', 'Replace file', 'Save subtitles',
       'Source type', 'Subtitle Translation', 'Subtitles were saved; the project remains V{{0}}.',
-      'Translate subtitles', 'Translate video', 'Translated SRT', 'Waiting for subtitles'
+      'Top up your credits and retry this stage.', 'Translate subtitles', 'Translate video', 'Translated SRT', 'Waiting for subtitles'
     ];
     for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
       for (const message of messages) {
@@ -37,6 +58,24 @@ describe('additional language catalogs', () => {
       }
       expect(translateEnglishCopy(language as AppLanguage, 'Subtitles were saved; the project remains V12.'))
         .toBe(catalog!['Subtitles were saved; the project remains V{{0}}.']!.replace('{{0}}', '12'));
+    }
+  });
+
+  it('localizes translation model selection and credit estimates in every additional language', () => {
+    const reusedMessages = ['Loading models', 'Could not load the model list. Try again.',
+      'Local model', 'Custom model service', 'Open text model settings', 'Retry'];
+    const newMessages = ['Translation model',
+      'The selected model is unavailable for this account. Another model is selected.',
+      'Price unavailable', 'Input {{0}} / output {{1}} credits/M tokens'];
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      for (const message of [...reusedMessages, ...newMessages]) {
+        expect(Object.hasOwn(catalog!, message), `${language}: ${message}`).toBe(true);
+      }
+      for (const message of newMessages) {
+        expect(translateEnglishCopy(language as AppLanguage, message), `${language}: ${message}`).not.toBe(message);
+      }
+      expect(translateEnglishCopy(language as AppLanguage, 'Input 1 / output 2 credits/M tokens'))
+        .toBe(catalog!['Input {{0}} / output {{1}} credits/M tokens']!.replace('{{0}}', '1').replace('{{1}}', '2'));
     }
   });
 
@@ -112,5 +151,106 @@ describe('additional language catalogs', () => {
     for (const name of ['Seedance', 'Kling', 'Veo']) expect(services).toContain(name);
     const videoSources = l('Enter a valid public YouTube, Bilibili, X, TikTok, Instagram, Douyin, Facebook, Xiaohongshu, Pinterest, or Reddit video URL');
     for (const name of ['YouTube', 'Bilibili', 'TikTok', 'Instagram', 'Douyin', 'Facebook', 'Xiaohongshu', 'Pinterest', 'Reddit']) expect(videoSources).toContain(name);
+  });
+
+  it('localizes official service unavailable and request-ID error copy in every additional language', () => {
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const locale = language as AppLanguage;
+      for (const message of [
+        'The official service is temporarily unavailable. Try again later.',
+        'The service is temporarily unavailable. Try again later.'
+      ]) {
+        expect(Object.hasOwn(catalog!, message), `${language}: ${message}`).toBe(true);
+        expect(translateEnglishCopy(locale, message), `${language}: ${message}`).not.toBe(message);
+      }
+      const withIdTemplate = 'The official service is temporarily unavailable. Try again later (Request ID: {{0}}).';
+      expect(Object.hasOwn(catalog!, withIdTemplate), `${language}: ${withIdTemplate}`).toBe(true);
+      const interpolated = translateEnglishCopy(
+        locale,
+        'The official service is temporarily unavailable. Try again later (Request ID: ocreq_test).'
+      );
+      expect(interpolated).toBe(catalog![withIdTemplate]!.replace('{{0}}', 'ocreq_test'));
+      expect(interpolated).toContain('ocreq_test');
+      expect(interpolated).not.toContain('temporarily unavailable');
+    }
+  });
+
+  it('localizes unconfirmed official generation result copy in every additional language', () => {
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const locale = language as AppLanguage;
+      const base = 'The official service could not confirm the generation result. Try again.';
+      expect(Object.hasOwn(catalog!, base), `${language}: ${base}`).toBe(true);
+      expect(translateEnglishCopy(locale, base), `${language}: ${base}`).not.toBe(base);
+      const withIdTemplate = 'The official service could not confirm the generation result. Try again (Request ID: {{0}}).';
+      expect(Object.hasOwn(catalog!, withIdTemplate), `${language}: ${withIdTemplate}`).toBe(true);
+      const interpolated = translateEnglishCopy(
+        locale,
+        'The official service could not confirm the generation result. Try again (Request ID: ocreq_pending).'
+      );
+      expect(interpolated).toBe(catalog![withIdTemplate]!.replace('{{0}}', 'ocreq_pending'));
+      expect(interpolated).toContain('ocreq_pending');
+      expect(interpolated).not.toContain('could not confirm');
+    }
+  });
+
+  it('localizes v3.3.8 credit CTA, resume, TTS warning, and onboarding trial credits in every additional language', () => {
+    const messages = [
+      'Buy credits ($5 / ¥39)',
+      'Sign in to get 100 free credits (no API key needed)',
+      'Resume from checkpoint',
+      'Not enough credits to start',
+      'Use official speech model'
+    ];
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const locale = language as AppLanguage;
+      for (const message of messages) {
+        expect(Object.hasOwn(catalog!, message), `${language}: ${message}`).toBe(true);
+        expect(translateEnglishCopy(locale, message), `${language}: ${message}`).not.toBe(message);
+      }
+      expect(translateEnglishCopy(locale, 'Switch to free Edge TTS (vi-VN-HoaiMyNeural)'))
+        .toBe(catalog!['Switch to free Edge TTS ({{0}})']!.replace('{{0}}', 'vi-VN-HoaiMyNeural'));
+    }
+  });
+
+  it('localizes Batch 1 TranslationSetupCard primary CTA and secondary drawer across all 41 additional locales', () => {
+    const messages = [
+      'Sign in in 1 step for 100 free credits (Google / GitHub — ready to run)',
+      'Bring your own API key or local offline mode (Advanced)'
+    ];
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const locale = language as AppLanguage;
+      for (const message of messages) {
+        expect(Object.hasOwn(catalog!, message), `${language}: ${message}`).toBe(true);
+        expect(catalog![message]?.trim().length, `${language}: ${message}`).toBeGreaterThan(0);
+        expect(translateEnglishCopy(locale, message), `${language}: ${message}`).toBe(catalog![message]);
+        expect(translateEnglishCopy(locale, message), `${language}: ${message}`).not.toBe(message);
+      }
+    }
+  });
+
+  it('localizes Batch 2 URL validation, ASR preflight recovery, download recovery, and proxy timeout copy across all 41 additional locales', () => {
+    const messages = [
+      'Switch to local video file',
+      'This link is not from a supported video platform. Paste a supported public link or switch to a local video file.',
+      'Speech recognition service is not ready',
+      'Switch to official cloud service (no download)',
+      'Download local whisper.cpp tiny (78 MB)',
+      'Download local WhisperKit (no API key)',
+      'Platform connection and retry',
+      'Connected. Click Retry now to continue.',
+      'Retry now',
+      'Open proxy settings',
+      'Proxy connection timed out or failed. Check that your proxy service is running and retry.',
+      'Direct connection to the platform timed out. If your network is restricted, configure a proxy in General settings and retry.'
+    ];
+    for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
+      const locale = language as AppLanguage;
+      for (const message of messages) {
+        expect(Object.hasOwn(catalog!, message), `${language}: ${message}`).toBe(true);
+        expect(catalog![message]?.trim().length, `${language}: ${message}`).toBeGreaterThan(0);
+        expect(translateEnglishCopy(locale, message), `${language}: ${message}`).toBe(catalog![message]);
+        expect(translateEnglishCopy(locale, message), `${language}: ${message}`).not.toBe(message);
+      }
+    }
   });
 });

@@ -100,8 +100,13 @@ function createFixture() {
   const build = createKrillinBuildFixture(rootDir);
   const runtimeRoot = join(rootDir, 'app/OpenCreator.app/Contents/Resources/creator-runtime/krillinai');
   const metadata = runtimeBuildMetadata(build.manifest);
+  const portablePython = 'yt-dlp-runtime/python/bin/python3.13';
   const files = {
-    'bin/ffmpeg': 'ffmpeg', 'bin/ffprobe': 'ffprobe', 'bin/yt-dlp': 'yt-dlp',
+    'bin/ffmpeg': 'ffmpeg',
+    'bin/ffprobe': 'ffprobe',
+    [portablePython]: 'python3.13',
+    'yt-dlp-runtime/yt-dlp': '#!/usr/bin/env python3\n',
+    'yt-dlp-runtime/cacert.pem': '-----BEGIN CERTIFICATE-----\n',
     'build-record.json': JSON.stringify(metadata)
   };
   for (const [path, content] of Object.entries(files)) {
@@ -111,9 +116,18 @@ function createFixture() {
   copyFileSync(join(build.buildRoot, 'bin/krillinai-cli'), join(runtimeRoot, 'bin/krillinai-cli'));
   const runtime = {
     version: 1, runtimeMode: 'cli', ...metadata, integrationPatchSha256: 'a'.repeat(64),
-    ytDlp: { mode: 'standalone', version: 'test', executable: 'bin/yt-dlp' },
+    ytDlp: {
+      mode: 'python',
+      version: 'test',
+      pythonVersion: '3.13.3',
+      executable: portablePython,
+      script: 'yt-dlp-runtime/yt-dlp',
+      certificateBundle: 'yt-dlp-runtime/cacert.pem'
+    },
     resources: ['bin/krillinai-cli', ...Object.keys(files)].map(path => ({
-      path, kind: path.startsWith('bin/') ? 'executable' : 'asset', sha256: hashKrillinFile(join(runtimeRoot, path))
+      path,
+      kind: path.startsWith('bin/') || path === portablePython ? 'executable' : 'asset',
+      sha256: hashKrillinFile(join(runtimeRoot, path))
     }))
   };
   writeFileSync(join(runtimeRoot, 'manifest.json'), JSON.stringify(runtime));

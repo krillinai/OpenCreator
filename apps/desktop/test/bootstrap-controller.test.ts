@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BootstrapController } from '../src/main/bootstrap-controller.js';
-import type { DaemonManager } from '../src/main/daemon-manager.js';
+import { buildDaemonEnvironment, type DaemonManager } from '../src/main/daemon-manager.js';
 import type { DesktopLogger } from '../src/main/logger.js';
 import type { SettingsStore } from '../src/main/settings-store.js';
 
@@ -29,7 +29,8 @@ function fixture() {
     logger: { info: vi.fn(), error: vi.fn() } as unknown as DesktopLogger,
     settings: { read: () => ({}), update: vi.fn() } as unknown as SettingsStore,
     daemonEntryPath: '/test/daemon', appHome: '/test', dataDir: '/test/data',
-    codexRuntimeRoot: '/test/codex', creatorRuntimeRoot: '/test/creator', creatorPresetAssetsRoot: '/test/web/creator-presets', stickmanRuntimeRoot: '/test/stickman',
+    appVersion: '3.3.10',
+    codexRuntimeRoot: '/test/codex', creatorRuntimeRoot: '/test/creator', creatorPresetAssetsRoot: '/test/web/creator-presets',
     defaultProjectRoot: '/test/projects', development: false, automaticRestartDelays: [10, 20, 30]
   });
   controller.on('ready', () => controller.markWorkspaceReady());
@@ -108,6 +109,18 @@ describe('Desktop Runtime recovery', () => {
     await input.controller[operation]();
     expect(input.daemon.stop).toHaveBeenCalled();
     if (operation === 'restartRuntime') expect(input.controller.currentState.phase).toBe('ready');
+    await input.controller.stop();
+  });
+
+  it('propagates appVersion into DaemonStartInput and OPENCREATOR_APP_VERSION environment variable', async () => {
+    const input = fixture();
+    await input.controller.start();
+    expect(input.daemon.start).toHaveBeenCalledWith(expect.objectContaining({
+      appVersion: '3.3.10'
+    }));
+    const daemonStartArg = input.daemon.start.mock.calls[0]![0];
+    const env = buildDaemonEnvironment(daemonStartArg);
+    expect(env.OPENCREATOR_APP_VERSION).toBe('3.3.10');
     await input.controller.stop();
   });
 });

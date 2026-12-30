@@ -1,12 +1,13 @@
 import type { CreatorActivity, CreatorStageRun } from '@opencreator/protocol';
 import { describe, expect, it } from 'vitest';
 import { createLocalizedCopy } from '../../i18n/localized-copy.js';
+import { loadLanguageCatalog } from '../../i18n/translated-copy.js';
 import {
   videoTranslationPanelAdapter,
   videoGenerationPanelAdapter,
   videoDownloadPanelAdapter,
   creatorPanelAdapterFor,
-  stickmanVideoPanelAdapter,
+  creatorSystemIssueText,
   type CreatorPanelLocalize
 } from './creator-panel-adapters.js';
 
@@ -25,13 +26,55 @@ describe('video download controls', () => {
   });
 });
 
-describe('Remotion preparation progress', () => {
-  it('uses the shared stickman adapter without exposing transcription or internal dependency fields', () => {
-    const running = { ...stage('render', 'render-clean', 'running', null, 'render-clean'), stageId: 'render-clean', progress: { phase: 'preparing_dependencies', percent: 3, message: 'internal', dependencyItem: 'private archive' } };
-    const progress = stickmanVideoPanelAdapter.readStageProgress(running, en);
-    expect(progress).toMatchObject({ phase: 'preparing_dependencies', percent: 3 });
-    expect(stickmanVideoPanelAdapter.runningProgressText?.(running, progress, en)).toBe('Preparing Remotion rendering components');
-    expect(stickmanVideoPanelAdapter.phaseLabel('dependencies_ready', zh)).toBe('渲染组件已就绪');
+describe('video translation failures', () => {
+  it.each([
+    ['zh-CN', '积分不足。请充值后重试当前阶段。'],
+    ['en-US', 'Not enough credits. Top up your credits and retry this stage.'],
+    ['sv-SE', 'Otillräckligt med krediter. Fyll på krediter och försök igen med det här steget.']
+  ] as const)('gives recharge guidance in %s', (language, message) => {
+    expect(creatorSystemIssueText('credits_insufficient', createLocalizedCopy(language))).toBe(message);
+  });
+  it('explains pending transcription in each supported language', () => {
+    expect(creatorSystemIssueText('audio_transcription_pending', zh)).toContain('核对');
+    expect(creatorSystemIssueText('audio_transcription_pending', en)).toContain('verified');
+    expect(creatorSystemIssueText('audio_transcription_pending', createLocalizedCopy('sv-SE'))).toContain('kontrolleras');
+  });
+  it.each([
+    ['zh-CN', '重试失败分片', '查询状态', '本地未保存结果'],
+    ['en-US', 'Retry failed segments', 'Check status', 'no local result was saved'],
+    ['sv-SE', 'Försök igen med misslyckade segment', 'Kontrollera status', 'inget lokalt resultat sparades']
+  ] as const)('distinguishes missing, uncertain and expired transcription in %s', (language, retry, check, expired) => {
+    const l = createLocalizedCopy(language);
+    const failed = stage('subtitle', '', 'failed', null, 'subtitle');
+    expect(videoTranslationPanelAdapter.stageRetryLabel?.({ ...failed, errorCode: 'audio_transcription_submission_unconfirmed' }, l)).toBe(retry);
+    expect(videoTranslationPanelAdapter.stageRetryLabel?.({ ...failed, errorCode: 'audio_transcription_pending' }, l)).toBe(check);
+    expect(videoTranslationPanelAdapter.failedProgressText?.({ ...failed, errorCode: 'audio_transcription_result_expired' }, l)).toContain(expired);
+  });
+  it.each([
+    ['zh-CN', '语音转录请求频率受限。请稍后重试当前阶段。'],
+    ['en-US', 'The transcription request was rate-limited. Try this stage again later.'],
+    ['sv-SE', 'Transkriptionsbegäran begränsades på grund av för många anrop. Försök igen med det här steget senare.']
+  ] as const)('shows rate limiting rather than pending verification in %s', (language, message) => {
+    expect(creatorSystemIssueText('audio_transcription_rate_limited', createLocalizedCopy(language))).toBe(message);
+  });
+  it('describes a rejected Chinese translation without exposing the raw stage message', () => {
+    const failed = { ...stage('subtitle', '', 'failed', null, 'subtitle'),
+      errorCode: 'creator_translation_output_language_mismatch',
+      errorMessage: 'internal model response' };
+    expect(videoTranslationPanelAdapter.failedProgressText?.(failed, zh))
+      .toBe('目标语言是中文，但生成的字幕主要仍是英文，未通过检查。');
+    expect(videoTranslationPanelAdapter.failedProgressText?.(failed, en))
+      .toBe('The target language is Chinese, but the generated subtitles were mostly English and did not pass validation.');
+    expect(videoTranslationPanelAdapter.failedProgressText?.(failed, createLocalizedCopy('sv-SE')))
+      .toBe('Målspråket är kinesiska, men de genererade undertexterna var mestadels på engelska och klarade inte kontrollen.');
+  });
+  it.each([
+    ['zh-CN', '本地转录组件准备失败，可直接重试下载组件或前往组件页查看状态'],
+    ['en-US', 'Local transcription preparation failed. Retry component download or check the component page.'],
+    ['sv-SE', 'Förberedelsen av lokal transkription misslyckades. Försök ladda ned komponenten igen eller kontrollera komponentsidan.']
+  ] as const)('localizes creator_dependency_prepare_failed progress guidance in %s', (language, expected) => {
+    const failed = { ...stage('subtitle', '', 'failed', null, 'subtitle'), errorCode: 'creator_dependency_prepare_failed' };
+    expect(videoTranslationPanelAdapter.failedProgressText?.(failed, createLocalizedCopy(language))).toBe(expected);
   });
 });
 
@@ -85,7 +128,20 @@ describe('video generation progress', () => {
 });
 
 describe('shared native image progress', () => {
-  it.each(['image-generation', 'cover', 'stickman-video', 'wechat-article'])('shows native preparation and generation phases without fake percentages (%s)', template => {
+  it('treats the unmeasured image provider wait as indeterminate while preserving real progress', () => {
+    const adapter = creatorPanelAdapterFor('image-generation');
+    const waiting = { ...stage('generate', '', 'running', null, 'generate'), progress: {
+      phase: 'generating_candidates', percent: 10, completed: 0, failed: 0, total: 1
+    } };
+    expect(adapter.phaseLabel('generating_candidates', zh)).toBe('正在生成图片');
+    expect(adapter.phaseLabel('generating_candidates', en)).toBe('Generating image');
+    expect(adapter.phaseLabel('generating_candidates', createLocalizedCopy('sv-SE'))).toBe('Skapar bild');
+    expect(adapter.readStageProgress(waiting, en)).toMatchObject({ percent: null, indeterminate: true });
+    expect(adapter.readStageProgress({ ...waiting, progress: { ...waiting.progress, percent: 45 } }, en))
+      .toMatchObject({ percent: 45 });
+  });
+
+  it.each(['image-generation', 'cover', 'wechat-article'])('shows native preparation and generation phases without fake percentages (%s)', template => {
     const adapter = creatorPanelAdapterFor(template);
     expect(adapter.phaseLabel('preparing_native_image', zh)).toContain('ChatGPT');
     expect(adapter.phaseLabel('generating_image', en)).toBe('Generating image');
@@ -191,12 +247,25 @@ describe('video translation component progress', () => {
     expect(progress.message).not.toMatch(/\p{Script=Han}/u);
   });
 
-  it('reports actual generated voice segments from standard fields', () => {
-    const running = { ...stage('tts', '', 'running', null, 'tts'), progress: { phase: 'generating_voice', percent: 45, completed: 7, total: 20, message: '已生成配音 7/20 段' } };
-    const progress = videoTranslationPanelAdapter.readStageProgress(running, en);
-    expect(progress).toMatchObject({ showTiming: true, showMessage: true, completed: 7, total: 20 });
-    expect(videoTranslationPanelAdapter.runningProgressText?.(running, progress, en)).toBe('Generating dubbing, 7/20 segments completed');
-    expect(progress.message).toContain('7/20');
+  it.each([
+    ['zh-CN', '正在生成配音', '正在把字幕转成语音，接下来会让配音和字幕对齐。', '正在调整过长的配音'],
+    ['en-US', 'Generating dubbing', 'Turning subtitles into speech. Next, the dubbing will be synced to the subtitles.', 'Adjusting dubbing that runs too long'],
+    ['zh-TW', '正在產生配音', '正在把字幕轉成語音，接下來會讓配音和字幕對齊。', '正在調整過長的配音'],
+    ['sv-SE', 'Skapar dubbning', 'Gör om undertexterna till tal. Därefter synkas dubbningen med undertexterna.', 'Justerar dubbningsavsnitt som är för långa']
+  ] as const)('localizes user-facing dubbing progress without segment counts in %s', async (language, title, summary, repairTitle) => {
+    await loadLanguageCatalog(language);
+    const localize = createLocalizedCopy(language);
+    const running = stage('tts', '', 'running', null, 'tts');
+    const synthesis = videoTranslationPanelAdapter.readStageProgress({ ...running, progress: {
+      phase: 'generating_voice', percent: 38, completed: 15, total: 58, message: '已生成配音 15/58 段'
+    } }, localize);
+    expect(synthesis).toMatchObject({ title, summary, message: summary, percent: 38,
+      showTiming: true, completed: null, total: null });
+    const repair = videoTranslationPanelAdapter.readStageProgress({ ...running, progress: {
+      phase: 'repairing_voice', percent: 90, completed: 3, total: 8, message: '正在调整配音时间轴，已处理 3/8 段'
+    } }, localize);
+    expect(repair).toMatchObject({ title: repairTitle, summary: null, message: null, percent: 90,
+      showTiming: true, completed: null, total: null });
   });
 
   it.each(['zh-CN', 'en-US', 'sv-SE'] as const)('keeps caption fallback visible during preparation, transcription and after success in %s', language => {
@@ -290,126 +359,6 @@ describe('video translation component progress', () => {
   });
 });
 
-const stages = [
-  'ingest-text', 'source-transcript', 'source-brief', 'content-plan', 'script',
-  'narration', 'audio-timing', 'storyboard', 'style-assets', 'prompt-pack',
-  'images', 'visual-validation', 'timeline', 'render-clean', 'media-validation', 'package-validation'
-];
-
-describe('stickmanVideoPanelAdapter', () => {
-  it('selects the stickman adapter and labels every production stage in both locales', () => {
-    expect(creatorPanelAdapterFor('stickman-video')).toBe(stickmanVideoPanelAdapter);
-    for (const stageId of stages) {
-      expect(stickmanVideoPanelAdapter.stageLabel(stageId, zh)).not.toBe('火柴人视频任务');
-      expect(stickmanVideoPanelAdapter.stageLabel(stageId, en)).not.toBe('Stickman video task');
-    }
-    for (const phase of ['validating', 'preparing_source', 'reading_platform_captions', 'processing_platform_captions', 'translating_subtitles', 'preparing_audio', 'transcribing_audio', 'collecting_outputs', 'transcribing', 'analyzing', 'planning', 'writing', 'reviewing', 'materializing', 'submitting', 'retrying_candidate', 'generating', 'synthesizing', 'measuring', 'validating_media', 'rendering', 'packaging', 'failed', 'completed']) {
-      expect(stickmanVideoPanelAdapter.phaseLabel(phase, zh)).not.toBeNull();
-      expect(stickmanVideoPanelAdapter.phaseLabel(phase, en)).not.toBeNull();
-    }
-  });
-
-  it('labels production actions and filters draft setting noise', () => {
-    for (const action of ['approve-script', 'continue-after-audio', 'continue-after-visuals', 'edit-script', 'edit-shot', 'regenerate-shot', 'generate-missing-shots', 'retry-stage', 'commit-version']) {
-      const normalized = stickmanVideoPanelAdapter.normalizeActivity(activity(action), zh);
-      expect(normalized?.label).toBeTruthy();
-    }
-    expect(stickmanVideoPanelAdapter.normalizeActivity(activity('create-job'), zh)).toBeNull();
-    expect(stickmanVideoPanelAdapter.normalizeActivity(activity('approve-visuals'), zh)).toBeNull();
-    expect(stickmanVideoPanelAdapter.normalizeActivity(activity('run-stage', {
-      stageId: 'source-brief'
-    }), zh)).toBeNull();
-    expect(stickmanVideoPanelAdapter.normalizeActivity(activity('update-settings'), zh)).toBeNull();
-    expect(stickmanVideoPanelAdapter.normalizeActivity(activity('update-settings', {
-      objectId: 'sourceType,sourceText,styleAsset'
-    }), zh)).toMatchObject({ fields: ['内容来源', '文本来源', '视觉风格'] });
-    expect(stickmanVideoPanelAdapter.normalizeActivity(activity('resolve-provider-request', {
-      decision: 'confirm-resubmit'
-    }), zh)?.label).toContain('重复计费');
-  });
-
-  it('collapses script preparation into one continuous progress card', () => {
-    const aggregated = stickmanVideoPanelAdapter.aggregateStages?.([
-      stage('ingest', '', 'succeeded', null, 'ingest-text', 100, 'completed'),
-      stage('brief', '', 'succeeded', null, 'source-brief', 100, 'completed'),
-      stage('plan', '', 'succeeded', null, 'content-plan', 100, 'completed'),
-      stage('script', '', 'running', null, 'script', 15, 'writing')
-    ]);
-
-    expect(aggregated).toHaveLength(1);
-    expect(aggregated?.[0]).toMatchObject({
-      id: 'script',
-      stageId: 'script',
-      status: 'running',
-      progress: {
-        phase: 'writing',
-        percent: 79,
-        completed: 3,
-        failed: 0,
-        total: 4
-      }
-    });
-    const progress = stickmanVideoPanelAdapter.readStageProgress(aggregated![0]!, zh);
-    expect(stickmanVideoPanelAdapter.runningProgressText?.(aggregated![0]!, progress, zh))
-      .toBe('生成创作内容');
-  });
-
-  it('keeps one completed script card after the validated script is generated', () => {
-    const aggregated = stickmanVideoPanelAdapter.aggregateStages?.([
-      stage('ingest', '', 'succeeded', null, 'ingest-text', 100, 'completed'),
-      stage('brief', '', 'succeeded', null, 'source-brief', 100, 'completed'),
-      stage('plan', '', 'succeeded', null, 'content-plan', 100, 'completed'),
-      stage('script', '', 'succeeded', null, 'script', 100, 'completed')
-    ]);
-
-    expect(aggregated).toHaveLength(1);
-    expect(aggregated?.[0]).toMatchObject({
-      stageId: 'script',
-      status: 'succeeded',
-      progress: { percent: 100, completed: 4, failed: 0, total: 4 }
-    });
-  });
-
-  it('starts the aggregated URL workflow at the KrillinAI transcript stage', () => {
-    const aggregated = stickmanVideoPanelAdapter.aggregateStages?.([
-      stage('transcript', '', 'running', null, 'source-transcript', 20, 'reading_platform_captions')
-    ]);
-
-    expect(aggregated).toHaveLength(1);
-    expect(aggregated?.[0]).toMatchObject({
-      stageId: 'script',
-      status: 'running',
-      progress: {
-        phase: 'reading_platform_captions',
-        percent: 5,
-        completed: 0,
-        failed: 0,
-        total: 4
-      }
-    });
-    expect(stickmanVideoPanelAdapter.phaseLabel('reading_platform_captions', zh))
-      .toBe('获取平台字幕');
-    const progress = stickmanVideoPanelAdapter.readStageProgress(aggregated![0]!, zh);
-    expect(stickmanVideoPanelAdapter.runningProgressText?.(aggregated![0]!, progress, zh))
-      .toBe('获取平台字幕');
-  });
-
-  it('keeps only the current shot run instead of rendering repeated completion cards', () => {
-    const aggregated = stickmanVideoPanelAdapter.aggregateStages?.([
-      stage('shot-1-old', 'shot-1', 'failed', '1'.repeat(64)),
-      stage('shot-1-new', 'shot-1', 'succeeded', '2'.repeat(64)),
-      stage('shot-2', 'shot-2', 'succeeded', '3'.repeat(64)),
-      stage('shot-3', 'shot-3', 'failed', '4'.repeat(64))
-    ]);
-    expect(aggregated).toHaveLength(1);
-    expect(aggregated?.[0]).toMatchObject({
-      id: 'shot-3',
-      stageId: 'images',
-      status: 'failed'
-    });
-  });
-});
-
 function activity(action: string, details: CreatorActivity['details'] = {}): CreatorActivity {
   return {
     id: `activity-${action}`,
@@ -436,7 +385,7 @@ function stage(
     id,
     jobId: 'job-1',
     stageId,
-    executor: 'stickman-image',
+    executor: 'image',
     status,
     dispatchStatus: 'finished',
     claimOwner: null,

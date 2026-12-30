@@ -138,3 +138,32 @@ func TestTranslationTerminologyFailureIsFrozenForRecovery(t *testing.T) {
 		t.Fatalf("changed glossary reused old translation: %+v, %v", changed.sentences, err)
 	}
 }
+
+func TestRelevantTranslationTermsIncludesBeyondEightTerms(t *testing.T) {
+	var terms []translationTerm
+	var parts []string
+	for i := 1; i <= 15; i++ {
+		src := "术语" + string(rune('A'+i-1))
+		tgt := "term_" + string(rune('a'+i-1))
+		if i == 14 {
+			src = "麦克风效应"
+			tgt = "microphonic effect"
+		}
+		terms = append(terms, translationTerm{Source: src, Target: tgt, Note: "domain"})
+		parts = append(parts, src)
+	}
+	sourceText := "本句包含全部术语：" + strings.Join(parts, "、")
+	relevant := relevantTranslationTerms(terms, []string{sourceText})
+	if len(relevant) != 15 {
+		t.Fatalf("expected all 15 matching terms, got %d (%+v)", len(relevant), relevant)
+	}
+	found := false
+	for _, term := range relevant {
+		if term.Source == "麦克风效应" && term.Target == "microphonic effect" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("14th term 麦克风效应 was truncated: %+v", relevant)
+	}
+}

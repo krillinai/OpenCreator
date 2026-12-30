@@ -8,7 +8,7 @@ import type { GatewayAccountSettingsService } from '../../services/gateway-accou
 import {
   StartupAgentSetup, type AgentSetupService
 } from './StartupAgentSetup.js';
-import { availableAgentMode, confirmAgentSetup, isAgentSetupConfirmed, type AgentSetupSnapshot } from './agent-setup-state.js';
+import { availableAgentMode, hasLegacyAgentSetupConfirmation, type AgentSetupSnapshot } from './agent-setup-state.js';
 
 function readiness(accountStatus: 'signed_out' | 'signed_in' | 'expired', state: 'ready' | 'degraded' | 'blocked' = 'ready'): CodexRuntimeReadiness {
   return {
@@ -56,15 +56,19 @@ describe('StartupAgentSetup', () => {
     expect(document.documentElement).toHaveAttribute('lang', 'en-US');
     expect(screen.getByRole('region', { name: 'Get started with Agent' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign-in mode' })).toBeInTheDocument();
+    expect(screen.getByText('Sign in to get 100 free credits (no API key needed)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Local mode' })).toBeInTheDocument();
     const englishSelector = screen.getByRole('combobox', { name: 'Display language' });
     expect(englishSelector).toHaveAttribute('data-value', 'en-US');
     expect(englishSelector).toHaveValue('English');
+    const localModeButton = screen.getByRole('button', { name: 'Local mode' });
+    expect(englishSelector.compareDocumentPosition(localModeButton) & Node.DOCUMENT_POSITION_PRECEDING).not.toBe(0);
 
     await user.click(englishSelector);
     await user.click(screen.getByRole('option', { name: /Chinese \(Simplified\)/ }));
     expect(document.documentElement).toHaveAttribute('lang', 'zh-CN');
     expect(screen.getByRole('button', { name: '登录模式' })).toBeInTheDocument();
+    expect(screen.getByText('登录即领 100 免费积分（免配 API Key）')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '本地模式' })).toBeInTheDocument();
     const chineseSelector = screen.getByRole('combobox', { name: '显示语言' });
     expect(chineseSelector).toHaveAttribute('data-value', 'zh-CN');
@@ -92,12 +96,19 @@ describe('StartupAgentSetup', () => {
     } })).toBeNull();
   });
 
+  it('recognizes legacy confirmation as prior use without consulting live credentials', () => {
+    expect(hasLegacyAgentSetupConfirmation()).toBe(false);
+    window.localStorage.setItem('opencreator.agent-setup-confirmed.v1', JSON.stringify(JSON.stringify([
+      '/tmp/old-runtime/codex', 'api_key', 'api_key', 'https://model.example.test/v1', 'old-model', true
+    ])));
+    expect(hasLegacyAgentSetupConfirmation()).toBe(true);
+  });
+
   it('confirms an existing ChatGPT sign-in without a second detection or a key form', async () => {
     const service = createService();
     const provider: CodexProviderConfig = { baseUrl: '', model: 'gpt-test', apiKeyConfigured: false, authentication: 'chatgpt' };
     const snapshot = { readiness: readiness('signed_in'), provider };
     const { onReady } = mount(service, snapshot);
-    expect(isAgentSetupConfirmed(snapshot)).toBe(false);
     await userEvent.setup().click(screen.getByRole('button', { name: '本地模式' }));
     expect(screen.getByText('已找到本机 Codex')).toBeInTheDocument();
     expect(screen.getByText(/ChatGPT 登录 · gpt-test/)).toBeInTheDocument();
@@ -143,9 +154,6 @@ describe('StartupAgentSetup', () => {
     expect(service.getCodexReadiness).not.toHaveBeenCalled();
     expect(service.getCodexProvider).not.toHaveBeenCalled();
     expect(service.updateCodexProvider).not.toHaveBeenCalled();
-    confirmAgentSetup(snapshot);
-    expect(isAgentSetupConfirmed(snapshot)).toBe(true);
-    expect(isAgentSetupConfirmed({ ...snapshot, provider: { ...provider, apiKeyConfigured: false } })).toBe(false);
   });
 
   it('shows provider configuration only after choosing local mode', async () => {
@@ -157,7 +165,11 @@ describe('StartupAgentSetup', () => {
     const providerSelect = await screen.findByRole('combobox', { name: '供应商' });
     expect(providerSelect).toHaveValue('openai');
     expect(screen.getByLabelText('Base URL')).toHaveValue('https://api.openai.com/v1');
-    expect(screen.getByLabelText('模型名称')).toHaveValue('gpt-5.6-sol');
+    expect(screen.getByLabelText('模型名称')).toHaveValue('gpt-6.3-astra');
+    await user.click(screen.getByRole('combobox', { name: '模型名称推荐选项' }));
+    expect(screen.getByRole('option', { name: 'gpt-6.3-astra' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'gpt-5.6-sol' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     await selectOption(providerSelect, 'minimax');
     expect(screen.queryByRole('button', { name: '使用 ChatGPT 登录' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '使用本机 Codex，继续' })).not.toBeInTheDocument();
@@ -211,8 +223,29 @@ describe('StartupAgentSetup', () => {
     await user.clear(screen.getByLabelText('Base URL'));
     await user.type(screen.getByLabelText('API Key'), 'secret');
     await user.click(screen.getByRole('button', { name: '保存并开始使用' }));
-    expect(service.updateCodexProvider).toHaveBeenCalledWith({ baseUrl: '', model: 'gpt-5.6-sol', apiKey: 'secret' });
+    expect(service.updateCodexProvider).toHaveBeenCalledWith({ baseUrl: '', model: 'gpt-6.3-astra', apiKey: 'secret' });
     await waitFor(() => expect(onReady).toHaveBeenCalledOnce());
+  });
+
+  it('preserves a legacy gpt-5.6-sol model loaded from an existing config', async () => {
+    const service = createService();
+    const provider: CodexProviderConfig = {
+      baseUrl: 'https://api.openai.com/v1',
+      model: 'gpt-5.6-sol',
+      apiKeyConfigured: true,
+      authentication: 'api_key'
+    };
+    const snapshot = { readiness: readiness('signed_out', 'degraded'), provider };
+    const { onReady } = mount(service, snapshot);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '本地模式' }));
+    expect(screen.getByText(/API Key 已配置 · gpt-5\.6-sol/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '自定义模型服务' }));
+    expect(screen.getByRole('combobox', { name: '供应商' })).toHaveValue('openai');
+    expect(screen.getByLabelText('模型名称')).toHaveValue('gpt-5.6-sol');
+    await user.click(screen.getByRole('button', { name: '保存并开始使用' }));
+    expect(onReady).toHaveBeenCalledWith(snapshot);
+    expect(service.updateCodexProvider).not.toHaveBeenCalled();
   });
 
   it('retries initial detection after a transient error', async () => {

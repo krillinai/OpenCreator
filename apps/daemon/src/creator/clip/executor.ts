@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CreatorServicesConfigStore } from '../../creator-services/config-store.js';
+import { resolveTextModelNames } from '../../creator-services/chat-completion.js';
 import type { CreatorExecutor } from '../executor.js';
 import { CreatorExecutorError } from '../executor.js';
 import { spawnCreatorProcess } from '../process-tree.js';
@@ -39,6 +40,9 @@ export function createClipExecutor(input: {
         });
         const candidates = await analyzeClips({
           ...config.llm,
+          modelNames: resolveTextModelNames(config),
+          proxy: config.proxy,
+          signal: stage.signal,
           transcript: await readFile(subtitle, 'utf8'),
           duration: media.duration,
           focus,

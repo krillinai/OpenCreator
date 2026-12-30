@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeVideoSourceUrl, supportedVideoSourcePlatform } from '../src/creator-download.js';
+import {
+  isSupportedTranslationOrDownloadUrl,
+  normalizeVideoSourceUrl,
+  supportedVideoSourcePlatform
+} from '../src/creator-download.js';
 import { videoSourceIdentity } from '../src/video-metadata.js';
 
 describe('shared public video sources', () => {
@@ -76,5 +80,18 @@ describe('shared public video sources', () => {
     const url = 'https://www.xiaohongshu.com/explore/6a9149f3000000001f01d20a?xsec_token=sample%3D&xsec_source=pc_feed';
     expect(normalizeVideoSourceUrl(url)).toBe(url);
     expect(videoSourceIdentity(url)).not.toBe(videoSourceIdentity(url.replace('1f01d20a', '1f01d20b')));
+  });
+
+  it('validates shared translation and download URLs including http YouTube/Bilibili and Douyin share text', () => {
+    expect(isSupportedTranslationOrDownloadUrl('http://www.youtube.com/watch?v=abc123')).toBe(true);
+    expect(isSupportedTranslationOrDownloadUrl('http://youtu.be/abc123')).toBe(true);
+    expect(isSupportedTranslationOrDownloadUrl('http://www.bilibili.com/video/BV18E421w7bf')).toBe(true);
+    expect(isSupportedTranslationOrDownloadUrl('http://b23.tv/abc123')).toBe(true);
+    expect(isSupportedTranslationOrDownloadUrl('分享视频 https://v.douyin.com/abc123/ 复制打开抖音')).toBe(true);
+    expect(isSupportedTranslationOrDownloadUrl('https://www.instagram.com/reel/abc123/')).toBe(true);
+    expect(isSupportedTranslationOrDownloadUrl('http://www.instagram.com/reel/abc123/')).toBe(false);
+    expect(isSupportedTranslationOrDownloadUrl('http://www.tiktok.com/@creator/video/123')).toBe(false);
+    expect(isSupportedTranslationOrDownloadUrl('https://example.com/video/123')).toBe(false);
+    expect(isSupportedTranslationOrDownloadUrl('not a url')).toBe(false);
   });
 });

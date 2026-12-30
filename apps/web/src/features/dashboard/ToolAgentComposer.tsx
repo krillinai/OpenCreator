@@ -15,7 +15,7 @@ import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 type ComposerMenu = 'add' | 'permission' | 'model' | null;
 export type ToolAgentPermission = 'approval' | 'full-access';
 
-const models = ['default', 'gpt-5.6-sol'] as const;
+const models = ['default', 'gpt-6.3-astra'] as const;
 type Model = typeof models[number];
 
 export default function ToolAgentComposer(props: {
@@ -50,7 +50,7 @@ export default function ToolAgentComposer(props: {
   const permissionLabel = permission === 'approval'
     ? t('composer.permission.approval')
     : t('composer.permission.fullAccess');
-  const modelLabel = model === 'default' ? t('composer.model.default') : 'GPT-5.6 Sol';
+  const modelLabel = model === 'default' ? t('composer.model.default') : 'GPT-6.3 Astra';
 
   useEffect(() => {
     function closeMenus(event: PointerEvent) {
@@ -204,7 +204,7 @@ export default function ToolAgentComposer(props: {
             {openMenu === 'model' ? (
               <div className="tool-agent-composer-menu tool-agent-composer-model-menu" role="menu" aria-label={t('composer.model.label')}>
                 {models.map(option => {
-                  const label = option === 'default' ? t('composer.model.default') : 'GPT-5.6 Sol';
+                  const label = option === 'default' ? t('composer.model.default') : 'GPT-6.3 Astra';
                   return (
                     <button
                       key={option}

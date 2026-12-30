@@ -41,6 +41,23 @@ export function supportedVideoSourcePlatform(value: string): DownloadPlatform | 
   return null;
 }
 
+export function isSupportedTranslationOrDownloadUrl(value: string): boolean {
+  const normalized = normalizeVideoSourceUrl(value);
+  if (!normalized) return false;
+  if (supportedVideoSourcePlatform(normalized) !== null) return true;
+  try {
+    const source = new URL(normalized);
+    if (source.protocol === 'http:') {
+      source.protocol = 'https:';
+      const platform = supportedVideoSourcePlatform(source.toString());
+      return platform === 'youtube' || platform === 'bilibili';
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 function isTikTokVideoUrl(url: URL): boolean {
   const host = url.hostname.toLowerCase();
   if (host === 'vm.tiktok.com' || host === 'vt.tiktok.com') return /^\/[\w-]+\/?$/.test(url.pathname);

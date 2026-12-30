@@ -108,13 +108,27 @@ func (c *TtsClient) Text2Speech(text, voice, outputFile string) error {
 	})
 }
 
+func isVolcengineRetryableCode(code int) bool {
+	return code == 3003 || code == 3005 || code == 3006 || (code >= 55000000 && code < 56000000)
+}
+
 func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptions) error {
 	text := strings.TrimSpace(options.Text)
 	if text == "" {
-		return fmt.Errorf("volcengine tts text is empty")
+		return &types.SpeechError{
+			Provider:     "volcengine",
+			UpstreamCode: "tts_empty_text",
+			Message:      "volcengine tts text is empty",
+			Retryable:    false,
+		}
 	}
 	if utf8.RuneCountInString(text) > 0 && len(text) > maxTTSTextBytes {
-		return fmt.Errorf("volcengine tts text exceeds %d bytes", maxTTSTextBytes)
+		return &types.SpeechError{
+			Provider:     "volcengine",
+			UpstreamCode: "volcengine_text_too_long",
+			Message:      fmt.Sprintf("volcengine tts text exceeds %d bytes", maxTTSTextBytes),
+			Retryable:    false,
+		}
 	}
 	voice := strings.TrimSpace(options.Voice)
 	if voice == "" {
@@ -128,12 +142,22 @@ func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptio
 	api, resource := resolveTTSRoute(c.Cluster, voice)
 	if api == "v3" {
 		if c.AccessToken == "" {
-			return fmt.Errorf("volcengine tts api key is empty")
+			return &types.SpeechError{
+				Provider:     "volcengine",
+				UpstreamCode: "tts_api_key_missing",
+				Message:      "volcengine tts api key is empty",
+				Retryable:    false,
+			}
 		}
 		return c.synthesizeV3(ctx, options, voice, format, resource)
 	}
 	if c.AppID == "" || c.AccessToken == "" {
-		return fmt.Errorf("volcengine tts app id or access token is empty")
+		return &types.SpeechError{
+			Provider:     "volcengine",
+			UpstreamCode: "tts_api_key_missing",
+			Message:      "volcengine tts app id or access token is empty",
+			Retryable:    false,
+		}
 	}
 	body, err := json.Marshal(ttsRequest{
 		App: ttsApp{
@@ -166,6 +190,15 @@ func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptio
 	req.Header.Set("Authorization", "Bearer;"+c.AccessToken)
 	response, err := c.httpClient.Do(req)
 	if err != nil {
+		if reason, retryable := types.ClassifyNetworkReason(err); reason != "" {
+			return &types.SpeechError{
+				Provider:     "volcengine",
+				UpstreamCode: reason,
+				Message:      fmt.Sprintf("volcengine tts request failed: %v", err),
+				Retryable:    retryable,
+				Cause:        err,
+			}
+		}
 		return fmt.Errorf("volcengine tts request failed: %w", err)
 	}
 	defer response.Body.Close()
@@ -174,17 +207,33 @@ func (c *TtsClient) Synthesize(ctx context.Context, options types.TTSSpeechOptio
 		return err
 	}
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("volcengine tts returned HTTP %d: %s", response.StatusCode, boundedMessage(payload))
+		return &types.SpeechError{
+			Provider:     "volcengine",
+			HTTPStatus:   response.StatusCode,
+			UpstreamCode: fmt.Sprintf("volcengine_http_%d", response.StatusCode),
+			Message:      fmt.Sprintf("volcengine tts returned HTTP %d: %s", response.StatusCode, boundedMessage(payload)),
+			Retryable:    types.IsRetryableHTTPStatus(response.StatusCode),
+		}
 	}
 	var decoded ttsResponse
 	if err := json.Unmarshal(payload, &decoded); err != nil {
 		return fmt.Errorf("volcengine tts decode response: %w", err)
 	}
 	if decoded.Code != ttsSuccessCode {
-		return fmt.Errorf("volcengine tts error %d: %s", decoded.Code, decoded.Message)
+		return &types.SpeechError{
+			Provider:     "volcengine",
+			UpstreamCode: fmt.Sprintf("volcengine_api_%d", decoded.Code),
+			Message:      fmt.Sprintf("volcengine tts error %d: %s", decoded.Code, decoded.Message),
+			Retryable:    isVolcengineRetryableCode(decoded.Code),
+		}
 	}
 	if strings.TrimSpace(decoded.Data) == "" {
-		return fmt.Errorf("volcengine tts response did not include audio")
+		return &types.SpeechError{
+			Provider:     "volcengine",
+			UpstreamCode: "tts_empty_audio",
+			Message:      "volcengine tts response did not include audio",
+			Retryable:    true,
+		}
 	}
 	audio, err := base64.StdEncoding.DecodeString(decoded.Data)
 	if err != nil {
@@ -242,6 +291,15 @@ func (c *TtsClient) synthesizeV3(ctx context.Context, options types.TTSSpeechOpt
 	req.Header.Set("X-Api-Request-Id", uuid.NewString())
 	response, err := c.httpClient.Do(req)
 	if err != nil {
+		if reason, retryable := types.ClassifyNetworkReason(err); reason != "" {
+			return &types.SpeechError{
+				Provider:     "volcengine",
+				UpstreamCode: reason,
+				Message:      fmt.Sprintf("volcengine tts 2.0 request failed: %v", err),
+				Retryable:    retryable,
+				Cause:        err,
+			}
+		}
 		return fmt.Errorf("volcengine tts 2.0 request failed: %w", err)
 	}
 	defer response.Body.Close()
@@ -250,7 +308,13 @@ func (c *TtsClient) synthesizeV3(ctx context.Context, options types.TTSSpeechOpt
 		return err
 	}
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("volcengine tts 2.0 returned HTTP %d: %s", response.StatusCode, boundedMessage(payload))
+		return &types.SpeechError{
+			Provider:     "volcengine",
+			HTTPStatus:   response.StatusCode,
+			UpstreamCode: fmt.Sprintf("volcengine_http_%d", response.StatusCode),
+			Message:      fmt.Sprintf("volcengine tts 2.0 returned HTTP %d: %s", response.StatusCode, boundedMessage(payload)),
+			Retryable:    types.IsRetryableHTTPStatus(response.StatusCode),
+		}
 	}
 	audio, err := parseV3Audio(payload)
 	if err != nil {
@@ -286,9 +350,19 @@ func parseV3Audio(payload []byte) ([]byte, error) {
 	}
 	if len(audio) == 0 {
 		if completed {
-			return nil, fmt.Errorf("volcengine tts 2.0 completed without audio")
+			return nil, &types.SpeechError{
+				Provider:     "volcengine",
+				UpstreamCode: "tts_empty_audio",
+				Message:      "volcengine tts 2.0 completed without audio",
+				Retryable:    true,
+			}
 		}
-		return nil, fmt.Errorf("volcengine tts 2.0 response did not include audio")
+		return nil, &types.SpeechError{
+			Provider:     "volcengine",
+			UpstreamCode: "tts_empty_audio",
+			Message:      "volcengine tts 2.0 response did not include audio",
+			Retryable:    true,
+		}
 	}
 	return audio, nil
 }
@@ -327,11 +401,17 @@ func parseV3Frame(line string) (chunk []byte, complete bool, err error) {
 		}
 		return audio, false, nil
 	default:
+		code := *decoded.Code
 		message := strings.TrimSpace(decoded.Message)
 		if message == "" {
-			message = fmt.Sprintf("%d", *decoded.Code)
+			message = fmt.Sprintf("%d", code)
 		}
-		return nil, false, fmt.Errorf("volcengine tts 2.0 error %d: %s", *decoded.Code, message)
+		return nil, false, &types.SpeechError{
+			Provider:     "volcengine",
+			UpstreamCode: fmt.Sprintf("volcengine_api_%d", code),
+			Message:      fmt.Sprintf("volcengine tts 2.0 error %d: %s", code, message),
+			Retryable:    isVolcengineRetryableCode(code),
+		}
 	}
 }
 

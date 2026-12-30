@@ -1,7 +1,7 @@
-import { gatewayModelIdMatches } from '@opencreator/protocol';
+import { creatorLanguage, gatewayModelIdMatches } from '@opencreator/protocol';
 import { isDirectTransport, type SupplierRegion } from './supplier.js';
 import { createHash } from 'node:crypto';
-import type { GatewayAccountState, GatewayActivationStage, GatewayBalanceSnapshot, GatewayBalanceState, GatewayModel, GatewayModelOperation, GatewayModelProbeOptions, PublicErrorFacts, ServiceSource } from '@opencreator/protocol';
+import type { GatewayAccountState, GatewayActivationStage, GatewayBalanceSnapshot, GatewayBalanceState, GatewayModelCatalog, GatewayModel, GatewayModelOperation, GatewayModelProbeOptions, PublicErrorFacts, ServiceSource } from '@opencreator/protocol';
 import { z } from 'zod/v3';
 import { createGatewayConfigStore, type GatewayCredentials } from './config-store.js';
 import { accountSchema, bootstrapSchema, cachedModelUsePolicy, catalogSchema, GatewayError, type GatewayBootstrap, type GatewayClient, type GatewayDeviceGrant } from './client.js';
@@ -41,10 +41,16 @@ export function createGatewayAccountService(input: {
   let rechargeSnapshot: {
     state: 'recharged' | 'not_recharged' | 'pending' | 'unknown';
     observedAt: string;
+    accountId?: string;
+    confirmedNoOrders?: true;
   } = { state: 'unknown', observedAt: new Date().toISOString() };
   let mutation = Promise.resolve();
   let selectedModels: Record<string, string> = {};
   let manualModels: Record<string, string> = {};
+  let taskModelsByAccount: Record<string, Record<string, Record<string, string>>> = {};
+  let translationTargets: Record<string, string> = {};
+  const translationAccount = () => state.authState === 'signed_in' ? state.account?.id ?? null : null;
+  const translationProfile = (id: string | null) => id === null ? 'local' : `account:${id}`;
   let preferencesInitialized = false;
   let pendingGatewayCatalog: GatewayBootstrap | undefined;
   let region: SupplierRegion = 'auto';
@@ -65,7 +71,8 @@ export function createGatewayAccountService(input: {
   let maintenanceFailures = 0;
   let runtimeCloseWork: Promise<void> | undefined;
   let activationRetryAt = 0;
-  const saveConfiguration = () => store.writeConfiguration({ source: state.source, bindingVersion: state.bindingVersion, selectedModels, region,
+  const saveConfiguration = () => store.writeConfiguration({ source: state.source, bindingVersion: state.bindingVersion, selectedModels, taskModelsByAccount, region,
+    ...(Object.keys(translationTargets).length ? { translationTargets } : {}),
     ...(preferencesInitialized ? { modelPreferencesVersion: 1 as const, manualModels } : {}) });
   function resolveGatewayBootstrap(bootstrap: GatewayBootstrap): GatewayBootstrap {
     if (bootstrap.transport !== 'gateway') return bootstrap;
@@ -180,6 +187,11 @@ export function createGatewayAccountService(input: {
   const reportModelSuccess = (scope: ModelResultScope, id: string, modality: GatewayModel['modality'], operation: GatewayModelOperation) => recordModelResult(scope, id, modality, undefined, operation);
   function snapshotState(): GatewayAccountState {
     const snapshot = structuredClone(state);
+    const target = translationTargets[translationProfile(translationAccount())];
+    if (target && creatorLanguage(target)?.code === target) snapshot.translationTargetLanguage = target;
+    if (state.authState === 'signed_in' && state.account?.id) {
+      snapshot.taskModels = structuredClone(taskModelsByAccount[state.account.id] ?? {});
+    }
     if (input.modelAccess && credentials && isDirectTransport(credentials.transport) && state.authState === 'signed_in' && credentials.account) {
       snapshot.modelAvailability = input.modelAccess.availability(bootstrapSchema.parse(credentials));
     }
@@ -228,6 +240,8 @@ export function createGatewayAccountService(input: {
     try {
       const config = await store.readConfiguration();
       selectedModels = config.selectedModels ?? {};
+      taskModelsByAccount = config.taskModelsByAccount ?? {};
+      translationTargets = config.translationTargets ?? {};
       preferencesInitialized = config.modelPreferencesVersion === 1;
       manualModels = config.manualModels ?? {};
       region = config.region ?? 'auto'; state.supplierRegion = region;
@@ -416,14 +430,15 @@ export function createGatewayAccountService(input: {
       const pending = pendingGatewayCatalog;
       await serialize(async () => { if (credentials?.transport === 'gateway' && !closing && !accessPaused) await applyGatewayCatalog(pending); });
     }
-    if ((!force && Date.now() - catalogUpdatedAt < 30_000) || (credentials.transport !== 'gateway' && (input.hasActiveTasks() || input.hasPendingTasks?.()))) return;
+    if ((!force && Date.now() - catalogUpdatedAt < (credentials.transport === 'gateway' ? 60 * 60_000 : 30_000))
+      || (credentials.transport !== 'gateway' && (input.hasActiveTasks() || input.hasPendingTasks?.()))) return;
     catalogUpdatedAt = Date.now();
     const catalogGeneration = generation;
     catalogWork = (async () => {
       await refresh();
       if (closing || accessPaused) return;
       const original = assertSignedIn(); const expected = generation;
-      const catalog = catalogSchema.parse(await withAccountAccess(() => input.client.request('/api/v1/client/models' + (original.transport === 'gateway' ? '?catalogSchema=2&publicMetadata=1' : ''), original.accessToken)));
+      const catalog = catalogSchema.parse(await withAccountAccess(() => input.client.request('/api/v1/client/models' + (original.transport === 'gateway' ? '?catalogSchema=2&publicMetadata=1&sizeLabels=1' : ''), original.accessToken)));
       if (original.transport === 'gateway') {
         await serialize(async()=>{
           if (closing || accessPaused || generation!==expected || credentials?.account?.id!==original.account?.id || state.authState!=='signed_in') return;
@@ -747,9 +762,11 @@ export function createGatewayAccountService(input: {
     const current = assertSignedIn();
     const response = await withAccountAccess(() => input.client.request(path, current.accessToken, body));
     const rechargeState = rechargeStateFromOrderResponse(response);
-    if (rechargeState !== undefined
-      && (rechargeSnapshot.state !== 'recharged' || rechargeState === 'recharged')) {
-      rechargeSnapshot = { state: rechargeState, observedAt: new Date().toISOString() };
+    if (rechargeState !== undefined && current.account?.id
+      && (rechargeSnapshot.accountId !== current.account.id || rechargeSnapshot.state !== 'recharged' || rechargeState === 'recharged')) {
+      const orders = (response as { items?: unknown })?.items;
+      rechargeSnapshot = { state: rechargeState, observedAt: new Date().toISOString(), accountId: current.account.id,
+        ...(path === '/api/v1/billing/orders' && Array.isArray(orders) && orders.length === 0 ? { confirmedNoOrders: true } : {}) };
     }
     return response;
   }
@@ -759,6 +776,22 @@ export function createGatewayAccountService(input: {
       balance = value.balance; return { status: 'ready', value: balance };
     } catch (error) { return { status: 'unavailable', lastKnown: balance, code: error instanceof GatewayError ? error.code : 'gateway_unavailable' }; }
   }
+  async function readPublicCatalog(modality: 'image' | 'video' | 'text'): Promise<GatewayModelCatalog> {
+    const response = z.object({
+      ...catalogSchema.shape,
+      updatedAt: z.string().optional(),
+      refreshState: z.enum(['ready', 'stale', 'unavailable']).optional()
+    }).safeParse(await input.client.request('/api/v1/models/catalog?sizeLabels=1', ''));
+    if (!response.success) throw new GatewayError('invalid_gateway_response');
+    return {
+      models: response.data.models.filter(model => model.modality === modality),
+      recommendedModelId: response.data.defaults?.[modality],
+      catalogVersion: response.data.catalogVersion,
+      updatedAt: response.data.updatedAt,
+      refreshState: response.data.refreshState
+    };
+  }
+
   return {
     initialize, startBackgroundRestore,
     peekState: snapshotState,
@@ -795,6 +828,9 @@ export function createGatewayAccountService(input: {
       else await work;
       return snapshotState();
     },
+    readPublicImageCatalog: () => readPublicCatalog('image'),
+    readPublicVideoCatalog: () => readPublicCatalog('video'),
+    readPublicTextCatalog: () => readPublicCatalog('text'),
     async setSource(source: ServiceSource) {
       await initialize(); await serialize(async () => {
         if (source === 'manual' && (credentials || state.authState !== 'signed_out')) throw new GatewayError('logout_required', 409);
@@ -833,6 +869,39 @@ export function createGatewayAccountService(input: {
         await store.writeCredentials(credentials); await saveConfiguration();
       });
       return snapshotState();
+    },
+    async rememberTranslationTarget(language: string, accountId: string | null) {
+      await initialize();
+      return serialize(async () => {
+        if (translationAccount() !== accountId) throw new GatewayError('account_changed', 409);
+        if (creatorLanguage(language)?.code !== language) throw new GatewayError('invalid_parameters', 400);
+        const profile = translationProfile(accountId);
+        if (translationTargets[profile] !== language) {
+          const previous = translationTargets;
+          translationTargets = { ...previous, [profile]: language };
+          try { await saveConfiguration(); }
+          catch (error) { translationTargets = previous; throw error; }
+        }
+        return snapshotState();
+      });
+    },
+    async rememberTaskModel(templateId: string, modality: GatewayModelPurpose, model: string) {
+      await initialize();
+      return serialize(async () => {
+        const accountId = assertSignedIn().account?.id;
+        if (!accountId || state.source !== 'gateway' || !state.models.some(candidate =>
+          gatewayModelSupports(candidate, modality) && gatewayModelReady(candidate)
+          && gatewayModelIdMatches(candidate.id, model))) throw new GatewayError('invalid_model', 400);
+        taskModelsByAccount = {
+          ...taskModelsByAccount,
+          [accountId]: {
+            ...taskModelsByAccount[accountId],
+            [templateId]: { ...taskModelsByAccount[accountId]?.[templateId], [modality]: model }
+          }
+        };
+        await saveConfiguration();
+        return snapshotState();
+      });
     },
     async close() {
       const restoring = startupRestoreWork !== undefined && !startupRestoreFinished;

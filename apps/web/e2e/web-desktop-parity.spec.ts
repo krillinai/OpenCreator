@@ -2095,9 +2095,9 @@ test('第三方组件设置在 Browser/Desktop Bridge 下保持相同状态、�
     const components: CreatorRuntimeComponentsResponse = {
       platform: 'darwin', arch: 'arm64', selectedProvider: 'bailian', selectedModel: null,
       components: [{
-        id: 'remotion', name: 'Remotion', available: true, version: null, supportedVersion: '4.0.473',
-        installedAt: null, path: '/runtime/stickman', source: 'OpenCreator release · SHA-256 verified',
-        models: [], model: null, state: 'not_installed', item: null, downloadedBytes: 0,
+        id: 'whisperkit', name: 'WhisperKit', available: true, version: null, supportedVersion: '1.1.0',
+        installedAt: null, path: '/runtime/dependencies', source: 'Homebrew / ModelScope',
+        models: [{ id: 'large-v2', installed: false, bytes: null }], model: 'large-v2', state: 'not_installed', item: null, downloadedBytes: 0,
         totalBytes: null, percent: null, bytesPerSecond: null, remainingSeconds: null, error: null
       }]
     };
@@ -2142,28 +2142,26 @@ test('第三方组件设置在 Browser/Desktop Bridge 下保持相同状态、�
       const component = settings.locator('.runtime-component-item').filter({
         has: page.getByRole('heading', { name: 'yt-dlp nightly' })
       });
-      const remotion = settings.locator('#component-remotion');
+      const whisperkit = settings.locator('#component-whisperkit');
       await expect(settings.getByRole('heading', { name: '第三方组件' })).toBeVisible();
       await expect(component.getByRole('heading', { name: 'yt-dlp nightly' })).toBeVisible();
       await expect(component).toContainText('用于解析和下载 YouTube、Bilibili 等公开视频资源。');
       await expect(component).not.toContainText('正在检查');
-      await expect(remotion.getByRole('heading', { name: 'Remotion' })).toBeVisible();
-      await expect(remotion).not.toContainText('当前使用');
-      await expect(remotion.getByRole('link', { name: '调整转录设置' })).toHaveCount(0);
+      await expect(whisperkit.getByRole('heading', { name: 'WhisperKit' })).toBeVisible();
       expect(downloads).toEqual([]);
-      await remotion.getByRole('button', { name: '下载组件' }).click();
-      await expect(remotion.getByRole('status')).toHaveText('已就绪');
-      await expect(remotion.locator('.settings-primary-button')).toHaveCount(0);
-      await remotion.getByRole('button', { name: '检查更新' }).click();
-      await expect(remotion.locator('.settings-primary-button')).toHaveCount(0);
-      expect(downloads).toEqual([{ componentId: 'remotion' }]);
-      components.components[0]!.supportedVersion = '4.0.474';
-      await remotion.getByRole('button', { name: '检查更新' }).click();
-      await expect(remotion.getByRole('button', { name: '更新到 4.0.474' })).toBeEnabled();
-      expect(downloads).toEqual([{ componentId: 'remotion' }]);
-      await remotion.getByRole('button', { name: '更新到 4.0.474' }).click();
-      await expect(remotion.locator('.settings-primary-button')).toHaveCount(0);
-      expect(downloads).toEqual([{ componentId: 'remotion' }, { componentId: 'remotion' }]);
+      await whisperkit.getByRole('button', { name: '下载组件' }).click();
+      await expect(whisperkit.getByRole('status')).toHaveText('已就绪');
+      await expect(whisperkit.locator('.settings-primary-button')).toHaveCount(0);
+      await whisperkit.getByRole('button', { name: '检查更新' }).click();
+      await expect(whisperkit.locator('.settings-primary-button')).toHaveCount(0);
+      expect(downloads).toEqual([{ componentId: 'whisperkit' }]);
+      components.components[0]!.supportedVersion = '1.2.0';
+      await whisperkit.getByRole('button', { name: '检查更新' }).click();
+      await expect(whisperkit.getByRole('button', { name: '更新到 1.2.0' })).toBeEnabled();
+      expect(downloads).toEqual([{ componentId: 'whisperkit' }]);
+      await whisperkit.getByRole('button', { name: '更新到 1.2.0' }).click();
+      await expect(whisperkit.locator('.settings-primary-button')).toHaveCount(0);
+      expect(downloads).toEqual([{ componentId: 'whisperkit' }, { componentId: 'whisperkit' }]);
       expect(components.selectedProvider).toBe('bailian');
       expect(components.selectedModel).toBeNull();
 
@@ -2173,8 +2171,8 @@ test('第三方组件设置在 Browser/Desktop Bridge 下保持相同状态、�
       > = {};
       for (const [name, locator] of [
         ['settings', settings],
-        ['remotion', remotion],
-        ['remotion-check', remotion.getByRole('button', { name: '检查更新' })],
+        ['whisperkit', whisperkit],
+        ['whisperkit-check', whisperkit.getByRole('button', { name: '检查更新' })],
         ['component', component],
         ['check-button', component.getByRole('button', { name: '检查更新' })]
       ] as const) {

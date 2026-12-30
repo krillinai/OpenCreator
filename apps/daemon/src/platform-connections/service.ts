@@ -5,7 +5,7 @@ import type { ConnectionPlatform, PlatformConnectionState } from '@opencreator/p
 import { readPrivateJsonFile, writePrivateJsonFile } from '../config/private-json-file.js';
 import type { YtDlpRuntime } from '../creator/yt-dlp/runtime.js';
 import { listBrowserProfiles, readBrowserPlatformCookies, type BrowserProfile } from './browser.js';
-import { LoginBrowserCloseError, openWindowsYouTubeLogin, type BrowserLoginSession } from './browser-login.js';
+import { LoginBrowserCloseError, openWindowsPlatformLogin, type BrowserLoginSession } from './browser-login.js';
 import { PublicPlatformConnectionError } from './errors.js';
 import { filterPlatformCookies, hasPlatformSession, parsePlatformCookies,
   serializePlatformCookies, type PlatformCookie } from './cookies.js';
@@ -13,6 +13,8 @@ import { filterPlatformCookies, hasPlatformSession, parsePlatformCookies,
 type Credential = { version: 1; cookies: PlatformCookie[]; connectedAt: string;
   browser?: 'chrome' | 'edge'; profileId?: string; invalidated?: boolean };
 type ConnectionAttempt = { controller: AbortController; work: Promise<void>; completeLogin?: () => void };
+const AUTO_RECONNECT_TIMEOUT_MS = 5_000;
+const AUTO_RECONNECT_COOLDOWN_MS = 60_000;
 
 type ConnectionState<P extends ConnectionPlatform> = PlatformConnectionState & { platform: P };
 export type PlatformConnectionOptions = {
@@ -21,7 +23,7 @@ export type PlatformConnectionOptions = {
   getRuntime(): YtDlpRuntime | undefined;
   listProfiles?: typeof listBrowserProfiles;
   readBrowserCookies?: typeof readBrowserPlatformCookies;
-  openLoginBrowser?: typeof openWindowsYouTubeLogin;
+  openLoginBrowser?: typeof openWindowsPlatformLogin;
   connectionTimeoutMs?: number;
   osPlatform?: NodeJS.Platform;
 };
@@ -32,6 +34,7 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
   private attempt?: ConnectionAttempt;
   private context = new AsyncLocalStorage<{ path: string; credential: Credential }>();
   private mutations: Promise<unknown> = Promise.resolve();
+  private lastAutoReconnect?: { connectedAt: string; time: number };
   private readonly credentialFile: string;
   constructor(private input: PlatformConnectionOptions & { platform?: P }) {
     this.platform = (input.platform ?? 'youtube') as P;
@@ -39,8 +42,13 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
     this.credentialFile = join(input.root, 'credentials.json');
   }
 
+  private get platformLabel(): string {
+    return this.platform === 'douyin' ? 'Douyin' : 'YouTube';
+  }
+
   private get managedLogin(): boolean {
-    return this.platform === 'youtube' && (this.input.osPlatform ?? process.platform) === 'win32';
+    return (this.platform === 'youtube' || this.platform === 'douyin')
+      && (this.input.osPlatform ?? process.platform) === 'win32';
   }
 
   async initialize(): Promise<void> {
@@ -59,6 +67,29 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
     const credential = await this.readCredential();
     return !!credential && !credential.invalidated && hasPlatformSession(filterPlatformCookies(credential.cookies, this.platform), this.platform);
   }
+  async refreshBrowserSession(): Promise<void> {
+    if (this.managedLogin || this.attempt) return;
+    await this.serialize(async () => {
+      if (this.attempt) return;
+      const credential = await this.readCredential();
+      if (!credential?.profileId || !credential.browser) return;
+      const savedCookies = filterPlatformCookies(credential.cookies, this.platform);
+      if (!credential.invalidated && hasPlatformSession(savedCookies, this.platform)) return;
+      if (this.lastAutoReconnect?.connectedAt === credential.connectedAt
+        && Date.now() - this.lastAutoReconnect.time < AUTO_RECONNECT_COOLDOWN_MS) return;
+      this.lastAutoReconnect = { connectedAt: credential.connectedAt, time: Date.now() };
+      const signal = AbortSignal.timeout(AUTO_RECONNECT_TIMEOUT_MS);
+      try {
+        const profiles = await (this.input.listProfiles ?? listBrowserProfiles)();
+        const profile = profiles.find(item => item.id === credential.profileId && item.browser === credential.browser);
+        if (!profile) return;
+        const cookies = await this.readProfileCookies(profile, signal);
+        if (!hasPlatformSession(cookies, this.platform)) return;
+        if (credential.invalidated && cookieSnapshot(cookies, this.platform) === cookieSnapshot(savedCookies, this.platform)) return;
+        await this.saveProfileCookies(profile, cookies);
+      } catch { return; }
+    });
+  }
   connect(profileId?: string): Promise<ConnectionState<P>> {
     return this.serialize(async () => {
       if (this.attempt) return this.publicState();
@@ -66,7 +97,7 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
         if (await this.hasAuthentication()) { await this.refreshState(); return this.publicState(); }
         const attempt: ConnectionAttempt = { controller: new AbortController(), work: Promise.resolve() };
         this.attempt = attempt;
-        this.state = { platform: this.platform, status: 'connecting', message: 'Opening the YouTube sign-in window' };
+        this.state = { platform: this.platform, status: 'connecting', message: `Opening the ${this.platformLabel} sign-in window` };
         attempt.work = this.finishConnection(attempt);
         return this.publicState();
       }
@@ -89,7 +120,7 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
     return this.serialize(async () => {
       if (this.attempt?.completeLogin) {
         this.attempt.completeLogin();
-        this.state = { platform: this.platform, status: 'connecting', browser: 'chrome', message: 'Saving the YouTube session' };
+        this.state = { platform: this.platform, status: 'connecting', browser: 'chrome', message: `Saving the ${this.platformLabel} session` };
       }
       return this.publicState();
     });
@@ -127,8 +158,6 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
   }
   async withCookies<T>(operation: () => Promise<T>): Promise<T> {
     if (this.context.getStore()) return operation();
-    // Browser reads can prompt for keychain access. Only explicit connections
-    // refresh the saved credential; background requests and tasks use snapshots.
     const credential = await this.readCredential();
     const cookies = filterPlatformCookies(credential?.cookies, this.platform);
     if (!credential || credential.invalidated || !hasPlatformSession(cookies, this.platform)) return operation();
@@ -160,9 +189,13 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
     let browserClosed = false;
     try {
       if (managed) {
-        login = await (this.input.openLoginBrowser ?? openWindowsYouTubeLogin)({ root: this.input.root, signal: attempt.controller.signal });
+        login = await (this.input.openLoginBrowser ?? openWindowsPlatformLogin)({
+          root: this.input.root,
+          signal: attempt.controller.signal,
+          platform: this.platform
+        });
         profile = login.profile;
-        let message = 'Sign in to YouTube in the Chrome window';
+        let message = `Sign in to ${this.platformLabel} in the Chrome window`;
         let actionRequired: 'complete-login' | 'close-login-browser' = 'complete-login';
         let watchExit = true;
         while (!browserClosed) {
@@ -170,7 +203,7 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
           await this.waitForLoginCompletion(attempt, login, watchExit);
           watchExit = false;
           attempt.controller.signal.throwIfAborted();
-          this.state = { platform: this.platform, status: 'connecting', browser: 'chrome', profileId: profile.id, message: 'Saving the YouTube session' };
+          this.state = { platform: this.platform, status: 'connecting', browser: 'chrome', profileId: profile.id, message: `Saving the ${this.platformLabel} session` };
           try { await login.close(attempt.controller.signal); browserClosed = true; }
           catch (error) {
             if (!(error instanceof LoginBrowserCloseError)) throw error;
@@ -180,21 +213,13 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
       }
       attempt.controller.signal.throwIfAborted();
       if (!profile) throw new PublicPlatformConnectionError('No browser profile was found. Connect again.');
-      const cookies = filterPlatformCookies(await (this.input.readBrowserCookies ?? readBrowserPlatformCookies)({
-        profile, runtime: this.input.getRuntime(), signal: attempt.controller.signal,
-        ...(this.platform === 'douyin' ? { platform: 'douyin' as const } : {})
-      }), this.platform);
-      attempt.controller.signal.throwIfAborted();
+      const cookies = await this.readProfileCookies(profile, attempt.controller.signal);
       if (!hasPlatformSession(cookies, this.platform)) throw new PublicPlatformConnectionError(managed
-        ? 'YouTube sign-in is incomplete. Reconnect and finish signing in in the sign-in window.'
+        ? `${this.platformLabel} sign-in is incomplete. Reconnect and finish signing in in the sign-in window.`
         : this.platform === 'youtube'
         ? 'This browser profile is signed out of YouTube or its session expired. Sign in with this profile and reconnect.'
         : 'This browser profile has no valid Douyin session. Open the video, complete website verification, and reconnect.');
-      const connectedAt = new Date().toISOString();
-      await writePrivateJsonFile(this.credentialFile, {
-        version: 1, cookies, connectedAt, browser: profile.browser, profileId: profile.id
-      } satisfies Credential);
-      this.state = { platform: this.platform, status: 'connected', connectedAt, browser: profile.browser, profileId: profile.id };
+      await this.saveProfileCookies(profile, cookies);
     } catch (error) {
       this.state = { platform: this.platform, status: 'error', browser: profile?.browser, profileId: profile?.id,
         message: attempt.controller.signal.aborted ? 'The connection was canceled or timed out. Connect again.' : publicConnectionError(error) };
@@ -236,6 +261,22 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
     if (value.version !== 1 || !Array.isArray(value.cookies) || typeof value.connectedAt !== 'string') return undefined;
     return value as Credential;
   }
+  private async readProfileCookies(profile: BrowserProfile, signal: AbortSignal): Promise<PlatformCookie[]> {
+    signal.throwIfAborted();
+    const cookies = await (this.input.readBrowserCookies ?? readBrowserPlatformCookies)({
+      profile, runtime: this.input.getRuntime(), signal,
+      ...(this.platform === 'douyin' ? { platform: 'douyin' as const } : {})
+    });
+    signal.throwIfAborted();
+    return filterPlatformCookies(cookies, this.platform);
+  }
+  private async saveProfileCookies(profile: BrowserProfile, cookies: PlatformCookie[]): Promise<void> {
+    const connectedAt = new Date().toISOString();
+    await writePrivateJsonFile(this.credentialFile, {
+      version: 1, cookies, connectedAt, browser: profile.browser, profileId: profile.id
+    } satisfies Credential);
+    this.state = { platform: this.platform, status: 'connected', connectedAt, browser: profile.browser, profileId: profile.id };
+  }
   private async refreshState(): Promise<void> {
     const credential = await this.readCredential();
     this.state = credential ? {
@@ -246,13 +287,19 @@ export class PlatformConnectionService<P extends ConnectionPlatform = Connection
   private async publicState(): Promise<ConnectionState<P>> {
     if (this.managedLogin) return { ...this.state, connectionMethod: 'browser-login' };
     const profiles = await (this.input.listProfiles ?? listBrowserProfiles)();
-    return { ...this.state, profiles: profiles.map(({ id, browser, label }) => ({ id, browser, label })) };
+    const saved = this.state.status === 'error' ? await this.readCredential() : undefined;
+    return { ...this.state,
+      ...(saved?.browser && saved.profileId ? { browser: saved.browser, profileId: saved.profileId, connectedAt: saved.connectedAt } : {}),
+      profiles: profiles.map(({ id, browser, label }) => ({ id, browser, label })) };
   }
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
     const work = this.mutations.then(operation);
     this.mutations = work.catch(() => undefined);
     return work;
   }
+}
+function cookieSnapshot(cookies: PlatformCookie[], platform: ConnectionPlatform): string {
+  return serializePlatformCookies(cookies, platform).split('\n').sort().join('\n');
 }
 function publicConnectionError(error: unknown): string {
   const message = error instanceof Error ? error.message : '';

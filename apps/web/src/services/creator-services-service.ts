@@ -5,25 +5,41 @@ import type {
   CreatorServicesConfig,
   CreatorServicesCredentialField,
   CreatorServicesConfigResponse,
+  TranslationSetupEvent,
   CreatorTtsPreviewRequest,
   CreatorTtsProvider,
   CreatorTtsVoicesResponse
 } from '@opencreator/protocol';
 import type { RuntimeClient } from '../runtime/client.js';
 
-type ClientLike = Pick<RuntimeClient, 'get' | 'patch' | 'delete' | 'rawRequest'>;
+type ClientLike = Pick<RuntimeClient, 'get' | 'post' | 'patch' | 'delete' | 'rawRequest'>;
 
-export type CreatorServicesSettingsService = Omit<ReturnType<typeof createCreatorServicesService>, 'getCodexImageStatus' | 'getCodexModelStatus' | 'getNetwork' | 'saveNetwork'> & {
+export type NetworkTestResult =
+  | { status: 'not_configured' }
+  | { status: 'proxy_unreachable' }
+  | { status: 'proxy_auth_required' }
+  | { status: 'upstream_unreachable' }
+  | { status: 'reachable'; httpStatus: number };
+
+export type CreatorServicesSettingsService = Omit<ReturnType<typeof createCreatorServicesService>, 'recordTranslationSetup' | 'getCodexImageStatus' | 'getCodexModelStatus' | 'getNetwork' | 'saveNetwork' | 'testNetwork' | 'getLocalVideoConfig' | 'saveLocalVideoConfig'> & {
+  recordTranslationSetup?(event: TranslationSetupEvent): Promise<void>;
   getCodexImageStatus?: () => Promise<CodexImageStatus>;
   getCodexModelStatus?: () => Promise<CodexProviderConfig>;
   getNetwork?: () => Promise<{ proxy: string }>;
   saveNetwork?: (network: { proxy: string }) => Promise<{ proxy: string }>;
+  testNetwork?: (network: { proxy: string }) => Promise<NetworkTestResult>;
+  getLocalVideoConfig?: () => Promise<CreatorServicesConfigResponse>;
+  saveLocalVideoConfig?: (video: CreatorServicesConfig['video'], clearCredentials?: CreatorServicesCredentialField[]) => Promise<CreatorServicesConfigResponse>;
 };
 
 export function createCreatorServicesService(client: ClientLike) {
   return {
+    async recordTranslationSetup(event: TranslationSetupEvent): Promise<void> {
+      await client.post('/creator/translation-setup', event);
+    },
     getNetwork(): Promise<{ proxy: string }> { return client.get('/creator-services/network'); },
     saveNetwork(network: { proxy: string }): Promise<{ proxy: string }> { return client.patch('/creator-services/network', network); },
+    testNetwork(network: { proxy: string }): Promise<NetworkTestResult> { return client.post('/creator-services/network/test', network); },
     getCodexModelStatus(): Promise<CodexProviderConfig> {
       return client.get('/creator-services/model/codex/status');
     },
@@ -35,6 +51,12 @@ export function createCreatorServicesService(client: ClientLike) {
     },
     getConfig(): Promise<CreatorServicesConfigResponse> {
       return client.get('/creator-services/config');
+    },
+    getLocalVideoConfig(): Promise<CreatorServicesConfigResponse> {
+      return client.get('/creator-services/video/local');
+    },
+    saveLocalVideoConfig(video: CreatorServicesConfig['video'], clearCredentials: CreatorServicesCredentialField[] = []): Promise<CreatorServicesConfigResponse> {
+      return client.patch('/creator-services/video/local', { video, clearCredentials });
     },
     saveConfig(
       config: CreatorServicesConfig,

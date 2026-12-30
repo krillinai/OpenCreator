@@ -156,3 +156,37 @@ func TestRenderDubbedDefaultsToVideoWithTTSAndTargetSubtitle(t *testing.T) {
 		t.Fatalf("HorizontalVideo = %q, want horizontal_dubbed.mp4 suffix", resp.Outputs.HorizontalVideo)
 	}
 }
+
+func TestRenderNoSubtitleSkipsSubtitleInputsAndPreservesDubbedOutputName(t *testing.T) {
+	dir := t.TempDir()
+	fake := &renderFakeService{}
+	req := RenderRequest{
+		Workdir:             dir,
+		TaskID:              "demo",
+		Video:               "origin_video.mp4",
+		Audio:               "timeline-dubbing.wav",
+		Subtitle:            "should_not_be_used.srt",
+		SubtitleDocument:    "should_not_be_used.json",
+		MixedTargetSubtitle: "missing_target.srt",
+		TargetOnly:          true,
+		Horizontal:          false,
+		Dubbed:              true,
+		NoSubtitle:          true,
+	}
+	resp, err := Render(context.Background(), fake, req)
+	if err != nil {
+		t.Fatalf("Render() error = %v", err)
+	}
+	if !resp.OK {
+		t.Fatalf("OK = false, want true")
+	}
+	if !fake.lastRender.NoSubtitle {
+		t.Fatal("NoSubtitle was not forwarded to RenderVideo")
+	}
+	if fake.lastRender.SubtitleFile != "" || fake.lastRender.SubtitleDocument != "" {
+		t.Fatalf("expected empty subtitle inputs, got file=%q doc=%q", fake.lastRender.SubtitleFile, fake.lastRender.SubtitleDocument)
+	}
+	if !strings.HasSuffix(resp.Outputs.VerticalVideo, "vertical_dubbed.mp4") {
+		t.Fatalf("VerticalVideo = %q, want vertical_dubbed.mp4 suffix", resp.Outputs.VerticalVideo)
+	}
+}

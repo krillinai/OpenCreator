@@ -18,6 +18,7 @@ type HostSlot = { host?: CodexAppServerHost; busy: boolean; configurationVersion
 const HOST_POOL_SIZE = 2;
 const MAX_QUEUED_REQUESTS = 32;
 const SSE_HEARTBEAT_MS = 10_000;
+const FAST_RETRY_MAX_ELAPSED_MS = 25_000;
 
 export function createKrillinCodexLlmGateway(input: {
   codexBin: string;
@@ -28,14 +29,17 @@ export function createKrillinCodexLlmGateway(input: {
   readLocalConfiguration?(): Promise<LocalCodexModelConfiguration>;
   readProxy?(): Promise<string>;
   fetcher?: typeof fetch;
+  now?(): number;
 }) {
   const token = `ocllm_${randomBytes(32).toString('base64url')}`;
   const slots: HostSlot[] = Array.from({ length: HOST_POOL_SIZE }, () => ({ busy: false }));
   const fetcher = input.fetcher ?? createOfficialFetch({ readProxy: input.readProxy });
+  const now = input.now ?? (() => Date.now());
   const apiRequests = new Set<AbortController>();
   const waiters: Array<{
     resolve(slot: HostSlot): void;
     reject(error: Error): void;
+    cleanup?(): void;
   }> = [];
   let closing = false;
 
@@ -78,7 +82,7 @@ export function createKrillinCodexLlmGateway(input: {
             return completeLocalApiRequest({ local, body: apiBody, fetcher,
               signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]) });
           }
-          return chatCompletion(completionId, await runCompletion(messages, readJsonMode(body.response_format)));
+          return chatCompletion(completionId, await runCompletion(messages, readJsonMode(body.response_format), controller.signal));
         };
         const finish = () => {
           apiRequests.delete(controller);
@@ -93,12 +97,27 @@ export function createKrillinCodexLlmGateway(input: {
             'x-accel-buffering': 'no'
           });
           reply.raw.write(': connected\n\n');
-          const heartbeat = setInterval(() => reply.raw.write(': keep-alive\n\n'), SSE_HEARTBEAT_MS);
+          const heartbeat = setInterval(() => {
+            if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.write(': keep-alive\n\n');
+          }, SSE_HEARTBEAT_MS);
           heartbeat.unref();
           try {
-            writeSseCompletion(reply, await completeRequest(), record(body.stream_options)?.include_usage === true);
+            const completion = await completeRequest();
+            clearInterval(heartbeat);
+            writeSseCompletion(reply, completion, record(body.stream_options)?.include_usage === true);
           } catch (error) {
-            reply.raw.destroy(toError(error));
+            clearInterval(heartbeat);
+            if (!reply.raw.destroyed && !reply.raw.writableEnded) {
+              writeSse(reply, {
+                error: {
+                  message: toError(error).message,
+                  type: 'upstream_error',
+                  code: error instanceof LocalApiCompletionError ? error.code : 'codex_completion_failed',
+                  status: error instanceof LocalApiCompletionError ? error.status : 502
+                }
+              });
+              reply.raw.end();
+            }
           } finally {
             clearInterval(heartbeat);
             finish();
@@ -122,6 +141,7 @@ export function createKrillinCodexLlmGateway(input: {
       closing = true;
       for (const controller of apiRequests) controller.abort();
       for (const waiter of waiters.splice(0)) {
+        waiter.cleanup?.();
         waiter.reject(new Error('Krillin Codex LLM gateway is closing'));
       }
       await Promise.all(slots.map(async slot => {
@@ -131,43 +151,55 @@ export function createKrillinCodexLlmGateway(input: {
     }
   };
 
-  async function runCompletion(messages: ChatMessage[], jsonMode: boolean): Promise<string> {
-    const slot = await acquireSlot();
-    try {
-      const configuration = input.readConfiguration?.();
-      if (slot.host === undefined || !slot.host.isReusable()
-        || slot.configurationVersion !== configuration?.version) {
-        await slot.host?.close('krillin-llm-host-replaced').catch(() => undefined);
-        slot.host = (input.createHost ?? createCodexAppServerHost)({
-          codexBin: input.codexBin,
-          codexHome: configuration?.codexHome ?? input.codexHome,
-          cwd: resolve(input.cwd),
-          profile: 'default',
-          builtInTools: {
-            shell: false,
-            fileRead: false,
-            fileWrite: false,
-            applyPatch: false,
-            webSearch: false
-          }
-        });
-        await slot.host.started;
-        slot.configurationVersion = configuration?.version;
-      }
-      return await complete({ host: slot.host, cwd: input.cwd, messages, jsonMode });
-    } catch (error) {
-      if (slot.host?.isReusable() !== true) {
+  async function runCompletion(messages: ChatMessage[], jsonMode: boolean, signal?: AbortSignal): Promise<string> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (signal?.aborted) throw createAbortError();
+      const startedAt = now();
+      const slot = await acquireSlot(signal);
+      try {
+        const configuration = input.readConfiguration?.();
+        if (slot.host === undefined || !slot.host.isReusable()
+          || slot.configurationVersion !== configuration?.version) {
+          await slot.host?.close('krillin-llm-host-replaced').catch(() => undefined);
+          slot.host = (input.createHost ?? createCodexAppServerHost)({
+            codexBin: input.codexBin,
+            codexHome: configuration?.codexHome ?? input.codexHome,
+            cwd: resolve(input.cwd),
+            profile: 'default',
+            builtInTools: {
+              shell: false,
+              fileRead: false,
+              fileWrite: false,
+              applyPatch: false,
+              webSearch: false
+            }
+          });
+          await slot.host.started;
+          slot.configurationVersion = configuration?.version;
+        }
+        return await complete({ host: slot.host, cwd: input.cwd, messages, jsonMode, signal });
+      } catch (error) {
+        // Unconditionally tear down the host on any completion error so degraded processes are never reused.
         await slot.host?.close('krillin-llm-host-failed').catch(() => undefined);
         slot.host = undefined;
+        const elapsedMs = now() - startedAt;
+        const canRetry = attempt === 0
+          && !closing
+          && !signal?.aborted
+          && !isAbortError(error)
+          && !isNonRetryableClientError(error)
+          && elapsedMs < FAST_RETRY_MAX_ELAPSED_MS;
+        if (!canRetry) throw error;
+      } finally {
+        releaseSlot(slot);
       }
-      throw error;
-    } finally {
-      releaseSlot(slot);
     }
+    throw new Error('Codex LLM completion exhausted retry budget');
   }
 
-  function acquireSlot(): Promise<HostSlot> {
+  function acquireSlot(signal?: AbortSignal): Promise<HostSlot> {
     if (closing) return Promise.reject(new Error('Krillin Codex LLM gateway is closing'));
+    if (signal?.aborted) return Promise.reject(createAbortError());
     const slot = slots.find(candidate => !candidate.busy);
     if (slot !== undefined) {
       slot.busy = true;
@@ -177,13 +209,28 @@ export function createKrillinCodexLlmGateway(input: {
       return Promise.reject(new Error('Krillin Codex LLM request queue is full'));
     }
     return new Promise((resolveWaiter, reject) => {
-      waiters.push({ resolve: resolveWaiter, reject });
+      const waiter: {
+        resolve(slot: HostSlot): void;
+        reject(error: Error): void;
+        cleanup?(): void;
+      } = { resolve: resolveWaiter, reject };
+      if (signal) {
+        const onAbort = () => {
+          const index = waiters.indexOf(waiter);
+          if (index !== -1) waiters.splice(index, 1);
+          reject(createAbortError());
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        waiter.cleanup = () => signal.removeEventListener('abort', onAbort);
+      }
+      waiters.push(waiter);
     });
   }
 
   function releaseSlot(slot: HostSlot): void {
     const waiter = waiters.shift();
     if (waiter !== undefined && !closing) {
+      waiter.cleanup?.();
       waiter.resolve(slot);
       return;
     }
@@ -196,7 +243,9 @@ async function complete(input: {
   cwd: string;
   messages: ChatMessage[];
   jsonMode: boolean;
+  signal?: AbortSignal;
 }): Promise<string> {
+  if (input.signal?.aborted) throw createAbortError();
   const messages = new Map<string, string>();
   const process = input.host.run({
     cwd: resolve(input.cwd),
@@ -211,13 +260,38 @@ async function complete(input: {
       recordAgentMessage(messages, notification);
     }
   });
-  const result = await process.result;
-  const content = [...messages.values()].at(-1)?.trim() ?? '';
-  if (result.turnStatus !== 'completed') {
-    throw new Error(`Codex LLM completion ended with status ${result.turnStatus}`);
+  const onAbort = () => process.cancel();
+  input.signal?.addEventListener('abort', onAbort, { once: true });
+  try {
+    const result = await process.result;
+    if (input.signal?.aborted) throw createAbortError();
+    const content = [...messages.values()].at(-1)?.trim() ?? '';
+    if (result.turnStatus !== 'completed') {
+      throw new Error(`Codex LLM completion ended with status ${result.turnStatus}`);
+    }
+    if (content === '') throw new Error('Codex LLM completion returned an empty response');
+    return content;
+  } finally {
+    input.signal?.removeEventListener('abort', onAbort);
   }
-  if (content === '') throw new Error('Codex LLM completion returned an empty response');
-  return content;
+}
+
+function createAbortError(): Error {
+  const error = new Error('Codex LLM request aborted');
+  error.name = 'AbortError';
+  return error;
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && (error.name === 'AbortError' || /abort|cancel/i.test(error.message));
+}
+
+function isNonRetryableClientError(error: unknown): boolean {
+  if (error instanceof LocalApiCompletionError) {
+    return error.status >= 400 && error.status < 500;
+  }
+  const message = toError(error).message;
+  return /\b4(?:00|01|03|04|22)\b|unauthorized|forbidden|invalid.?api.?key|bad request/i.test(message);
 }
 
 function chatCompletion(id: string, content: string): TextChatCompletion {
@@ -232,6 +306,7 @@ function chatCompletion(id: string, content: string): TextChatCompletion {
 }
 
 function writeSseCompletion(reply: FastifyReply, completion: TextChatCompletion, includeUsage: boolean): void {
+  if (reply.raw.destroyed || reply.raw.writableEnded) return;
   const { id, created, model } = completion;
   const choice = completion.choices[0]!;
   const chunk = (delta: Record<string, string>, finishReason: string | null) => ({

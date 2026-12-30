@@ -37,6 +37,27 @@ describe('creator output validation', () => {
     await expect(validate(shortChinese)).resolves.toEqual([]);
   });
 
+  it('accepts partial Chinese translations with untranslated placeholders while rejecting placeholder-only English outputs', async () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'creator-output-validation-partial-'));
+    const partialChinese = [
+      '1\n00:00:00,000 --> 00:00:02,000\n这是第一句已完成的中文翻译。',
+      '2\n00:00:02,000 --> 00:00:04,000\n[待翻译] Second English sentence that hit a transient error during partial recovery.',
+      '3\n00:00:04,000 --> 00:00:06,000\n[待翻译] Third English sentence that hit a transient error during partial recovery.'
+    ].join('\n\n') + '\n';
+    const allPlaceholderEnglish = subtitle('[待翻译] OpenCreator keeps the original English subtitle unchanged.');
+    const shortPlaceholderEnglish = subtitle('[待翻译] Hi');
+
+    await expect(validate(partialChinese)).resolves.toEqual([]);
+    await expect(validate(allPlaceholderEnglish)).resolves.toMatchObject([{
+      code: 'creator_translation_output_language_mismatch',
+      severity: 'blocking'
+    }]);
+    await expect(validate(shortPlaceholderEnglish)).resolves.toMatchObject([{
+      code: 'creator_translation_output_language_mismatch',
+      severity: 'blocking'
+    }]);
+  });
+
   it('rejects empty unreadable and non-file completed outputs before template validation', async () => {
     tempDir = mkdtempSync(join(tmpdir(), 'creator-output-files-'));
     const emptyPath = join(tempDir, 'empty.mp4');

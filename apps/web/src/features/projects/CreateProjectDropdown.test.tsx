@@ -4,6 +4,21 @@ import { LanguageProvider } from '../../i18n/LanguageProvider.js';
 import { CreateProjectDropdown } from './CreateProjectDropdown.js';
 
 describe('CreateProjectDropdown', () => {
+  it.each([
+    ['zh-CN', '新建项目', /^火柴人动画/, /^视频生成/],
+    ['en-US', 'New Project', /^Stick Figure Animation/, /^Video Generation/]
+  ] as const)('hides stick figure animation from project creation in %s', (language, trigger, hidden, visible) => {
+    render(
+      <LanguageProvider initialPreference={language}>
+        <CreateProjectDropdown onCreate={vi.fn()} />
+      </LanguageProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: trigger }));
+    expect(screen.getByRole('menuitem', { name: visible })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: hidden })).not.toBeInTheDocument();
+  });
+
   it('creates the selected project type without a dialog', async () => {
     const onCreateProject = vi.fn().mockResolvedValue(true);
     render(

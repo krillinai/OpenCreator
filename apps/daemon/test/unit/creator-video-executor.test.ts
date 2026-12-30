@@ -26,6 +26,21 @@ afterEach(async () => {
 });
 
 describe('creator video executor', () => {
+  it('submits a resumed video with its pinned model after the draft model changes', async () => {
+    const stage = stageInput({ videoServiceSource: 'manual', model: 'new-local-model' }, []);
+    stage.stageRun.progress = { videoServiceSource: 'gateway', videoModelId: 'original-official-model' };
+    const service = videoService({
+      create: vi.fn(async () => { throw new Error('request captured'); })
+    });
+
+    await expect(createVideoExecutor({ service, probeVideo: vi.fn() }).run(stage))
+      .rejects.toMatchObject({ code: 'creator_video_generation_failed' });
+    expect(service.create).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'original-official-model' }),
+      expect.any(Object)
+    );
+  });
+
   it('submits a fresh video after the previous saved attempt was definitively rejected', async () => {
     tempDir = await mkdtemp(join(tmpdir(), 'creator-video-retry-rejected-'));
     const db = openRuntimeDatabase(join(tempDir, 'runtime.sqlite'));
@@ -45,6 +60,37 @@ describe('creator video executor', () => {
       expect(service.get).not.toHaveBeenCalled();
     } finally { db.close(); }
   });
+  it.each([false, true])('does not replay a canceled price rejection through a later failed recovery stage (explicit resume: %s)', async explicitResume => {
+    tempDir = await mkdtemp(join(tmpdir(), 'creator-video-legacy-price-retry-'));
+    const db = openRuntimeDatabase(join(tempDir, 'runtime.sqlite'));
+    try {
+      const repository = createCreatorRepository(db);
+      const job = repository.createJob({ projectId: 'project', templateId: 'video-generation', templateVersion: 1,
+        status: 'running', state: stageInput({}, []).job.state });
+      const rejected = repository.createStageRun({ jobId: job.id, stageId: 'generate', executor: 'video', status: 'failed',
+        progress: { videoGenerationResultId: 'legacy-price-result' } });
+      repository.updateStageRun({ id: rejected.id, status: 'failed', errorCode: 'creator_video_upstream_error' });
+      const receipt = new CreatorProviderRequestLedger(repository).registerBeforeSubmit({ jobId: job.id, stageRunId: rejected.id,
+        provider: 'opencreator-gateway-video', requestKey: rejected.id, request: {} });
+      const ledger = new CreatorProviderRequestLedger(repository);
+      ledger.markSubmitting(receipt.id);
+      ledger.markUnknownRemoteAcceptance(receipt.id);
+      ledger.cancelScope(receipt.id);
+      const replayed = repository.createStageRun({ jobId: job.id, stageId: 'generate', executor: 'video', status: 'failed',
+        progress: { videoGenerationResultId: 'legacy-price-result', resumedUpstreamTask: true } });
+      repository.updateStageRun({ id: replayed.id, status: 'failed', errorCode: 'creator_video_upstream_error' });
+      const current = repository.createStageRun({ jobId: job.id, stageId: 'generate', executor: 'video', status: 'running',
+        ...(explicitResume ? { progress: { resumedFromStageRunId: replayed.id } } : {}) });
+      const service = videoService({});
+      const stage = stageInput({}, []); stage.job = repository.getJob(job.id)!; stage.stageRun = current;
+
+      await createVideoExecutor({ ledger, service, sleep: async () => undefined, probeVideo: async () => ({ duration: 5, width: 1280, height: 720,
+        hasVideo: true, hasAudio: false }) }).run(stage);
+
+      expect(service.create).toHaveBeenCalledOnce();
+      expect(service.get).not.toHaveBeenCalled();
+    } finally { db.close(); }
+  });
   it.each([400, 402, 422, 429])('finalizes a rejected video submission instead of blocking it as unknown (%s)', async status => {
     tempDir = await mkdtemp(join(tmpdir(), 'creator-video-rejection-'));
     const db = openRuntimeDatabase(join(tempDir, 'runtime.sqlite'));
@@ -59,9 +105,63 @@ describe('creator video executor', () => {
         throw new VideoGenerationError('VIDEO_GENERATION_UPSTREAM_ERROR', 'Rejected', 502, { kind: 'http-rejected', httpStatus: status });
       }) });
       const executor = createVideoExecutor({ ledger, service, probeVideo: vi.fn() });
-      await expect(executor.run(stage)).rejects.toMatchObject({ code: 'creator_video_upstream_error' });
+      const expectedCode = status === 402 ? 'credits_insufficient' : 'creator_video_upstream_error';
+      await expect(executor.run(stage)).rejects.toMatchObject({ code: expectedCode });
       expect(repository.getJob(job.id)!.providerRequests).toMatchObject([{ status: 'failed' }]);
       expect(ledger.unresolvedForStage({ jobId: job.id, stageId: 'generate' })).toEqual([]);
+    } finally { db.close(); }
+  });
+  it('maps HTTP 402 during refresh to credits_insufficient without retrying', async () => {
+    const refresh = vi.fn(async () => {
+      throw new VideoGenerationError('credits_insufficient', 'Not enough credits', 402, {
+        kind: 'http-rejected', provider: 'opencreator-gateway-video', httpStatus: 402, upstreamCode: 'credits_insufficient'
+      });
+    });
+    const executor = createVideoExecutor({
+      service: videoService({ create: vi.fn(async () => videoResult({ status: 'queued' })), refresh }),
+      sleep: async () => undefined,
+      probeVideo: vi.fn()
+    });
+    await expect(executor.run(stageInput({}, []))).rejects.toMatchObject({ code: 'credits_insufficient' });
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+  it('finalizes only the legacy price-version 409 as a rejected submission', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'creator-video-price-rejection-'));
+    const db = openRuntimeDatabase(join(tempDir, 'runtime.sqlite'));
+    try {
+      const repository = createCreatorRepository(db);
+      const job = repository.createJob({ projectId: 'project', templateId: 'video-generation', templateVersion: 1, status: 'running', state: {} });
+      const stageRun = repository.createStageRun({ jobId: job.id, stageId: 'generate', executor: 'video', status: 'running' });
+      const stage = stageInput({}, []); stage.job.id = job.id; stage.stageRun.id = stageRun.id;
+      const ledger = new CreatorProviderRequestLedger(repository);
+      const service = videoService({ create: vi.fn(async (_request, options) => {
+        options!.onGatewayBinding!({ accountId: 'a', bindingVersion: 'a:1', logicalId: stageRun.id });
+        throw new VideoGenerationError('VIDEO_GENERATION_UPSTREAM_ERROR', 'Price changed', 409,
+          { kind: 'http-rejected', httpStatus: 409, upstreamCode: 'video_price_changed' });
+      }) });
+      await expect(createVideoExecutor({ ledger, service, probeVideo: vi.fn() }).run(stage))
+        .rejects.toMatchObject({ code: 'creator_video_upstream_error' });
+      expect(repository.getJob(job.id)!.providerRequests[0]!.status).toBe('failed');
+      expect(ledger.unresolvedForStage({ jobId: job.id, stageId: 'generate' })).toEqual([]);
+    } finally { db.close(); }
+  });
+  it('keeps a different 409 unresolved when acceptance is uncertain', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'creator-video-conflict-'));
+    const db = openRuntimeDatabase(join(tempDir, 'runtime.sqlite'));
+    try {
+      const repository = createCreatorRepository(db);
+      const job = repository.createJob({ projectId: 'project', templateId: 'video-generation', templateVersion: 1, status: 'running', state: {} });
+      const stageRun = repository.createStageRun({ jobId: job.id, stageId: 'generate', executor: 'video', status: 'running' });
+      const stage = stageInput({}, []); stage.job.id = job.id; stage.stageRun.id = stageRun.id;
+      const ledger = new CreatorProviderRequestLedger(repository);
+      const service = videoService({ create: vi.fn(async (_request, options) => {
+        options!.onGatewayBinding!({ accountId: 'a', bindingVersion: 'a:1', logicalId: stageRun.id });
+        throw new VideoGenerationError('VIDEO_GENERATION_UPSTREAM_ERROR', 'Request conflict', 409,
+          { kind: 'http-rejected', httpStatus: 409, upstreamCode: 'operation_conflict' });
+      }) });
+      await expect(createVideoExecutor({ ledger, service, probeVideo: vi.fn() }).run(stage))
+        .rejects.toMatchObject({ code: 'creator_video_upstream_error' });
+      expect(repository.getJob(job.id)!.providerRequests[0]!.status).toBe('unknown_remote_acceptance');
     } finally { db.close(); }
   });
   it('recovers exactly the original video ledger entry among multiple pending requests', async () => {
@@ -330,6 +430,27 @@ describe('creator video executor', () => {
 
     expect(service.create).not.toHaveBeenCalled();
     expect(service.get).toHaveBeenCalledWith(inProgress.id);
+  });
+
+  it('does not classify third-party BYOK HTTP 402 responses as OpenCreator credits_insufficient', async () => {
+    tempDir = await mkdtemp(join(tmpdir(), 'creator-video-byok-402-'));
+    const byokProviders = ['seedance', 'kling', 'veo'] as const;
+    for (const provider of byokProviders) {
+      const service = videoService({
+        create: vi.fn(async () => {
+          throw new VideoGenerationError(
+            'VIDEO_GENERATION_UPSTREAM_ERROR',
+            'Provider billing quota exceeded',
+            402,
+            { kind: 'http-rejected', provider, httpStatus: 402, upstreamCode: 'credits_insufficient' }
+          );
+        })
+      });
+      const executor = createVideoExecutor({ service, probeVideo: vi.fn() });
+      await expect(executor.run(stageInput({ provider }, []))).rejects.toMatchObject({
+        code: 'creator_video_upstream_error'
+      });
+    }
   });
 
   it('retries a transient provider status error without failing the stage', async () => {

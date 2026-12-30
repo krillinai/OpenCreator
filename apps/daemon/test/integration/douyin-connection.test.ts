@@ -3,8 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, expect, it, vi } from 'vitest';
-import { PlatformConnectionService } from '../../src/platform-connections/service.js';
+import { PlatformConnectionService, type PlatformConnectionOptions } from '../../src/platform-connections/service.js';
 import { PublicPlatformConnectionError } from '../../src/platform-connections/errors.js';
+import {
+  LoginBrowserCloseError,
+  windowsPlatformBrowserArgs,
+  windowsYouTubeBrowserArgs,
+  type BrowserLoginSession
+} from '../../src/platform-connections/browser-login.js';
 import { filterPlatformCookies, hasPlatformSession, parsePlatformCookies, serializePlatformCookies } from '../../src/platform-connections/cookies.js';
 import { readBrowserPlatformCookies, type BrowserProfile } from '../../src/platform-connections/browser.js';
 import { registerPlatformConnectionRoutes } from '../../src/api/routes.platform-connections.js';
@@ -13,6 +19,7 @@ import { requireAuth } from '../../src/api/auth.js';
 const cookie = { name: 's_v_web_id', value: 'private-verification-session', domain: '.douyin.com',
   path: '/', secure: true, httpOnly: true, expires: 0 };
 const profile: BrowserProfile = { id: 'b'.repeat(24), browser: 'chrome', label: 'Chrome Test', directory: '/private/profile', preferred: true };
+const otherProfile: BrowserProfile = { ...profile, id: 'c'.repeat(24), directory: '/private/other-profile' };
 const runtime = { executable: '/yt-dlp', prefixArgs: ['--plugin-dirs', '/plugins'], version: 'test', env: {} };
 const roots: string[] = [];
 const services: PlatformConnectionService[] = [];
@@ -21,11 +28,22 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
 
-async function setup(readBrowserCookies?: typeof readBrowserPlatformCookies, platform: 'youtube' | 'douyin' = 'douyin') {
+async function setup(
+  readBrowserCookies?: typeof readBrowserPlatformCookies,
+  platform: 'youtube' | 'douyin' = 'douyin',
+  options: Partial<PlatformConnectionOptions> = {}
+) {
   const root = await mkdtemp(join(tmpdir(), 'douyin-connection-'));
   roots.push(root);
-  const service = new PlatformConnectionService({ root, platform, getRuntime: () => runtime,
-    listProfiles: async () => [profile], readBrowserCookies });
+  const service = new PlatformConnectionService({
+    root,
+    platform,
+    osPlatform: 'darwin',
+    getRuntime: () => runtime,
+    listProfiles: async () => [otherProfile, profile],
+    readBrowserCookies,
+    ...options
+  });
   services.push(service);
   await service.initialize();
   return { root, service };
@@ -107,6 +125,75 @@ it('cancels a browser read, preserves the saved session, and requires explicit r
   expect((await service.getState()).status).toBe('disconnected');
 });
 
+it.each([false, undefined])('refreshes the saved profile on use with legacy reconnect preference %s, until disconnected', async legacyPreference => {
+  const read = vi.fn(async () => [cookie]);
+  const { root, service } = await setup(read);
+  await service.refreshBrowserSession();
+  expect(read).not.toHaveBeenCalled();
+  await service.connect(profile.id);
+  await vi.waitFor(async () => expect((await service.getState()).status).toBe('connected'));
+  await expect(service.withCookies(async () => { throw new Error('The cookies are no longer valid'); })).rejects.toThrow('no longer valid');
+  expect((await service.getState()).status).toBe('expired');
+  expect(read).toHaveBeenCalledTimes(1);
+  const credentialFile = join(root, 'credentials.json');
+  const credentials = JSON.parse(await readFile(credentialFile, 'utf8'));
+  await writeFile(credentialFile, JSON.stringify({ ...credentials, autoReconnect: legacyPreference }));
+
+  read.mockResolvedValue([{ ...cookie, value: 'refreshed-session' }]);
+  const restarted = new PlatformConnectionService({ root, platform: 'douyin', osPlatform: 'darwin', getRuntime: () => runtime,
+    listProfiles: async () => [otherProfile, profile], readBrowserCookies: read });
+  services.push(restarted);
+  await restarted.initialize();
+  expect(read).toHaveBeenCalledTimes(1);
+  await Promise.all(Array.from({ length: 3 }, () => restarted.refreshBrowserSession()));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ profile, platform: 'douyin' }));
+  expect(await restarted.getState()).toMatchObject({ status: 'connected', profileId: profile.id });
+  await restarted.withCookies(async () => {
+    const path = restarted.authenticatedRuntime(runtime)!.prefixArgs.at(-1)!;
+    expect(await readFile(path, 'utf8')).toContain('refreshed-session');
+  });
+
+  await restarted.disconnect();
+  await restarted.refreshBrowserSession();
+  expect(await restarted.getState()).toMatchObject({ status: 'disconnected' });
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it('keeps a rejected snapshot expired, throttles unsuccessful reads, and never refreshes a file import', async () => {
+  const read = vi.fn(async () => [cookie]);
+  const { service } = await setup(read);
+  await service.connect(profile.id);
+  await vi.waitFor(async () => expect((await service.getState()).status).toBe('connected'));
+  await expect(service.withCookies(async () => { throw new Error('The cookies are no longer valid'); })).rejects.toThrow('no longer valid');
+  await service.refreshBrowserSession();
+  await service.refreshBrowserSession();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect((await service.getState()).status).toBe('expired');
+
+  await service.importCookies(serializePlatformCookies([cookie], 'douyin'));
+  await expect(service.withCookies(async () => { throw new Error('The cookies are no longer valid'); })).rejects.toThrow('no longer valid');
+  await service.refreshBrowserSession();
+  expect(await service.getState()).toMatchObject({ status: 'expired', profileId: undefined });
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it('retains the saved connection for disconnect after a manual reconnection fails', async () => {
+  const read = vi.fn(async () => [cookie]);
+  const { service } = await setup(read);
+  await service.connect(profile.id);
+  await vi.waitFor(async () => expect((await service.getState()).status).toBe('connected'));
+  const { connectedAt } = await service.getState();
+  await expect(service.withCookies(async () => { throw new Error('The cookies are no longer valid'); })).rejects.toThrow('no longer valid');
+  read.mockRejectedValueOnce(new PublicPlatformConnectionError('Browser is unavailable.'));
+  await service.connect(otherProfile.id);
+  await vi.waitFor(async () => expect((await service.getState()).status).toBe('error'));
+  expect(await service.getState()).toMatchObject({ status: 'error', profileId: profile.id, connectedAt });
+  expect(await service.disconnect()).toMatchObject({ status: 'disconnected' });
+  await service.refreshBrowserSession();
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
 it('protects the Douyin API, rejects foreign cookies and invalid profiles, and disconnects only Douyin', async () => {
   const { service } = await setup();
   const { service: youtube } = await setup(undefined, 'youtube');
@@ -127,4 +214,80 @@ it('protects the Douyin API, rejects foreign cookies and invalid profiles, and d
     expect((await youtube.getState()).status).toBe('disconnected');
     expect((await server.inject({ method: 'DELETE', url: '/platform-connections/douyin', headers })).json().status).toBe('disconnected');
   } finally { await server.close(); }
+});
+
+it('supports Windows managed login for Douyin through POST /platform-connections/douyin/complete-login', async () => {
+  expect(windowsPlatformBrowserArgs('C:\\douyin-profile', { platform: 'douyin' }).at(-1)).toBe('https://www.douyin.com/');
+  expect(windowsYouTubeBrowserArgs('C:\\yt-profile').at(-1)).toMatch(/^https:\/\/accounts\.google\.com\//);
+  expect(new LoginBrowserCloseError('douyin').message).toContain('Douyin');
+
+  let exit!: () => void;
+  const order: string[] = [];
+  const session: BrowserLoginSession = {
+    profile: { ...profile, directory: '/dedicated/douyin/Default' },
+    exited: new Promise<void>(resolve => { exit = resolve; }),
+    close: vi.fn(async () => { order.push('close'); }),
+    dispose: vi.fn(async () => {})
+  };
+  const openLoginBrowser = vi.fn(async () => session);
+  const read = vi.fn(async () => {
+    order.push('read');
+    return [cookie, { ...cookie, domain: '.youtube.com' }];
+  });
+  const listProfiles = vi.fn(async () => [profile]);
+  const { root, service } = await setup(read, 'douyin', {
+    osPlatform: 'win32',
+    openLoginBrowser,
+    listProfiles
+  });
+  const { service: youtube } = await setup(undefined, 'youtube', { osPlatform: 'win32', openLoginBrowser });
+  const server = Fastify();
+  server.addHook('onRequest', requireAuth('runtime-token'));
+  await registerPlatformConnectionRoutes(server, youtube, service);
+  const headers = { authorization: 'Bearer runtime-token' };
+  try {
+    expect((await server.inject({ url: '/platform-connections/douyin', headers })).json()).toEqual({
+      platform: 'douyin',
+      status: 'disconnected',
+      connectionMethod: 'browser-login'
+    });
+    const connectResponse = await server.inject({ method: 'POST', url: '/platform-connections/douyin/connect', headers });
+    expect(connectResponse.statusCode).toBe(200);
+    await vi.waitFor(async () => {
+      const state = (await server.inject({ url: '/platform-connections/douyin', headers })).json();
+      expect(state).toMatchObject({
+        platform: 'douyin',
+        status: 'connecting',
+        actionRequired: 'complete-login',
+        connectionMethod: 'browser-login',
+        message: 'Sign in to Douyin in the Chrome window'
+      });
+    });
+    expect(openLoginBrowser).toHaveBeenCalledWith(expect.objectContaining({ root, platform: 'douyin' }));
+    expect(listProfiles).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+
+    expect((await server.inject({ method: 'POST', url: '/platform-connections/douyin/complete-login' })).statusCode).toBe(401);
+    const completeResponse = await server.inject({
+      method: 'POST',
+      url: '/platform-connections/douyin/complete-login',
+      headers
+    });
+    expect(completeResponse.statusCode).toBe(200);
+    await vi.waitFor(async () => {
+      const state = (await server.inject({ url: '/platform-connections/douyin', headers })).json();
+      expect(state).toMatchObject({
+        platform: 'douyin',
+        status: 'connected',
+        connectionMethod: 'browser-login'
+      });
+    });
+    expect(order).toEqual(['close', 'read']);
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({ platform: 'douyin', profile: session.profile }));
+    expect(session.dispose).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(await readFile(join(root, 'credentials.json'), 'utf8')).cookies).toEqual([cookie]);
+    void exit;
+  } finally {
+    await server.close();
+  }
 });

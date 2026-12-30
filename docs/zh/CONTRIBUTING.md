@@ -19,7 +19,7 @@
 
 ## 在哪里提问、由谁审核
 
-请通过 [Issue](https://github.com/krillinai/OpenCreator/issues/new) 讨论想法或询问所属领域，我们会指引合适的方向。提交 PR 时，请联系[核心团队](../../README.md#the-crew)中负责代码与问题修复、创作模板、设计与素材或 Skills 与文档的成员。团队负责贡献规范、审核和社区答疑；合并须遵守仓库权限及必要检查。
+请通过 [Issue](https://github.com/krillinai/OpenCreator/issues/new) 讨论想法或询问所属领域，我们会指引合适的方向。提交 PR 时，请围绕代码与问题修复、创作模板、设计与素材或 Skills 与文档等对应领域发起，仓库维护者会协助处理贡献规范、审核与社区答疑；合并须遵守仓库权限及必要检查。
 
 ---
 

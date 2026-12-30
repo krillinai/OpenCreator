@@ -6,6 +6,7 @@ import { z } from 'zod/v3';
 import {
   CreatorProviderRequestError,
   CreatorProviderRequestLedger,
+  hasPendingPaidCreatorRequests,
   type CreatorProviderCapabilities
 } from '../../src/creator/provider-requests.js';
 import { createCreatorIssueService } from '../../src/creator/issues.js';
@@ -14,7 +15,7 @@ import { CreatorServiceError, createCreatorService } from '../../src/creator/ser
 import {
   createCreatorTemplateRegistry,
   createDefaultCreatorTemplateRegistry,
-  createStickmanVideoTemplate
+  createImageGenerationTemplate
 } from '../../src/creator/templates/registry.js';
 import { openRuntimeDatabase } from '../../src/storage/database.js';
 
@@ -47,6 +48,31 @@ function setup(path = join(tempDir, 'runtime.sqlite')) {
 }
 
 describe('creator provider request ledger', () => {
+  it('does not block account reconnection for a confirmed legacy video price rejection', () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'creator-video-price-rejection-'));
+    const { db, repository, job, stage, ledger } = setup();
+    try {
+      const request = ledger.registerBeforeSubmit({
+        jobId: job.id, stageRunId: stage.id, provider: 'opencreator-gateway-video',
+        requestKey: stage.id, request: { model: 'wan3.0-video' }
+      });
+      ledger.markSubmitting(request.id);
+      ledger.markUnknownRemoteAcceptance(request.id);
+      expect(hasPendingPaidCreatorRequests(repository.listJobs())).toBe(true);
+
+      createCreatorIssueService(repository).capture({
+        jobId: job.id, stageId: stage.stageId, stageRunId: stage.id, source: 'provider',
+        code: 'creator_provider_resolution_required',
+        publicFacts: { kind: 'http-rejected', provider: 'opencreator-gateway-video',
+          httpStatus: 409, upstreamCode: 'video_price_changed' }
+      });
+      expect(hasPendingPaidCreatorRequests(repository.listJobs())).toBe(false);
+
+      ledger.markWaitingRemote(request.id, 'accepted-video-id');
+      expect(hasPendingPaidCreatorRequests(repository.listJobs())).toBe(true);
+    } finally { db.close(); }
+  });
+
   it('leaves a stage retry resolving during automatic request failures and closes it with the stage outcome', () => {
     tempDir = mkdtempSync(join(tmpdir(), 'creator-managed-stage-retry-'));
     const { db, repository, job, stage } = setup();
@@ -481,7 +507,7 @@ describe('creator provider request ledger', () => {
     tempDir = mkdtempSync(join(tmpdir(), 'creator-provider-ledger-'));
     const db = openRuntimeDatabase(join(tempDir, 'runtime.sqlite'));
     const repository = createCreatorRepository(db);
-    const base = createStickmanVideoTemplate();
+    const base = createImageGenerationTemplate();
     const record = z.record(z.string(), z.unknown()) as never;
     const service = createCreatorService({
       repository,
@@ -491,16 +517,16 @@ describe('creator provider request ledger', () => {
           ...base.actions.filter(action => (
             action.id !== 'retry-stage' && action.id !== 'resolve-provider-request'
           )),
-          { id: 'retry-stage', inputSchema: record, allowedStages: ['script'] },
-          { id: 'resolve-provider-request', inputSchema: record, allowedStages: ['script'] }
+          { id: 'retry-stage', inputSchema: record, allowedStages: ['generate'] },
+          { id: 'resolve-provider-request', inputSchema: record, allowedStages: ['generate'] }
         ]
       }])
     });
-    const job = service.createJob({ projectId: 'project_1', templateId: 'stickman-video' });
+    const job = service.createJob({ projectId: 'project_1', templateId: 'image-generation' });
     const stage = repository.createStageRun({
       jobId: job.id,
-      stageId: 'script',
-      executor: 'stickman',
+      stageId: 'generate',
+      executor: 'image',
       status: 'running',
       scopeKey: 'shot-01',
       inputFingerprint: 'a'.repeat(64)
@@ -511,7 +537,7 @@ describe('creator provider request ledger', () => {
       provider: 'openai-image',
       stageRunId: stage.id,
       scopeKey: stage.scopeKey,
-      requestKey: `${job.id}:script:shot-01`,
+      requestKey: `${job.id}:generate:shot-01`,
       request: { prompt: 'draw' }
     });
     ledger.markSubmitting(request.id);
@@ -542,7 +568,7 @@ describe('creator provider request ledger', () => {
       actor: 'user',
       action: 'retry-stage',
       expectedRevision: 0,
-      input: { stageId: 'script', scopeKey: 'shot-01' }
+      input: { stageId: 'generate', scopeKey: 'shot-01' }
     })).toThrowError(expect.objectContaining<Partial<CreatorServiceError>>({
       code: 'creator_provider_resolution_required'
     }));

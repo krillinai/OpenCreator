@@ -734,6 +734,11 @@ export function migrate(db: Database.Database): void {
   ensureColumn(db, 'creator_jobs', 'creation_fingerprint', 'creation_fingerprint TEXT');
   ensureColumn(db, 'creator_issues', 'public_facts_json', 'public_facts_json TEXT');
   ensureColumn(db, 'creator_provider_requests', 'gateway_binding_json', 'gateway_binding_json TEXT');
+  ensureColumn(db, 'creator_provider_requests', 'transcription_gateway', 'transcription_gateway TEXT');
+  ensureColumn(db, 'creator_provider_requests', 'transcription_accepted', 'transcription_accepted INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'creator_provider_requests', 'transcription_replays', 'transcription_replays INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'creator_provider_requests', 'transcription_retry_at', 'transcription_retry_at INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'creator_provider_requests', 'transcription_manual_retry_of', 'transcription_manual_retry_of TEXT');
   backfillCreatorCreationFingerprints(db);
   db.prepare(`
     UPDATE schedules

@@ -109,3 +109,39 @@ it('does not repeat a paid POST on another route when the proxy fails', async ()
   expect(mocks.request).toHaveBeenCalledOnce();
   expect(direct).not.toHaveBeenCalled();
 });
+
+it('uses Windows registry proxy settings and refreshes macOS system proxy dynamically', async () => {
+  mocks.execFile.mockImplementationOnce((_file, _args, _options, callback) => {
+    callback(null, [
+      'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings',
+      '    ProxyEnable    REG_DWORD    0x1',
+      '    ProxyServer    REG_SZ    127.0.0.1:10809'
+    ].join('\r\n'));
+  });
+  let remote = upstream();
+  const winFetch = createOfficialFetch({ platform: 'win32' });
+  const winResponse = await winFetch('https://openrouter.ai/api/v1/models');
+  remote.response.end('{}');
+  await winResponse.text();
+  expect(mocks.request.mock.lastCall![1].agent.proxy.href).toBe('http://127.0.0.1:10809/');
+
+  mocks.execFile
+    .mockImplementationOnce((_file, _args, _options, callback) => {
+      callback(null, '<dictionary> {\n  HTTPSEnable : 1\n  HTTPSProxy : 127.0.0.1\n  HTTPSPort : 7897\n}\n');
+    })
+    .mockImplementationOnce((_file, _args, _options, callback) => {
+      callback(null, '<dictionary> {\n  HTTPSEnable : 1\n  HTTPSProxy : 127.0.0.1\n  HTTPSPort : 9999\n}\n');
+    });
+  const macFetch = createOfficialFetch({ platform: 'darwin' });
+  remote = upstream();
+  const first = await macFetch('https://openrouter.ai/api/v1/models');
+  remote.response.end('{}');
+  await first.text();
+  expect(mocks.request.mock.lastCall![1].agent.proxy.port).toBe('7897');
+
+  remote = upstream();
+  const second = await macFetch('https://openrouter.ai/api/v1/models');
+  remote.response.end('{}');
+  await second.text();
+  expect(mocks.request.mock.lastCall![1].agent.proxy.port).toBe('9999');
+});

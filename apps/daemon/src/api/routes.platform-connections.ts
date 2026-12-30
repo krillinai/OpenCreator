@@ -7,7 +7,6 @@ export async function registerPlatformConnectionRoutes(server: FastifyInstance, 
     if (request.url.startsWith('/platform-connections/')) reply.header('Cache-Control', 'no-store');
     return payload;
   });
-  server.post('/platform-connections/youtube/complete-login', () => youtube.completeLogin());
   for (const [platform, connection] of [['youtube', youtube], ['douyin', douyin]] as const) {
     if (connection === undefined) continue;
     const path = `/platform-connections/${platform}`;
@@ -19,6 +18,7 @@ export async function registerPlatformConnectionRoutes(server: FastifyInstance, 
       }
       return connection.connect(profileId as string | undefined);
     });
+    server.post(`${path}/complete-login`, () => connection.completeLogin());
     server.post(`${path}/cancel`, () => connection.cancel());
     server.delete(path, () => connection.disconnect());
     server.post<{ Body: { cookies?: unknown } }>(`${path}/import`, async (request, reply) => {

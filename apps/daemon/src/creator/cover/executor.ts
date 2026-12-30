@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CreatorServicesConfigStore } from '../../creator-services/config-store.js';
+import { resolveTextModelNames } from '../../creator-services/chat-completion.js';
 import {
   fetchCreatorService
 } from '../../creator-services/upstream-fetch.js';
@@ -14,6 +15,8 @@ import { publicFactsFromFailure, publicFactsFromHttpResponse } from '../public-e
 import { spawnCreatorProcess } from '../process-tree.js';
 import { validateImageFile } from '../validators/image.js';
 import { withYtDlpProxy } from '../yt-dlp/args.js';
+import { classifyYtDlpFailure } from '../yt-dlp/failure.js';
+import { resolveCreatorProxy } from '../../gateway/system-proxy.js';
 import type { YtDlpRuntime } from '../yt-dlp/runtime.js';
 import {
   generateCoverBrief,
@@ -23,6 +26,7 @@ import { readCoverTextLanguage } from './styles.js';
 
 export function createCoverAnalysisExecutor(input: {
   configStore: Pick<CreatorServicesConfigStore, 'read'>;
+  resolveSystemProxy?: (options?: { targetUrl?: string }) => Promise<string | undefined>;
   ytDlpPath: string;
   ytDlpPrefixArgs?: string[];
   ytDlpEnv?: NodeJS.ProcessEnv;
@@ -48,6 +52,11 @@ export function createCoverAnalysisExecutor(input: {
         );
       }
 
+      const proxy = await resolveCreatorProxy(
+        config.proxy,
+        sourceUrl,
+        input.resolveSystemProxy ? { resolveOsProxy: input.resolveSystemProxy } : {}
+      );
       stage.reportProgress({
         phase: 'reading_source',
         percent: null,
@@ -55,7 +64,7 @@ export function createCoverAnalysisExecutor(input: {
         retryTotal: null
       });
       const metadata = parseCoverSourceMetadata(JSON.parse(
-        await runYtDlp(input, sourceUrl, config.proxy, stage)
+        await runYtDlp(input, sourceUrl, proxy, stage)
       ));
       stage.reportProgress({
         phase: 'analyzing_source',
@@ -63,11 +72,17 @@ export function createCoverAnalysisExecutor(input: {
         retryAttempt: null,
         retryTotal: null
       });
+      const llmProxy = await resolveCreatorProxy(
+        config.proxy,
+        config.llm.baseUrl.trim() || 'https://api.openai.com/v1',
+        input.resolveSystemProxy ? { resolveOsProxy: input.resolveSystemProxy } : {}
+      );
       const brief = await generateCoverBrief({
         baseUrl: config.llm.baseUrl,
         apiKey: config.llm.apiKey,
         model: config.llm.model,
-        proxy: config.proxy,
+        modelNames: resolveTextModelNames(config),
+        proxy: llmProxy,
         metadata,
         userPrompt: typeof stage.job.state.prompt === 'string'
           ? stage.job.state.prompt
@@ -118,9 +133,14 @@ export function createCoverAnalysisExecutor(input: {
         );
       }
       stage.reportProgress({ phase: 'downloading_thumbnail', percent: 75 });
+      const thumbnailProxy = await resolveCreatorProxy(
+        config.proxy,
+        metadata.thumbnail,
+        input.resolveSystemProxy ? { resolveOsProxy: input.resolveSystemProxy } : {}
+      );
       const thumbnail = await downloadThumbnail(
         metadata.thumbnail,
-        config.proxy,
+        thumbnailProxy,
         stage.signal
       ).catch(error => {
         throw new CreatorExecutorError(
@@ -220,10 +240,7 @@ function runYtDlp(
         resolve(stdout);
         return;
       }
-      reject(new CreatorExecutorError(
-        classifyYtDlpError(stderr),
-        stderr.trim().slice(-2000) || 'Unable to read YouTube metadata'
-      ));
+      reject(classifyYtDlpFailure(stderr, code, 'cover_source_analysis_failed', { proxyUsed: Boolean(proxy.trim()) }));
     });
   });
 }
@@ -282,36 +299,6 @@ function extensionForMime(mimeType: 'image/png' | 'image/jpeg' | 'image/webp') {
   if (mimeType === 'image/jpeg') return 'jpg';
   if (mimeType === 'image/webp') return 'webp';
   return 'png';
-}
-
-function classifyYtDlpError(stderr: string): string {
-  const text = stderr.toLowerCase();
-  if (text.includes('sign in') || text.includes('login')) return 'login_required';
-  if (text.includes('private video')) return 'source_private';
-  if (
-    text.includes('operation timed out')
-    || text.includes('connection timed out')
-    || text.includes('network is unreachable')
-    || text.includes('connection refused')
-    || text.includes('unable to connect')
-    || text.includes('temporary failure in name resolution')
-  ) {
-    return 'network_unavailable';
-  }
-  if (text.includes('copyright') || text.includes('not available')) {
-    return 'region_or_copyright_restricted';
-  }
-  if (
-    text.includes('please update')
-    || text.includes('confirm you are on the latest version')
-    || text.includes('signature extraction failed')
-    || text.includes('nsig extraction failed')
-    || text.includes('unable to extract')
-    || text.includes('extractor error')
-  ) {
-    return 'yt_dlp_update_recommended';
-  }
-  return 'cover_source_analysis_failed';
 }
 
 function reportYtDlpRetry(line: string, stage: CreatorExecutorInput): void {

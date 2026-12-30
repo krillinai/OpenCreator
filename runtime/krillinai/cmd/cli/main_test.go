@@ -3,8 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"krillin-ai/config"
 	"krillin-ai/internal/cli"
 	"krillin-ai/internal/pipeline"
+	"krillin-ai/internal/resourcepath"
+	"krillin-ai/internal/storage"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -143,4 +149,78 @@ func TestConfigureOpenCreatorProgressStaysDisabledByDefault(t *testing.T) {
 	if cmd.Subtitle.ReportProgress != nil {
 		t.Fatal("ReportProgress should remain nil")
 	}
+}
+
+func TestRunSpeechCheckDepsOffline(t *testing.T) {
+	prevProvider := config.Conf.Tts.Provider
+	prevFfmpegPath := storage.FfmpegPath
+	prevEdgePath := storage.EdgeTtsPath
+	t.Cleanup(func() {
+		config.Conf.Tts.Provider = prevProvider
+		storage.FfmpegPath = prevFfmpegPath
+		storage.EdgeTtsPath = prevEdgePath
+	})
+
+	t.Setenv("KRILLINAI_OFFLINE_DEPENDENCIES", "1")
+	t.Setenv("OPENCREATOR_EDGE_TTS_COMMAND", "")
+	config.Conf.Tts.Provider = ""
+	storage.FfmpegPath = ""
+	storage.EdgeTtsPath = ""
+
+	t.Run("passes_with_only_ffmpeg", func(t *testing.T) {
+		root := t.TempDir()
+		binDir := filepath.Join(root, "bin")
+		if err := os.MkdirAll(binDir, 0755); err != nil {
+			t.Fatalf("MkdirAll() error = %v", err)
+		}
+		ffmpegName := "ffmpeg"
+		if runtime.GOOS == "windows" {
+			ffmpegName += ".exe"
+		}
+		if err := os.WriteFile(filepath.Join(binDir, ffmpegName), []byte("#!/bin/sh\n"), 0755); err != nil {
+			t.Fatalf("WriteFile() error = %v", err)
+		}
+		t.Setenv(resourcepath.RootEnv, root)
+		storage.FfmpegPath = ""
+		storage.EdgeTtsPath = ""
+
+		resp := runSpeechCheckDeps(cli.Command{
+			Name:   "speech",
+			Speech: cli.SpeechRequest{Provider: "edge-tts", CheckDeps: true},
+		})
+		if !resp.OK || resp.Stage != pipeline.StageSpeech {
+			t.Fatalf("unexpected response: %+v", resp)
+		}
+		if resp.Inputs["provider"] != "edge-tts" || resp.Inputs["mode"] != "check-deps" {
+			t.Fatalf("unexpected inputs: %+v", resp.Inputs)
+		}
+	})
+
+	t.Run("fails_when_ffmpeg_missing", func(t *testing.T) {
+		t.Setenv(resourcepath.RootEnv, t.TempDir())
+		storage.FfmpegPath = ""
+		storage.EdgeTtsPath = ""
+
+		resp := runSpeechCheckDeps(cli.Command{
+			Name:   "speech",
+			Speech: cli.SpeechRequest{Provider: "edge-tts", CheckDeps: true},
+		})
+		if resp.OK || resp.Error == nil {
+			t.Fatalf("expected dependency failure, got %+v", resp)
+		}
+		if resp.Error.Kind != pipeline.ErrorKindDependency || pipeline.ExitCodeForError(resp.Error) != 3 {
+			t.Fatalf("unexpected error: %+v (exit=%d)", resp.Error, pipeline.ExitCodeForError(resp.Error))
+		}
+	})
+
+	t.Run("fails_when_provider_empty", func(t *testing.T) {
+		config.Conf.Tts.Provider = ""
+		resp := runSpeechCheckDeps(cli.Command{
+			Name:   "speech",
+			Speech: cli.SpeechRequest{CheckDeps: true},
+		})
+		if resp.OK || resp.Error == nil || resp.Error.Kind != pipeline.ErrorKindUsage {
+			t.Fatalf("expected usage error, got %+v", resp)
+		}
+	})
 }

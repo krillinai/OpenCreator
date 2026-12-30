@@ -2,8 +2,28 @@ import { spawnSync } from 'node:child_process';
 
 const defaultPollIntervalMs = 15_000;
 const defaultMaxPolls = 120;
+const defaultSubmitRetryDelaysMs = [15_000, 45_000];
+const defaultSubmitMaxAttempts = 3;
 const staplerRetryDelaysMs = [15_000, 30_000, 60_000, 60_000];
 const transientNetworkCodes = new Set([-1001, -1003, -1004, -1005, -1006, -1009]);
+const transientNodeErrorCodes = new Set(['ETIMEDOUT', 'ECONNRESET', 'EPIPE', 'ENOTFOUND', 'EAI_AGAIN']);
+
+export function isTransientNotarySubmitError(error) {
+  if (!error) return false;
+  const code = typeof error === 'object' ? error.code : undefined;
+  const message = error instanceof Error ? error.message : String(error);
+  if (/\b(?:NSURLErrorDomain|kCFErrorDomainCFNetwork)\s+Code=-12\d{2}\b/i.test(message)
+    || /certificate is untrusted|invalid credentials|authentication failed|not authorized|invalid archive|rejected|signature/i.test(message)) {
+    return false;
+  }
+  if (typeof code === 'string' && transientNodeErrorCodes.has(code)) return true;
+  if ([...message.matchAll(/\b(?:NSURLErrorDomain|kCFErrorDomainCFNetwork)\s+Code=(-\d+)\b/g)]
+    .some(match => transientNetworkCodes.has(Number(match[1])))) {
+    return true;
+  }
+  return /abortedUpload|connectTimeout|timed out|ECONNRESET|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|connection reset|network connection was lost|\b(?:502|503|504)\b|NSURLErrorDomain|kCFErrorDomainCFNetwork/i
+    .test(message);
+}
 
 export async function runStapler(action, filePath, options = {}) {
   if (action !== 'staple' && action !== 'validate') {
@@ -50,17 +70,33 @@ export async function submitAndWaitForNotarization(
   options = {}
 ) {
   const runJson = options.runJson ?? runNotarytoolJson;
-  const wait = options.delay ?? delay;
+  const wait = options.sleep ?? options.delay ?? delay;
   const logger = options.logger ?? console.log;
   const pollIntervalMs = options.pollIntervalMs ?? defaultPollIntervalMs;
   const maxPolls = options.maxPolls ?? defaultMaxPolls;
-  const submission = runJson([
-    'submit',
-    filePath,
-    ...credentialArgs,
-    '--output-format',
-    'json'
-  ], 15 * 60_000);
+  const maxAttempts = options.maxAttempts ?? defaultSubmitMaxAttempts;
+  const submitRetryDelaysMs = options.submitRetryDelaysMs ?? defaultSubmitRetryDelaysMs;
+  let submission;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      submission = runJson([
+        'submit',
+        filePath,
+        ...credentialArgs,
+        '--output-format',
+        'json'
+      ], 15 * 60_000);
+      break;
+    } catch (error) {
+      if (attempt >= maxAttempts || !isTransientNotarySubmitError(error)) throw error;
+      const waitMs = submitRetryDelaysMs[attempt - 1] ?? submitRetryDelaysMs.at(-1) ?? 0;
+      logger(
+        `[desktop-package] Apple 公证上传遇到临时网络错误，${waitMs / 1000} 秒后重试 `
+        + `(${attempt}/${maxAttempts - 1})：${error instanceof Error ? error.message : String(error)}`
+      );
+      await wait(waitMs);
+    }
+  }
   if (typeof submission.id !== 'string' || submission.id.length === 0) {
     throw new Error('Apple notarization submission did not return an ID');
   }

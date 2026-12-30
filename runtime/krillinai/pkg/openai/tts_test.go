@@ -3,10 +3,12 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"krillin-ai/internal/types"
@@ -51,7 +53,7 @@ func TestSynthesizeSendsOpenAITTSControlsAndWritesAudio(t *testing.T) {
 	defer server.Close()
 
 	output := filepath.Join(t.TempDir(), "speech.mp3")
-	client := NewTtsClient(server.URL, "openai-key", "gpt-4o-mini-tts", "")
+	client := NewTtsClient(server.URL, "openai-key", "gpt-4o-mini-tts", "http://127.0.0.1:1")
 	if err := client.Synthesize(context.Background(), types.TTSSpeechOptions{
 		Text:         "say \"hello\"\nnext",
 		OutputFile:   output,
@@ -73,5 +75,65 @@ func TestSynthesizeSendsOpenAITTSControlsAndWritesAudio(t *testing.T) {
 func TestDefaultVoiceMatchesOpenCreator(t *testing.T) {
 	if DefaultTTSVoice != "marin" {
 		t.Fatalf("DefaultTTSVoice = %q, want marin", DefaultTTSVoice)
+	}
+}
+
+func TestSynthesizeHTTPDiagnostics(t *testing.T) {
+	for _, status := range []int{401, 429, 503} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Request-ID", "ocreq_"+strings.Repeat("b", 48))
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"error":{"code":"credits_insufficient","message":"private detail"}}`))
+		}))
+		client := NewTtsClient(server.URL, "test", "model", "")
+		err := client.Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hello", OutputFile: filepath.Join(t.TempDir(), "audio.mp3")})
+		server.Close()
+		var classified *SpeechHTTPError
+		if !errors.As(err, &classified) || classified.StatusCode != status || classified.UpstreamCode != "credits_insufficient" || classified.RequestID != "ocreq_"+strings.Repeat("b", 48) {
+			t.Fatalf("status %d: diagnostics = %+v, error = %v", status, classified, err)
+		}
+	}
+}
+
+func TestTtsClientSupportsConcurrentRequests(t *testing.T) {
+	client := NewTtsClient("http://127.0.0.1", "k", "grok-tts", "")
+	if !client.SupportsConcurrentRequests() {
+		t.Fatal("SupportsConcurrentRequests() = false, want true")
+	}
+}
+
+func TestSpeechHTTPErrorImplementsTTSDiagnosticError(t *testing.T) {
+	err := &SpeechHTTPError{
+		StatusCode:   http.StatusPaymentRequired,
+		UpstreamCode: "credits_insufficient",
+		RequestID:    "ocreq_" + strings.Repeat("c", 48),
+		Message:      "HTTP 402",
+	}
+	var diag types.TTSDiagnosticError
+	if !errors.As(err, &diag) {
+		t.Fatal("SpeechHTTPError does not implement TTSDiagnosticError")
+	}
+	if diag.TTSProvider() != "openai" || diag.TTSHTTPStatus() != 402 || diag.TTSUpstreamCode() != "credits_insufficient" || diag.TTSRequestID() != err.RequestID || diag.TTSRetryable() {
+		t.Fatalf("unexpected diagnostics: provider=%q status=%d upstream=%q req=%q retryable=%v",
+			diag.TTSProvider(), diag.TTSHTTPStatus(), diag.TTSUpstreamCode(), diag.TTSRequestID(), diag.TTSRetryable())
+	}
+}
+
+func TestSynthesizeClassifiesMissingKeyAndEmptyAudio(t *testing.T) {
+	client := NewTtsClient("http://127.0.0.1", "", "gpt-4o-mini-tts", "")
+	err := client.Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", OutputFile: filepath.Join(t.TempDir(), "out.wav")})
+	var diag types.TTSDiagnosticError
+	if !errors.As(err, &diag) || diag.TTSProvider() != "openai" || diag.TTSUpstreamCode() != "tts_api_key_missing" || diag.TTSRetryable() {
+		t.Fatalf("missing key error = %+v", err)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	client = NewTtsClient(server.URL, "k", "gpt-4o-mini-tts", "")
+	err = client.Synthesize(context.Background(), types.TTSSpeechOptions{Text: "hi", OutputFile: filepath.Join(t.TempDir(), "out.wav")})
+	if !errors.As(err, &diag) || diag.TTSProvider() != "openai" || diag.TTSUpstreamCode() != "tts_empty_audio" || !diag.TTSRetryable() {
+		t.Fatalf("empty audio error = %+v", err)
 	}
 }

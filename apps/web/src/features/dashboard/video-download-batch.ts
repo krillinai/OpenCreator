@@ -1,6 +1,6 @@
 import {
+  isSupportedTranslationOrDownloadUrl,
   normalizeVideoSourceUrl,
-  supportedVideoSourcePlatform,
   videoSourceIdentity,
   type CreatorJob
 } from '@opencreator/protocol';
@@ -28,7 +28,7 @@ export function parseDownloadLink(value: string): { url: string; error?: never }
   // Check before normalization, which can extract a single URL from share text.
   if ((value.match(/[a-z][a-z\d+.-]*:\/\//gi) ?? []).length > 1) return { error: 'multiple' };
   const url = normalizeVideoSourceUrl(value);
-  return supportedVideoSourcePlatform(url) === null ? { error: 'invalid' } : { url };
+  return !isSupportedTranslationOrDownloadUrl(url) ? { error: 'invalid' } : { url };
 }
 
 export function downloadSourceForJob(job: CreatorJob): DownloadSource | undefined {

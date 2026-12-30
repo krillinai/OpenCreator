@@ -2,10 +2,10 @@ import type { WechatArticleImagePlanItem, WechatArticleTopic } from '@opencreato
 import { z } from 'zod/v3';
 import type { CreatorServicesConfigStore } from '../../creator-services/config-store.js';
 import {
-  creatorServiceErrorInfo,
-  fetchCreatorService,
-  openAiCompatibleEndpoint
-} from '../../creator-services/upstream-fetch.js';
+  requestTextChatCompletion,
+  resolveTextModelNames,
+  TextChatCompletionError
+} from '../../creator-services/chat-completion.js';
 import { CreatorExecutorError } from '../executor.js';
 import type { ExtractedArticleSource } from './source-extractor.js';
 
@@ -38,41 +38,33 @@ export function createWechatArticleModel(input: {
     if (!config.llm.apiKey.trim() || !config.llm.model.trim()) {
       throw new CreatorExecutorError('creator_llm_config_missing', 'LLM configuration is incomplete');
     }
-    const response = await fetchCreatorService({
-      endpoint: openAiCompatibleEndpoint(config.llm.baseUrl, 'chat/completions'),
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${config.llm.apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
+    let result;
+    try {
+      result = await requestTextChatCompletion({
+        baseUrl: config.llm.baseUrl,
+        apiKey: config.llm.apiKey,
         model: config.llm.model,
-        ...(request.json && config.llm.jsonMode ? { response_format: { type: 'json_object' } } : {}),
-        messages: [{ role: 'user', content: request.prompt }]
-      }),
-      proxy: config.proxy,
-      signal: request.signal,
-      maxResponseBytes: 4 * 1024 * 1024,
-      fetchImpl: input.fetchImpl
-    });
-    if (!response.ok) {
-      const failure = await creatorServiceErrorInfo(response, 'Article writing', 'llm');
-      throw new CreatorExecutorError(
-        'creator_llm_upstream_error',
-        failure.message,
-        {},
-        failure.publicFacts
-      );
+        modelNames: resolveTextModelNames(config),
+        ...(request.json && config.llm.jsonMode ? { responseFormat: { type: 'json_object' } } : {}),
+        messages: [{ role: 'user', content: request.prompt }],
+        proxy: config.proxy,
+        signal: request.signal,
+        maxResponseBytes: 4 * 1024 * 1024,
+        fetchImpl: input.fetchImpl,
+        errorLabel: 'Article writing'
+      });
+    } catch (error) {
+      if (error instanceof TextChatCompletionError) {
+        throw new CreatorExecutorError(
+          'creator_llm_upstream_error',
+          error.message,
+          {},
+          error.publicFacts
+        );
+      }
+      throw error;
     }
-    const payload = await response.json() as {
-      choices?: Array<{ message?: { content?: string | Array<{ text?: string }> } }>;
-    };
-    const raw = payload.choices?.[0]?.message?.content;
-    const content = typeof raw === 'string'
-      ? raw
-      : Array.isArray(raw)
-        ? raw.map(item => item.text ?? '').join('')
-        : '';
+    const content = result.content;
     if (!content.trim()) {
       throw new CreatorExecutorError('creator_llm_empty_response', 'Article writing returned no content');
     }

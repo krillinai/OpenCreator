@@ -634,7 +634,7 @@ describe('VideoTranslationAgentPanel', () => {
     expect(screen.getByText('已终止，可继续')).toBeInTheDocument();
   });
 
-  it('任务失败后保留 Runtime 提供的最后进度', async () => {
+  it('任务失败后显示失败状态而不保留停滞百分比', async () => {
     const failedJob = job();
     failedJob.status = 'failed';
     failedJob.stages.push({
@@ -673,11 +673,8 @@ describe('VideoTranslationAgentPanel', () => {
 
     expect(screen.getByText('执行失败')).toBeInTheDocument();
     expect(screen.queryByText('翻译服务返回错误')).not.toBeInTheDocument();
-    expect(screen.getByText('67%')).toBeInTheDocument();
-    expect(screen.getByRole('progressbar', { name: '字幕翻译进度' })).toHaveAttribute(
-      'aria-valuetext',
-      '失败前进度 67%'
-    );
+    expect(screen.queryByText('67%')).not.toBeInTheDocument();
+    expect(screen.queryByRole('progressbar', { name: '字幕翻译进度' })).not.toBeInTheDocument();
     expect(document.querySelectorAll('.creator-collaboration-spin')).toHaveLength(0);
     await waitFor(() => expect(getAgentTimeline).toHaveBeenCalledTimes(1));
   });

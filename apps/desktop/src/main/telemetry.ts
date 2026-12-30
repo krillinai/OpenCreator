@@ -15,6 +15,9 @@ type TelemetryDay = {
   date: string;
   launchCount: number;
   activeMinutes: number;
+  appVersion?: string;
+  seenSignedIn?: true;
+  seenSignedOut?: true;
 };
 
 type TelemetryState = {
@@ -28,6 +31,7 @@ export type TelemetryPersistence = {
 
 export type DesktopTelemetryController = {
   enable(): Promise<void>;
+  setEnabled(enabled: boolean): Promise<void>;
   reportNow(): Promise<void>;
   stop(): Promise<void>;
   resume(): void;
@@ -60,10 +64,13 @@ export function startDesktopTelemetry(input: {
   let launchRecorded = false;
   let stopped = false;
   let reportQueue = Promise.resolve();
+  let settingQueue = Promise.resolve();
   let activeReport: AbortController | undefined;
   let activeTimer: NodeJS.Timeout | undefined;
   let reportTimer: NodeJS.Timeout | undefined;
   let eventReportTimer: NodeJS.Timeout | undefined;
+  let traceReport: AbortController | undefined;
+  let authSample: AbortController | undefined;
 
   const installId = () => {
     const existing = input.settings.read().telemetryInstallId;
@@ -75,7 +82,25 @@ export function startDesktopTelemetry(input: {
   const recordLaunch = () => {
     if (launchRecorded || !input.settings.read().telemetryEnabled) return;
     launchRecorded = true;
-    store.incrementLaunch(usageDate(now()));
+    store.incrementLaunch(usageDate(now()), input.appVersion);
+  };
+  const sampleActivityAuth = async (date: string) => {
+    if (!endpoint || stopped || authSample) return;
+    const controller = new AbortController();
+    authSample = controller;
+    try {
+      const connection = input.getDaemonConnection?.();
+      if (!connection || !input.settings.read().telemetryEnabled) return;
+      const response = await fetchImpl(`${connection.address.replace(/\/+$/, '')}/telemetry/activity-auth`, {
+        headers: { Authorization: `Bearer ${connection.token}` },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(REPORT_TIMEOUT_MS)])
+      });
+      if (!response.ok) return;
+      const state = (await response.json() as { auth_state?: unknown }).auth_state;
+      if (!stopped && !controller.signal.aborted && input.settings.read().telemetryEnabled && date === usageDate(now())
+        && (state === 'signed_in' || state === 'signed_out')) store.observeAuth(date, state);
+    } catch { /* Telemetry must not affect activity. */ }
+    finally { if (authSample === controller) authSample = undefined; }
   };
   const sendReports = async () => {
     if (stopped || !input.settings.read().telemetryEnabled || endpoint === undefined) return;
@@ -88,24 +113,29 @@ export function startDesktopTelemetry(input: {
       const timeout = setTimeout(() => controller.abort(), REPORT_TIMEOUT_MS);
       timeout.unref();
       try {
-        const response = await fetchImpl(endpoint, {
+        const report = {
+          install_id: currentInstallId, usage_date: day.date, launch_count: day.launchCount,
+          active_minutes: day.activeMinutes, app_version: day.appVersion ?? input.appVersion,
+          operating_system: input.platform ?? process.platform, architecture: input.architecture ?? process.arch
+        };
+        const identity = { ...(day.seenSignedIn ? { seen_signed_in: true } : {}), ...(day.seenSignedOut ? { seen_signed_out: true } : {}) };
+        const send = (body: typeof report) => fetchImpl(endpoint, {
           method: 'POST',
           headers: {
             Accept: 'application/json',
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({
-            install_id: currentInstallId,
-            usage_date: day.date,
-            launch_count: day.launchCount,
-            active_minutes: day.activeMinutes,
-            app_version: input.appVersion,
-            operating_system: input.platform ?? process.platform,
-            architecture: input.architecture ?? process.arch
-          }),
+          body: JSON.stringify(body),
           signal: controller.signal
         });
-        if (!response.ok) {
+        let response = await send({ ...report, ...identity });
+        let invalidPayload = await invalidTelemetryPayload(response);
+        if (day.launchCount === 0 && invalidPayload) continue;
+        if ((day.seenSignedIn || day.seenSignedOut) && invalidPayload && !controller.signal.aborted) {
+          response = await send(report);
+          invalidPayload = await invalidTelemetryPayload(response);
+        }
+        if (!response.ok || invalidPayload) {
           input.logger.warnRateLimited(
             'desktop-telemetry-report',
             'Desktop telemetry report was rejected',
@@ -162,11 +192,25 @@ export function startDesktopTelemetry(input: {
         return sanitized === undefined ? [] : [sanitized];
       });
       if (events.length === 0 || stopped || !input.settings.read().telemetryEnabled) return;
-      const sent = await request(eventsEndpoint, {
+      let sent = await request(eventsEndpoint, {
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify({ install_id: installId(), events })
       });
+      if (!sent.ok && [400, 413, 422].includes(sent.status) && events.some(event => (
+        isRecord(event.failure) && event.failure.diagnostic !== undefined
+      ))) {
+        const basicEvents = events.map(event => {
+          if (!isRecord(event.failure)) return event;
+          const { diagnostic: _discarded, ...failure } = event.failure;
+          return { ...event, failure };
+        });
+        sent = await request(eventsEndpoint, {
+          method: 'POST',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ install_id: installId(), events: basicEvents })
+        });
+      }
       if (!sent.ok || stopped || !input.settings.read().telemetryEnabled) return;
       const acknowledged = await request(`${connection.address.replace(/\/+$/, '')}/telemetry/events/ack`, {
         method: 'POST',
@@ -195,6 +239,41 @@ export function startDesktopTelemetry(input: {
       );
     }
   };
+  const sendTaskTrace = async () => {
+    const connection = input.getDaemonConnection?.();
+    if (!endpoint || !connection || stopped || traceReport || !input.settings.read().telemetryEnabled) return;
+    const controller = new AbortController();
+    traceReport = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REPORT_TIMEOUT_MS)]);
+    const daemon = connection.address.replace(/\/+$/, '');
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${connection.token}` };
+    const enabled = () => !stopped && input.settings.read().telemetryEnabled && !controller.signal.aborted;
+    try {
+      const pulled = await fetchImpl(`${daemon}/telemetry/task-events`, { headers, signal });
+      if (!pulled.ok || !enabled()) return;
+      const batch = await pulled.json() as { events?: unknown };
+      if (!Array.isArray(batch.events) || batch.events.length === 0 || !enabled()) return;
+      const events = batch.events.slice(0, EVENT_BATCH_SIZE);
+      const url = new URL(endpoint);
+      url.pathname = `${url.pathname.replace(/\/+$/, '')}/task-events`;
+      const send = (payload: unknown[]) => fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+        body: JSON.stringify({ install_id: installId(), app_version: input.appVersion,
+          operating_system: input.platform ?? process.platform, events: payload }) });
+      let sent = await send(events);
+      const extensionFields = ['auth_state', 'account_id', 'payment_state', 'execution_mode', 'translation_source'];
+      if (enabled() && events.some(event => isRecord(event) && extensionFields.some(field => Object.hasOwn(event, field))) && await invalidTelemetryPayload(sent) && enabled()) {
+        sent = await send(events.map(event => isRecord(event) ? Object.fromEntries(Object.entries(event).filter(([key]) => !extensionFields.includes(key))) : event));
+      }
+      if (!sent.ok || !enabled()) return;
+      const receipt = await sent.json() as { error?: unknown; data?: { acknowledged_event_ids?: unknown } };
+      if (receipt.error !== 0 || !Array.isArray(receipt.data?.acknowledged_event_ids) || !enabled()) return;
+      const batchIDs = new Set(events.filter(isRecord).map(event => event.event_id));
+      const ids = receipt.data.acknowledged_event_ids.filter(id => typeof id === 'string' && batchIDs.has(id));
+      if (ids.length > 0) await fetchImpl(`${daemon}/telemetry/task-events/ack`, { method: 'POST', headers, signal,
+        body: JSON.stringify({ event_ids: ids }) });
+    } catch { /* Telemetry is best effort. */ }
+    finally { if (traceReport === controller) traceReport = undefined; }
+  };
   const reportNow = () => {
     const work = reportQueue.then(async () => {
       await sendReports();
@@ -204,11 +283,14 @@ export function startDesktopTelemetry(input: {
     return work;
   };
   const reportEventsNow = () => {
+    void sendTaskTrace().catch(() => undefined);
     const work = reportQueue.then(sendEventReports);
     reportQueue = work.catch(() => undefined);
     return work;
   };
   const clearTimers = () => {
+    traceReport?.abort();
+    authSample?.abort();
     clearInterval(activeTimer);
     clearInterval(reportTimer);
     clearInterval(eventReportTimer);
@@ -219,7 +301,9 @@ export function startDesktopTelemetry(input: {
   const startTimers = () => {
     activeTimer = setInterval(() => {
       if (!input.settings.read().telemetryEnabled || !input.isWindowActive()) return;
-      store.incrementActiveMinute(usageDate(now()));
+      const date = usageDate(now());
+      store.incrementActiveMinute(date, input.appVersion);
+      void sampleActivityAuth(date);
     }, input.activeIntervalMs ?? ACTIVE_INTERVAL_MS);
     activeTimer.unref();
     reportTimer = setInterval(() => void reportNow(), input.reportIntervalMs ?? REPORT_INTERVAL_MS);
@@ -236,6 +320,35 @@ export function startDesktopTelemetry(input: {
     async enable() {
       recordLaunch();
       await reportNow();
+    },
+    setEnabled(enabled) {
+      if (!enabled) activeReport?.abort();
+      if (!enabled) authSample?.abort();
+      if (!enabled) traceReport?.abort();
+      const work = settingQueue.then(async () => {
+        const connection = input.getDaemonConnection?.();
+        if (connection !== undefined) {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), REPORT_TIMEOUT_MS);
+          timeout.unref();
+          try {
+            const response = await fetchImpl(`${connection.address.replace(/\/+$/, '')}/telemetry/enabled`, {
+              method: 'POST',
+              headers: { Accept: 'application/json', Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ enabled }),
+              signal: controller.signal
+            });
+            if (!response.ok) input.logger.warn('Could not synchronize telemetry setting', { status: response.status });
+          } catch (error) {
+            input.logger.warn('Could not synchronize telemetry setting', { message: error instanceof Error ? error.message : String(error) });
+          } finally {
+            clearTimeout(timeout);
+          }
+        }
+        if (enabled && input.settings.read().telemetryEnabled) await reportNow();
+      });
+      settingQueue = work.catch(() => undefined);
+      return work;
     },
     reportNow,
     async stop() {
@@ -310,26 +423,37 @@ export function createTelemetryStore(
     };
   };
   return {
-    incrementLaunch(date: string) {
+    incrementLaunch(date: string, appVersion?: string) {
+      const normalizedVersion = appVersion?.trim();
       updateDay(date, value => ({
         ...value,
-        launchCount: value.launchCount + 1
+        launchCount: value.launchCount + 1,
+        ...(normalizedVersion ? { appVersion: normalizedVersion } : {})
       }));
       prune(date);
       write();
     },
-    incrementActiveMinute(date: string) {
+    incrementActiveMinute(date: string, appVersion?: string) {
+      const normalizedVersion = appVersion?.trim();
       updateDay(date, value => ({
         ...value,
-        activeMinutes: Math.min(1440, value.activeMinutes + 1)
+        activeMinutes: Math.min(1440, value.activeMinutes + 1),
+        ...(normalizedVersion ? { appVersion: normalizedVersion } : {})
       }));
       prune(date);
+      write();
+    },
+    observeAuth(date: string, auth: 'signed_in' | 'signed_out') {
+      const key = auth === 'signed_in' ? 'seenSignedIn' : 'seenSignedOut';
+      const previous = state.days.find(item => item.date === date);
+      if (!previous || previous[key]) return;
+      updateDay(date, value => ({ ...value, [key]: true }));
       write();
     },
     readDays(today: string): TelemetryDay[] {
       prune(today);
       return state.days
-        .filter(item => item.launchCount > 0)
+        .filter(item => item.launchCount > 0 || item.activeMinutes > 0)
         .sort((a, b) => a.date.localeCompare(b.date))
         .map(item => ({ ...item }));
     },
@@ -345,6 +469,13 @@ export function createTelemetryStore(
 
 function usageDate(now: Date): string {
   return new Date(now.getTime() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function safeAppVersion(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > 64) return undefined;
+  return /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(trimmed) ? trimmed : undefined;
 }
 
 function readTelemetryState(
@@ -370,13 +501,23 @@ function readTelemetryState(
         return [{
           date: item.date,
           launchCount: Math.min(10_000, item.launchCount as number),
-          activeMinutes: Math.min(1440, item.activeMinutes as number)
+          activeMinutes: Math.min(1440, item.activeMinutes as number),
+          ...(safeAppVersion(item.appVersion) ? { appVersion: safeAppVersion(item.appVersion) } : {}),
+          ...(item.seenSignedIn === true ? { seenSignedIn: true as const } : {}),
+          ...(item.seenSignedOut === true ? { seenSignedOut: true as const } : {})
         }];
       })
     };
   } catch {
     return { days: [] };
   }
+}
+
+async function invalidTelemetryPayload(response: Response): Promise<boolean> {
+  if (response.status === 400) return true;
+  if (!(response.headers.get('Content-Type') ?? '').includes('application/json')) return false;
+  try { return (await response.clone().json() as { error?: unknown })?.error === 1001; }
+  catch { return false; }
 }
 
 function sanitizeDaemonTelemetryEvent(
@@ -404,11 +545,13 @@ function sanitizeDaemonTelemetryEvent(
     task_id: value.task_id,
     attempt_id: value.attempt_id,
     feature: value.feature,
+    ...(safeEventText(value.user_id, 128) && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(String(value.user_id))
+      ? { user_id: value.user_id } : {}),
     ...(value.outcome === undefined ? {} : { outcome: value.outcome }),
     auth_state: value.auth_state,
     recharge_state: value.recharge_state,
     account_state_observed_at: value.account_state_observed_at,
-    app_version: metadata.appVersion,
+    app_version: safeAppVersion(value.app_version) ?? metadata.appVersion,
     operating_system: metadata.platform,
     architecture: metadata.architecture
   };
@@ -419,6 +562,9 @@ function sanitizeDaemonTelemetryEvent(
 
 function sanitizeDaemonFailure(value: Record<string, unknown>): Record<string, unknown> {
   const failure: Record<string, unknown> = {};
+  const diagnostic = sanitizeDaemonDiagnostic(value.diagnostic);
+  if (diagnostic !== undefined) failure.diagnostic = diagnostic;
+  if (typeof value.request_id === 'string' && /^ocreq_[0-9a-f]{48}$/.test(value.request_id)) failure.request_id = value.request_id;
   for (const key of ['stage', 'executor', 'category', 'error_code', 'provider', 'upstream_code'] as const) {
     if (safeEventText(value[key], 128)) failure[key] = value[key];
   }
@@ -436,6 +582,51 @@ function sanitizeDaemonFailure(value: Record<string, unknown>): Record<string, u
     failure.user_message = value.user_message.trim().slice(0, 500);
   }
   return failure;
+}
+
+function sanitizeDaemonDiagnostic(value: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(value) || value.version !== 1 || !safeDiagnosticId(value.operation) || !Array.isArray(value.causes)) return undefined;
+  const causes = value.causes.slice(0, 3).flatMap(item => {
+    if (!isRecord(item) || !safeDiagnosticId(item.name)) return [];
+    return [{ name: item.name, ...(safeDiagnosticId(item.code) ? { code: item.code } : {}) }];
+  });
+  const steps = Array.isArray(value.steps) ? value.steps.slice(0, 4).flatMap(item => (
+    isRecord(item) && safeDiagnosticId(item.operation) && safeDiagnosticId(item.code)
+      && (item.result === 'fallback' || item.result === 'failed')
+      ? [{ operation: item.operation, code: item.code, result: item.result }] : []
+  )) : [];
+  const process = isRecord(value.process) && safeDiagnosticId(value.process.tool) ? {
+    tool: value.process.tool,
+    ...(safeDiagnosticId(value.process.version) ? { version: value.process.version } : {}),
+    ...(typeof value.process.exit_code === 'number' && Number.isInteger(value.process.exit_code)
+      && value.process.exit_code >= -255 && value.process.exit_code <= 255 ? { exit_code: value.process.exit_code } : {})
+  } : undefined;
+  const network = isRecord(value.network) && ['direct', 'proxy', 'unknown'].includes(String(value.network.route))
+    && ['proxy', 'platform', 'gateway', 'unknown'].includes(String(value.network.peer)) ? {
+      route: value.network.route, peer: value.network.peer,
+      ...(safeDiagnosticId(value.network.platform) ? { platform: value.network.platform } : {}),
+      ...(['loopback', 'private', 'public', 'unknown'].includes(String(value.network.proxy_scope))
+        ? { proxy_scope: value.network.proxy_scope } : {}),
+      ...(typeof value.network.proxy_port === 'number' && Number.isInteger(value.network.proxy_port)
+        && value.network.proxy_port > 0 && value.network.proxy_port <= 65535 ? { proxy_port: value.network.proxy_port } : {}),
+      ...(safeDiagnosticId(value.network.reason) ? { reason: value.network.reason } : {})
+    } : undefined;
+  const evidence = Array.isArray(value.evidence) ? value.evidence.slice(0, 12).filter(item => typeof item === 'string'
+    && /^(?:api_page_failed|connection_refused|connection_reset|dns_failed|timeout|tls_failed|proxy_failed|network_unreachable|format_unavailable|login_required|disk_full|extractor_failed|http_[1-5][0-9]{2}|internal_attempts_[1-9][0-9]{0,2})$/.test(item)) : [];
+  const frames = Array.isArray(value.frames) ? value.frames.slice(0, 3).filter(item => typeof item === 'string'
+    && /^(?:apps\/daemon\/src|packages\/protocol\/src)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(?:ts|js):\d{1,6}$/.test(item)) : [];
+  const missing = Array.isArray(value.missing) ? value.missing.slice(0, 3).filter(item =>
+    ['process_output_unrecognized', 'network_peer_unknown', 'stack_unavailable'].includes(String(item))) : [];
+  const diagnostic = { version: 1, operation: value.operation, causes,
+    ...(steps.length ? { steps } : {}), ...(process ? { process } : {}), ...(network ? { network } : {}),
+    ...(evidence.length ? { evidence } : {}), ...(frames.length ? { frames } : {}), ...(missing.length ? { missing } : {}) };
+  return Buffer.byteLength(JSON.stringify(diagnostic), 'utf8') <= 4_096 ? diagnostic : undefined;
+}
+
+function safeDiagnosticId(value: unknown): boolean {
+  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(value)
+    && !value.split(/[._:-]/).some(part => part.length >= 32)
+    && !/^(?:sk[-_]|AIza|AKIA|ASIA|gh[pousr]_|github_pat_|eyJ)/i.test(value);
 }
 
 function safeEventText(value: unknown, maximum: number): boolean {

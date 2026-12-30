@@ -1,4 +1,5 @@
 import { isDirectTransport } from '../gateway/supplier.js';
+import { resolveCreatorProxy } from '../gateway/system-proxy.js';
 import type Database from 'better-sqlite3';
 import type { CodexAvailabilityProbe, CodexRuntimeComponentReadiness } from '@opencreator/protocol';
 import cors from '@fastify/cors';
@@ -40,8 +41,9 @@ import { createCodexCreatorAdapter } from '../creator/agent/codex-adapter.js';
 import { createCreatorStageRunner } from '../creator/stage-runner.js';
 import { publishCreatorArtifacts } from '../creator/artifact-publisher.js';
 import { createCreatorStageScheduler } from '../creator/stage-scheduler.js';
-import { createCreatorCommandDispatcher } from '../creator/command-dispatcher.js';
-import type { CreatorExecutor } from '../creator/executor.js';
+import { CreatorCommandError, createCreatorCommandDispatcher } from '../creator/command-dispatcher.js';
+import { CreatorExecutorError, type CreatorExecutor, type CreatorExecutorInput } from '../creator/executor.js';
+import { creatorResultSnapshotForVersion } from '../creator/result-snapshots.js';
 import { createKrillinExecutor } from '../creator/krillin/adapter.js';
 import { createKrillinDependencyLoader } from '../creator/krillin/dependency-loader.js';
 import { readKrillinRuntimeManifest, resolveInside } from '../creator/krillin/manifest.js';
@@ -50,6 +52,10 @@ import {
   startKrillinRuntimeVerification
 } from '../creator/krillin/runtime-verifier.js';
 import { createKrillinTtsService } from '../creator/krillin/tts-service.js';
+import { createDubbingSegments, type DubbingSegments } from '../creator/krillin/dubbing-segments.js';
+import { rewriteDubbingDialogue } from '../creator/krillin/dubbing-rewrite.js';
+import { registerCreatorDubbingRoutes } from './routes.creator-dubbing.js';
+import { randomUUID as dubbingRequestId } from 'node:crypto';
 import { createSubtitlePreviewService } from '../creator/krillin/subtitle-preview.js';
 import { createSubtitleRenderService } from '../creator/krillin/subtitle-render.js';
 import {
@@ -57,7 +63,7 @@ import {
   KRILLIN_LLM_ROUTE_PREFIX
 } from '../creator/krillin/codex-llm-gateway.js';
 import { createDownloadExecutor } from '../creator/download/executor.js';
-import { resolveYtDlpRuntime } from '../creator/yt-dlp/runtime.js';
+import { createYtDlpRuntimeScope, resolveYtDlpRuntime } from '../creator/yt-dlp/runtime.js';
 import {
   createYtDlpUpdateManager,
   type YtDlpUpdateManager
@@ -76,22 +82,7 @@ import { createWechatArticleExecutor } from '../creator/article/executor.js';
 import { createArticleImageGenerator } from '../creator/article/image-generator.js';
 import { createArticleSourceExtractor } from '../creator/article/source-extractor.js';
 import { createWechatArticleModel } from '../creator/article/model.js';
-import {
-  migrateStickmanVisualAssetState,
-  purgeLegacyStickmanJobs
-} from '../creator/stickman/legacy-migration.js';
-import { createStickmanContentExecutor } from '../creator/stickman/content-executor.js';
-import { createStickmanCodexJsonCompletion } from '../creator/stickman/codex-json-completion.js';
-import { createStickmanAudioExecutor } from '../creator/stickman/audio-executor.js';
-import { createStickmanImageExecutor } from '../creator/stickman/image-executor.js';
-import { createStickmanVisualAssetRegistry } from '../creator/stickman/visual-assets.js';
-import { createStickmanValidationExecutor } from '../creator/stickman/validation-executor.js';
-import { createStickmanTimelineExecutor } from '../creator/stickman/timeline-executor.js';
-import { createStickmanRemotionExecutor } from '../creator/stickman/remotion-executor.js';
-import { createRemotionComponentManager } from '../creator/stickman/remotion-component.js';
-import { createStickmanMediaValidationExecutor } from '../creator/stickman/media-validation-executor.js';
-import { createStickmanDeliveryExecutor } from '../creator/stickman/delivery-executor.js';
-import { CreatorProviderRequestLedger } from '../creator/provider-requests.js';
+import { CreatorProviderRequestLedger, hasPendingPaidCreatorRequests } from '../creator/provider-requests.js';
 import { createCreatorProjectCoverService } from '../creator/project-cover.js';
 import { createVideoGenerationService } from '../video-generation/service.js';
 import { createImageGenerationService } from '../image-generation/service.js';
@@ -111,11 +102,13 @@ import {
 import { createCreatorArtifactImportService } from '../creator/artifact-import.js';
 import { createCreatorPreflight } from '../creator/preflight.js';
 import { validateMediaFile, type MediaProbe } from '../creator/validators/media.js';
+import { detectLocalSpeechLanguage } from '../creator/source-language.js';
 import {
   createCoverWorkflow,
   type CoverWorkflow
 } from '../creator/templates/cover-actions.js';
 import {
+  canSwitchVideoTranslationBinding,
   createVideoTranslationWorkflow,
   type VideoTranslationWorkflow
 } from '../creator/templates/video-translation-actions.js';
@@ -123,10 +116,6 @@ import {
   createAutoClipWorkflow,
   type AutoClipWorkflow
 } from '../creator/templates/auto-clip-actions.js';
-import {
-  createStickmanVideoWorkflow,
-  type StickmanVideoWorkflow
-} from '../creator/templates/stickman-video-actions.js';
 import {
   registerCreatorMcpRoute,
   registerAgentScheduleMcpRoute
@@ -278,6 +267,21 @@ import { PlatformConnectionService } from '../platform-connections/service.js';
 import { supportedVideoSourcePlatform, gatewayModelReady } from '@opencreator/protocol';
 import { registerPlatformConnectionRoutes } from './routes.platform-connections.js';
 
+function stageConnectionPlatform(executorId: string, stage: CreatorExecutorInput) {
+  if (executorId === 'wechat-article') return null;
+  const { stageId, progress } = stage.stageRun;
+  const state = stageId === 'prepare-source-video' && executorId === 'download'
+    ? typeof progress.inputResultVersion === 'number'
+      ? creatorResultSnapshotForVersion(stage.job, progress.inputResultVersion)?.state
+      : undefined
+    : stage.job.state;
+  if (!state || (stageId !== 'preview-source-video' && (state.sourceType === 'file' || state.sourceType === 'subtitle'))) return null;
+  const url = executorId === 'download' && stageId === 'preview-source-video' ? progress.previewSourceUrl
+    : executorId === 'download' && stageId === 'download' && typeof progress.sourceUrl === 'string' ? progress.sourceUrl
+    : state.sourceUrl;
+  return typeof url === 'string' ? supportedVideoSourcePlatform(url) : null;
+}
+
 export type BuildServerInput = {
   token: string;
   appHome?: string;
@@ -365,6 +369,8 @@ export async function buildServer(input: BuildServerInput) {
   const dataDir = resolve(input.dataDir ?? '.runtime');
   const appHome = resolve(input.appHome ?? dataDir);
   const configFile = resolve(input.configFile ?? join(appHome, 'config.toml'));
+  const databasePath = join(dataDir, 'app.sqlite');
+  const existingProfile = input.db !== undefined || existsSync(databasePath);
   const runtimeDir = resolve(input.runtimeDir ?? join(dataDir, 'creator-runtime'));
   const creatorDir = resolve(input.creatorDir ?? join(dataDir, 'creator'));
   const defaultManagedProjectRoot = join(
@@ -374,7 +380,7 @@ export async function buildServer(input: BuildServerInput) {
   const openCreatorSettingsStore = createOpenCreatorSettingsStore(configFile, {
     defaultProjectRoot: defaultManagedProjectRoot,
     outputRoot: join(defaultManagedProjectRoot, 'Exports')
-  });
+  }, existingProfile);
   const codexBin = input.codexBin ?? 'codex';
   const defaultCwd = input.defaultCwd ?? process.cwd();
   const resolvedCodexHome =
@@ -406,7 +412,7 @@ export async function buildServer(input: BuildServerInput) {
   const capabilities = withRuntimeSkillCapabilities(
     input.capabilities ?? createUnknownCapabilityMatrix()
   );
-  const db = input.db ?? openRuntimeDatabase(join(dataDir, 'app.sqlite'));
+  const db = input.db ?? openRuntimeDatabase(databasePath);
   const ownsDb = input.db === undefined;
   const creatorTelemetryOutbox = createCreatorTelemetryOutbox(db);
   const runRepository = createRunRepository(db);
@@ -455,16 +461,12 @@ export async function buildServer(input: BuildServerInput) {
     | undefined;
   let appServerRuntimeManager: AppServerRuntimeManager | undefined;
   let creatorAppServerRuntimeManager: AppServerRuntimeManager | undefined;
-  let stickmanContentRuntimeManager = input.creatorExecutors === undefined
-    ? createAppServerRuntimeManager({ codexBin, codexHome })
-    : undefined;
   const invalidatePersistentRuntime = (reason: string): Promise<void> => {
     const work = Promise.all([
       appServerRuntimeManager?.invalidate(reason)
         ?? persistentAppServerExecutor?.invalidate(reason)
         ?? Promise.resolve(),
-      creatorAppServerRuntimeManager?.invalidate(reason) ?? Promise.resolve(),
-      stickmanContentRuntimeManager?.invalidate(reason) ?? Promise.resolve()
+      creatorAppServerRuntimeManager?.invalidate(reason) ?? Promise.resolve()
     ]).then(() => undefined);
     void work.catch(error => {
       console.warn(
@@ -519,10 +521,8 @@ export async function buildServer(input: BuildServerInput) {
   });
   const creatorEvents = createCreatorEventHub();
   const creatorJobsRoot = join(creatorDir, 'jobs');
-  await purgeLegacyStickmanJobs({ db, jobsRoot: creatorJobsRoot });
-  migrateStickmanVisualAssetState({ db });
   let gatewayCreatorSource: ReturnType<typeof createGatewayCreatorSource> | undefined;
-  const creatorRepository = createCreatorRepository(db, { serviceBinding: templateId => gatewayCreatorSource?.snapshot(templateId) ?? { source: 'manual' } });
+  const creatorRepository = createCreatorRepository(db, { serviceBinding: templateId => gatewayCreatorSource?.snapshot(templateId, true) ?? { source: 'manual' } });
   const creatorIssueService = createCreatorIssueService(creatorRepository, {
     onChanged(issue) {
       if (issue.scope.kind !== 'creator-job') return;
@@ -563,10 +563,10 @@ export async function buildServer(input: BuildServerInput) {
     modelAccess: createOfficialModelAccess({
       dataDir, fetcher: createOfficialFetch({ readProxy: readCommonProxy }), readProxy: readCommonProxy
     }),
-    hasActiveTasks: () => [appServerRuntimeManager, creatorAppServerRuntimeManager, stickmanContentRuntimeManager]
+    hasActiveTasks: () => [appServerRuntimeManager, creatorAppServerRuntimeManager]
       .some(manager => manager?.listScopes().some(scope => scope.active || scope.pending > 0))
       || creatorRepository.listJobs().some(job => job.status === 'running' || job.stages.some(stage => stage.status === 'queued')) || gatewayCreatorSource?.isBusy() === true,
-    hasPendingTasks: () => creatorRepository.listJobs().some(job => job.providerRequests.some(request => request.billingSideEffect && ['submitting', 'waiting_remote', 'unknown_remote_acceptance'].includes(request.status))),
+    hasPendingTasks: () => hasPendingPaidCreatorRequests(creatorRepository.listJobs()),
     async closeRuntime() {
       await gatewayCreatorSource?.revoke();
       officialBindings?.beginLogout();
@@ -608,7 +608,7 @@ export async function buildServer(input: BuildServerInput) {
       const prepared = await officialBindings.prepare();
       const probe = createCodexAppServerHost({ codexBin, codexHome: home, cwd: dataDir, profile: 'default', baseEnvironment: prepared.env, spawnTimeoutMs: 15_000 });
       try { await probe.ready; } finally { await probe.close('gateway-activation-probe'); }
-      for (const name of ['general', 'creator', 'stickman']) {
+      for (const name of ['general', 'creator']) {
         officialManagers.set(name, createAppServerRuntimeManager({
           codexBin, codexHome: home, processInjector: officialInjectors[name],
           createHost(host) { return createCodexAppServerHost({ ...host, codexHome: home, baseEnvironment: prepared.env }); }
@@ -618,12 +618,31 @@ export async function buildServer(input: BuildServerInput) {
     }
   });
   await gatewayAccount.initialize();
+  const telemetryAuthState = () => {
+    const state = gatewayAccount.peekState().authState;
+    return state === 'signed_in' || state === 'signed_out' ? state : undefined;
+  };
   const creatorTelemetry = createCreatorTelemetrySink({
     outbox: creatorTelemetryOutbox,
-    readAccount() {
+    enabled: process.env.OPENCREATOR_TELEMETRY_ENABLED !== '0',
+    appVersion: process.env.OPENCREATOR_APP_VERSION?.trim() || undefined,
+    readStartAccount() {
+      const authState = telemetryAuthState();
+      const accountId = authState === 'signed_in' ? gatewayAccount.peekState().account?.id : undefined;
+      const recharge = gatewayAccount.peekTelemetryRechargeState();
+      const paymentState = accountId && recharge.accountId === accountId
+        ? recharge.confirmedNoOrders ? 'not_recharged' : recharge.state === 'recharged' || recharge.state === 'pending' ? recharge.state : undefined
+        : undefined;
+      return { ...(authState ? { auth_state: authState } : {}), ...(accountId ? { account_id: accountId } : {}),
+        ...(paymentState ? { payment_state: paymentState } : {}) };
+    },
+    readExecutionMode(job) { return creatorRepository.getServiceBinding(job.id).source === 'manual' ? 'local' : undefined; },
+    readAccount(job) {
       const account = gatewayAccount.peekState();
       const recharge = gatewayAccount.peekTelemetryRechargeState();
+      const binding = creatorRepository.getServiceBinding(job.id);
       return {
+        userId: binding.source === 'gateway' ? binding.accountId : account.account?.id,
         authState: account.authState === 'signed_in'
           ? 'signed_in'
           : account.authState === 'signed_out' ? 'signed_out' : 'unknown',
@@ -642,6 +661,7 @@ export async function buildServer(input: BuildServerInput) {
     const job = creatorRepository.getJob(stage.jobId);
     if (job === undefined) continue;
     const template = creatorTemplates.get(job.templateId, job.templateVersion);
+    creatorTelemetry.taskState(job);
     creatorTelemetry.stageFinished(job, stage, template.id, 'interrupted');
   }
   const creatorPresetCatalogRoot = resolve(
@@ -758,13 +778,12 @@ export async function buildServer(input: BuildServerInput) {
       storedCreatorServicesConfigStore,
       localCodexTextModelDefaults
     );
-  gatewayCreatorSource = createGatewayCreatorSource({ account: gatewayAccount, manual: manualCreatorServicesConfigStore, getLocalOrigin: getAgentToolBaseUrl, readJobBinding: creatorRepository.getServiceBinding, readJobState: id => creatorRepository.getJob(id)?.state, readJobTemplateId: id => creatorRepository.getJob(id)?.templateId, readStageRun: creatorRepository.getStageRun, ledger: creatorProviderRequestLedger, directRequestsRoot: join(dataDir, 'gateway', 'requests') });
+  gatewayCreatorSource = createGatewayCreatorSource({ account: gatewayAccount, manual: manualCreatorServicesConfigStore, getLocalOrigin: getAgentToolBaseUrl, fetcher: createOfficialFetch({ readProxy: readCommonProxy }), readJobBinding: creatorRepository.getServiceBinding, finalizeJobBinding: creatorRepository.finalizeServiceBinding, readJobState: id => creatorRepository.getJob(id)?.state, readJobTemplateId: id => creatorRepository.getJob(id)?.templateId, readStageRun: creatorRepository.getStageRun, ledger: creatorProviderRequestLedger, directRequestsRoot: join(dataDir, 'gateway', 'requests'), telemetry: creatorTelemetry });
   const creatorServicesConfigStore = gatewayCreatorSource.store;
   // Validation must resolve the same frozen binding and task model choices as execution.
   const readCreatorConfigForJob = (jobId: string) => gatewayCreatorSource!.runForJob(
     jobId, `preflight:${jobId}`, () => creatorServicesConfigStore.read()
   );
-  if (stickmanContentRuntimeManager) stickmanContentRuntimeManager = createRuntimeSource(stickmanContentRuntimeManager, gatewayAccount.peekState, () => officialManagers.get('stickman'));
   let getCreatorYtDlpRuntime: ((sourceUrl?: string) => ReturnType<typeof resolveYtDlpRuntime>) | undefined;
   const youtubeConnection = new PlatformConnectionService({
     root: join(dataDir, 'platform-connections', 'youtube'),
@@ -779,11 +798,17 @@ export async function buildServer(input: BuildServerInput) {
   await douyinConnection.initialize();
   await registerPlatformConnectionRoutes(server, youtubeConnection, douyinConnection);
   const videoMetadataService = input.videoMetadataService ?? createVideoMetadataService({
-    getProxy: async () => (await readCommonProxy()).trim(),
+    getProxy: async targetUrl => resolveCreatorProxy(await readCommonProxy(), targetUrl),
     getYtDlpRuntime: sourceUrl => getCreatorYtDlpRuntime?.(sourceUrl),
-    isYouTubeConnected: () => youtubeConnection.hasAuthentication(),
+    isYouTubeConnected: async () => {
+      await youtubeConnection.refreshBrowserSession();
+      return youtubeConnection.hasAuthentication();
+    },
     withYouTubeCookies: operation => youtubeConnection.withCookies(operation),
-    withDouyinCookies: operation => douyinConnection.withCookies(operation)
+    withDouyinCookies: async operation => {
+      await douyinConnection.refreshBrowserSession();
+      return douyinConnection.withCookies(operation);
+    }
   });
   const creatorService = input.creatorService ?? createCreatorService({
     jobsRoot: creatorJobsRoot,
@@ -840,79 +865,13 @@ export async function buildServer(input: BuildServerInput) {
     configStore: creatorServicesConfigStore,
     codexNative: codexImageRuntime
   });
-  const packagedRemotionReleasePath = resolve(
-    dirname(fileURLToPath(import.meta.url)),
-    '../../runtime/remotion-component.json'
-  );
-  const stickmanRuntimeRoot = process.env.OPENCREATOR_STICKMAN_RUNTIME_ROOT
-    ?? join(dataDir, 'creator-runtime', 'stickman');
-  const developmentRemotionReleasePath = resolve(dirname(fileURLToPath(import.meta.url)), '../../../desktop/.pack/components/remotion-component.json');
-  const remotionReleasePath = process.env.OPENCREATOR_REMOTION_COMPONENT_MANIFEST
-    ?? (existsSync(packagedRemotionReleasePath) ? packagedRemotionReleasePath : developmentRemotionReleasePath);
-  const remotionComponent = createRemotionComponentManager({
-    root: stickmanRuntimeRoot,
-    releasePath: remotionReleasePath,
-    archivePath: process.env.OPENCREATOR_REMOTION_COMPONENT_ARCHIVE,
-    developmentArchiveRoot: !existsSync(packagedRemotionReleasePath) && process.env.OPENCREATOR_RUNTIME_CHANNEL === 'development' ? dirname(remotionReleasePath) : undefined,
-    readProxy: async () => (await creatorServicesConfigStore.read()).proxy.trim()
-  });
-  const packagedStickmanAssetsRoot = process.env.OPENCREATOR_STICKMAN_ASSETS_ROOT
-    ?? resolve(dirname(fileURLToPath(import.meta.url)), '../../runtime/stickman-assets');
-  const packagedStickmanCatalog = join(packagedStickmanAssetsRoot, 'visual-assets', 'catalog.json');
-  const developmentStickmanCatalog = resolve(
-    dirname(fileURLToPath(import.meta.url)),
-    '../../../../resources/stickman/visual-assets/catalog.json'
-  );
-  const developmentStickmanVisualAssetRoot = resolve(
-    dirname(fileURLToPath(import.meta.url)),
-    '../../../web/public/dashboard'
-  );
-  const stickmanVisualAssetOptions = existsSync(packagedStickmanCatalog)
-    ? {
-        root: packagedStickmanAssetsRoot,
-        catalogPath: packagedStickmanCatalog
-      }
-    : existsSync(developmentStickmanCatalog)
-      ? {
-          root: developmentStickmanVisualAssetRoot,
-          catalogPath: developmentStickmanCatalog
-        }
-      : undefined;
-  const stickmanVisualAssets = stickmanVisualAssetOptions !== undefined
-    ? createStickmanVisualAssetRegistry(stickmanVisualAssetOptions)
-    : undefined;
-  const creatorTesseractPath = [
-    process.env.OPENCREATOR_TESSERACT_PATH,
-    process.platform === 'win32' ? 'C:\\Program Files\\Tesseract-OCR\\tesseract.exe' : undefined,
-    process.platform === 'win32' ? 'C:\\Program Files (x86)\\Tesseract-OCR\\tesseract.exe' : undefined
-  ].find(candidate => candidate !== undefined && existsSync(candidate));
   const creatorExecutors: CreatorExecutor[] = input.creatorExecutors ?? [];
-  if (input.creatorExecutors === undefined) {
-    if (stickmanVisualAssets !== undefined) {
-      creatorExecutors.push(createStickmanContentExecutor({
-        configStore: creatorServicesConfigStore,
-        codexCompleteJson: createStickmanCodexJsonCompletion({
-          runtimeManager: stickmanContentRuntimeManager!
-        }),
-        visualAssets: stickmanVisualAssets
-      }));
-      creatorExecutors.push(createStickmanImageExecutor({
-        configStore: creatorServicesConfigStore,
-        ledger: creatorProviderRequestLedger,
-        codexNative: codexImageRuntime,
-        ...(creatorTesseractPath === undefined ? {} : { tesseractPath: creatorTesseractPath })
-      }));
-    }
-    creatorExecutors.push(
-      createStickmanValidationExecutor({
-        ...(creatorTesseractPath === undefined ? {} : { tesseractPath: creatorTesseractPath })
-      }),
-      createStickmanTimelineExecutor()
-    );
-  }
   let creatorFfmpegPath: string | undefined;
+  let dubbingSegments: DubbingSegments | undefined;
   let creatorFfprobePath: string | undefined;
   let creatorYtDlpUpdateManager = input.creatorYtDlpUpdateManager;
+  let bundledYtDlp: ReturnType<typeof resolveYtDlpRuntime>;
+  const ytDlpScope = createYtDlpRuntimeScope(() => creatorYtDlpUpdateManager?.getRuntime() ?? bundledYtDlp);
   let getYtDlpRuntime: ((sourceUrl?: string) => ReturnType<typeof resolveYtDlpRuntime>) | undefined;
   try {
     const runtimeManifest = readKrillinRuntimeManifest(creatorRuntimeRoot);
@@ -944,6 +903,23 @@ export async function buildServer(input: BuildServerInput) {
     };
     creatorFfmpegPath = executable(/(?:^|\/)ffmpeg(?:\.exe)?$/i);
     creatorFfprobePath = executable(/(?:^|\/)ffprobe(?:\.exe)?$/i);
+    if (creatorFfmpegPath) {
+      dubbingSegments = createDubbingSegments({
+        jobsRoot: creatorJobsRoot,
+        ffmpeg: creatorFfmpegPath,
+        async synthesize(jobId, request, signal) {
+          await ensureKrillinRuntimeReady();
+          const id = dubbingRequestId();
+          const owner = creatorService.getJob(jobId)?.stages.find(stage =>
+            stage.stageId === 'subtitle' && stage.status === 'succeeded');
+          if (!owner && creatorRepository.getServiceBinding(jobId).source === 'gateway') {
+            throw new CreatorExecutorError('creator_stage_input_missing', 'A completed translation run is required for official dubbing');
+          }
+          return gatewayCreatorSource!.runForJob(jobId, owner?.id ?? id, async () =>
+            (await krillinTtsService.synthesize({ ...request, logicalId: id, signal })).content);
+        }
+      });
+    }
     const ytDlp = resolveYtDlpRuntime({
       resourceRoot: creatorRuntimeRoot,
       manifest: runtimeManifest,
@@ -951,6 +927,7 @@ export async function buildServer(input: BuildServerInput) {
         ? {}
         : { overridePath: input.creatorYtDlpPath })
     });
+    bundledYtDlp = ytDlp;
     if (
       creatorYtDlpUpdateManager === undefined
       && input.creatorYtDlpPath === undefined
@@ -960,21 +937,21 @@ export async function buildServer(input: BuildServerInput) {
         creatorYtDlpUpdateManager = await createYtDlpUpdateManager({
           root: join(runtimeDir, 'yt-dlp'),
           bundledRuntime: ytDlp,
-          async readProxy() {
-            return (await creatorServicesConfigStore.read()).proxy.trim();
-          }
+          restoreInBackground: true,
+          readProxy: async () => resolveCreatorProxy(await readCommonProxy(), 'https://api.github.com')
         });
       } catch (error) {
         console.warn(`yt-dlp updater is unavailable: ${formatError(error)}`);
       }
     }
     getYtDlpRuntime = sourceUrl => (sourceUrl && supportedVideoSourcePlatform(sourceUrl) === 'douyin'
-      ? douyinConnection : youtubeConnection).authenticatedRuntime(creatorYtDlpUpdateManager?.getRuntime() ?? ytDlp);
+      ? douyinConnection : youtubeConnection).authenticatedRuntime(ytDlpScope.getRuntime());
     getCreatorYtDlpRuntime = getYtDlpRuntime;
     if (input.creatorExecutors === undefined) {
       creatorExecutors.push(createKrillinExecutor({
         resourceRoot: creatorRuntimeRoot,
         jobsRoot: creatorJobsRoot,
+        dubbingSegments,
         dependencyLoader: krillinDependencyLoader,
         configStore: creatorServicesConfigStore,
         getYtDlpRuntime,
@@ -1012,29 +989,6 @@ export async function buildServer(input: BuildServerInput) {
         configStore: creatorServicesConfigStore,
         ffmpegPath: creatorFfmpegPath,
         ffprobePath: creatorFfprobePath
-      }));
-    }
-    if (input.creatorExecutors === undefined && creatorFfprobePath) {
-      creatorExecutors.push(createStickmanAudioExecutor({
-        configStore: creatorServicesConfigStore,
-        ttsService: krillinTtsService,
-        ledger: creatorProviderRequestLedger,
-        ffprobePath: creatorFfprobePath
-      }));
-      creatorExecutors.push(createStickmanRemotionExecutor({
-        ffprobePath: creatorFfprobePath,
-        runtimeRoot: stickmanRuntimeRoot,
-        ensureRuntime: stage => remotionComponent.ensure(stage)
-      }));
-      if (creatorFfmpegPath) {
-        creatorExecutors.push(createStickmanMediaValidationExecutor({
-          ffprobePath: creatorFfprobePath,
-          ffmpegPath: creatorFfmpegPath
-        }));
-      }
-      creatorExecutors.push(createStickmanDeliveryExecutor({
-        ffprobePath: creatorFfprobePath,
-        ffmpegPath: creatorFfmpegPath
       }));
     }
   } catch (error) {
@@ -1094,8 +1048,6 @@ export async function buildServer(input: BuildServerInput) {
     jobsRoot: creatorJobsRoot,
     ffmpegPath: creatorFfmpegPath,
     ffprobePath: creatorFfprobePath,
-    stickmanRuntimeRoot,
-    remotionComponent,
     ...(getYtDlpRuntime === undefined ? {} : { getYtDlpRuntime }),
     runtimeVerificationCachePath: krillinVerificationCachePath,
     ensureRuntimeReady: () => ensureKrillinRuntimeReady(),
@@ -1121,6 +1073,9 @@ export async function buildServer(input: BuildServerInput) {
           jobsRoot: creatorJobsRoot,
           creator: creatorService,
           probeMedia: creatorSourceMediaProbe,
+          detectSpeechLanguage: async path => creatorFfmpegPath
+            ? detectLocalSpeechLanguage(path, creatorFfmpegPath, join(runtimeDir, 'krillinai', 'dependencies'))
+            : undefined,
           maxSizeBytes: input.creatorSourceMaxSizeBytes
         }));
   const creatorReferenceImageUploadService = input.creatorReferenceImageUploadService
@@ -1143,7 +1098,6 @@ export async function buildServer(input: BuildServerInput) {
   });
   let coverWorkflow: CoverWorkflow | undefined;
   let videoTranslationWorkflow: VideoTranslationWorkflow | undefined;
-  let stickmanVideoWorkflow: StickmanVideoWorkflow | undefined;
   let autoClipWorkflow: AutoClipWorkflow | undefined;
   const creatorStageRunner = input.creatorService === undefined
     ? createCreatorStageRunner({
@@ -1155,10 +1109,18 @@ export async function buildServer(input: BuildServerInput) {
         executors: creatorExecutors.map(executor => ({
           id: executor.id,
           supportsProcessPause: executor.supportsProcessPause,
-          run: stage => gatewayCreatorSource!.runForJob(stage.job.id, stage.stageRun.id, () =>
-            ['download', 'krillinai', 'cover-analysis', 'wechat-article'].includes(executor.id)
-              ? youtubeConnection.withCookies(() => douyinConnection.withCookies(() => executor.run(stage)))
-              : executor.run(stage))
+          run: stage => gatewayCreatorSource!.runForJob(stage.job.id, stage.stageRun.id, async () => {
+            if (!['download', 'krillinai', 'cover-analysis', 'wechat-article'].includes(executor.id)) return executor.run(stage);
+            return ytDlpScope.run(async () => {
+              const platform = stageConnectionPlatform(executor.id, stage);
+              const connection = platform === 'youtube' ? youtubeConnection : platform === 'douyin' ? douyinConnection : undefined;
+              if (connection) {
+                await connection.refreshBrowserSession();
+                return connection.withCookies(() => executor.run(stage));
+              }
+              return youtubeConnection.withCookies(() => douyinConnection.withCookies(() => executor.run(stage)));
+            });
+          })
         })),
         async beforeRun(job, stageId) {
           gatewayCreatorSource!.assertJob(job.id);
@@ -1169,6 +1131,7 @@ export async function buildServer(input: BuildServerInput) {
           });
         },
         onJobChanged(job) {
+          creatorTelemetry.taskState(job);
           creatorEvents.publish({
             id: `snapshot:${job.revision}`,
             jobId: job.id,
@@ -1193,11 +1156,6 @@ export async function buildServer(input: BuildServerInput) {
               console.warn(`Video translation source download failed to start: ${formatError(error)}`);
             });
           }
-          if (['failed', 'canceled', 'interrupted'].includes(stage.status)) {
-            void stickmanVideoWorkflow?.handleStageChanged(stage).catch(error => {
-              console.warn(`Stickman video workflow reconciliation failed: ${formatError(error)}`);
-            });
-          }
         },
         onStageSucceeded(stage) {
           const completedJob = creatorService.getJob(stage.jobId);
@@ -1218,9 +1176,6 @@ export async function buildServer(input: BuildServerInput) {
           });
           void videoTranslationWorkflow?.handleStageChanged(stage).catch(error => {
             console.warn(`Video translation workflow continuation failed: ${formatError(error)}`);
-          });
-          void stickmanVideoWorkflow?.handleStageChanged(stage).catch(error => {
-            console.warn(`Stickman video workflow continuation failed: ${formatError(error)}`);
           });
           void autoClipWorkflow?.handleStageChanged(stage).catch(error => {
             console.warn(`Video clip workflow continuation failed: ${formatError(error)}`);
@@ -1275,12 +1230,6 @@ export async function buildServer(input: BuildServerInput) {
         kind: 'snapshot_changed',
         payload: { revision: result.job.revision }
       });
-      void stickmanVideoWorkflow?.handleAction(
-        result.job,
-        result.commandReceipt.command
-      ).catch(error => {
-        console.warn(`Stickman video action continuation failed: ${formatError(error)}`);
-      });
     }
   });
   videoTranslationWorkflow = creatorStageRunner === undefined
@@ -1299,16 +1248,6 @@ export async function buildServer(input: BuildServerInput) {
         dispatcher: creatorCommandDispatcher,
         configStore: creatorServicesConfigStore,
         readConfigForJob: readCreatorConfigForJob
-      });
-  stickmanVideoWorkflow = creatorStageRunner === undefined
-    ? undefined
-    : createStickmanVideoWorkflow({
-        creator: creatorService,
-        dispatcher: creatorCommandDispatcher,
-        configStore: creatorServicesConfigStore,
-        readConfigForJob: readCreatorConfigForJob,
-        repository: creatorRepository,
-        providerLedger: creatorProviderRequestLedger
       });
   autoClipWorkflow = creatorStageRunner === undefined
     ? undefined
@@ -1504,6 +1443,9 @@ export async function buildServer(input: BuildServerInput) {
   let closing = false;
   let backgroundStartup: Promise<void> | undefined;
   server.addHook('onListen', () => {
+    void creatorYtDlpUpdateManager?.update({ force: false }).catch(error => {
+      if (!closing) console.warn(`Background yt-dlp update failed: ${formatError(error)}`);
+    });
     backgroundStartup = (async () => {
       await gatewayAccount.startBackgroundRestore();
       if (closing) return;
@@ -1512,9 +1454,6 @@ export async function buildServer(input: BuildServerInput) {
       });
       void videoTranslationWorkflow?.recover().catch(error => {
         console.warn(`Video translation workflow recovery failed: ${formatError(error)}`);
-      });
-      void stickmanVideoWorkflow?.recover().catch(error => {
-        console.warn(`Stickman video workflow recovery failed: ${formatError(error)}`);
       });
       void autoClipWorkflow?.recover().catch(error => {
         console.warn(`Video clip workflow recovery failed: ${formatError(error)}`);
@@ -1560,7 +1499,6 @@ export async function buildServer(input: BuildServerInput) {
     await capture(() => runManager.close());
     await capture(() => appServerRuntimeManager?.close());
     await capture(() => creatorAppServerRuntimeManager?.close());
-    await capture(() => stickmanContentRuntimeManager?.close());
     await capture(() => krillinCodexLlmGateway.close());
     await capture(() => codexSessionProvider.close());
     await capture(() => codexModelCatalog.close());
@@ -1570,6 +1508,7 @@ export async function buildServer(input: BuildServerInput) {
       capture(() => creatorStageRunner?.close())
     ]);
     await capture(() => agentCapabilityTokens.close());
+    void creatorTelemetryOutbox.closeTrace();
     if (ownsDb) {
       await capture(() => {
         if (db.open) db.close();
@@ -1668,12 +1607,12 @@ export async function buildServer(input: BuildServerInput) {
     async () => {
       await videoTranslationWorkflow?.resumeConfiguredJobs();
       await coverWorkflow?.resumeConfiguredJobs();
-      await stickmanVideoWorkflow?.resumeConfiguredJobs();
     },
     readCodexImageStatus,
     async () => gatewayAccount.peekState().source === 'gateway'
       ? { authentication: 'api_key' as const, apiKeyConfigured: false, baseUrl: '', model: gatewayAccount.peekState().selectedModels?.text ?? '' }
       : localCodexTextModelDefaults.readStatus(),
+    storedCreatorServicesConfigStore,
     storedCreatorServicesConfigStore
   );
   await registerGatewayAccountRoutes(server, gatewayAccount);
@@ -1681,18 +1620,60 @@ export async function buildServer(input: BuildServerInput) {
   await registerSmartDubbingRoutes(server, smartDubbingService);
   await registerCreatorRuntimeRoutes(server, creatorYtDlpUpdateManager, {
     loader: krillinDependencyLoader,
-    remotion: remotionComponent,
     readConfig: () => creatorServicesConfigStore.read()
   });
   await registerImageGenerationRoutes(server, imageGenerationService);
+  registerCreatorDubbingRoutes(server, creatorService.getJob, dubbingSegments, async (context, signal) => {
+    const { jobId } = context;
+    const owner = creatorService.getJob(jobId)?.stages.find(stage =>
+      stage.stageId === 'subtitle' && stage.status === 'succeeded');
+    const official = creatorRepository.getServiceBinding(jobId).source === 'gateway';
+    if (official && !owner) {
+      throw new CreatorExecutorError('creator_stage_input_missing', 'A completed translation run is required for AI dubbing');
+    }
+    return gatewayCreatorSource!.runForJob(jobId, owner?.id ?? dubbingRequestId(), async () =>
+      rewriteDubbingDialogue(await creatorServicesConfigStore.read(), context, signal,
+        { requestId: official ? dubbingRequestId() : undefined }));
+  });
   await registerCreatorRoutes(server, creatorService, creatorEvents, {
     sseHeartbeatMs: input.sseHeartbeatMs,
     jobsRoot: creatorJobsRoot,
     agentService: creatorAgentService,
     coverWorkflow,
     videoTranslationWorkflow,
-    stickmanVideoWorkflow,
-    stickmanVisualAssets,
+    prepareOfficialTranslationStart(job, confirmedAccountId) {
+      const source = gatewayCreatorSource!;
+      const proposed = source.translationStartBinding(confirmedAccountId);
+      const original = creatorRepository.getServiceBinding(job.id);
+      if ((original.source === 'gateway' && original.accountId !== proposed.accountId)
+        || (original.source === 'manual' && !canSwitchVideoTranslationBinding(job))) {
+        throw new GatewayError('task_source_mismatch', 409);
+      }
+      return {
+        validate: check => original.source === 'manual'
+          ? source.withTranslationPreflightBinding(job.id, proposed, check) : check(),
+        commit(current) {
+          let latest: typeof proposed;
+          const serviceChanged = () => new CreatorCommandError('task_source_mismatch', 'The official account or service changed before translation started');
+          try {
+            latest = source.translationStartBinding(confirmedAccountId);
+          } catch (error) {
+            if (error instanceof GatewayError) throw serviceChanged();
+            throw error;
+          }
+          if (latest.bindingVersion !== proposed.bindingVersion || latest.supplier !== proposed.supplier) {
+            throw serviceChanged();
+          }
+          if (current.stages.some(stage => stage.stageId === 'subtitle' && ['queued', 'running'].includes(stage.status))) {
+            throw new CreatorCommandError('creator_stage_already_running', 'Subtitle translation is already in progress');
+          }
+          if (original.source === 'manual' && (!canSwitchVideoTranslationBinding(current)
+            || !creatorRepository.bindManualJobToGateway(job.id, proposed))) {
+            throw serviceChanged();
+          }
+        }
+      };
+    },
     projectCoverService: creatorProjectCoverService,
     referenceImageUploadService: creatorReferenceImageUploadService,
     sourceUploadService: creatorSourceUploadService,
@@ -1700,6 +1681,7 @@ export async function buildServer(input: BuildServerInput) {
     artifactImportService: creatorArtifactImportService,
     dispatcher: creatorCommandDispatcher,
     stageRunner: creatorStageRunner,
+    telemetry: creatorTelemetry,
     presets: creatorPresetRegistry,
     presetCatalogRoot: creatorPresetCatalogRoot,
     presetAssetsRoot: creatorPresetAssetsRoot,
@@ -1723,7 +1705,7 @@ export async function buildServer(input: BuildServerInput) {
     maxSizeBytes: input.attachmentMaxSizeBytes
   });
   await registerApprovalRoutes(server, approvalManager);
-  await registerTelemetryRoutes(server, creatorTelemetryOutbox);
+  await registerTelemetryRoutes(server, creatorTelemetryOutbox, creatorTelemetry, telemetryAuthState);
   await registerNotificationRoutes(server, notificationService);
   await registerTaskRoutes(server, taskService);
   await registerMemoryRoutes(server, memoryService, {

@@ -33,8 +33,8 @@ export class RuntimeClient {
     return this.rawRequest(path, { method: 'GET', signal: options.signal });
   }
 
-  async post<T = unknown>(path: string, body?: unknown): Promise<T> {
-    return this.request<T>(path, { method: 'POST', body });
+  async post<T = unknown>(path: string, body?: unknown, options: RuntimeRequestOptions = {}): Promise<T> {
+    return this.request<T>(path, { method: 'POST', body, signal: options.signal });
   }
 
   async postBinary<T = unknown>(

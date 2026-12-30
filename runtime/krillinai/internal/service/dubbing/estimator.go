@@ -18,8 +18,12 @@ type CalibratingEstimator interface {
 	Calibrate(language types.StandardLanguageCode, estimatedSeconds, actualSeconds float64)
 }
 
+const MinTargetSpeechBudgetDurationMS int64 = 1200
+
 type speechRateProfile struct {
 	runePerSecond float64
+	spaceFactor   float64
+	minBudget     int
 	confidence    float64
 	pauseWeight   float64
 	numberWeight  float64
@@ -27,14 +31,60 @@ type speechRateProfile struct {
 }
 
 var speechProfiles = map[types.StandardLanguageCode]speechRateProfile{
-	types.LanguageNameSimplifiedChinese:  {runePerSecond: 4.2, confidence: 0.95, pauseWeight: 0.30, numberWeight: 0.22, acronymWeight: 0.12},
-	types.LanguageNameTraditionalChinese: {runePerSecond: 4.1, confidence: 0.95, pauseWeight: 0.30, numberWeight: 0.22, acronymWeight: 0.12},
-	types.LanguageNameJapanese:           {runePerSecond: 4.0, confidence: 0.94, pauseWeight: 0.28, numberWeight: 0.20, acronymWeight: 0.12},
-	types.LanguageNameKorean:             {runePerSecond: 4.3, confidence: 0.93, pauseWeight: 0.28, numberWeight: 0.20, acronymWeight: 0.12},
-	types.LanguageNameEnglish:            {runePerSecond: 13.5, confidence: 0.92, pauseWeight: 0.24, numberWeight: 0.26, acronymWeight: 0.32},
-	types.LanguageNameGerman:             {runePerSecond: 11.8, confidence: 0.91, pauseWeight: 0.24, numberWeight: 0.25, acronymWeight: 0.28},
-	types.LanguageNameRussian:            {runePerSecond: 10.8, confidence: 0.90, pauseWeight: 0.24, numberWeight: 0.24, acronymWeight: 0.24},
-	types.LanguageNameTurkish:            {runePerSecond: 12.0, confidence: 0.91, pauseWeight: 0.24, numberWeight: 0.24, acronymWeight: 0.26},
+	types.LanguageNameSimplifiedChinese:  {runePerSecond: 4.2, spaceFactor: 1.00, minBudget: 8, confidence: 0.95, pauseWeight: 0.30, numberWeight: 0.22, acronymWeight: 0.12},
+	types.LanguageNameTraditionalChinese: {runePerSecond: 4.1, spaceFactor: 1.00, minBudget: 8, confidence: 0.95, pauseWeight: 0.30, numberWeight: 0.22, acronymWeight: 0.12},
+	types.LanguageNameJapanese:           {runePerSecond: 4.8, spaceFactor: 1.00, minBudget: 9, confidence: 0.94, pauseWeight: 0.28, numberWeight: 0.20, acronymWeight: 0.12},
+	types.LanguageNameKorean:             {runePerSecond: 4.3, spaceFactor: 1.26, minBudget: 10, confidence: 0.93, pauseWeight: 0.28, numberWeight: 0.20, acronymWeight: 0.12},
+	types.LanguageNameEnglish:            {runePerSecond: 13.5, spaceFactor: 1.18, minBudget: 20, confidence: 0.92, pauseWeight: 0.24, numberWeight: 0.26, acronymWeight: 0.32},
+	types.LanguageNameGerman:             {runePerSecond: 11.8, spaceFactor: 1.17, minBudget: 20, confidence: 0.91, pauseWeight: 0.24, numberWeight: 0.25, acronymWeight: 0.28},
+	types.LanguageNameRussian:            {runePerSecond: 10.8, spaceFactor: 1.18, minBudget: 18, confidence: 0.90, pauseWeight: 0.24, numberWeight: 0.24, acronymWeight: 0.24},
+	types.LanguageNameTurkish:            {runePerSecond: 12.0, spaceFactor: 1.17, minBudget: 18, confidence: 0.91, pauseWeight: 0.24, numberWeight: 0.24, acronymWeight: 0.26},
+	types.LanguageNameFrench:             {runePerSecond: 13.5, spaceFactor: 1.18, minBudget: 20, confidence: 0.91, pauseWeight: 0.24, numberWeight: 0.25, acronymWeight: 0.28},
+	types.LanguageNameSpanish:            {runePerSecond: 14.2, spaceFactor: 1.17, minBudget: 20, confidence: 0.91, pauseWeight: 0.24, numberWeight: 0.25, acronymWeight: 0.28},
+	types.LanguageNameVietnamese:         {runePerSecond: 15.5, spaceFactor: 1.26, minBudget: 20, confidence: 0.90, pauseWeight: 0.26, numberWeight: 0.22, acronymWeight: 0.24},
+	types.LanguageNamePortuguese:         {runePerSecond: 13.5, spaceFactor: 1.18, minBudget: 20, confidence: 0.90, pauseWeight: 0.24, numberWeight: 0.25, acronymWeight: 0.26},
+	types.LanguageNameItalian:            {runePerSecond: 13.8, spaceFactor: 1.18, minBudget: 20, confidence: 0.90, pauseWeight: 0.24, numberWeight: 0.25, acronymWeight: 0.26},
+	types.LanguageNameDutch:              {runePerSecond: 12.5, spaceFactor: 1.17, minBudget: 20, confidence: 0.89, pauseWeight: 0.24, numberWeight: 0.25, acronymWeight: 0.26},
+	types.LanguageNamePolish:             {runePerSecond: 12.0, spaceFactor: 1.17, minBudget: 18, confidence: 0.89, pauseWeight: 0.24, numberWeight: 0.24, acronymWeight: 0.26},
+	types.LanguageNameIndonesian:         {runePerSecond: 12.5, spaceFactor: 1.16, minBudget: 18, confidence: 0.89, pauseWeight: 0.24, numberWeight: 0.24, acronymWeight: 0.24},
+	types.LanguageNameMalaysian:          {runePerSecond: 12.5, spaceFactor: 1.16, minBudget: 18, confidence: 0.89, pauseWeight: 0.24, numberWeight: 0.24, acronymWeight: 0.24},
+	types.LanguageNameArabic:             {runePerSecond: 10.5, spaceFactor: 1.20, minBudget: 16, confidence: 0.86, pauseWeight: 0.26, numberWeight: 0.22, acronymWeight: 0.20},
+	types.LanguageNameHindi:              {runePerSecond: 12.5, spaceFactor: 1.20, minBudget: 18, confidence: 0.86, pauseWeight: 0.26, numberWeight: 0.22, acronymWeight: 0.20},
+	types.LanguageNameThai:               {runePerSecond: 12.5, spaceFactor: 1.00, minBudget: 16, confidence: 0.86, pauseWeight: 0.26, numberWeight: 0.22, acronymWeight: 0.18},
+}
+
+func normalizeProfileLanguage(language types.StandardLanguageCode) types.StandardLanguageCode {
+	if strings.TrimSpace(string(language)) == "" {
+		return ""
+	}
+	return types.NormalizeLanguage(string(language))
+}
+
+// TargetSpeechCharBudget returns a soft spoken-character budget (including spaces
+// and punctuation) calibrated to durationMS in language, or 0 for short cues
+// under 1.2s where strict budgeting risks semantic omissions.
+func TargetSpeechCharBudget(durationMS int64, language types.StandardLanguageCode, estimated bool) int {
+	if durationMS < MinTargetSpeechBudgetDurationMS {
+		return 0
+	}
+	normalized := normalizeProfileLanguage(language)
+	profile, ok := speechProfiles[normalized]
+	if !ok {
+		if normalized != "" && !types.LanguageUsesWordSpaces(normalized) {
+			profile = speechRateProfile{runePerSecond: 4.5, spaceFactor: 1.00, minBudget: 8}
+		} else {
+			profile = speechRateProfile{runePerSecond: 12.0, spaceFactor: 1.18, minBudget: 18}
+		}
+	}
+	scale := 1.0
+	if estimated {
+		scale = 1.10
+	}
+	budget := int(math.Round((float64(durationMS) / 1000.0) * profile.runePerSecond * profile.spaceFactor * scale))
+	if budget < profile.minBudget {
+		budget = profile.minBudget
+	}
+	return budget
 }
 
 type StatisticalEstimator struct {
@@ -49,7 +99,8 @@ func NewStatisticalEstimator() *StatisticalEstimator {
 }
 
 func (e *StatisticalEstimator) Estimate(text string, language types.StandardLanguageCode) (float64, float64, error) {
-	profile, ok := speechProfiles[language]
+	normalized := normalizeProfileLanguage(language)
+	profile, ok := speechProfiles[normalized]
 	if !ok {
 		return NewHeuristicEstimator().Estimate(text, language)
 	}
@@ -61,7 +112,7 @@ func (e *StatisticalEstimator) Estimate(text string, language types.StandardLang
 
 	baseDuration := float64(runeCount) / profile.runePerSecond
 	duration := baseDuration + punctuationPause(text, profile) + numberPenalty(text, profile) + acronymPenalty(text, profile)
-	duration *= e.calibrationFactor(language)
+	duration *= e.calibrationFactor(normalized)
 	if duration < 0 {
 		duration = 0
 	}
@@ -79,21 +130,23 @@ func (e *StatisticalEstimator) Calibrate(language types.StandardLanguageCode, es
 	}
 	target = math.Max(0.5, math.Min(1.5, target))
 
+	normalized := normalizeProfileLanguage(language)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	current := e.calibration[language]
+	current := e.calibration[normalized]
 	if current == 0 {
 		current = 1.0
 	}
-	e.calibration[language] = current*0.7 + target*0.3
+	e.calibration[normalized] = current*0.7 + target*0.3
 }
 
 func (e *StatisticalEstimator) calibrationFactor(language types.StandardLanguageCode) float64 {
+	normalized := normalizeProfileLanguage(language)
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 
-	if factor, ok := e.calibration[language]; ok && factor > 0 {
+	if factor, ok := e.calibration[normalized]; ok && factor > 0 {
 		return factor
 	}
 	return 1.0

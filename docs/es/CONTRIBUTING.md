@@ -19,7 +19,7 @@ Gracias por querer contribuir a OpenCreator. OpenCreator es un espacio de trabaj
 
 ## Dónde preguntar y quién revisa
 
-Abre una [incidencia](https://github.com/krillinai/OpenCreator/issues/new) para comentar una idea o preguntar dónde encaja. Al enviar un PR, menciona al integrante de [El equipo](../../README.md#the-crew) correspondiente a código y errores, plantillas, diseño y recursos o Skills y documentación. El equipo ayuda con las normas, las revisiones y las preguntas de la comunidad; la fusión depende de los permisos y comprobaciones obligatorias.
+Abre una [incidencia](https://github.com/krillinai/OpenCreator/issues/new) para comentar una idea o preguntar dónde encaja. Al enviar un PR, dirígelo al área correspondiente — código y errores, plantillas, diseño y recursos o Skills y documentación — y las personas encargadas del mantenimiento ayudarán con las normas, las revisiones y las preguntas de la comunidad; la fusión depende de los permisos y comprobaciones obligatorias.
 
 ---
 
