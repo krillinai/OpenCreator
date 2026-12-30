@@ -5,6 +5,7 @@ import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { CanvasSubtitleOverlay } from '../engine/subtitle/CanvasSubtitleOverlay.js';
 import type { CueItem } from '../engine/types.js';
 import type { TranslationSession } from './translation-session.js';
+import { SpeechModel, WebVoiceDropdown } from './WebVoiceDropdown.js';
 
 function StyleControls({ session }: { session: TranslationSession }) {
   const l = useLocalizedCopy();
@@ -26,12 +27,12 @@ function StyleControls({ session }: { session: TranslationSession }) {
   </>;
 }
 
-function DubbingControls({ session, voice }: { session: TranslationSession; voice: ReactNode }) {
+function DubbingControls({ session }: { session: TranslationSession }) {
   const l = useLocalizedCopy();
   const { project, segments, estimate } = session;
   return <>
-    {voice}
-    {!session.isSrt && <label>{l('混音比例', 'Audio mix')}
+    <label className="wt-dub-setting">{l('语音模型', 'Speech model')}<SpeechModel session={session} /></label>
+    {!session.isSrt && <label className="wt-dub-setting">{l('混音比例', 'Audio mix')}
       <AppSelect aria-label={l('混音比例', 'Audio mix')} disabled={!!session.step} value={project.originalVolume}
         onChange={event => session.change({ originalVolume: Number(event.target.value) as typeof project.originalVolume })}>
         <option value="0">{l('仅配音', 'Dubbing only')}</option>
@@ -39,6 +40,10 @@ function DubbingControls({ session, voice }: { session: TranslationSession; voic
         <option value="1">{l('仅原声', 'Original only')}</option>
       </AppSelect>
     </label>}
+    <div className="wt-voice">
+      <div className="wt-row wt-voice-header"><strong>{l('音色', 'Voice')}</strong><small>{l('免费试听', 'Free preview')}</small></div>
+      <WebVoiceDropdown session={session} />
+    </div>
     <small>{estimate != null ? l(`预计 ${Math.ceil(estimate)} 积分`, `About ${Math.ceil(estimate)} credits`)
       : l('配音按实际用量消耗积分。', 'Dubbing costs depend on usage.')}</small>
     <button className="wt-button primary" disabled={!!session.pending.length || segments.size === project.cues.length}
@@ -49,8 +54,8 @@ function DubbingControls({ session, voice }: { session: TranslationSession; voic
   </>;
 }
 
-export function WebVideoPreviewPane({ session, recovery, voice, video, timeline, unlock, onError, playbackError, openExport }: {
-  session: TranslationSession; recovery?: ReactNode; voice: ReactNode; video: RefObject<HTMLVideoElement>;
+export function WebVideoPreviewPane({ session, recovery, video, timeline, unlock, onError, playbackError, openExport }: {
+  session: TranslationSession; recovery?: ReactNode; video: RefObject<HTMLVideoElement>;
   timeline: CueItem[]; unlock(): void; onError(): void; playbackError: boolean; openExport(): void;
 }) {
   const l = useLocalizedCopy();
@@ -131,7 +136,7 @@ export function WebVideoPreviewPane({ session, recovery, voice, video, timeline,
                 onClick={() => setPanel(key)}>{label}</button>)}
           </div>
           <fieldset id="wt-panel" role="tabpanel" aria-labelledby={`wt-tab-${panel}`} disabled={!!step}>
-            {panel === 'style' ? <StyleControls session={session} /> : <DubbingControls session={session} voice={voice} />}
+            {panel === 'style' ? <StyleControls session={session} /> : <DubbingControls session={session} />}
           </fieldset>
         </div>
       </aside>}

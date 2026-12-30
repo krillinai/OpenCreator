@@ -89,10 +89,10 @@ export const webTtsPreviewService = {
     const voices = (await getTtsVoices(selected)).map(voice => ({ ...voice, provider }));
     return { provider, model: selected, voices, previewCatalogStatus: voices.length ? 'ready' : 'empty' };
   },
-  async previewTtsVoice({ model, voiceId, language }: CreatorTtsPreviewRequest): Promise<Response> {
+  async previewTtsVoice({ model, voiceId, language }: CreatorTtsPreviewRequest, signal?: AbortSignal): Promise<Response> {
     const selected = voiceModel(model);
     const code = language?.split('-')[0] || (await fetchVoiceLanguages(selected))[voiceId]?.[0];
     if (!code) throw new Error('preview_unavailable');
-    return new Response(await previewTtsVoice({ model: selected, voiceId, language: code }));
+    return new Response(await previewTtsVoice({ model: selected, voiceId, language: code }, signal));
   }
 };

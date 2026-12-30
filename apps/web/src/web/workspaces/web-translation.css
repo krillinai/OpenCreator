@@ -65,7 +65,10 @@
 .wt:not(.wt-result) .wt-voice { padding-top: 12px; border-top: 1px solid var(--border-hairline); }
 .wt-voice { gap: 8px; }
 .wt-voice-header small { margin-inline-start: auto; }
-.wt-voice > .tts-voice-picker { min-width: 0; width: 100%; }
+@media (min-width: 1000px) {
+  .wt:not(.wt-result) .wt-voice { display: grid; grid-template-columns: minmax(0, 460px) auto; column-gap: 20px; }
+  .wt:not(.wt-result) .wt-voice-dropdown { grid-column: 1; }
+}
 .wt-result { gap: 0; }
 .wt-heading { padding: 9px 14px; border-bottom: 1px solid var(--border); }
 .wt-heading strong { max-width: 35%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -116,6 +119,8 @@
 .wt-video[data-audio=true] { height: 90px; width: 100%; }
 .wt-studio .subtitle-editor-settings { width: min(332px, 100%); animation: wt-slide-in .16s ease-out; }
 .wt-studio fieldset > label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wt-studio fieldset > .wt-dub-setting { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); white-space: nowrap; }
+.wt-dub-setting select { width: 100%; min-width: 0; height: 36px; }
 .wt-studio input[type=range] { min-width: 0; flex: 1; }
 .wt-studio input[type=color] { padding: 0; border: 1px solid var(--border); background: none; }
 @keyframes wt-slide-in { from { transform: translateX(100%); } }

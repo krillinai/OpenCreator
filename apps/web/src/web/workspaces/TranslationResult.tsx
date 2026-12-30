@@ -9,8 +9,8 @@ import { WebExportDialog } from './WebExportDialog.js';
 import { WebSubtitleEditorPane } from './WebSubtitleEditorPane.js';
 import { WebVideoPreviewPane } from './WebVideoPreviewPane.js';
 
-export function TranslationResult({ session, recovery, voice }: {
-  session: TranslationSession; recovery?: ReactNode; voice: ReactNode;
+export function TranslationResult({ session, recovery }: {
+  session: TranslationSession; recovery?: ReactNode;
 }) {
   const l = useLocalizedCopy();
   const { engine, url, project, segments, step } = session;
@@ -69,7 +69,7 @@ export function TranslationResult({ session, recovery, voice }: {
           const rect = layout.current?.getBoundingClientRect();
           if (rect?.width) resize((paneInlineDirection(layout.current) === -1 ? rect.right - x : x - rect.left) / rect.width * 100);
         })} />
-      <WebVideoPreviewPane session={session} recovery={recovery} voice={voice} video={video} timeline={timeline}
+      <WebVideoPreviewPane session={session} recovery={recovery} video={video} timeline={timeline}
         unlock={() => player.current?.unlock()} playbackError={playbackError} onError={() => setPlaybackError(true)}
         openExport={() => setExporting(true)} />
     </div>

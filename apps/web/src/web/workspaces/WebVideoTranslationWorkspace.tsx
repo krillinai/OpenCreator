@@ -1,7 +1,6 @@
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Captions, FileVideo, Mic2, PlayCircle, Upload, X } from 'lucide-react';
 import type { CreatorArtifact } from '@opencreator/protocol';
-import { TtsVoicePicker } from '../../components/tts/TtsVoicePicker.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from '../adapters/web-adapters.js';
@@ -10,6 +9,7 @@ import { languages } from '../engine/wasm/translation.js';
 import { estimateTranslation } from '../engine/ui/budget-gate.js';
 import { AuthPaywallModals } from './AuthPaywallModals.js';
 import { WebProgressBar, WebWorkflowSteps } from './WebProgressBar.js';
+import { SpeechModel, WebVoiceDropdown } from './WebVoiceDropdown.js';
 import { TranslationResult } from './TranslationResult.js';
 import { mediaTypes, TranslationSession } from './translation-session.js';
 import './web-translation.css';
@@ -60,32 +60,13 @@ function FileDrop({ session, select }: { session: TranslationSession; select(fil
 
 function VoiceSettings({ session }: { session: TranslationSession }) {
   const l = useLocalizedCopy();
-  const { project, adapters } = session;
-  const { voiceId, voiceModel, targetLanguage } = project;
-  useEffect(() => {
-    if (voiceId || session.step) return;
-    let active = true;
-    void adapters.ttsPreview.getTtsVoices('openai', voiceModel).catch(() => undefined).then(result => {
-      if (!active || session.step || session.project.voiceId) return;
-      const voices = result?.voices ?? [];
-      const voice = voices.find(v => v.previewLanguages?.includes(targetLanguage.replace(/^zh_.*/, 'zh'))) ?? voices.find(v => v.recommended) ?? voices[0];
-      if (voice) session.change({ voiceId: voice.id });
-      else if (voiceModel === 'grok-tts') session.change({ voiceModel: 'tts-1' });
-    });
-    return () => { active = false; };
-  }, [session, adapters, voiceId, voiceModel, targetLanguage, session.step]);
   return <div className="wt-voice">
     <div className="wt-row wt-voice-header">
       <strong><Mic2 size={15} />{l('配音设置', 'Dubbing settings')}</strong>
-      <select aria-label={l('语音模型', 'Speech model')} disabled={!!session.step} value={voiceModel}
-        onChange={event => session.change({ voiceModel: event.target.value === 'tts-1' ? 'tts-1' : 'grok-tts', voiceId: '' })}>
-        <option value="grok-tts">Grok TTS</option><option value="tts-1">TTS-1</option>
-      </select>
+      <SpeechModel session={session} />
       <small>{l('免费试听', 'Free preview')}</small>
     </div>
-    <TtsVoicePicker id="web-translation-voice" provider="openai" model={voiceModel} value={voiceId}
-      service={adapters.ttsPreview} presentation="library" allowPreviewLanguage disabled={!!session.step}
-      onChange={value => session.change({ voiceId: value })} />
+    <WebVoiceDropdown session={session} />
     {!session.id && <label><input type="checkbox" checked={session.autoDub} disabled={!!session.step}
       onChange={event => { session.autoDub = event.target.checked; session.render(); }} />
       {l('翻译完成后自动配音（不暂停）', 'Dub automatically after translation')}</label>}
@@ -202,7 +183,7 @@ export default function WebVideoTranslationWorkspace(props: WebVideoTranslationW
     <WebProgressBar session={session} />
     {!id && !jobId && <Start session={session} created={props.onJobCreated} />}
     {jobId && !id && !step && <button className="wt-button" onClick={props.onBack}>{l('返回首页', 'Back home')}</button>}
-    {id && <TranslationResult key={id} session={session} voice={<VoiceSettings session={session} />}
+    {id && <TranslationResult key={id} session={session}
       recovery={restore ? <FileDrop session={session} select={file => void session.reattach(file, l)} /> : undefined} />}
     {dialog && <AuthPaywallModals dialog={dialog} />}
   </section>;

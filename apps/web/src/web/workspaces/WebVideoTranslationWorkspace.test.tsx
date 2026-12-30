@@ -164,8 +164,8 @@ function choose(file: File) {
   fireEvent.click(screen.getByText('Start translation'));
 }
 
-it('shows the bilingual modes and the shared voice library in Chinese', async () => {
-  const { container } = show(undefined, 'zh-CN');
+it('shows the bilingual modes and the compact voice dropdown in Chinese', async () => {
+  show(undefined, 'zh-CN');
   expect(screen.getByText('选择本地文件')).toBeVisible();
   expect(screen.getByText('体验前 180 秒')).toBeInTheDocument();
   expect(screen.queryByText('配音设置')).toBeNull();
@@ -175,14 +175,127 @@ it('shows the bilingual modes and the shared voice library in Chinese', async ()
   const heading = screen.getByText('配音设置').parentElement!;
   expect(heading).toContainElement(screen.getByLabelText('语音模型'));
   expect(heading).toContainElement(screen.getByText('免费试听'));
-  expect(heading.nextElementSibling).toHaveClass('tts-voice-picker');
+  expect(heading.nextElementSibling).toHaveClass('wt-voice-dropdown');
   expect(screen.getByLabelText('翻译完成后自动配音（不暂停）')).not.toBeChecked();
-  await waitFor(() => expect(container.querySelector('.tts-voice-library-trigger')).toHaveTextContent('Eve'));
-  fireEvent.click(container.querySelector('.tts-voice-library-trigger')!);
-  expect(await screen.findByRole('dialog')).toBeVisible();
+  expect(screen.queryByLabelText('试听语言')).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: '音色 · Eve' }));
+  expect(screen.getByRole('searchbox', { name: '搜索音色' })).toHaveFocus();
+  expect(screen.getByLabelText('试听语言')).toBeVisible();
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(adapters.ttsPreview.getTtsVoices).toHaveBeenCalledWith('openai', 'grok-tts');
 });
 
+function voiceCatalog() {
+  adapters.ttsPreview.getTtsVoices = vi.fn(async () => ({ provider: 'openai' as const, model: 'grok-tts', voices: [
+    { id: 'altair', name: 'Altair', provider: 'openai' as const, gender: 'male', previewLanguages: ['en', 'zh'] },
+    { id: 'eve', name: 'Eve', provider: 'openai' as const, gender: 'female', traits: { en: ['Warm'] }, previewLanguages: ['ja'] },
+    { id: 'iris', name: 'Iris', provider: 'openai' as const, gender: 'female', previewLanguages: ['en', 'zh'] }
+  ] }));
+  const play = vi.fn(async () => undefined);
+  const pause = vi.fn();
+  vi.stubGlobal('Audio', class {
+    play = play;
+    pause = pause;
+    removeAttribute = vi.fn();
+  });
+  const preview = vi.mocked(adapters.ttsPreview.previewTtsVoice).mockImplementation(async () => new Response('sample'));
+  return { play, pause, preview };
+}
+
+async function startVoice() {
+  const view = show();
+  fireEvent.click(screen.getByText('Bilingual subtitles + AI dubbing'));
+  const trigger = await screen.findByRole('button', { name: 'Voice · Altair' });
+  return { trigger, ...view };
+}
+
+it('searches, filters and selects voices, returning focus without opening the desktop library', async () => {
+  voiceCatalog();
+  const { trigger } = await startVoice();
+  fireEvent.click(trigger);
+  const menu = screen.getByRole('group', { name: 'Choose a voice' });
+  fireEvent.change(within(menu).getByLabelText('Gender'), { target: { value: 'Female' } });
+  expect(within(menu).queryByText('Altair')).toBeNull();
+  const search = within(menu).getByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'warm' } });
+  expect(within(menu).getAllByRole('listitem')).toHaveLength(1);
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  expect(within(menu).getByRole('button', { name: /Eve Female/ })).toHaveFocus();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(trigger).toHaveTextContent('Eve');
+  expect(trigger).toHaveFocus();
+  expect(menu).not.toBeInTheDocument();
+  fireEvent.click(trigger);
+  fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(trigger);
+  fireEvent.pointerDown(document.body);
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+});
+
+it('previews independently of selection, switches audio and stops on selection and unmount', async () => {
+  const { preview, pause, play } = voiceCatalog();
+  const { trigger, unmount } = await startVoice();
+  fireEvent.click(screen.getByLabelText(/Preview Altair for free/));
+  await waitFor(() => expect(play).toHaveBeenCalledOnce());
+  expect(preview.mock.calls[0]?.[0]).toMatchObject({ voiceId: 'altair', language: 'zh' });
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(trigger);
+  const menu = within(screen.getByRole('group', { name: 'Choose a voice' }));
+  fireEvent.click(menu.getByLabelText(/Preview Eve for free/));
+  await waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+  expect(preview.mock.calls[1]?.[0]).toMatchObject({ voiceId: 'eve', language: 'ja' });
+  expect(pause).toHaveBeenCalledOnce();
+  expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  expect(menu.getByRole('button', { pressed: true })).toHaveTextContent('Altair');
+  fireEvent.change(menu.getByLabelText('Preview language'), { target: { value: 'en' } });
+  expect(pause).toHaveBeenCalledTimes(2);
+  fireEvent.click(menu.getByLabelText(/Preview Iris for free/));
+  await waitFor(() => expect(play).toHaveBeenCalledTimes(3));
+  expect(preview.mock.calls[2]?.[0]).toMatchObject({ voiceId: 'iris', language: 'en' });
+  fireEvent.click(menu.getByText('Iris'));
+  expect(pause).toHaveBeenCalledTimes(3);
+  expect(trigger).toHaveTextContent('Iris');
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(screen.getByLabelText(/Preview Iris for free/));
+  await waitFor(() => expect(play).toHaveBeenCalledTimes(4));
+  unmount();
+  expect(pause).toHaveBeenCalledTimes(4);
+  expect(URL.revokeObjectURL).toHaveBeenCalledTimes(4);
+});
+
+it('reports preview failure and discards an outstanding sample after changing models', async () => {
+  const { preview, play } = voiceCatalog();
+  const { trigger } = await startVoice();
+  preview.mockRejectedValueOnce(new Error('offline'));
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByLabelText(/Preview Eve for free/));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Preview failed');
+  let resolve!: (response: Response) => void;
+  preview.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  fireEvent.click(screen.getByLabelText(/Preview Eve for free/));
+  expect(screen.getByLabelText('Stop preview of Eve')).toHaveAttribute('aria-busy', 'true');
+  fireEvent.change(screen.getByLabelText('Speech model'), { target: { value: 'tts-1' } });
+  expect(preview.mock.calls[1]?.[1]?.aborted).toBe(true);
+  await act(async () => resolve(new Response('late')));
+  expect(play).not.toHaveBeenCalled();
+  expect(screen.queryByRole('searchbox')).toBeNull();
+});
+
+it('keeps the settings drawer open on first Escape and cleans up playback on collapse', async () => {
+  await seed();
+  const { play, pause } = voiceCatalog();
+  show('local');
+  fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'AI dubbing' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Voice · Altair' }));
+  fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
+  fireEvent.click(screen.getByLabelText(/Preview Altair for free/));
+  await waitFor(() => expect(play).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByLabelText('Collapse settings'));
+  expect(pause).toHaveBeenCalledOnce();
+  expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+});
 it.each([['text-only', /Only subtitles are available locally/], ['unavailable', /Local storage unavailable/]] as const)(
   'warns about %s storage without blocking SRT export', async (result, warning) => {
     vi.spyOn(adapters.history.jobStore, 'saveProject').mockResolvedValue(result);
