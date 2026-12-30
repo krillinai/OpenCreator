@@ -5,10 +5,10 @@ import { z } from 'zod/v3';
 import type { CreatorJson } from '@opencreator/protocol';
 import type { CreatorServicesConfigStore } from '../../creator-services/config-store.js';
 import {
-  creatorServiceErrorInfo,
-  fetchCreatorService,
-  openAiCompatibleEndpoint
-} from '../../creator-services/upstream-fetch.js';
+  requestTextChatCompletion,
+  resolveTextModelNames,
+  TextChatCompletionError
+} from '../../creator-services/chat-completion.js';
 import type { CreatorExecutor } from '../executor.js';
 import { CreatorExecutorError } from '../executor.js';
 import { publicFactsFromFailure } from '../public-error-facts.js';
@@ -43,39 +43,23 @@ export function createXiaohongshuPostExecutor(input: {
       }
       stage.reportProgress({ phase: 'generating_post', percent: 20 });
       try {
-        const response = await fetchCreatorService({
-          endpoint: openAiCompatibleEndpoint(config.llm.baseUrl, 'chat/completions'),
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${config.llm.apiKey}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            model: config.llm.model,
-            response_format: { type: 'json_object' },
-            messages: [{
-              role: 'user',
-              content: postPrompt(request)
-            }]
-          }),
+        const result = await requestTextChatCompletion({
+          baseUrl: config.llm.baseUrl,
+          apiKey: config.llm.apiKey,
+          model: config.llm.model,
+          modelNames: resolveTextModelNames(config),
+          responseFormat: { type: 'json_object' },
+          messages: [{
+            role: 'user',
+            content: postPrompt(request)
+          }],
           proxy: config.proxy,
           signal: stage.signal,
           maxResponseBytes: 2 * 1024 * 1024,
-          ...(input.fetchImpl === undefined ? {} : { fetchImpl: input.fetchImpl })
+          ...(input.fetchImpl === undefined ? {} : { fetchImpl: input.fetchImpl }),
+          errorLabel: 'Post generation'
         });
-        if (!response.ok) {
-          const failure = await creatorServiceErrorInfo(response, 'Post generation', 'llm');
-          throw new CreatorExecutorError(
-            'creator_llm_upstream_error',
-            failure.message,
-            {},
-            failure.publicFacts
-          );
-        }
-        const payload = await response.json() as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        const content = payload.choices?.[0]?.message?.content;
+        const content = result.content;
         if (!content) {
           throw new CreatorExecutorError(
             'creator_llm_upstream_error',
@@ -115,6 +99,14 @@ export function createXiaohongshuPostExecutor(input: {
       } catch (error) {
         if (stage.signal.aborted) {
           throw new CreatorExecutorError('creator_stage_canceled', 'Creator stage was canceled');
+        }
+        if (error instanceof TextChatCompletionError) {
+          throw new CreatorExecutorError(
+            'creator_llm_upstream_error',
+            error.message,
+            {},
+            error.publicFacts
+          );
         }
         if (error instanceof CreatorExecutorError) throw error;
         throw new CreatorExecutorError(

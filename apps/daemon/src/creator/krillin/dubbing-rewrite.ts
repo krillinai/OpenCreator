@@ -1,6 +1,10 @@
 import type { CreatorServicesConfig } from '@opencreator/protocol';
 import { z } from 'zod/v3';
-import { fetchCreatorService, openAiCompatibleEndpoint } from '../../creator-services/upstream-fetch.js';
+import {
+  requestTextChatCompletion,
+  resolveTextModelNames,
+  TextChatCompletionError
+} from '../../creator-services/chat-completion.js';
 import { CreatorExecutorError } from '../executor.js';
 
 type DubbingRewriteContext = {
@@ -18,11 +22,6 @@ type DubbingRewriteContext = {
 
 export type DubbingRewriter = (context: DubbingRewriteContext, signal: AbortSignal) => Promise<string>;
 
-const completion = z.object({
-  choices: z.array(z.object({
-    finish_reason: z.string().nullish(), message: z.object({ content: z.string() })
-  })).min(1)
-});
 const proposal = z.object({ target_text: z.string().trim().min(1).max(5000).regex(/^[^\r\n]+$/) }).strict();
 
 function countEnglishWordSyllables(word: string): number {
@@ -177,26 +176,30 @@ export async function rewriteDubbingDialogue(config: CreatorServicesConfig, cont
   ].join('\n');
 
   async function requestRewrite(messages: Array<{ role: string; content: string }>, idempotencyKey?: string) {
-    const response = await fetchCreatorService({
-      endpoint: openAiCompatibleEndpoint(llm.baseUrl, 'chat/completions'),
-      method: 'POST',
-      headers: { Authorization: `Bearer ${llm.apiKey}`, 'Content-Type': 'application/json',
-        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
-      proxy: config.proxy, signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
-      maxResponseBytes: 128 * 1024, fetchImpl: options.fetchImpl,
-      body: JSON.stringify({
+    let result;
+    try {
+      result = await requestTextChatCompletion({
+        baseUrl: llm.baseUrl,
+        apiKey: llm.apiKey,
         model: llm.model,
-        ...(llm.jsonMode ? { response_format: { type: 'json_object' } } : {}),
-        messages
-      })
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new Error(`Dubbing text model returned HTTP ${response.status}`);
+        modelNames: resolveTextModelNames(config),
+        messages,
+        ...(llm.jsonMode ? { responseFormat: { type: 'json_object' } } : {}),
+        ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
+        proxy: config.proxy,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]),
+        maxResponseBytes: 128 * 1024,
+        fetchImpl: options.fetchImpl,
+        errorLabel: 'Dubbing text model'
+      });
+    } catch (error) {
+      if (error instanceof TextChatCompletionError) {
+        throw new Error(`Dubbing text model returned HTTP ${error.status}`);
+      }
+      throw error;
     }
-    const choice = completion.parse(await response.json()).choices[0]!;
-    if (choice.finish_reason && choice.finish_reason !== 'stop') throw new Error('Dubbing rewrite did not finish');
-    const rawContent = choice.message.content;
+    if (result.finishReason && result.finishReason !== 'stop') throw new Error('Dubbing rewrite did not finish');
+    const rawContent = result.content;
     return { rawContent, targetText: proposal.parse(JSON.parse(rawContent)).target_text };
   }
 

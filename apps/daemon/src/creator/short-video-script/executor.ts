@@ -5,10 +5,10 @@ import { z } from 'zod/v3';
 import type { CreatorJson } from '@opencreator/protocol';
 import type { CreatorServicesConfigStore } from '../../creator-services/config-store.js';
 import {
-  creatorServiceErrorInfo,
-  fetchCreatorService,
-  openAiCompatibleEndpoint
-} from '../../creator-services/upstream-fetch.js';
+  requestTextChatCompletion,
+  resolveTextModelNames,
+  TextChatCompletionError
+} from '../../creator-services/chat-completion.js';
 import type { CreatorExecutor } from '../executor.js';
 import { CreatorExecutorError } from '../executor.js';
 import { publicFactsFromFailure } from '../public-error-facts.js';
@@ -34,12 +34,6 @@ const generatedScriptSchema = z.object({
   segments: z.array(scriptBeatSchema).min(1).max(28),
   cta: scriptBeatSchema
 }).strict();
-
-const chatCompletionSchema = z.object({
-  choices: z.array(z.object({
-    message: z.object({ content: z.string().min(1) }).passthrough()
-  }).passthrough()).min(1)
-}).passthrough();
 
 type ScriptRequest = z.infer<typeof scriptRequestSchema>;
 type GeneratedScript = z.infer<typeof generatedScriptSchema>;
@@ -80,37 +74,29 @@ export function createShortVideoScriptExecutor(input: {
       }
       stage.reportProgress({ phase: 'generating_script', percent: 20 });
       try {
-        const response = await fetchCreatorService({
-          endpoint: openAiCompatibleEndpoint(config.llm.baseUrl, 'chat/completions'),
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${config.llm.apiKey}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            model: config.llm.model,
-            response_format: { type: 'json_object' },
-            messages: [{
-              role: 'user',
-              content: scriptPrompt(request)
-            }]
-          }),
+        const result = await requestTextChatCompletion({
+          baseUrl: config.llm.baseUrl,
+          apiKey: config.llm.apiKey,
+          model: config.llm.model,
+          modelNames: resolveTextModelNames(config),
+          responseFormat: { type: 'json_object' },
+          messages: [{
+            role: 'user',
+            content: scriptPrompt(request)
+          }],
           proxy: config.proxy,
           signal: stage.signal,
           maxResponseBytes: 2 * 1024 * 1024,
-          ...(input.fetchImpl === undefined ? {} : { fetchImpl: input.fetchImpl })
+          ...(input.fetchImpl === undefined ? {} : { fetchImpl: input.fetchImpl }),
+          errorLabel: 'Script generation'
         });
-        if (!response.ok) {
-          const failure = await creatorServiceErrorInfo(response, 'Script generation', 'llm');
+        if (!result.content) {
           throw new CreatorExecutorError(
             'creator_llm_upstream_error',
-            failure.message,
-            {},
-            failure.publicFacts
+            'Script generation returned no content'
           );
         }
-        const payload = chatCompletionSchema.parse(await response.json() as unknown);
-        const rawScript: unknown = JSON.parse(payload.choices[0]!.message.content);
+        const rawScript: unknown = JSON.parse(result.content);
         const script = generatedScriptSchema.parse(rawScript);
         const actualDurationSeconds = scriptBeats(script)
           .reduce((total, item) => total + item.beat.durationSeconds, 0);
@@ -155,6 +141,14 @@ export function createShortVideoScriptExecutor(input: {
       } catch (error) {
         if (stage.signal.aborted) {
           throw new CreatorExecutorError('creator_stage_canceled', 'Creator stage was canceled');
+        }
+        if (error instanceof TextChatCompletionError) {
+          throw new CreatorExecutorError(
+            'creator_llm_upstream_error',
+            error.message,
+            {},
+            error.publicFacts
+          );
         }
         if (error instanceof CreatorExecutorError) throw error;
         throw new CreatorExecutorError(

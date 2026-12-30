@@ -85,7 +85,7 @@ it.each(['failed', 'outcome_unknown'] as const)('reconciles a rejected Krillin s
     });
     const frames = response.body.trim().split('\n\n').map(frame => JSON.parse(frame.replace(/^data: /, '')));
     expect(frames[0]).toMatchObject({ object: 'chat.completion.chunk', choices: [] });
-    expect(frames.at(-1)).toMatchObject({ error: { code: 'official_service_unavailable', type: 'upstream_error' } });
+    expect(frames.at(-1)).toMatchObject({ error: { code: 'official_service_unavailable', status: 503, type: 'upstream_error', request_id: requestId } });
     expect(repository.listProviderRequests(job.id)).toEqual([expect.objectContaining({ remoteTaskId: requestId,
       status: remoteState === 'failed' ? 'failed' : 'unknown_remote_acceptance' })]);
     expect(fetcher.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(1);
@@ -93,6 +93,61 @@ it.each(['failed', 'outcome_unknown'] as const)('reconciles a rejected Krillin s
     expect(String(fetcher.mock.calls[1]![0])).toBe(`https://gateway.example/v1/requests/${requestId}`);
   } finally {
     await source.revoke(); await server.close(); db.close(); await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('preserves upstream 402/400 stream errors and adapts 200 JSON fallback into SSE chunks', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'oc-gateway-krillin-sse-'));
+  const manual = createDefaultCreatorServicesConfig();
+  const requestId = `ocreq_${'e'.repeat(48)}`;
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json(
+      { error: { code: 'credits_insufficient', message: 'balance exhausted' } },
+      { status: 402, headers: { 'X-Request-ID': requestId } }
+    ))
+    .mockResolvedValueOnce(Response.json(
+      { error: { code: 'unknown_parameter', param: 'reasoning_effort', message: 'Unknown parameter: reasoning_effort' } },
+      { status: 400, headers: { 'X-Request-ID': requestId } }
+    ))
+    .mockResolvedValueOnce(Response.json(
+      { id: 'json-fallback', model: 'text', choices: [{ message: { role: 'assistant', content: 'JSON回退译文' }, finish_reason: 'stop' }] },
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    ));
+  const source = module.createGatewayCreatorSource({
+    account: {
+      peekState: () => ({ source: 'gateway', transport: 'gateway', authState: 'signed_in', activationState: 'ready', account: { id: 'a', email: 'a@example.test', verified: true }, bindingVersion: 'a:1', models: [], activationError: null }),
+      modelCredentials: async () => ({ accountId: 'a', transport: 'gateway', modelKey: 'cloud-secret', keyVersion: '1', bindingVersion: 'a:1', baseUrl: 'https://gateway.example/v1', defaults: { text: 'text' }, models: [] })
+    },
+    manual: { read: async () => manual, write: async c => c, reset: async () => manual },
+    getLocalOrigin: () => 'http://127.0.0.1:39999', fetcher
+  });
+  const server = Fastify();
+  try {
+    await source.register(server);
+    const config = await source.store.read();
+    const call = () => server.inject({
+      method: 'POST',
+      url: '/internal/krillin-llm/gateway/v1/chat/completions',
+      headers: { Authorization: `Bearer ${config.llm.apiKey}` },
+      payload: { model: 'text', stream: true, messages: [{ role: 'user', content: 'translate' }] }
+    });
+
+    const billingFrames = (await call()).body.trim().split('\n\n').map(frame => JSON.parse(frame.replace(/^data: /, '')));
+    expect(billingFrames.at(-1)).toMatchObject({
+      error: { code: 'credits_insufficient', status: 402, message: 'balance exhausted', request_id: requestId }
+    });
+
+    const badParamFrames = (await call()).body.trim().split('\n\n').map(frame => JSON.parse(frame.replace(/^data: /, '')));
+    expect(badParamFrames.at(-1)).toMatchObject({
+      error: { code: 'unknown_parameter', status: 400, param: 'reasoning_effort', message: 'Unknown parameter: reasoning_effort', request_id: requestId }
+    });
+
+    const adaptedBody = (await call()).body;
+    expect(adaptedBody).toContain('"content":"JSON回退译文"');
+    expect(adaptedBody).toContain('"finish_reason":"stop"');
+    expect(adaptedBody).toContain('data: [DONE]\n\n');
+  } finally {
+    await source.revoke(); await server.close(); await rm(root, { recursive: true, force: true });
   }
 });
 

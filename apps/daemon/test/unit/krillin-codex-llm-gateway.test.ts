@@ -331,4 +331,139 @@ describe('Krillin Codex LLM gateway', () => {
       await server.close();
     }
   });
+
+  it.each([
+    { label: 'chat/completions', wireApi: undefined as 'responses' | undefined },
+    { label: 'responses', wireApi: 'responses' as const }
+  ])(
+    'returns valid OpenAI SSE for stream=true and JSON for stream=false under local api_key wireApi=$label',
+    async ({ wireApi }) => {
+      const fetcher = vi.fn<typeof fetch>(async (_url, options) => {
+        const sent = JSON.parse(String(options?.body)) as Record<string, unknown>;
+        if (wireApi === 'responses') {
+          expect(sent.stream).toBe(true);
+          return new Response(
+            [
+              'data: {"type":"response.output_text.delta","delta":"流式"}\n\n',
+              'data: {"type":"response.output_text.delta","delta":"译文"}\n\n',
+              'data: {"type":"response.completed","response":{"id":"resp-sse","model":"local-model","status":"completed","output":[],"usage":{"input_tokens":10,"output_tokens":4,"total_tokens":14}}}\n\n'
+            ].join(''),
+            { status: 200, headers: { 'content-type': 'text/event-stream' } }
+          );
+        }
+        if (sent.stream === true) {
+          return new Response(
+            [
+              'data: {"id":"chat-sse","model":"local-model","choices":[{"index":0,"delta":{"role":"assistant"}}]}\n\n',
+              'data: {"id":"chat-sse","model":"local-model","choices":[{"index":0,"delta":{"content":"流式"}}]}\n\n',
+              'data: {"id":"chat-sse","model":"local-model","choices":[{"index":0,"delta":{"content":"译文"},"finish_reason":"stop"}]}\n\n',
+              'data: {"id":"chat-sse","model":"local-model","choices":[],"usage":{"prompt_tokens":10,"completion_tokens":4,"total_tokens":14}}\n\n',
+              'data: [DONE]\n\n'
+            ].join(''),
+            { status: 200, headers: { 'content-type': 'text/event-stream' } }
+          );
+        }
+        return Response.json({
+          id: 'chat-json',
+          object: 'chat.completion',
+          created: 1,
+          model: 'local-model',
+          choices: [{ index: 0, message: { role: 'assistant', content: '非流式译文' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 }
+        });
+      });
+
+      const gateway = createKrillinCodexLlmGateway({
+        codexBin: '/fake/codex',
+        codexHome: '/unused',
+        cwd: '/unused',
+        createHost: vi.fn(),
+        fetcher,
+        readLocalConfiguration: async () => ({
+          authentication: 'api_key',
+          ...(wireApi ? { wireApi } : {}),
+          provider: { baseUrl: 'https://local.example/v1', apiKey: 'provider-key', model: 'local-model' }
+        })
+      });
+      const server = Fastify();
+      await gateway.register(server);
+      const origin = await server.listen({ port: 0, host: '127.0.0.1' });
+      const config = gateway.config(origin);
+      try {
+        const sseResp = await fetch(`${origin}/internal/krillin-llm/v1/chat/completions`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            model: 'local-model',
+            stream: true,
+            stream_options: { include_usage: true },
+            messages: [{ role: 'user', content: 'Hello' }]
+          })
+        });
+        expect(sseResp.status).toBe(200);
+        expect(sseResp.headers.get('content-type')).toContain('text/event-stream');
+        const sseText = await sseResp.text();
+        expect(sseText).toContain('"object":"chat.completion.chunk"');
+        expect(sseText).toContain('"content":"流式译文"');
+        expect(sseText).toContain('"finish_reason":"stop"');
+        expect(sseText).toContain('"total_tokens":14');
+        expect(sseText).toContain('data: [DONE]\n\n');
+
+        const jsonResp = await fetch(`${origin}/internal/krillin-llm/v1/chat/completions`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            model: 'local-model',
+            stream: false,
+            messages: [{ role: 'user', content: 'Hello' }]
+          })
+        });
+        expect(jsonResp.status).toBe(200);
+        expect(jsonResp.headers.get('content-type')).toContain('application/json');
+        const jsonBody = await jsonResp.json() as { choices: Array<{ message: { content: string } }> };
+        expect(jsonBody.choices[0]?.message.content).toBe(wireApi === 'responses' ? '流式译文' : '非流式译文');
+      } finally {
+        await gateway.close();
+        await server.close();
+      }
+    }
+  );
+
+  it('emits a structured SSE error frame when upstream rejects a streamed request', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => Response.json(
+      { error: { code: 'unsupported_value', message: 'none is unsupported' } },
+      { status: 400 }
+    ));
+    const gateway = createKrillinCodexLlmGateway({
+      codexBin: '/fake/codex',
+      codexHome: '/unused',
+      cwd: '/unused',
+      createHost: vi.fn(),
+      fetcher,
+      readLocalConfiguration: async () => ({
+        authentication: 'api_key',
+        wireApi: 'responses',
+        provider: { baseUrl: 'https://local.example/v1', apiKey: 'provider-key', model: 'local-model' }
+      })
+    });
+    const server = Fastify();
+    await gateway.register(server);
+    const origin = await server.listen({ port: 0, host: '127.0.0.1' });
+    const config = gateway.config(origin);
+    try {
+      const resp = await fetch(`${origin}/internal/krillin-llm/v1/chat/completions`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'local-model', stream: true, messages: [{ role: 'user', content: 'Hi' }] })
+      });
+      const text = await resp.text();
+      expect(resp.status).toBe(200);
+      expect(text).toContain('"status":400');
+      expect(text).toContain('"code":"unsupported_value"');
+      expect(text).toContain('none is unsupported');
+    } finally {
+      await gateway.close();
+      await server.close();
+    }
+  });
 });

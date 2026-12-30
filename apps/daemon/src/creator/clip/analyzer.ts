@@ -1,4 +1,8 @@
 import { z } from 'zod/v3';
+import {
+  requestTextChatCompletion,
+  TextChatCompletionError
+} from '../../creator-services/chat-completion.js';
 
 const candidateSchema = z.object({
   id: z.string().min(1),
@@ -37,6 +41,9 @@ export async function analyzeClips(input: {
   baseUrl: string;
   apiKey: string;
   model: string;
+  modelNames?: string[];
+  proxy?: string;
+  signal?: AbortSignal;
   transcript: string;
   duration: number;
   focus: 'balanced' | 'viral' | 'knowledge';
@@ -46,21 +53,31 @@ export async function analyzeClips(input: {
   genre?: ClipGenre;
   fetchImpl?: typeof fetch;
 }): Promise<ClipCandidate[]> {
-  const response = await (input.fetchImpl ?? fetch)(`${input.baseUrl.replace(/\/$/, '') || 'https://api.openai.com/v1'}/chat/completions`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${input.apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
+  let result;
+  try {
+    result = await requestTextChatCompletion({
+      baseUrl: input.baseUrl,
+      apiKey: input.apiKey,
       model: input.model,
-      response_format: { type: 'json_object' },
+      modelNames: input.modelNames,
+      responseFormat: { type: 'json_object' },
       messages: [{
         role: 'user',
         content: buildClipAnalysisPrompt(input)
-      }]
-    })
-  });
-  if (!response.ok) throw new Error(`clip_analyzer_failed: HTTP ${response.status}`);
-  const payload = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
-  const content = payload.choices?.[0]?.message?.content;
+      }],
+      proxy: input.proxy,
+      signal: input.signal ?? new AbortController().signal,
+      maxResponseBytes: 2 * 1024 * 1024,
+      fetchImpl: input.fetchImpl,
+      errorLabel: 'Clip analysis'
+    });
+  } catch (error) {
+    if (error instanceof TextChatCompletionError) {
+      throw new Error(`clip_analyzer_failed: HTTP ${error.status}`);
+    }
+    throw error;
+  }
+  const content = result.content;
   if (!content) throw new Error('clip_analyzer_invalid_response');
   const parsed = parseClipCandidates(JSON.parse(content), input.duration)
     .filter(candidate => {

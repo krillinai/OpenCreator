@@ -39,23 +39,52 @@ export async function fetchCreatorService(input: {
       agent: new HttpsProxyAgent(input.proxy!),
       signal: input.signal
     }, response => {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      response.on('data', (chunk: Buffer) => {
-        size += chunk.length;
-        if (size > input.maxResponseBytes) {
-          response.destroy(new Error('Creator service response is too large'));
-          return;
-        }
-        chunks.push(chunk);
-      });
-      response.on('end', () => {
-        resolveResponse(new Response(Buffer.concat(chunks), {
-          status: response.statusCode ?? 502,
+      const status = response.statusCode ?? 502;
+      const nullBodyStatus = status === 204 || status === 205 || status === 304;
+      if (nullBodyStatus) {
+        response.resume();
+        resolveResponse(new Response(null, {
+          status,
           headers: response.headers as HeadersInit
         }));
+        return;
+      }
+      let size = 0;
+      let closed = false;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          response.on('data', (chunk: Buffer) => {
+            if (closed) return;
+            size += chunk.length;
+            if (size > input.maxResponseBytes) {
+              closed = true;
+              const error = new Error('Creator service response is too large');
+              response.destroy(error);
+              controller.error(error);
+              return;
+            }
+            controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+          });
+          response.on('end', () => {
+            if (closed) return;
+            closed = true;
+            controller.close();
+          });
+          response.on('error', error => {
+            if (closed) return;
+            closed = true;
+            controller.error(error);
+          });
+        },
+        cancel() {
+          closed = true;
+          response.destroy();
+        }
       });
-      response.on('error', reject);
+      resolveResponse(new Response(body, {
+        status,
+        headers: response.headers as HeadersInit
+      }));
     });
     request.on('error', reject);
     request.end(input.body);

@@ -27,12 +27,15 @@ export async function completeLocalApiRequest(input: {
 }): Promise<TextChatCompletion> {
   const { provider } = input.local;
   const responses = input.local.wireApi === 'responses';
+  const requestStream = input.body.stream === true;
+  const chatBody: Item = { ...input.body, model: input.body.model ?? provider.model, stream: requestStream };
+  if (!requestStream) delete chatBody.stream_options;
   const body: Item = responses
     ? { model: input.body.model ?? provider.model, input: input.body.messages, store: false,
         // Codex-compatible providers may require streaming. Buffer only the HTTP
         // response, preserving its completion status and real usage for Krillin.
         stream: true }
-    : { ...input.body, model: input.body.model ?? provider.model, stream: false };
+    : chatBody;
   if (responses) {
     const budget = input.body.max_completion_tokens ?? input.body.max_tokens;
     if (budget !== undefined) body.max_output_tokens = budget;
@@ -44,7 +47,11 @@ export async function completeLocalApiRequest(input: {
   }
   const response = await input.fetcher(openAiCompatibleEndpoint(provider.baseUrl, responses ? 'responses' : 'chat/completions'), {
     method: 'POST', signal: input.signal,
-    headers: { authorization: `Bearer ${provider.apiKey}`, 'content-type': 'application/json' },
+    headers: {
+      authorization: `Bearer ${provider.apiKey}`,
+      'content-type': 'application/json',
+      ...(responses || requestStream ? { accept: 'text/event-stream, application/json' } : {})
+    },
     body: JSON.stringify(body)
   });
   const fail = (value: unknown, status = 502): never => {
@@ -60,10 +67,13 @@ export async function completeLocalApiRequest(input: {
     fail(value?.error, response.status);
   }
   if (!responses) {
+    if (response.headers.get('content-type')?.includes('text/event-stream')) {
+      return await readChatCompletionSse(response, String(body.model), fail);
+    }
     const payload = item(JSON.parse(await readText(response)));
     if (payload?.error) fail(payload.error);
-    if (!Array.isArray(payload?.choices) || !payload.choices.length) fail(undefined);
-    return payload as unknown as TextChatCompletion;
+    if (!payload || !Array.isArray(payload.choices) || !payload.choices.length) fail(undefined);
+    return normalizeChatCompletion(payload!, String(body.model));
   }
 
   let payload: Item | undefined;
@@ -140,6 +150,110 @@ async function readText(response: Response): Promise<string> {
       if (next.done) return text;
     }
   } finally { await reader.cancel().catch(() => undefined); }
+}
+
+function normalizeChatCompletion(payload: Item, fallbackModel: string): TextChatCompletion {
+  const firstChoice = item(Array.isArray(payload.choices) ? payload.choices[0] : undefined);
+  const message = item(firstChoice?.message);
+  const rawContent = message?.content;
+  const content = typeof rawContent === 'string'
+    ? rawContent
+    : Array.isArray(rawContent)
+      ? rawContent.map(part => {
+          const entry = item(part);
+          return typeof entry?.text === 'string' ? entry.text : '';
+        }).join('')
+      : '';
+  const finishReason = firstChoice?.finish_reason === 'length' ? 'length' : 'stop';
+  const usage = item(payload.usage) ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
+  return {
+    id: typeof payload.id === 'string' && payload.id ? payload.id : `chatcmpl-${randomUUID()}`,
+    object: 'chat.completion',
+    created: typeof payload.created === 'number' ? payload.created : Math.floor(Date.now() / 1000),
+    model: typeof payload.model === 'string' && payload.model ? payload.model : fallbackModel,
+    choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: finishReason }],
+    usage
+  };
+}
+
+async function readChatCompletionSse(
+  response: Response,
+  fallbackModel: string,
+  fail: (value: unknown, status?: number) => never
+): Promise<TextChatCompletion> {
+  if (!response.body) fail(undefined);
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let bytes = 0;
+  let id = '';
+  let model = fallbackModel;
+  let created = Math.floor(Date.now() / 1000);
+  let content = '';
+  let finishReason: 'stop' | 'length' | undefined;
+  let sawChoice = false;
+  let usage: Item | undefined;
+  try {
+    for (;;) {
+      const next = await reader.read();
+      bytes += next.value?.byteLength ?? 0;
+      if (bytes > MAX_RESPONSE_BYTES) fail({ message: 'Local model API response is too large' });
+      buffer += decoder.decode(next.value, { stream: !next.done });
+      buffer = buffer.replace(/\r\n/g, '\n');
+      if (next.done && buffer.trim()) buffer += '\n\n';
+      let boundary: number;
+      let done = false;
+      while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        const dataLines = frame
+          .split('\n')
+          .filter(line => line.startsWith('data:'))
+          .map(line => line.slice(5).trimStart());
+        for (const data of dataLines) {
+          if (!data) continue;
+          if (data === '[DONE]') {
+            done = true;
+            break;
+          }
+          const chunk = item(JSON.parse(data));
+          if (chunk?.error) {
+            const errObj = item(chunk.error);
+            const status = typeof errObj?.status === 'number' ? errObj.status : 502;
+            fail(chunk.error, status);
+          }
+          if (typeof chunk?.id === 'string' && chunk.id) id = chunk.id;
+          if (typeof chunk?.model === 'string' && chunk.model) model = chunk.model;
+          if (typeof chunk?.created === 'number') created = chunk.created;
+          const chunkUsage = item(chunk?.usage);
+          if (chunkUsage) usage = chunkUsage;
+          if (Array.isArray(chunk?.choices) && chunk.choices.length > 0) {
+            sawChoice = true;
+            const choice = item(chunk.choices[0]);
+            const delta = item(choice?.delta);
+            if (typeof delta?.content === 'string') content += delta.content;
+            if (choice?.finish_reason === 'length') finishReason = 'length';
+            else if (typeof choice?.finish_reason === 'string' && choice.finish_reason) finishReason = 'stop';
+          }
+        }
+        if (done) break;
+      }
+      if (done || next.done) break;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  if (!sawChoice && !content) {
+    fail({ code: 'local_model_incomplete_response', message: 'Local model API stream ended without any choices' });
+  }
+  return {
+    id: id || `chatcmpl-${randomUUID()}`,
+    object: 'chat.completion',
+    created,
+    model,
+    choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: finishReason ?? 'stop' }],
+    usage: usage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }
+  };
 }
 
 function item(value: unknown): Item | undefined {
