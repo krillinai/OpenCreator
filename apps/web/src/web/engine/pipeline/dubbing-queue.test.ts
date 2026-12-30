@@ -4,15 +4,65 @@ import * as gateway from '../../adapters/web-gateway-http.js';
 import { formatDiagnosticDetail } from '../../workspaces/translation-errors.js';
 import { encodeMonoWav } from '../media/extract-audio.js';
 import { DubbingQueue } from './dubbing-queue.js';
+import { installDubbingRuntime } from '../wasm/test-dubbing-runtime.js';
 
 const config = { accountId: 'user', targetLanguage: 'en',
   voice: { model: 'grok-tts' as const, voiceId: 'castor', language: 'en' } };
 const lines = Array.from({ length: 263 }, (_, i) => ({
   id: `cue-${i + 1}`, startSec: i, endSec: i + 1, sourceText: 'hi', targetText: `line ${i + 1}`
 }));
-const audio = () => encodeMonoWav(new Float32Array(2400), 24000);
+const audio = () => encodeMonoWav(new Float32Array(20400), 24000);
 
-beforeEach(() => { vi.stubGlobal('Blob', NativeBlob); });
+it('synthesizes whole sentences, cleans speech and never bills a silent unit', async () => {
+  const call = vi.spyOn(gateway, 'idempotentCall').mockResolvedValue(encodeMonoWav(new Float32Array(48000), 24000));
+  const cues = ['First®', 'sentence', 'Second', 'sentence', '(music)'].map((targetText, i) =>
+    ({ ...lines[i]!, targetText, sentenceId: Math.floor(i / 2) + 1, subSegmentIndex: 0 }));
+  const result = await new DubbingQueue(config).run(cues);
+  expect(call.mock.calls.map(([o]) => JSON.parse(o.canonicalPayload).input)).toEqual(['First sentence', 'Second sentence']);
+  expect(result).toHaveLength(3);
+  expect(result[2]).toMatchObject({ skipTts: true, naturalDurationMs: 100, speedFactor: 1 });
+  expect(result[2]?.samples).toHaveLength(2400);
+});
+
+it('uses available gap before paying for rewrites or another synthesis', async () => {
+  const call = vi.spyOn(gateway, 'idempotentCall').mockResolvedValueOnce(encodeMonoWav(new Float32Array(27600), 24000))
+    .mockResolvedValue(audio());
+  const chat = vi.spyOn(gateway, 'chatJson').mockResolvedValue({});
+  const [take] = await new DubbingQueue(config).run([lines[0]!, { ...lines[1]!, startSec: 1.25, endSec: 2.25 }]);
+  expect(take?.status).toBe('ok');
+  expect(call).toHaveBeenCalledTimes(2);
+  expect(chat).not.toHaveBeenCalled();
+});
+
+it('does not resynthesize a paid neighbor when retrying an incomplete sentence', async () => {
+  const call = vi.spyOn(gateway, 'idempotentCall').mockResolvedValue(audio());
+  const cues = lines.slice(0, 2).map(c => ({ ...c, sentenceId: 7 }));
+  const [first] = await new DubbingQueue(config).run(cues.slice(0, 1));
+  const current = new Map([[cues[0]!.id, first!]]);
+  const result = await new DubbingQueue({ ...config, current }).run(cues, new Set([cues[1]!.id]));
+  expect(call.mock.calls.map(([o]) => JSON.parse(o.canonicalPayload).input)).toEqual(['line 1', 'line 2']);
+  expect(result).toHaveLength(1);
+  expect(result[0]!.unitId).not.toBe(first!.unitId);
+});
+
+it.each([true, false])('honors semantic merge approval %s and redubs the chosen unit once', async merge => {
+  const cues = [{ ...lines[0]!, targetText: 'please' }, { ...lines[1]!, targetText: 'stay' }];
+  const wav = encodeMonoWav(new Float32Array(48000), 24000);
+  const call = vi.spyOn(gateway, 'idempotentCall').mockResolvedValueOnce(wav).mockResolvedValueOnce(audio())
+    .mockResolvedValue(wav);
+  vi.spyOn(gateway, 'chatJson').mockImplementation(async (_opts, _system, prompt) =>
+    String(prompt).includes('"merge":true') ? { merge } : { items: [] });
+  const result = await new DubbingQueue(config).run(cues);
+  expect(result).toHaveLength(merge ? 1 : 2);
+  expect(call).toHaveBeenCalledTimes(merge ? 3 : 2);
+  if (!merge) return;
+  const current = new Map(cues.map(c => [c.id, result[0]!]));
+  const [take] = await new DubbingQueue({ ...config, manual: 'redub', current }).run(cues, new Set(['cue-2']));
+  expect(take).toMatchObject({ cueIds: ['cue-1', 'cue-2'], spokenText: 'please stay', status: 'ok' });
+  expect(call).toHaveBeenCalledTimes(4);
+});
+
+beforeEach(() => { installDubbingRuntime(); vi.stubGlobal('Blob', NativeBlob); });
 afterEach(() => {
   vi.useRealTimers();
   gateway.clearCsrfToken();
@@ -139,7 +189,7 @@ it.each([[429, 1300], [500, 1300], [500, 1150]])('keeps the paid take when rewri
 it('retains the initial audio when the shortened take cannot be decoded', async () => {
   const wav = encodeMonoWav(new Float32Array(31200).fill(0.3), 24000);
   vi.spyOn(gateway, 'idempotentCall').mockResolvedValueOnce(wav).mockResolvedValueOnce(audio().slice(0, -2));
-  vi.spyOn(gateway, 'chatJson').mockResolvedValue({ target_text: 'Hi' });
+  vi.spyOn(gateway, 'chatJson').mockResolvedValue({ items: [{ unit_id: 'C1_0', target_text: 'Hi' }] });
   const [take] = await new DubbingQueue(config).run([{ ...lines[0]!, targetText: 'Hello there' }]);
   expect(take?.wav).toBe(wav);
   expect(take).toMatchObject({ text: 'Hello there', status: 'needs_shorten' });
@@ -149,7 +199,7 @@ it.each([401, 402])('pauses a rewrite on %i without repeating the initial synthe
   const wav = encodeMonoWav(new Float32Array(31200).fill(0.3), 24000);
   const speech = vi.spyOn(gateway, 'idempotentCall').mockResolvedValueOnce(wav).mockResolvedValueOnce(audio());
   const chat = vi.spyOn(gateway, 'chatJson').mockRejectedValueOnce(new gateway.GatewayError('pause', status, 'pause'))
-    .mockResolvedValue({ target_text: 'Hi' });
+    .mockResolvedValue({ items: [{ unit_id: 'C1_0', target_text: 'Hi' }] });
   const onPause = vi.fn();
   const queue = new DubbingQueue({ ...config, onPause });
   const work = queue.run([{ ...lines[0]!, targetText: 'Hello there' }]);

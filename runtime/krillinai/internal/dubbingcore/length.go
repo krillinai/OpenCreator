@@ -1,4 +1,4 @@
-package dubbing
+package dubbingcore
 
 import (
 	"krillin-ai/internal/types"
@@ -13,7 +13,7 @@ var (
 	acronymPattern = regexp.MustCompile(`^[A-Z0-9]{1,5}$`)
 )
 
-func subtitleLength(text string) int {
+func SubtitleLength(text string) int {
 	length := 0
 	iter := graphemes.FromString(text)
 	for iter.Next() {
@@ -123,7 +123,7 @@ func countUnicodeWordSyllables(word string, lang types.StandardLanguageCode) int
 		letters = append(letters, folded)
 	}
 	if len(letters) == 0 {
-		return maxInt(1, subtitleLength(word))
+		return MaxInt(1, SubtitleLength(word))
 	}
 	if len(letters) <= 3 && letters[0] <= unicode.MaxASCII {
 		return 1
@@ -142,14 +142,14 @@ func countUnicodeWordSyllables(word string, lang types.StandardLanguageCode) int
 		}
 		inVowel = v
 	}
-	return maxInt(1, syllables)
+	return MaxInt(1, syllables)
 }
 
 func isCJKScriptChar(r rune) bool {
 	return unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || unicode.Is(unicode.Hangul, r)
 }
 
-func estimateSpokenUnits(text string, targetLang types.StandardLanguageCode) int {
+func EstimateSpokenUnits(text string, targetLang types.StandardLanguageCode) int {
 	lang := types.NormalizeLanguage(string(targetLang))
 	if isCJKLanguage(lang) || (lang != "" && !types.LanguageUsesWordSpaces(lang)) {
 		if lang == types.LanguageNameThai {
@@ -172,7 +172,7 @@ func estimateSpokenUnits(text string, targetLang types.StandardLanguageCode) int
 			if baseThai+extra > 0 {
 				return baseThai + extra
 			}
-			return maxInt(1, subtitleLength(strings.TrimSpace(text)))
+			return MaxInt(1, SubtitleLength(strings.TrimSpace(text)))
 		}
 
 		cjk := 0
@@ -192,16 +192,16 @@ func estimateSpokenUnits(text string, targetLang types.StandardLanguageCode) int
 		if cjk+extra > 0 {
 			return cjk + extra
 		}
-		return maxInt(1, subtitleLength(strings.TrimSpace(text)))
+		return MaxInt(1, SubtitleLength(strings.TrimSpace(text)))
 	}
 
 	tokens := extractUnicodeSpokenTokens(text)
 	if len(tokens) == 0 {
-		return maxInt(1, subtitleLength(strings.TrimSpace(text)))
+		return MaxInt(1, SubtitleLength(strings.TrimSpace(text)))
 	}
 	units := 0
 	for _, tok := range tokens {
 		units += countUnicodeWordSyllables(tok, lang)
 	}
-	return maxInt(1, units)
+	return MaxInt(1, units)
 }

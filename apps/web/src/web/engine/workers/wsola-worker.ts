@@ -35,8 +35,8 @@ function findMatch(
 }
 
 export function wsola({ samples, sampleRate, tempo }: StretchRequest): Float32Array<ArrayBuffer> {
-  tempo = Math.max(0.92, Math.min(1.20, tempo));
-  if (Math.abs(tempo - 1) <= 0.015 || !samples.length) return samples.slice();
+  tempo = Math.max(0.90, Math.min(1.10, tempo));
+  if (!samples.length) return samples.slice();
   const synthesisHop = Math.max(1, Math.round(sampleRate * 0.020));
   const frameLen = synthesisHop * 2;
   const analysisHop = Math.max(1, Math.round(synthesisHop * tempo));

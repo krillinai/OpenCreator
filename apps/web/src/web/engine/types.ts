@@ -1,7 +1,14 @@
 import { DEFAULT_SUBTITLE_STYLE, type SubtitleStyle } from './subtitle/subtitle-renderer.js';
 import type { WhisperVerboseResponse } from './pipeline/segmenter.js';
 
-export interface CueItem {
+export interface Alignment {
+  sentenceId?: number;
+  subSegmentIndex?: number;
+  protectedBefore?: boolean;
+  protectedAfter?: boolean;
+}
+
+export interface CueItem extends Alignment {
   id: string;
   startSec: number;
   endSec: number;
@@ -31,6 +38,12 @@ export type ExportMode = 'stream-copy-dub' | 'burn-in-dub';
 export const budgetClipLimitSec = 180;
 
 export interface FittedDubbingSegment {
+  unitId?: string;
+  cueIds?: string[];
+  spokenText?: string;
+  previousSpokenText?: string;
+  skipTts?: boolean;
+  actualEndSec?: number;
   cueId: string;
   text: string;
   wav: Blob;

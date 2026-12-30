@@ -3,7 +3,7 @@ import type { LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from '../adapters/web-adapters.js';
 import type { PricingReference } from '../adapters/web-billing.js';
 import { chatJson, sha256Hex } from '../adapters/web-gateway-http.js';
-import { fingerprintKey, makeAudioTake, withWakeLock, type AudioTake, type SaveResult } from '../adapters/web-job-store.js';
+import { captionHash, fingerprintKey, makeAudioTake, withWakeLock, type AudioTake, type SaveResult } from '../adapters/web-job-store.js';
 import type { PaywallOptions, Stage } from '../adapters/web-paywall-bridge.js';
 import type { SourceMediaInfo, Capabilities, Container } from '../engine/media/exporter.js';
 import { parseSrt, projectTimeline, serializeSrtVariant, toRenderCue } from '../engine/subtitle/srt.js';
@@ -49,7 +49,8 @@ export class TranslationSession {
   get step() { return this.stageProgress?.step; }
   get progress() { return this.stageProgress?.ratio; }
   error?: unknown;
-  failedDubbingLines = 0;
+  failedDubbingCueIds: string[] = [];
+  get failedDubbingLines() { return this.failedDubbingCueIds.length; }
   completed?: 'export' | 'dubbing' | 'translate';
   storage?: SaveResult | 'pending';
   segments = new Map<string, FittedDubbingSegment>();
@@ -124,7 +125,7 @@ export class TranslationSession {
     const controller = this.controller = new AbortController();
     const { signal } = controller;
     this.error = this.completed = undefined;
-    this.failedDubbingLines = 0;
+    this.failedDubbingCueIds = [];
     const autoDub = workflow !== 'standalone' && this.autoDub && this.project.dubbing;
     const minimum = workflow === 'resume'
       ? Math.max(this.pausedPercent, resumePercent(this.project) * (autoDub ? 0.72 : 1)) : 0;
@@ -205,8 +206,12 @@ export class TranslationSession {
     if (patch.voiceModel && patch.voiceModel !== this.project.voiceModel ||
         patch.voiceId !== undefined && patch.voiceId !== this.project.voiceId) this.segments.clear();
     if (patch.cues) {
-      for (const cue of patch.cues) {
-        if (this.segments.get(cue.id)?.text !== cue.targetText.trim()) this.segments.delete(cue.id);
+      const changed = new Map(patch.cues.map(c => [c.id, c]));
+      for (const cue of this.project.cues) {
+        const next = changed.get(cue.id);
+        if (next?.targetText === cue.targetText && next.sourceText === cue.sourceText &&
+            next.startSec === cue.startSec && next.endSec === cue.endSec) continue;
+        for (const id of this.segments.get(cue.id)?.cueIds ?? [cue.id]) this.segments.delete(id);
       }
       if (this.id) this.adapters.telemetry.trackEvent(this.id, 'web_subtitle_edited', 'text');
     }
@@ -251,19 +256,28 @@ export class TranslationSession {
           signal.throwIfAborted();
         }
       }
-      const takes = new Map(audioTakes.filter(take => take.voiceId === project.voiceId)
-        .map(take => [`${take.cueId}:${take.textHash}`, take]));
-      if (!takes.size) return;
+      this.segments = new Map();
+      const takes = audioTakes.filter(take => take.voiceId === project.voiceId && (!take.voiceModel || take.voiceModel === project.voiceModel))
+        .sort((a,b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
+      if (!takes.length) return;
       const worker = new engine.StretchWorker(signal);
       try {
-        for (const [index, cue] of project.cues.entries()) {
+        for (const take of takes) {
           signal.throwIfAborted();
-          const text = cue.targetText.trim() || cue.sourceText;
-          const take = takes.get(`${cue.id}:${await sha256Hex(text)}`);
-          if (!take) continue;
+          const ids = take.cueIds ?? [take.cueId];
+          const cue = project.cues.find(c => c.id === take.cueId);
+          if (!cue || ids.some(id => this.segments.has(id))) continue;
+          const display = cue.targetText.trim() || cue.sourceText;
+          if (take.textHash !== (take.cueIds ? await captionHash(project, ids) : await sha256Hex(display))) continue;
           try {
-            const segment = await engine.fitDubbingSegment({ cue, nextCue: project.cues[index + 1], text, wav: take.wav, worker });
-            this.segments.set(cue.id, segment);
+            const plan = take.actualStartSec !== undefined && take.actualEndSec !== undefined ? {
+              new_start: take.actualStartSec, new_end: take.actualEndSec, speed_factor: take.speedFactor,
+              original_start: cue.startSec, original_end: cue.startSec + (take.borrowedWindowMs ?? 0) / 1000,
+              issue_state: take.status === 'needs_shorten' ? 'needs_action_overrun' : 'ok'
+            } : undefined;
+            const fitted = await engine.fitDubbingSegment({ cue, text: take.spokenText ?? display, wav: take.wav, worker, plan });
+            const segment = { ...fitted, cueIds: ids, unitId: take.unitId, previousSpokenText: take.previousSpokenText, skipTts: take.skipTts };
+            for (const id of ids) this.segments.set(id, segment);
           } catch {
             signal.throwIfAborted();
             this.storage = 'text-only';
@@ -531,8 +545,8 @@ export class TranslationSession {
     });
     signal.throwIfAborted();
     this.status('finalizing');
-    project.cues = cues.map(({ source, target, startMs, endMs }, i) => ({
-      id: `cue-${i + 1}`, startSec: startMs / 1000, endSec: endMs / 1000, sourceText: source, targetText: target
+    project.cues = cues.map(({ source, target, startMs, endMs, ...alignment }, i) => ({
+      ...alignment, id: `cue-${i + 1}`, startSec: startMs / 1000, endSec: endMs / 1000, sourceText: source, targetText: target
     }));
     await this.save();
   }
@@ -572,24 +586,19 @@ export class TranslationSession {
     const voice = { model: project.voiceModel, voiceId: project.voiceId, language: targetLanguage };
     this.status('dubbing', { ratio: 0, completedItems: 0, totalItems: pending.length });
     if (one) telemetry.trackEvent(this.id!, 'web_segment_redub', shorten ? 'shorten' : voice.model);
-    let cues = project.cues;
-    if (one && shorten) {
-      const take = this.segments.get(one.id);
-      const text = one.targetText || one.sourceText;
-      const i = project.cues.indexOf(one);
-      const replacement = await paywall.resume(accountId => engine.rewriteDubbingDialogue({
-        sourceText: one.sourceText, translation: text, currentText: text, targetLanguage,
-        windowMs: take?.borrowedWindowMs ?? (one.endSec - one.startSec) * 1000,
-        naturalDurationMs: take?.naturalDurationMs, previous: project.cues[i - 1]?.targetText,
-        next: project.cues[i + 1]?.targetText
-      }, { accountId, signal }), opts);
-      if (text === replacement) throw new Error('no_shorter_line');
-      // Commit the replacement text and audio together in onSegment.
-      cues = cues.map(c => c.id === one.id ? { ...c, targetText: replacement } : c);
-    }
     let finished = 0;
+    const store = async (take: FittedDubbingSegment, initial = false) => {
+      const ids = take.cueIds ?? [take.cueId];
+      this.segments = new Map(this.segments);
+      for (const id of ids) this.segments.set(id, take);
+      if (initial) finished += ids.length;
+      this.status('dubbing', { ratio: initial ? 0.7 * finished / pending.length : 0.95,
+        completedItems: one ? 1 : finished, totalItems: pending.length });
+      await this.save([await makeAudioTake(project, take)]);
+    };
     const queue = new engine.DubbingQueue({
       accountId: this.owner, voice, targetLanguage, signal,
+      current: this.segments, tailLimit: this.duration, manual: one ? shorten ? 'shorten' : 'redub' : undefined,
       onPause: error => {
         const unlock = error.status === 401 ? paywall.requireLogin(this.owner, opts.flush) : paywall.showPaywall(opts);
         void unlock.then(() => queue.resume(), reason => {
@@ -597,19 +606,14 @@ export class TranslationSession {
           this.controller?.abort();
         });
       },
-      onSegment: async take => {
-        project.cues = project.cues.map(cue => cue.id === take.cueId ? { ...cue, targetText: take.text } : cue);
-        this.segments.set(take.cueId, take);
-        finished++;
-        this.status('dubbing', { ratio: finished / pending.length, completedItems: finished, totalItems: pending.length });
-        await this.save([await makeAudioTake(project, take)]);
-      }
+      onInitial: take => store(take, true),
+      onSegment: take => store(take)
     });
     try {
-      await queue.run(cues, new Set(pending.map(c => c.id)));
+      await queue.run(project.cues, new Set(pending.map(c => c.id)));
     } catch (error) {
       if (!one && error instanceof Error && 'failedCues' in error && Array.isArray(error.failedCues)) {
-        this.failedDubbingLines = error.failedCues.length;
+        this.failedDubbingCueIds = error.failedCues;
       }
       throw error;
     }

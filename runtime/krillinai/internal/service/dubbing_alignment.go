@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"krillin-ai/internal/types"
 	"krillin-ai/pkg/util"
 	"os"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 
 const (
 	DubbingAlignmentFileName = "dubbing_alignment.json"
-	ProtectedPauseGapMS      = 400
+	ProtectedPauseGapMS      = types.ProtectedPauseGapMS
 	splitAlignmentPrefix     = "split_alignment_"
 	splitAlignmentSuffix     = ".json"
 )

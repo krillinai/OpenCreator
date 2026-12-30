@@ -1,4 +1,4 @@
-package dubbing
+package dubbingcore
 
 import (
 	"fmt"
@@ -31,7 +31,7 @@ func graphemeSlice(text string) []string {
 }
 
 // SplitShortCuesStrict splits text cleanly along punctuation or word boundaries,
-// ensuring every returned piece satisfies 1 <= subtitleLength(piece) <= maxGraphemes
+// ensuring every returned piece satisfies 1 <= SubtitleLength(piece) <= maxGraphemes
 // and joining preserves the original wording without drops or duplicates.
 func SplitShortCuesStrict(text string, lang types.StandardLanguageCode, maxGraphemes int) []string {
 	norm := strings.Join(strings.Fields(strings.TrimSpace(text)), " ")
@@ -41,7 +41,7 @@ func SplitShortCuesStrict(text string, lang types.StandardLanguageCode, maxGraph
 	if maxGraphemes <= 0 {
 		maxGraphemes = MaxShortCueGraphemes(lang)
 	}
-	if subtitleLength(norm) <= maxGraphemes {
+	if SubtitleLength(norm) <= maxGraphemes {
 		return []string{norm}
 	}
 
@@ -57,7 +57,7 @@ func SplitShortCuesStrict(text string, lang types.StandardLanguageCode, maxGraph
 	if !usesSpaces {
 		minTail = 5
 	}
-	for subtitleLength(remaining) > maxGraphemes {
+	for SubtitleLength(remaining) > maxGraphemes {
 		clusters := graphemeSlice(remaining)
 		remLen := len(clusters)
 		remBins := int(math.Ceil(float64(remLen) / float64(maxGraphemes)))
@@ -67,7 +67,7 @@ func SplitShortCuesStrict(text string, lang types.StandardLanguageCode, maxGraph
 			limit = remLen
 		}
 		prefix := strings.Join(clusters[:limit], "")
-		minLeftLen := maxInt(3, int(math.Floor(float64(softTarget)*0.40)))
+		minLeftLen := MaxInt(3, int(math.Floor(float64(softTarget)*0.40)))
 		cutByte := -1
 
 		// 1. Prefer clause punctuation nearest to balanced softTarget without stranding a short tail.
@@ -83,8 +83,8 @@ func SplitShortCuesStrict(text string, lang types.StandardLanguageCode, maxGraph
 				cand := pos + len(strings.TrimRight(sep, " "))
 				leftCandidate := strings.TrimSpace(remaining[:cand])
 				rightCandidate := strings.TrimSpace(remaining[cand:])
-				leftLen := subtitleLength(leftCandidate)
-				rightLen := subtitleLength(rightCandidate)
+				leftLen := SubtitleLength(leftCandidate)
+				rightLen := SubtitleLength(rightCandidate)
 				if leftLen >= minLeftLen && leftLen <= maxGraphemes && (remBins > 2 || rightLen >= minTail || rightLen == 0) {
 					diff := int(math.Abs(float64(leftLen - softTarget)))
 					if diff < bestPunctScore {
@@ -110,8 +110,8 @@ func SplitShortCuesStrict(text string, lang types.StandardLanguageCode, maxGraph
 					}
 					leftCandidate := strings.TrimSpace(remaining[:idx])
 					rightCandidate := strings.TrimSpace(remaining[idx:])
-					leftLen := subtitleLength(leftCandidate)
-					rightLen := subtitleLength(rightCandidate)
+					leftLen := SubtitleLength(leftCandidate)
+					rightLen := SubtitleLength(rightCandidate)
 					if leftLen < minLeftLen || leftLen > maxGraphemes {
 						continue
 					}
@@ -182,7 +182,7 @@ func BuildItemShortCues(item PlanItem, lang types.StandardLanguageCode, origCues
 				break
 			}
 			t := strings.Join(strings.Fields(strings.TrimSpace(origCue.Text)), " ")
-			if t == "" || subtitleLength(t) > maxGraphemes {
+			if t == "" || SubtitleLength(t) > maxGraphemes {
 				allValid = false
 				break
 			}
@@ -196,7 +196,7 @@ func BuildItemShortCues(item PlanItem, lang types.StandardLanguageCode, origCues
 		}
 		if allValid {
 			rejoined := joinLanguageSegments(joinedCheck, lang)
-			if compactSameText(rejoined) == compactSameText(spoken) {
+			if CompactSameText(rejoined) == CompactSameText(spoken) {
 				preservedOrig = true
 			}
 		}
@@ -208,13 +208,13 @@ func BuildItemShortCues(item PlanItem, lang types.StandardLanguageCode, origCues
 	}
 
 	for _, piece := range pieces {
-		if gl := subtitleLength(piece); gl < 1 || gl > maxGraphemes {
+		if gl := SubtitleLength(piece); gl < 1 || gl > maxGraphemes {
 			return nil, fmt.Errorf("short cue grapheme limit violated (%d > %d): %q", gl, maxGraphemes, piece)
 		}
 	}
 
 	rejoined := joinLanguageSegments(pieces, lang)
-	if compactSameText(rejoined) != compactSameText(spoken) {
+	if CompactSameText(rejoined) != CompactSameText(spoken) {
 		return nil, fmt.Errorf("short cue rejoin mismatch for unit %q", item.UnitID)
 	}
 
@@ -228,7 +228,7 @@ func BuildItemShortCues(item PlanItem, lang types.StandardLanguageCode, origCues
 	weights := make([]float64, len(pieces))
 	weightSum := 0.0
 	for i, piece := range pieces {
-		w := float64(maxInt(1, estimateSpokenUnits(piece, lang)))
+		w := float64(MaxInt(1, EstimateSpokenUnits(piece, lang)))
 		weights[i] = w
 		weightSum += w
 	}
@@ -279,8 +279,8 @@ func BuildItemShortCues(item PlanItem, lang types.StandardLanguageCode, origCues
 			piece = strings.TrimSpace(piece)
 		}
 		shortCues[i] = DubbingShortCue{
-			Start:      roundMillis(cursor),
-			End:        roundMillis(segEnd),
+			Start:      RoundMillis(cursor),
+			End:        RoundMillis(segEnd),
 			Text:       piece,
 			SourceText: pieceSources[i],
 			TimingMode: "estimated_proportional",
@@ -290,11 +290,11 @@ func BuildItemShortCues(item PlanItem, lang types.StandardLanguageCode, origCues
 	return shortCues, nil
 }
 
-func roundMillis(sec float64) float64 {
+func RoundMillis(sec float64) float64 {
 	return math.Round(sec*1000.0) / 1000.0
 }
 
-func compactSameText(s string) string {
+func CompactSameText(s string) string {
 	return strings.Join(strings.Fields(strings.TrimSpace(s)), "")
 }
 

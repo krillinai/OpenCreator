@@ -1,4 +1,4 @@
-package dubbing
+package dubbingcore
 
 import (
 	"regexp"
@@ -6,9 +6,9 @@ import (
 )
 
 var (
-	parenNoisePattern    = regexp.MustCompile(`(?i)[(（][^()（）]*(music|applause|laughter|laugh|noise|sound|silence|inaudible|掌声|音乐|笑声|噪音|静音)[^()（）]*[)）]`)
+	parenNoisePattern     = regexp.MustCompile(`(?i)[(（][^()（）]*(music|applause|laughter|laugh|noise|sound|silence|inaudible|掌声|音乐|笑声|噪音|静音)[^()（）]*[)）]`)
 	latinAmpersandPattern = regexp.MustCompile(`([A-Za-z0-9])\s*&\s*([A-Za-z0-9])`)
-	spacePattern         = regexp.MustCompile(`\s+`)
+	spacePattern          = regexp.MustCompile(`\s+`)
 )
 
 func CleanTextForSpeech(text string) string {

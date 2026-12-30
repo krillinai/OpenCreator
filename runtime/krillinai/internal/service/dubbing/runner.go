@@ -544,19 +544,6 @@ func (r *Runner) rewriteSegmentCandidate(ctx context.Context, plan []PlanItem, i
 	return "", fmt.Errorf("source-aware optimizer is unavailable")
 }
 
-func rewriteContextFor(plan []PlanItem, index int) RewriteContext {
-	surrounding := RewriteContext{OriginalTarget: plan[index].OriginalText}
-	if index > 0 {
-		surrounding.PreviousSource = plan[index-1].SourceText
-		surrounding.PreviousTarget = plan[index-1].OriginalText
-	}
-	if index+1 < len(plan) {
-		surrounding.NextSource = plan[index+1].SourceText
-		surrounding.NextTarget = plan[index+1].OriginalText
-	}
-	return surrounding
-}
-
 func attachSourceTexts(plan []PlanItem, sourcePath string) error {
 	cues, err := ParseSRTFile(sourcePath)
 	if err != nil {

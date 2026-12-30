@@ -12,7 +12,10 @@ export type SaveOptions = {
   stageId?: string; percent?: number; errorCode?: string;
 };
 
-export interface AudioTake {
+export interface AudioTake extends Partial<Pick<FittedDubbingSegment, 'unitId' | 'cueIds' | 'spokenText' | 'previousSpokenText' |
+  'actualStartSec' | 'actualEndSec' | 'borrowedWindowMs' | 'status' | 'skipTts'>> {
+  savedAt?: number;
+  voiceModel?: string;
   takeKey: string;
   fingerprintKey: string;
   cueId: string;
@@ -27,14 +30,22 @@ export function fingerprintKey({ name, size, lastModified }: Pick<File, 'name' |
   return `${name}:${size}:${lastModified}`;
 }
 
-export async function makeAudioTake(
-  project: ProjectState,
-  { cueId, text, wav, naturalDurationMs, speedFactor }: FittedDubbingSegment
-): Promise<AudioTake> {
+export function captionHash(project: ProjectState, ids: string[]) {
+  return sha256Hex(JSON.stringify(ids.map(id => {
+    const cue = project.cues.find(c => c.id === id);
+    return cue && [id, cue.targetText, cue.sourceText, cue.startSec, cue.endSec, cue.sentenceId, cue.subSegmentIndex];
+  })));
+}
+
+export async function makeAudioTake(project: ProjectState, segment: FittedDubbingSegment): Promise<AudioTake> {
+  const { cueId, text, wav, naturalDurationMs, speedFactor, unitId, cueIds, spokenText, previousSpokenText,
+    actualStartSec, actualEndSec, borrowedWindowMs, status, skipTts } = segment;
   const { fingerprintKey, voiceId } = project;
-  const textHash = await sha256Hex(text);
+  const textHash = cueIds ? await captionHash(project, cueIds) : await sha256Hex(text);
   return {
     takeKey: `${fingerprintKey}:${cueId}:${textHash}:${voiceId}`,
+    savedAt: Date.now(), voiceModel: project.voiceModel, unitId, cueIds, spokenText, previousSpokenText,
+    actualStartSec, actualEndSec, borrowedWindowMs, status, skipTts,
     fingerprintKey, cueId, textHash, voiceId, wav, naturalDurationMs, speedFactor
   };
 }
@@ -102,7 +113,8 @@ function draftRecord(project: ProjectState): ProjectState {
     subtitleProgress: project.subtitleProgress,
     firstAudioPtsSec: project.firstAudioPtsSec, durationSec: project.durationSec, dubbing: project.dubbing,
     style: { bilingual, displayMode: style.displayMode, fontScale, bottomMarginPct, backdropMode, primaryColor, secondaryColor },
-    cues: cues.map(({ id, startSec, endSec, sourceText, targetText }) => ({ id, startSec, endSec, sourceText, targetText })),
+    cues: cues.map(({ id, startSec, endSec, sourceText, targetText, sentenceId, subSegmentIndex, protectedBefore, protectedAfter }) =>
+      ({ id, startSec, endSec, sourceText, targetText, sentenceId, subSegmentIndex, protectedBefore, protectedAfter })),
     brief: {
       terms: brief.terms.map(({ src, tgt, note }) => ({ src, tgt, note })),
       guide: guide && { tone: guide.tone, register: guide.register, context: guide.context }
@@ -193,12 +205,14 @@ export class WebJobStore {
     const jobId = options.jobId ?? draft.fingerprintKey;
     const { fingerprintKey } = draft;
     const takes = await Promise.all(newTakes.map(async take => {
-      const { cueId, voiceId, textHash, wav, naturalDurationMs, speedFactor } = take;
+      const { cueId, voiceId, textHash, wav, naturalDurationMs, speedFactor, savedAt, voiceModel, unitId, cueIds,
+        spokenText, previousSpokenText, actualStartSec, actualEndSec, borrowedWindowMs, status, skipTts } = take;
       if (take.fingerprintKey !== fingerprintKey || wav instanceof File) throw new Error('invalid_audio_take');
       await validateWav(wav);
       const takeKey = `${fingerprintKey}:${cueId}:${textHash}:${voiceId}`;
       return { jobId, artifactId: `${jobId}:take:${takeKey}`, blob: wav,
-        take: { takeKey, fingerprintKey, cueId, voiceId, textHash, naturalDurationMs, speedFactor } };
+        take: { takeKey, fingerprintKey, cueId, voiceId, textHash, naturalDurationMs, speedFactor, savedAt, voiceModel,
+          unitId, cueIds, spokenText, previousSpokenText, actualStartSec, actualEndSec, borrowedWindowMs, status, skipTts } };
     }));
     const text: Binary[] = [{ artifactId: `${jobId}:draft`, jobId,
       blob: new Blob([JSON.stringify(draft)], { type: 'application/json' }) }];

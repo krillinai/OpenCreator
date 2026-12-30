@@ -1,4 +1,4 @@
-package dubbing
+package dubbingcore
 
 import (
 	"context"
@@ -39,7 +39,7 @@ func (p *Planner) PlanContext(ctx context.Context, cues []Cue, language types.St
 			return nil, err
 		}
 		clean := CleanTextForSpeech(cue.Text)
-		if subtitleLength(clean) > maxSubtitleChars {
+		if SubtitleLength(clean) > maxSubtitleChars {
 			return nil, fmt.Errorf("subtitle %d exceeds %d characters", cue.Index, maxSubtitleChars)
 		}
 		estimate, confidence, err := p.estimator.Estimate(clean, language)

@@ -7,6 +7,7 @@ import { createWebAdapters, type WebAdapters } from '../adapters/web-adapters.js
 import { clearCsrfToken, GatewayError } from '../adapters/web-gateway-http.js';
 import { fingerprintKey, makeAudioTake, WebJobStore } from '../adapters/web-job-store.js';
 import * as engine from '../engine/index.js';
+import { installDubbingRuntime } from '../engine/wasm/test-dubbing-runtime.js';
 import WebVideoTranslationWorkspace from './WebVideoTranslationWorkspace.js';
 import { WebProgressBar, WebWorkflowSteps } from './WebProgressBar.js';
 import { TranslationSession, type WebStageProgress } from './translation-session.js';
@@ -20,6 +21,7 @@ const inspect = vi.fn(async () => ({
 }));
 
 beforeEach(() => {
+  installDubbingRuntime();
   vi.stubGlobal('Blob', NativeBlob);
   vi.stubGlobal('File', NativeFile);
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ models: [] })));
@@ -743,6 +745,32 @@ it.each([401, 402])('opens a popup synchronously for %s and resumes only the rej
   expect(restored.project?.cues[24]?.targetText).toBe('Line cue-25');
 });
 
+it('persists the shortened dialogue and its previous version independently from the displayed caption', async () => {
+  await seed();
+  vi.stubGlobal('fetch', async (path: string) => {
+    if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
+    if (path.endsWith('/csrf')) return Response.json({ csrfToken: 'csrf' });
+    if (path.endsWith('/summary')) return Response.json({ balance: { availableUnits: 500_000_000 } });
+    if (path.endsWith('/speech')) return new Response(engine.encodeMonoWav(new Float32Array(48000), 24000));
+    return Response.json({ models: [] });
+  });
+  vi.spyOn(await import('../adapters/web-gateway-http.js'), 'chatJson')
+    .mockResolvedValue({ items: [{ unit_id: 'C1_0', target_text: 'Hi' }] });
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  await session.restore('local');
+  const cue = session.project.cues[0]!;
+  session.segments.set(cue.id, await engine.fitDubbingSegment({ cue, text: cue.targetText,
+    wav: engine.encodeMonoWav(new Float32Array(60000), 24000) }));
+  await session.generate(cue, true);
+  expect(session.project.cues[0]?.targetText).toBe('Hello');
+  session.dispose();
+  const reopened = new TranslationSession(adapters, vi.fn(), 'en');
+  await reopened.restore('local');
+  expect(reopened.project.cues[0]?.targetText).toBe('Hello');
+  expect(reopened.segments.get(cue.id)).toMatchObject({ spokenText: 'Hi', previousSpokenText: 'Hello' });
+  reopened.dispose();
+});
+
 it('keeps the existing text and take when shorter replacement audio is truncated', async () => {
   await seed();
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
@@ -753,7 +781,8 @@ it('keeps the existing text and take when shorter replacement audio is truncated
       .slice(0, -2, 'audio/wav'));
     return Response.json({ models: [] });
   }));
-  adapters.loadEngine = async () => ({ ...engine, rewriteDubbingDialogue: async () => 'Hi' });
+  vi.spyOn(await import('../adapters/web-gateway-http.js'), 'chatJson')
+    .mockResolvedValue({ items: [{ unit_id: 'C1_0', target_text: 'Hi' }] });
   const session = new TranslationSession(adapters, vi.fn(), 'en');
   await session.restore('local');
   const cue = session.project.cues[0]!;

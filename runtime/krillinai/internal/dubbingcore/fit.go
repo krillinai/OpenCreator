@@ -1,4 +1,4 @@
-package dubbing
+package dubbingcore
 
 import (
 	"fmt"
@@ -7,15 +7,15 @@ import (
 )
 
 const (
-	hardSpeedMinDefault          = 0.90
-	hardSpeedMaxDefault          = 1.10
-	naturalBreathTailSec         = 0.225
-	softAdjJumpTarget            = 0.08
+	HardSpeedMinDefault           = 0.90
+	HardSpeedMaxDefault           = 1.10
+	naturalBreathTailSec          = 0.225
+	softAdjJumpTarget             = 0.08
 	maxAcceptableUnderrunSlackSec = 0.500
 	minAcceptableFittedFillRatio  = 0.85
 )
 
-func isPostFitUnderrun(slot, fittedDur float64) bool {
+func IsPostFitUnderrun(slot, fittedDur float64) bool {
 	if slot <= 0 || fittedDur <= 0 {
 		return false
 	}
@@ -23,17 +23,17 @@ func isPostFitUnderrun(slot, fittedDur float64) bool {
 		(fittedDur/slot) < minAcceptableFittedFillRatio-timelineComparisonEpsilon
 }
 
-func normalizeHardSpeedBounds(cfg Config) (float64, float64) {
+func NormalizeHardSpeedBounds(cfg Config) (float64, float64) {
 	sMin := cfg.SpeedMin
 	sMax := cfg.SpeedMax
-	if sMin < hardSpeedMinDefault || sMin >= 1.0 {
-		sMin = hardSpeedMinDefault
+	if sMin < HardSpeedMinDefault || sMin >= 1.0 {
+		sMin = HardSpeedMinDefault
 	}
-	if sMax <= 1.0 || sMax > hardSpeedMaxDefault {
-		sMax = hardSpeedMaxDefault
+	if sMax <= 1.0 || sMax > HardSpeedMaxDefault {
+		sMax = HardSpeedMaxDefault
 	}
 	if sMin > sMax {
-		return hardSpeedMinDefault, hardSpeedMaxDefault
+		return HardSpeedMinDefault, HardSpeedMaxDefault
 	}
 	return sMin, sMax
 }
@@ -47,8 +47,8 @@ func FitSegments(plan []PlanItem) ([]PlanItem, Report, error) {
 // Segments exceeding 1.10x even after safe silence borrowing are marked IssueStateOverrun
 // and NEVER sped up past SpeedMax or truncated.
 func FitSegmentsWithConfig(plan []PlanItem, cfg Config) ([]PlanItem, Report, error) {
-	cfg = normalizeTimingConfig(cfg)
-	speedMin, speedMax := normalizeHardSpeedBounds(cfg)
+	cfg = NormalizeTimingConfig(cfg)
+	speedMin, speedMax := NormalizeHardSpeedBounds(cfg)
 	fitted := append([]PlanItem(nil), plan...)
 	report := Report{MaxSpeedFactor: 1}
 	if len(fitted) == 0 {
@@ -69,7 +69,7 @@ func FitSegmentsWithConfig(plan []PlanItem, cfg Config) ([]PlanItem, Report, err
 		item.SourceSpeechDuration = slot
 		item.TargetSpeechDuration = item.ActualDuration
 		item.DurationRatio = item.ActualDuration / slot
-		borrWin := borrowedWindowDuration(*item)
+		borrWin := BorrowedWindowDuration(*item)
 		borrRatio := item.ActualDuration / borrWin
 
 		switch {
@@ -79,14 +79,14 @@ func FitSegmentsWithConfig(plan []PlanItem, cfg Config) ([]PlanItem, Report, err
 			provisionalSpeed[i] = 1.0
 		case item.ActualDuration > borrWin+timelineComparisonEpsilon:
 			req := math.Min(speedMax, math.Max(1.001, item.ActualDuration/math.Max(0.001, borrWin-0.005)))
-			provisionalSpeed[i] = roundSpeed4(req)
+			provisionalSpeed[i] = RoundSpeed4(req)
 		case item.DurationRatio >= speedMin-timelineComparisonEpsilon:
 			targetDur := math.Max(item.ActualDuration, slot-naturalBreathTailSec)
 			desired := math.Max(speedMin, math.Min(1.0, item.ActualDuration/targetDur))
 			if desired >= 0.985 || (slot-item.ActualDuration) <= naturalBreathTailSec {
 				provisionalSpeed[i] = 1.0
 			} else {
-				provisionalSpeed[i] = roundSpeed4(desired)
+				provisionalSpeed[i] = RoundSpeed4(desired)
 			}
 		default:
 			provisionalSpeed[i] = 0.908
@@ -126,8 +126,8 @@ func FitSegmentsWithConfig(plan []PlanItem, cfg Config) ([]PlanItem, Report, err
 			report.OverrunCount++
 			item.Warning = warning
 			placedStart := math.Max(lastEnd, elStart)
-			item.NewStart = roundMillis(placedStart)
-			item.NewEnd = roundMillis(math.Max(placedStart+0.050, elEnd))
+			item.NewStart = RoundMillis(placedStart)
+			item.NewEnd = RoundMillis(math.Max(placedStart+0.050, elEnd))
 
 		case item.ActualDuration > slot+timelineComparisonEpsilon && item.ActualDuration <= borrWin+timelineComparisonEpsilon:
 			item.IssueState = IssueStateOK
@@ -138,23 +138,23 @@ func FitSegmentsWithConfig(plan []PlanItem, cfg Config) ([]PlanItem, Report, err
 			if placedStart+item.FittedDuration > elEnd+timelineComparisonEpsilon {
 				placedStart = math.Max(lastEnd, elEnd-item.FittedDuration)
 			}
-			item.NewStart = roundMillis(placedStart)
-			item.NewEnd = roundMillis(placedStart + item.FittedDuration)
+			item.NewStart = RoundMillis(placedStart)
+			item.NewEnd = RoundMillis(placedStart + item.FittedDuration)
 
 		case item.ActualDuration > borrWin+timelineComparisonEpsilon:
 			item.IssueState = IssueStateOK
 			req := provisionalSpeed[i]
 			item.SpeedFactor = req
 			item.EffectiveSpeed = req
-			item.FittedDuration = roundMillis(item.ActualDuration / req)
+			item.FittedDuration = RoundMillis(item.ActualDuration / req)
 			placedStart := math.Max(lastEnd, item.OriginalStart)
 			if placedStart+item.FittedDuration > elEnd+timelineComparisonEpsilon {
 				placedStart = math.Max(lastEnd, elEnd-item.FittedDuration)
 			}
-			item.NewStart = roundMillis(placedStart)
-			item.NewEnd = roundMillis(math.Min(elEnd, placedStart+item.FittedDuration))
+			item.NewStart = RoundMillis(placedStart)
+			item.NewEnd = RoundMillis(math.Min(elEnd, placedStart+item.FittedDuration))
 			if item.NewEnd <= item.NewStart {
-				item.NewEnd = roundMillis(item.NewStart + item.FittedDuration)
+				item.NewEnd = RoundMillis(item.NewStart + item.FittedDuration)
 			}
 
 		case item.DurationRatio >= speedMin-timelineComparisonEpsilon:
@@ -162,15 +162,15 @@ func FitSegmentsWithConfig(plan []PlanItem, cfg Config) ([]PlanItem, Report, err
 			req := provisionalSpeed[i]
 			item.SpeedFactor = req
 			item.EffectiveSpeed = req
-			item.FittedDuration = roundMillis(item.ActualDuration / req)
+			item.FittedDuration = RoundMillis(item.ActualDuration / req)
 			slack := math.Max(0, slot-item.FittedDuration)
 			onsetOffset := math.Min(0.080, slack*0.25)
 			placedStart := math.Max(lastEnd, item.OriginalStart+onsetOffset)
 			if placedStart+item.FittedDuration > item.OriginalEnd+timelineComparisonEpsilon {
 				placedStart = math.Max(lastEnd, item.OriginalEnd-item.FittedDuration)
 			}
-			item.NewStart = roundMillis(placedStart)
-			item.NewEnd = roundMillis(placedStart + item.FittedDuration)
+			item.NewStart = RoundMillis(placedStart)
+			item.NewEnd = RoundMillis(placedStart + item.FittedDuration)
 
 		default:
 			req := 0.908
@@ -183,12 +183,12 @@ func FitSegmentsWithConfig(plan []PlanItem, cfg Config) ([]PlanItem, Report, err
 			}
 			if neighborMax > 1.03 {
 				lifted := math.Min(0.96, math.Max(0.908, neighborMax-softAdjJumpTarget))
-				req = roundSpeed4(math.Max(speedMin, lifted))
+				req = RoundSpeed4(math.Max(speedMin, lifted))
 			}
 			item.SpeedFactor = req
 			item.EffectiveSpeed = req
-			item.FittedDuration = roundMillis(item.ActualDuration / req)
-			if isPostFitUnderrun(slot, item.FittedDuration) {
+			item.FittedDuration = RoundMillis(item.ActualDuration / req)
+			if IsPostFitUnderrun(slot, item.FittedDuration) {
 				item.IssueState = IssueStateUnderrun
 				report.UnderrunCount++
 			} else {
@@ -200,8 +200,8 @@ func FitSegmentsWithConfig(plan []PlanItem, cfg Config) ([]PlanItem, Report, err
 			if placedStart+item.FittedDuration > item.OriginalEnd+timelineComparisonEpsilon {
 				placedStart = math.Max(lastEnd, item.OriginalEnd-item.FittedDuration)
 			}
-			item.NewStart = roundMillis(placedStart)
-			item.NewEnd = roundMillis(placedStart + item.FittedDuration)
+			item.NewStart = RoundMillis(placedStart)
+			item.NewEnd = RoundMillis(placedStart + item.FittedDuration)
 		}
 
 		if item.NewStart+timelineComparisonEpsilon < lastEnd {
@@ -219,11 +219,11 @@ func FitSegmentsWithConfig(plan []PlanItem, cfg Config) ([]PlanItem, Report, err
 	return fitted, report, nil
 }
 
-func roundSpeed4(v float64) float64 {
+func RoundSpeed4(v float64) float64 {
 	return math.Round(v*10000.0) / 10000.0
 }
 
-func normalizeTimingConfig(cfg Config) Config {
+func NormalizeTimingConfig(cfg Config) Config {
 	defaults := DefaultConfig()
 	if cfg.MaxTimingOverrunRatio <= 0 {
 		cfg.MaxTimingOverrunRatio = defaults.MaxTimingOverrunRatio

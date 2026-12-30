@@ -90,10 +90,14 @@ func (c Config) outputBudget() int {
 }
 
 type Cue struct {
-	Source  string `json:"source"`
-	Target  string `json:"target"`
-	StartMS int64  `json:"startMs"`
-	EndMS   int64  `json:"endMs"`
+	Source          string `json:"source"`
+	Target          string `json:"target"`
+	StartMS         int64  `json:"startMs"`
+	EndMS           int64  `json:"endMs"`
+	SentenceID      int    `json:"sentenceId"`
+	SubSegmentIndex int    `json:"subSegmentIndex"`
+	ProtectedBefore bool   `json:"protectedBefore"`
+	ProtectedAfter  bool   `json:"protectedAfter"`
 }
 
 type Progress func(stage string, completed, total int)
@@ -157,7 +161,21 @@ func (t *Translator) Run(ctx context.Context, data *types.TranscriptionData, ori
 			return nil, fmt.Errorf("subtitle_limit: %d", i)
 		}
 		coverage.WriteString(CompactSubtitleText(source))
-		cues = append(cues, Cue{source, target, start, end})
+		cue := Cue{Source: source, Target: target, StartMS: start, EndMS: end, SentenceID: 1}
+		if i > 0 {
+			prev := &cues[i-1]
+			cue.SentenceID = prev.SentenceID + 1
+			cue.ProtectedBefore = start-prev.EndMS >= types.ProtectedPauseGapMS
+			prev.ProtectedAfter = cue.ProtectedBefore
+			if block.SentenceKey != "" && block.SentenceKey == blocks[i-1].SentenceKey {
+				cue.SentenceID = prev.SentenceID
+				cue.SubSegmentIndex = prev.SubSegmentIndex
+				if cue.ProtectedBefore {
+					cue.SubSegmentIndex++
+				}
+			}
+		}
+		cues = append(cues, cue)
 	}
 	if coverage.String() != CompactSubtitleText(data.Text) {
 		return nil, errors.New("missing_source_text")

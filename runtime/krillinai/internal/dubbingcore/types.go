@@ -1,4 +1,4 @@
-package dubbing
+package dubbingcore
 
 import (
 	"context"

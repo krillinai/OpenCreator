@@ -1,5 +1,5 @@
 import { publicAssetUrl } from '../../../app/public-asset-url.js';
-import type { Command, Cue, Message, SubtitleRequest } from './client.js';
+import type { Command, Cue, Message, SubtitleRequest, DubbingMethod } from './client.js';
 
 type Deliver = (text: string, error: string) => void;
 const callbacks = new Map<number, Deliver>();
@@ -20,7 +20,7 @@ function progress(stage: string, completed: number, total: number) {
   post({ type: 'progress', stage, completed, total });
 }
 
-interface Runtime {
+interface Runtime extends Record<DubbingMethod, (input: string) => Promise<string>> {
   Go: new () => { importObject: WebAssembly.Imports; run(instance: WebAssembly.Instance): Promise<void> };
   supportedLanguages(): Promise<string>;
   alignTranscript(input: string, signal: AbortSignal): Promise<string>;
@@ -47,7 +47,9 @@ async function pipeline(runtime: Runtime, input: SubtitleRequest) {
   return cues;
 }
 
-async function start({ method, input }: Extract<Command, { type: 'start' }>) {
+let loaded: Runtime | undefined;
+async function start(command: Extract<Command, { type: 'start' | 'dub' }>) {
+  const { method, input } = command;
   const started = performance.now();
   let memory: WebAssembly.Memory | undefined;
   let instantiateMs = 0;
@@ -55,21 +57,26 @@ async function start({ method, input }: Extract<Command, { type: 'start' }>) {
   let result: unknown;
   let error: string | undefined;
   try {
-    const script = publicAssetUrl(import.meta.env.VITE_SUBTITLE_EXEC ?? 'wasm_exec.js');
-    const wasm = publicAssetUrl(import.meta.env.VITE_SUBTITLE_WASM ?? 'krillin-subtitle.wasm');
-    await import(/* @vite-ignore */ new URL(script, self.location.origin).href);
-    const runtime = self as unknown as Runtime;
-    const go = new runtime.Go();
-    const { instance } = await WebAssembly.instantiateStreaming(fetch(wasm, { signal: controller.signal }), go.importObject);
-    instantiateMs = performance.now() - started;
-    memory = instance.exports.mem as WebAssembly.Memory;
-    void go.run(instance);
+    if (!loaded) {
+      const script = publicAssetUrl(import.meta.env.VITE_SUBTITLE_EXEC ?? 'wasm_exec.js');
+      const wasm = publicAssetUrl(import.meta.env.VITE_SUBTITLE_WASM ?? 'krillin-subtitle.wasm');
+      await import(/* @vite-ignore */ new URL(script, self.location.origin).href);
+      const runtime = self as unknown as Runtime;
+      const go = new runtime.Go();
+      const { instance } = await WebAssembly.instantiateStreaming(fetch(wasm, { signal: controller.signal }), go.importObject);
+      instantiateMs = performance.now() - started;
+      memory = instance.exports.mem as WebAssembly.Memory;
+      void go.run(instance);
+      loaded = runtime;
+    }
+    const runtime = loaded;
     readyMs = performance.now() - started;
     controller.signal.throwIfAborted();
-    if (method === 'supportedLanguages') result = JSON.parse(await runtime.supportedLanguages());
+    if (command.type === 'dub') result = JSON.parse(await runtime[command.method](JSON.stringify(input)));
+    else if (method === 'supportedLanguages') result = JSON.parse(await runtime.supportedLanguages());
     else if (!input) throw new Error('transcript_required');
     else if (method === 'alignTranscript') result = JSON.parse(await runtime.alignTranscript(JSON.stringify(input), controller.signal));
-    else result = await pipeline(runtime, input);
+    else result = await pipeline(runtime, command.input!);
   } catch (reason) {
     error = reason instanceof Error ? reason.message : String(reason);
   } finally {
@@ -78,7 +85,7 @@ async function start({ method, input }: Extract<Command, { type: 'start' }>) {
 }
 
 self.onmessage = ({ data }: MessageEvent<Command>) => {
-  if (data.type === 'start') void start(data);
+  if (data.type === 'start' || data.type === 'dub') void start(data);
   else if (data.type === 'abort') controller.abort();
   else {
     const deliver = callbacks.get(data.id);

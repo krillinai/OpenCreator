@@ -1,4 +1,4 @@
-package dubbing
+package dubbingcore
 
 import "math"
 
@@ -14,18 +14,18 @@ func estimatedPostFitDuration(item PlanItem) float64 {
 		return slot
 	}
 	ratio := item.ActualDuration / slot
-	if ratio >= hardSpeedMinDefault-timelineComparisonEpsilon {
+	if ratio >= HardSpeedMinDefault-timelineComparisonEpsilon {
 		if item.ActualDuration >= slot-timelineComparisonEpsilon {
 			return item.ActualDuration
 		}
 		targetDur := math.Max(item.ActualDuration, slot-naturalBreathTailSec)
-		desired := math.Max(hardSpeedMinDefault, math.Min(1.0, item.ActualDuration/targetDur))
+		desired := math.Max(HardSpeedMinDefault, math.Min(1.0, item.ActualDuration/targetDur))
 		if desired >= 0.985 || (slot-item.ActualDuration) <= naturalBreathTailSec {
 			return item.ActualDuration
 		}
-		return roundMillis(item.ActualDuration / roundSpeed4(desired))
+		return RoundMillis(item.ActualDuration / RoundSpeed4(desired))
 	}
-	return roundMillis(item.ActualDuration / 0.908)
+	return RoundMillis(item.ActualDuration / 0.908)
 }
 
 func itemOnsetOffset(slot, estFitted float64) float64 {
@@ -44,7 +44,7 @@ func AllocateSafeBorrowing(plan []PlanItem, tailLimit float64) []PlanItem {
 		return out
 	}
 
-	usableGap := make([]float64, maxInt(0, n-1))
+	usableGap := make([]float64, MaxInt(0, n-1))
 	for k := 0; k < n-1; k++ {
 		origGap := out[k+1].OriginalStart - out[k].OriginalEnd
 		if out[k].ProtectedAfter || out[k+1].ProtectedBefore || origGap+timelineComparisonEpsilon < minSafeGapSec {
@@ -165,7 +165,7 @@ func AllocateSafeBorrowing(plan []PlanItem, tailLimit float64) []PlanItem {
 	return out
 }
 
-func borrowedWindowDuration(item PlanItem) float64 {
+func BorrowedWindowDuration(item PlanItem) float64 {
 	slot := math.Max(timelineComparisonEpsilon, item.OriginalEnd-item.OriginalStart)
 	if item.LeadBorrow > 0 || item.TrailBorrow > 0 {
 		return math.Max(slot, slot+item.LeadBorrow+item.TrailBorrow)

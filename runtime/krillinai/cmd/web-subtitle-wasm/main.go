@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"krillin-ai/internal/dubbingcore"
 	"krillin-ai/internal/subtitlecore"
 	"krillin-ai/internal/types"
 	"strings"
@@ -89,6 +90,13 @@ func execute(method string, args []js.Value) (any, error) {
 	if method == "supportedLanguages" {
 		return types.LanguageCatalog, nil
 	}
+	if method != "alignTranscript" && method != "runSubtitlePipeline" {
+		var request dubbingcore.Request
+		if err := json.Unmarshal([]byte(args[0].String()), &request); err != nil {
+			return nil, err
+		}
+		return request.Execute(method)
+	}
 	var input request
 	if err := json.Unmarshal([]byte(args[0].String()), &input); err != nil {
 		return nil, err
@@ -164,7 +172,8 @@ func export(method string) js.Func {
 }
 
 func main() {
-	for _, method := range []string{"alignTranscript", "runSubtitlePipeline", "supportedLanguages"} {
+	for _, method := range []string{"alignTranscript", "runSubtitlePipeline", "supportedLanguages",
+		"planDubbingUnits", "allocateDubbingBorrowing", "buildBatchRewritePrompts", "validateBatchRewrite", "planStubbornMerges", "fitDubbingTimeline"} {
 		fn := export(method)
 		defer fn.Release()
 		js.Global().Set(method, fn)

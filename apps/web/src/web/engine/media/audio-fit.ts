@@ -1,5 +1,6 @@
 import type { CueItem, FittedDubbingSegment } from '../types.js';
 import type { StretchRequest } from '../workers/wsola-worker.js';
+import type { PlanItem } from '../wasm/client.js';
 
 class UnsupportedWavError extends Error {}
 
@@ -67,17 +68,21 @@ export function detectSpeechBoundsFloat32(samples: Float32Array, sampleRate: num
   const guardPadSamples = Math.round(sampleRate * 0.025);
   const threshold = Math.pow(10, -35 / 20);
   const full = { startSample: 0, endSample: samples.length, trimmed: false };
-  let first = -1, last = 0;
+  let first = -1, last = 0, previous = -1;
   for (let pos = 0; pos < samples.length; pos += blockSamples) {
     const end = Math.min(samples.length, pos + blockSamples);
     let power = 0;
     for (let i = pos; i < end; i++) power += (samples[i] ?? 0) ** 2;
-    if (power > threshold ** 2 * (end - pos)) {
-      if (first < 0) first = pos;
+    if (power <= threshold ** 2 * (end - pos)) continue;
+    // Two active frames separated by less than 50 ms confirm a speech region.
+    // A lone click beyond continuous silence cannot move either boundary.
+    if (previous >= 0 && pos - previous - blockSamples < 10 * blockSamples) {
+      if (first < 0) first = previous;
       last = end;
     }
+    previous = pos;
   }
-  if (first < 0) return full;
+  if (first < 0 || last <= first) return full;
   const startSample = first >= 10 * blockSamples ? first - guardPadSamples : 0;
   const endSample = samples.length - last >= 10 * blockSamples ? last + guardPadSamples : samples.length;
   if (endSample - startSample < sampleRate * 0.05) return full;
@@ -125,45 +130,51 @@ async function stretch(request: StretchRequest, lane?: StretchWorker) {
   finally { if (!lane) worker.dispose(); }
 }
 
-interface Take { text: string; wav: Blob }
-export interface FitOptions extends Take {
-  worker?: StretchWorker;
-  cue: CueItem;
-  nextCue?: CueItem;
-  autoRewriteRemaining?: number;
-  rewriteAndRedub?: (naturalDurationMs: number, windowMs: number) => Promise<Take | undefined>;
-}
-
-export async function fitDubbingSegment(options: FitOptions): Promise<FittedDubbingSegment> {
-  const { cue, nextCue, rewriteAndRedub, autoRewriteRemaining = 1 } = options;
-  const gap = nextCue ? nextCue.startSec - cue.endSec : 0;
-  const extra = Math.min(0.25, Math.max(0, gap - 0.120));
-  const borrowedWindowMs = (cue.endSec - cue.startSec + extra) * 1000;
-  const { samples, sampleRate } = await decode(options.wav);
+export async function measureDubbing(wav: Blob) {
+  const { samples, sampleRate } = await decode(wav);
   const { startSample, endSample } = detectSpeechBoundsFloat32(samples, sampleRate);
   const trimmed = samples.slice(startSample, endSample);
-  const naturalDurationMs = trimmed.length / sampleRate * 1000;
-  const requiredSpeed = naturalDurationMs / Math.max(50, borrowedWindowMs);
-  const tryRewrite = requiredSpeed > 1.12 && autoRewriteRemaining > 0 && rewriteAndRedub;
-  if (tryRewrite) {
-    const take = await tryRewrite(naturalDurationMs, borrowedWindowMs);
-    if (take) {
-      try {
-        return await fitDubbingSegment({ ...options, ...take, autoRewriteRemaining: 0 });
-      } catch (error) {
-        if ((error as Error)?.name === 'AbortError') throw error;
-        // A malformed replacement must not discard the already decoded first take.
-      }
-    }
+  return { samples: trimmed, sampleRate, naturalDurationMs: trimmed.length / sampleRate * 1000 };
+}
+
+function fade(samples: Float32Array, rate: number) {
+  const n = Math.max(1, Math.round(rate * 0.005));
+  return samples.map((x, i) => x * Math.min(1, i / n, (samples.length - 1 - i) / n));
+}
+
+export interface FitOptions {
+  worker?: StretchWorker;
+  cue: CueItem;
+  text: string;
+  wav: Blob;
+  measured?: Awaited<ReturnType<typeof measureDubbing>>;
+  plan?: Pick<PlanItem, 'speed_factor' | 'new_start' | 'new_end' | 'issue_state' | 'original_start' | 'original_end' | 'trail_borrow' | 'lead_borrow'>;
+}
+
+export async function fitDubbingSegment({ cue, text, wav, worker, measured, plan }: FitOptions): Promise<FittedDubbingSegment> {
+  const { samples: raw, sampleRate, naturalDurationMs } = measured ?? await measureDubbing(wav);
+  const actualStartSec = plan?.new_start ?? cue.startSec;
+  const borrowedWindowMs = 1000 * (plan ? plan.original_end - plan.original_start + (plan.lead_borrow ?? 0) +
+    (plan.trail_borrow ?? 0) : cue.endSec - cue.startSec);
+  let speedFactor = Math.min(1.10, Math.max(0.90, plan?.speed_factor ?? 1));
+  const render = (tempo: number) => tempo === 1 ? fade(raw, sampleRate) :
+    stretch({ samples: raw.slice(), sampleRate, tempo }, worker);
+  let samples = await render(speedFactor);
+  const exceeds = () => samples.length * 1000 / sampleRate > borrowedWindowMs + 2 ||
+    raw.length / samples.length > 1.1001 || raw.length / samples.length < 0.8999;
+  if (exceeds() && plan?.issue_state !== 'needs_action_overrun') {
+    speedFactor = Math.min(1.10, Math.max(0.90, speedFactor * samples.length * 1000 / sampleRate / Math.max(1, borrowedWindowMs - 2)));
+    samples = await render(speedFactor);
   }
-  const tempo = requiredSpeed <= 1
-    ? Math.max(0.92, Math.min(1, naturalDurationMs / Math.max(50, borrowedWindowMs - 225)))
-    : Math.min(1.20, requiredSpeed);
-  const speedFactor = Math.abs(tempo - 1) > 0.015 ? tempo : 1;
+  const overrun = exceeds() || plan?.issue_state === 'needs_action_overrun';
+  if (overrun) {
+    speedFactor = 1;
+    samples = fade(raw, sampleRate);
+  }
+  const actualEndSec = Math.min(plan?.new_end ?? cue.endSec, actualStartSec + samples.length / sampleRate);
   return {
-    cueId: cue.id, text: options.text, wav: options.wav, actualStartSec: cue.startSec,
-    naturalDurationMs, borrowedWindowMs, speedFactor, sampleRate,
-    status: tryRewrite || requiredSpeed > 1.20 ? 'needs_shorten' : 'ok',
-    samples: speedFactor === 1 ? trimmed : await stretch({ samples: trimmed, sampleRate, tempo }, options.worker)
+    cueId: cue.id, text, spokenText: text, wav, actualStartSec, actualEndSec,
+    naturalDurationMs, borrowedWindowMs, speedFactor, sampleRate, samples,
+    status: overrun ? 'needs_shorten' : 'ok'
   };
 }

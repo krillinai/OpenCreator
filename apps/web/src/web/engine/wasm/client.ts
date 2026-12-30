@@ -1,4 +1,4 @@
-import type { TranslationBrief } from '../types.js';
+import type { Alignment, CueItem, TranslationBrief } from '../types.js';
 
 export interface Transcript {
   text: string;
@@ -19,7 +19,7 @@ export interface SubtitleRequest {
   hardTargetCharacters?: number;
 }
 
-export interface Cue {
+export interface Cue extends Alignment {
   source: string;
   target: string;
   startMs: number;
@@ -41,7 +41,57 @@ export interface Options {
 }
 
 export type Method = 'supportedLanguages' | 'alignTranscript' | 'runSubtitlePipeline';
+export interface PlanItem {
+  unit_id: string;
+  cue_indexes: number[];
+  original_start: number;
+  original_end: number;
+  spoken_text: string;
+  actual_duration: number;
+  new_start: number;
+  new_end: number;
+  lead_borrow?: number;
+  trail_borrow?: number;
+  speed_factor: number;
+  issue_state?: string;
+  skipTts?: boolean;
+}
+export interface RewriteBatch { prompt: string; items: { unit_id: string; mode: 'compress' | 'expand' }[] }
+export interface Decision { text?: string; adopt: boolean; feedback?: object }
+export interface Merge { left: string; right: string; prompt: string; combined: PlanItem }
+interface DubbingMethods {
+  planDubbingUnits: PlanItem[];
+  allocateDubbingBorrowing: PlanItem[];
+  buildBatchRewritePrompts: RewriteBatch[];
+  validateBatchRewrite: Record<string, Decision>;
+  planStubbornMerges: Merge[] | boolean;
+  fitDubbingTimeline: PlanItem[];
+}
+export type DubbingMethod = keyof DubbingMethods;
+
+// Dubbing phases issue sequential planning calls on one lazy Go instance.
+export class DubbingCore {
+  private worker?: Worker;
+  constructor(private signal: AbortSignal, private language: string) {}
+  async call<M extends DubbingMethod>(method: M, input: object): Promise<DubbingMethods[M]> {
+    this.signal.throwIfAborted();
+    const worker = this.worker ??= new Worker(new URL('./subtitle-worker.ts', import.meta.url), { type: 'module' });
+    let abort: () => void;
+    const result = new Promise<DubbingMethods[M]>((resolve, reject) => {
+      abort = () => reject(this.signal.reason);
+      this.signal.addEventListener('abort', abort, { once: true });
+      worker.onerror = e => reject(new Error(e.message));
+      worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.result);
+      worker.postMessage({ type: 'dub', method, input: { language: this.language, ...input } } satisfies Command);
+    });
+    try { return await result; }
+    finally { this.signal.removeEventListener('abort', abort!); }
+  }
+  planDubbingUnits(cues: CueItem[]) { return this.call('planDubbingUnits', { cues }); }
+  dispose() { this.worker?.terminate(); }
+}
 export type Command =
+  | { type: 'dub'; method: DubbingMethod; input: object }
   | { type: 'start'; method: Method; input?: SubtitleRequest }
   | { type: 'abort' }
   | { type: 'reply'; id: number; text: string; error: string };

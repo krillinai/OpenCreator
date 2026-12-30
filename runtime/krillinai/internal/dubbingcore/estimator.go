@@ -1,7 +1,7 @@
-package dubbing
+package dubbingcore
 
 import (
-	"krillin-ai/internal/service/dubbing/budget"
+	"krillin-ai/internal/dubbingcore/budget"
 	"math"
 	"strings"
 	"sync"

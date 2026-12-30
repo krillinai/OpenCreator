@@ -7,6 +7,21 @@ export function mixLevels(dubbed: boolean) {
   return dubbed ? { original: 0, speech: 1 } : { original: 1, speech: 0 };
 }
 
+// Multiple caption rows may reference the same sentence recording.
+export function speechTimeline(segments: FittedDubbingSegment[]) {
+  const ordered = [...new Set(segments)].sort((a, b) => a.actualStartSec - b.actualStartSec);
+  return ordered.map((segment, i) => {
+    const actualEndSec = Math.min(segment.actualEndSec ?? Infinity, ordered[i + 1]?.actualStartSec ?? Infinity,
+      segment.actualStartSec + segment.samples.length / segment.sampleRate);
+    const frames = Math.max(0, Math.round((actualEndSec - segment.actualStartSec) * segment.sampleRate));
+    if (frames >= segment.samples.length) return { ...segment, actualEndSec };
+    const fade = Math.max(1, Math.round(segment.sampleRate * 0.005));
+    const samples = segment.samples.slice(0, frames);
+    for (let j = 0; j < Math.min(frames, fade); j++) samples[frames - 1 - j]! *= j / fade;
+    return { ...segment, actualEndSec, samples };
+  }).filter(segment => segment.samples.length > 0);
+}
+
 export function speechBuffer(context: BaseAudioContext, segment: FittedDubbingSegment) {
   const buffer = context.createBuffer(1, segment.samples.length, segment.sampleRate);
   buffer.getChannelData(0).set(segment.samples);
@@ -33,12 +48,13 @@ export interface MixInput {
   signal?: AbortSignal;
 }
 
-function schedule(context: OfflineAudioContext, buffer: AudioBuffer, start: number, destination: AudioNode) {
+function schedule(context: OfflineAudioContext, buffer: AudioBuffer, start: number, destination: AudioNode, end = Infinity) {
   if (start >= context.length / context.sampleRate || start + buffer.duration <= 0) return;
   const source = context.createBufferSource();
   source.buffer = buffer;
   source.connect(destination);
   source.start(Math.max(0, start), Math.max(0, -start));
+  if (Number.isFinite(end)) source.stop(Math.max(0, end));
 }
 
 async function addOriginal(context: OfflineAudioContext, file: File, opts: MixInput, output: AudioNode) {
@@ -88,9 +104,10 @@ export async function mixDubbedAudioTrack(opts: MixInput) {
   const context = new OfflineAudioContext(2, numberOfFrames, sampleRate);
   const output = limiter(context);
   if (file && !segments.length) await addOriginal(context, file, opts, output);
-  for (const segment of segments) {
+  for (const segment of speechTimeline(segments)) {
     const start = segment.actualStartSec + sourceAudioOffsetSec;
-    if (start < effectiveDurationSec) schedule(context, speechBuffer(context, segment), start, output);
+    if (start < effectiveDurationSec) schedule(context, speechBuffer(context, segment), start, output,
+      segment.actualEndSec + sourceAudioOffsetSec);
   }
   opts.signal?.throwIfAborted();
   const rendered = await context.startRendering();

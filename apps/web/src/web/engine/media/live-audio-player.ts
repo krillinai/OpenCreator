@@ -1,4 +1,4 @@
-import { limiter, mixLevels, speechBuffer } from './audio-mix.js';
+import { limiter, mixLevels, speechBuffer, speechTimeline } from './audio-mix.js';
 import type { FittedDubbingSegment } from '../types.js';
 
 export class LiveAudioPlayer {
@@ -57,7 +57,7 @@ export class LiveAudioPlayer {
   }
 
   update(segments: FittedDubbingSegment[], offset: number, effectiveDurationSec: number) {
-    this.segments = segments.sort((a, b) => a.actualStartSec - b.actualStartSec);
+    this.segments = speechTimeline(segments);
     this.offset = offset;
     this.limit = effectiveDurationSec;
     this.updateVolume();
@@ -101,7 +101,10 @@ export class LiveAudioPlayer {
         const start = segment.actualStartSec + this.offset;
         if (start > time + 0.5 || start >= this.limit) break;
         this.next++;
-        const skip = Math.max(0, time - start);
+        const at = this.anchor + start / rate;
+        const stop = this.anchor + Math.min(this.limit, (segment.actualEndSec ?? Infinity) + this.offset) / rate;
+        if (stop <= ctx.currentTime) continue;
+        const skip = Math.max(0, (ctx.currentTime - at) * rate);
         if (skip >= segment.samples.length / segment.sampleRate) continue;
         const node = ctx.createBufferSource();
         node.buffer = speechBuffer(ctx, segment);
@@ -109,7 +112,8 @@ export class LiveAudioPlayer {
         node.connect(this.speech!);
         node.onended = () => this.active.delete(node);
         this.active.add(node);
-        node.start(ctx.currentTime + Math.max(0, start - time) / rate, skip, this.limit - Math.max(time, start));
+        node.start(Math.max(ctx.currentTime, at), skip);
+        node.stop(stop);
       }
     }
     this.frame = requestAnimationFrame(this.tick);
