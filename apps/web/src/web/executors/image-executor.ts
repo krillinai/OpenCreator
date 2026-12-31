@@ -1,5 +1,5 @@
 import type { CreatorJob } from '@opencreator/protocol';
-import { generationGateway } from '../adapters/web-gateway-http.js';
+import { generationGateway, type ImageResult } from '../adapters/web-gateway-http.js';
 import { webCapabilities } from '../capabilities.js';
 
 export function validateReference(file: Blob, video: boolean) {
@@ -16,14 +16,30 @@ export function generationModel(state: CreatorJob['state'], type: 'image' | 'vid
   return model;
 }
 
-async function decodeImage(item: { b64_json: string; mime_type?: string }, format?: string) {
-  if (!item.b64_json) throw new Error('missing_image');
-  const mime = item.mime_type ?? (item.b64_json.startsWith('/9j/') ? 'image/jpeg'
-    : item.b64_json.startsWith('UklG') ? 'image/webp' : `image/${format || 'png'}`);
-  if (!/^image\/(png|jpeg|webp)$/.test(mime)) throw new Error('invalid_image');
-  const data = fetch(`data:${mime};base64,${item.b64_json}`).then(response => response.blob());
+async function decodeImage(item: ImageResult) {
+  const encoded = item.b64_json;
   item.b64_json = '';
-  return data;
+  if (!encoded) throw new Error('missing_image');
+  const type = item.mime ?? item.mime_type ?? (encoded.startsWith('/9j/') ? 'image/jpeg'
+    : encoded.startsWith('UklG') ? 'image/webp' : 'image/png');
+  if (!/^image\/(png|jpeg|webp)$/.test(type)) throw new Error('invalid_image');
+  const { fromBase64 } = Uint8Array as Uint8ArrayConstructor & {
+    fromBase64?: (text: string) => Uint8Array<ArrayBuffer>;
+  };
+  if (fromBase64) return new Blob([fromBase64(encoded)], { type });
+
+  // Keep the temporary binary string bounded and split only between base64 quartets.
+  const chunkSize = 256 * 1024;
+  const padding = encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0;
+  const bytes = new Uint8Array(encoded.length / 4 * 3 - padding);
+  let offset = 0;
+  for (let start = 0; start < encoded.length; start += chunkSize) {
+    if (start) await new Promise(resolve => setTimeout(resolve, 0));
+    const chunk = atob(encoded.slice(start, start + chunkSize));
+    for (let i = 0; i < chunk.length; i++) bytes[offset++] = chunk.charCodeAt(i);
+  }
+  if (offset !== bytes.length) throw new Error('invalid_image');
+  return new Blob([bytes], { type });
 }
 
 // Share the two browser slots across batches, including jobs left running in history.
@@ -37,7 +53,7 @@ export function createImageExecutor(send = generationGateway.image) {
     try {
       const response = await send(payload, key);
       if (!response.data?.length) throw new Error('missing_image');
-      return await Promise.all(response.data.map(item => decodeImage(item, response.output_format)));
+      return await Promise.all(response.data.map(decodeImage));
     } finally {
       const next = waiting.shift();
       if (next) next();

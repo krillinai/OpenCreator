@@ -24,6 +24,7 @@
   }
 
   & .creator-tools-page-inner:not(:has(.wt-result)) { max-width: 1080px; margin-inline: auto; }
+  & :is(.image-generation-composer, .video-generation-composer) { background: var(--surface-2); }
   & .video-generation-submit-row {
     align-items: center;
     gap: 12px;

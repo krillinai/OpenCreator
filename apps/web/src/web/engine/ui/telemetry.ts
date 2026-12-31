@@ -3,6 +3,12 @@ import type { VoiceModel } from '../types.js';
 export type WorkspaceTarget = 'translation' | 'image' | 'video';
 type Targets = {
   web_workspace_open: WorkspaceTarget;
+  web_image_gen_start: '';
+  web_image_gen_done: '';
+  web_image_gen_failed: '';
+  web_video_gen_start: '';
+  web_video_gen_done: '';
+  web_video_gen_failed: '';
   web_file_selected: 'video' | 'audio' | 'srt';
   web_audio_extracted: 'aac' | 'wav' | 'budget_3min';
   web_transcribe_start: '' | 'whisper-1' | 'budget_3min';

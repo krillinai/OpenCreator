@@ -1,6 +1,7 @@
 import type { CreatorActionRequest, CreatorArtifact, CreatorEventEnvelope, CreatorJob, CreatorStageRun } from '@opencreator/protocol';
 import { createImageExecutor, validateReference } from '../executors/image-executor.js';
 import { applyVideoReceipt, submitVideo, uploadVideoReference, videoQuote } from '../executors/video-executor.js';
+import { trackEvent } from '../engine/ui/telemetry.js';
 import { startVideoPoller } from './web-async-job-poller.js';
 import { generationGateway, GatewayError } from './web-gateway-http.js';
 import type { WebGatewayAccountService } from './web-gateway-account.js';
@@ -10,6 +11,11 @@ import { createPaywallBridge } from './web-paywall-bridge.js';
 type Tool = 'image-generation' | 'video-generation';
 type Listener = (event: CreatorEventEnvelope) => void;
 const now = () => new Date().toISOString();
+
+function trackGeneration(job: CreatorJob, event: 'start' | 'done' | 'failed') {
+  const kind = job.templateId === 'image-generation' ? 'image' : 'video';
+  trackEvent(job.stages.at(-1)!.id, `web_${kind}_gen_${event}`, '');
+}
 
 export function pendingGeneration(templateId: Tool): CreatorJob {
   return {
@@ -51,9 +57,14 @@ export function createWebCreatorService(store: WebJobStore, account: WebGatewayA
       revision: job.revision, createdAt: job.updatedAt, payload: {}
     });
   }
+  async function saveResult(job: CreatorJob, files?: Map<string, Blob>) {
+    await save(job, files);
+    if (job.status === 'completed') trackGeneration(job, 'done');
+    if (job.status === 'failed') trackGeneration(job, 'failed');
+  }
   let dismissed = false;
   const unsubscribe = account.subscribe((state) => { if (state.authState === 'signed_in') dismissed = false; });
-  const stop = startVideoPoller(store, save, async id => {
+  const stop = startVideoPoller(store, saveResult, async id => {
     if (dismissed) return generationGateway.status(id);
     try {
       return await resume(id, () => generationGateway.status(id));
@@ -99,7 +110,7 @@ export function createWebCreatorService(store: WebJobStore, account: WebGatewayA
       stage.finishedAt = now();
       stage.dispatchStatus = 'finished';
     }
-    await save(job, files);
+    await saveResult(job, files);
   }
 
   return {
@@ -134,6 +145,7 @@ export function createWebCreatorService(store: WebJobStore, account: WebGatewayA
         job.stages.push(stage);
         job.status = 'running';
         await save(job);
+        trackGeneration(job, 'start');
         if (job.templateId === 'image-generation') {
           const snapshot = structuredClone(job);
           void run(snapshot, snapshot.stages.at(-1)!).catch(async () => {
@@ -144,7 +156,7 @@ export function createWebCreatorService(store: WebJobStore, account: WebGatewayA
             latest.errorCode = 'image_storage_failed';
             latest.finishedAt = now();
             latest.dispatchStatus = 'finished';
-            await save(pending);
+            await saveResult(pending);
           }).catch(() => { /* The draft was deleted or storage is unavailable. */ });
         } else await run(job, stage);
       } else throw new Error('unsupported_action');
@@ -170,9 +182,13 @@ export function createWebCreatorService(store: WebJobStore, account: WebGatewayA
       const stage = job.stages.at(-1);
       const remote = stage?.progress.videoGenerationResultId;
       if (job.status !== 'running' || !stage || typeof remote !== 'string') throw new Error('not_cancelable');
-      const receipt = await resume(id, () => generationGateway.cancel(remote, `${stage.id}:cancel`));
-      applyVideoReceipt(job, { ...receipt, state: receipt.state ?? 'canceled' });
-      await save(job);
+      const ack = await resume(id, () => generationGateway.cancel(remote, `${stage.id}:cancel`));
+      if (!ack.ok) throw new Error('not_cancelable');
+      // The gateway also acknowledges requests that finished before cancellation.
+      const receipt = await resume(id, () => generationGateway.status(remote));
+      applyVideoReceipt(job, receipt);
+      await saveResult(job);
+      if (receipt.state !== 'canceled') throw new Error('not_cancelable');
       return { job, stage, control: 'canceled' as const };
     },
     async openArtifact(id: string, artifactId: string) {

@@ -17,10 +17,11 @@ export async function uploadVideoReference(file: Blob, key: string) {
 
 export type VideoSettings = { model: string; size: string; duration: number; generate_audio?: boolean };
 export async function videoQuote(settings: VideoSettings, signal?: AbortSignal) {
-  const quote = await generationGateway.quote(settings, crypto.randomUUID(), signal);
-  const units = Number(quote.creditUnits);
-  if (!Number.isSafeInteger(units) || units < 0) throw new Error('invalid_quote');
-  return units / (quote.unitScale || 1_000_000);
+  // Quotes share the job validator, but pricing does not require sending the user's draft.
+  const quote = await generationGateway.quote({ ...settings, prompt: 'quote' }, crypto.randomUUID(), signal);
+  const units = Number(quote.quotedUnits);
+  if (!/^\d+$/.test(quote.quotedUnits) || !Number.isSafeInteger(units) || units <= 0) throw new Error('invalid_quote');
+  return units / 1_000_000;
 }
 
 export async function submitVideo(state: CreatorJob['state'], key: string, reference?: Blob) {
@@ -42,14 +43,14 @@ export async function submitVideo(state: CreatorJob['state'], key: string, refer
 
 export function applyVideoReceipt(job: CreatorJob, receipt: VideoReceipt) {
   const stage = job.stages.at(-1)!;
-  const id = receipt.requestId ?? stage.progress.videoGenerationResultId;
+  const id = receipt.requestId;
   if (typeof id !== 'string' || (stage.progress.videoGenerationResultId && stage.progress.videoGenerationResultId !== id)) {
     throw new Error('invalid_request');
   }
-  const state = receipt.state ?? receipt.status;
+  const state = receipt.state;
   stage.progress = { videoGenerationResultId: id, phase: receipt.phase ?? receipt.status ?? 'generating',
     percent: receipt.progress ?? 0 };
-  if (state === 'succeeded' || state === 'completed') {
+  if (state === 'succeeded') {
     const version = stage.attempt;
     job.status = 'completed';
     stage.status = 'succeeded';
@@ -62,9 +63,9 @@ export function applyVideoReceipt(job: CreatorJob, receipt: VideoReceipt) {
       metadata: { requestId: id, fileName: path, resultVersion: version, model: job.state.model ?? '',
         duration: job.state.duration ?? 0, videoSize: job.state.size ?? '' }
     });
-  } else if (state === 'failed' || state === 'canceled' || state === 'cancelled') {
-    job.status = stage.status = state === 'failed' ? 'failed' : 'canceled';
-    stage.errorCode = receipt.errorCode ?? null;
+  } else if (state === 'failed' || state === 'canceled') {
+    job.status = stage.status = state;
+    stage.errorCode = receipt.errorCode || null;
   } else {
     stage.status = receipt.status === 'queued' ? 'queued' : 'running';
     return;

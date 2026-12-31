@@ -171,35 +171,42 @@ export async function apiJson<T>(url: string, body?: object): Promise<T> {
 
 // Unlike the speech queue, a video 202 is a receipt, not a reason to resubmit.
 async function mediaPost<T>(url: string, payload: object, key: string, signal?: AbortSignal): Promise<T> {
-  const res = await post(() => payload instanceof FormData || payload instanceof Blob
-    ? { url, body: payload }
-    : { url, body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' } }, signal, key);
+  const res = await post(() => {
+    if (payload instanceof FormData) return { url, body: payload };
+    if (payload instanceof Blob) return { url, body: payload, headers: { 'Content-Type': payload.type } };
+    return { url, body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' } };
+  }, signal, key);
   if (!res.ok) {
     const data = await envelope(res);
     const code = data.error?.code ?? data.errorCode ?? 'generation_failed';
-    throw new GatewayError(code, res.status, code, data.requestId, res.status === 429, retryAfterMs(res));
+    throw new GatewayError(code, res.status, code, res.headers.get('X-Request-ID') ?? data.requestId,
+      res.status === 429, retryAfterMs(res));
   }
   return res.status === 204 ? {} as T : res.json();
 }
 
 export type VideoReceipt = {
-  requestId?: string; state?: string; status?: string; phase?: string; progress?: number; errorCode?: string;
+  requestId: string;
+  state: 'submitting' | 'outcome_unknown' | 'succeeded' | 'failed' | 'canceled';
+  status?: string; phase?: string; progress?: number | null; errorCode?: string;
+  billingState?: string; quotedUnits?: string; pollAfterMs?: number;
 };
-type ImageResponse = { data: Array<{ b64_json: string; mime_type?: string }>; output_format?: string };
+export type ImageResult = { b64_json: string; mime?: string; mime_type?: string };
+type ImageResponse = { data: ImageResult[] };
 export function requestPath(id: string) {
-  if (!/^[\w-]{1,128}$/.test(id)) throw new GatewayError('invalid_request', 0, 'invalid_request');
+  if (!/^ocreq_[a-f0-9]{48}$/.test(id)) throw new GatewayError('invalid_request', 0, 'invalid_request');
   return `/v1/requests/${id}`;
 }
 export const generationGateway = {
   image: (payload: object, key: string) => mediaPost<ImageResponse>(
     payload instanceof FormData ? '/v1/images/edits' : '/v1/images/generations', payload, key),
   asset: (file: Blob, key: string) =>
-    mediaPost<{ assetId: string; expiresAt: string }>('/v1/video/assets', file, key),
+    mediaPost<{ assetId: string; mime: string; size: number; expiresAt: string }>('/v1/video/assets', file, key),
   quote: (payload: object, key: string, signal?: AbortSignal) =>
-    mediaPost<{ creditUnits: string; unitScale?: number }>('/v1/video/quotes', payload, key, signal),
+    mediaPost<{ model: string; priceVersion: string; quotedUnits: string }>('/v1/video/quotes', payload, key, signal),
   video: (payload: object, key: string) => mediaPost<VideoReceipt>('/v1/video/jobs', payload, key),
   status: (id: string) => apiJson<VideoReceipt>(requestPath(id)),
-  cancel: (id: string, key: string) => mediaPost<VideoReceipt>(`${requestPath(id)}/cancel`, {}, key),
+  cancel: (id: string, key: string) => mediaPost<{ ok: boolean }>(`${requestPath(id)}/cancel`, {}, key),
   download: (id: string) => apiResponse(`${requestPath(id)}/result`)
 };
 

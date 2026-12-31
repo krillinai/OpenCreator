@@ -18,7 +18,7 @@ export function startVideoPoller(store: WebJobStore, save: (job: CreatorJob) => 
     } catch (error) {
       // A session timeout or transient gateway failure must not lose a paid job.
       if (!(error instanceof GatewayError && error.status === 410)) return;
-      applyVideoReceipt(job, { state: 'failed', errorCode: error.code });
+      applyVideoReceipt(job, { requestId: id, state: 'failed', errorCode: error.code });
     }
     if (!stopped) await save(job);
   }
@@ -27,7 +27,7 @@ export function startVideoPoller(store: WebJobStore, save: (job: CreatorJob) => 
       const { jobs } = await store.listJobs();
       if (!stopped) await Promise.allSettled(jobs.map(poll));
     } catch { /* Retry when IndexedDB is available again. */ }
-    if (!stopped) timer = setTimeout(scan, 10_000);
+    if (!stopped) timer = setTimeout(scan, 12_000);
   }
   void scan();
   return () => { stopped = true; clearTimeout(timer); };

@@ -2,10 +2,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { Blob as NativeBlob, File as NativeFile } from 'node:buffer';
 import { createWebCreatorService } from './web-creator-service.js';
 import { createWebGatewayAccount } from './web-gateway-account.js';
-import { clearCsrfToken } from './web-gateway-http.js';
+import { clearCsrfToken, generationGateway } from './web-gateway-http.js';
 import { WebJobStore } from './web-job-store.js';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); clearCsrfToken(); });
+const requestId = `ocreq_${'1'.repeat(48)}`;
 it('resumes a video submission after verified payment without changing the reservation key', async () => {
   const account = createWebGatewayAccount();
   const service = createWebCreatorService(new WebJobStore(crypto.randomUUID()), account);
@@ -19,7 +20,7 @@ it('resumes a video submission after verified payment without changing the reser
     if (url.endsWith('/summary')) return Response.json({ balance: { availableUnits: '10000000' } });
     if (!url.endsWith('/jobs')) return Response.json({ models: [], plans: [] });
     keys.push(new Headers(init.headers).get('Idempotency-Key')!);
-    return keys.length === 1 ? new Response(null, { status: 402 }) : Response.json({ requestId: 'task', state: 'waiting_upstream' });
+    return keys.length === 1 ? new Response(null, { status: 402 }) : Response.json({ requestId, state: 'submitting' });
   });
   try {
     const job = await service.createJob('video-generation', { prompt: 'sea', officialModels: { video: 'movie' } });
@@ -31,7 +32,7 @@ it('resumes a video submission after verified payment without changing the reser
     const channel = new BroadcastChannel('opencreator-billing');
     channel.postMessage({ type: 'order_completed', orderId: 'order' });
     channel.close();
-    expect((await result).job.stages[0]?.progress.videoGenerationResultId).toBe('task');
+    expect((await result).job.stages[0]?.progress.videoGenerationResultId).toBe(requestId);
     expect(keys).toEqual([expect.any(String), keys[0]]);
   } finally { service.dispose(); account.dispose(); }
 });
@@ -43,9 +44,12 @@ it('resumes a 401 request with its original key, saves the result and cascades d
   const account = createWebGatewayAccount();
   const service = createWebCreatorService(store, account);
   const keys: string[] = [];
-  const decode = fetch;
+  const events: unknown[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-    if (url.startsWith('data:')) return decode(url);
+    if (url === '/api/v1/site-events') {
+      events.push([init.credentials, JSON.parse(String(init.body))]);
+      return new Response(null, { status: 204 });
+    }
     if (url.endsWith('/csrf')) return Response.json({ csrfToken: 'token' });
     if (url.endsWith('/me')) return Response.json({ account: { id: 'owner' } });
     if (url.includes('/catalog')) return Response.json({ models: [] });
@@ -61,6 +65,8 @@ it('resumes a 401 request with its original key, saves the result and cascades d
     if (auth?.kind === 'auth') auth.verify();
     const reopened = new WebJobStore(database);
     await vi.waitFor(async () => expect((await reopened.readJob(job.id)).status).toBe('completed'));
+    expect(events).toEqual(['web_image_gen_start', 'web_image_gen_done'].map(event =>
+      ['omit', { event, page: '/app', target: '' }]));
     expect(keys).toEqual([expect.any(String), keys[0]]);
     const saved = await reopened.readJob(job.id);
     const result = saved.artifacts.at(-1)!;
@@ -79,5 +85,41 @@ it('resumes a 401 request with its original key, saves the result and cascades d
       };
     });
     expect(count).toBe(0);
+  } finally { service.dispose(); account.dispose(); }
+});
+
+it('rechecks a cancel acknowledgement when the job already finished', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ account: { id: 'owner' }, models: [] })));
+  vi.spyOn(generationGateway, 'video').mockResolvedValue({ requestId, state: 'submitting', status: 'completed', phase: 'downloading' });
+  vi.spyOn(generationGateway, 'cancel').mockResolvedValue({ ok: true });
+  vi.spyOn(generationGateway, 'status').mockResolvedValue({ requestId, state: 'succeeded', status: 'completed' });
+  const account = createWebGatewayAccount();
+  const store = new WebJobStore(crypto.randomUUID());
+  const service = createWebCreatorService(store, account);
+  try {
+    const job = await service.createJob('video-generation', { prompt: 'lake', officialModels: { video: 'movie' } });
+    const pending = await service.applyAction(job.id, { action: 'run-stage', expectedRevision: 1, input: { stageId: 'generate' } });
+    expect(pending.job.status).toBe('running');
+    await expect(service.cancelJob(job.id)).rejects.toThrow('not_cancelable');
+    expect(generationGateway.status).toHaveBeenCalledWith(requestId);
+    expect((await store.readJob(job.id)).status).toBe('completed');
+  } finally { service.dispose(); account.dispose(); }
+});
+
+it('reports an image failure once per stage with no job details', async () => {
+  const events: unknown[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url === '/api/v1/site-events') events.push(JSON.parse(String(init.body)));
+    return Response.json({ account: { id: 'owner' }, models: [] });
+  });
+  vi.spyOn(generationGateway, 'image').mockRejectedValue(new Error('unavailable'));
+  const account = createWebGatewayAccount();
+  const store = new WebJobStore(crypto.randomUUID());
+  const service = createWebCreatorService(store, account);
+  try {
+    const job = await service.createJob('image-generation', { prompt: 'lake', candidateCount: 2, officialModels: { image: 'test' } });
+    await service.applyAction(job.id, { action: 'run-stage', expectedRevision: 1, input: { stageId: 'generate' } });
+    await vi.waitFor(async () => expect((await store.readJob(job.id)).status).toBe('failed'));
+    expect(events).toEqual(['web_image_gen_start', 'web_image_gen_failed'].map(event => ({ event, page: '/app', target: '' })));
   } finally { service.dispose(); account.dispose(); }
 });
