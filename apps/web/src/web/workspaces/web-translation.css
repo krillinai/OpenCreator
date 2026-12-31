@@ -16,7 +16,7 @@
   border-radius: var(--radius-lg);
   padding: 20px;
 }
-.wt-row, .wt:not(.wt-result) label, .wt-voice-header strong, .wt-dialog :is(header, footer), .web-plans {
+.wt-row, .wt:not(.wt-result) label:not(.image-generation-reference-upload), .wt-voice-header strong, .wt-dialog :is(header, footer), .web-plans {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -24,7 +24,7 @@
 }
 .wt-between, .wt-dialog header { justify-content: space-between; }
 .wt :is(strong, small) { overflow-wrap: anywhere; }
-.wt:not(.wt-result) small, .wt-heading small, .wt-voice small { color: var(--muted); font-size: 12px; }
+.wt:not(.wt-result) small:not(.image-generation-reference-copy small), .wt-heading small, .wt-voice small { color: var(--muted); font-size: 12px; }
 .wt p { margin: 0; }
 .wt-button, .wt-dialog button {
   color: inherit;
@@ -65,58 +65,45 @@
   height: auto;
   max-height: none;
   & .image-generation-fields { height: auto; grid-template-rows: minmax(187px, auto) auto; }
-  & .wt-drop {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-content: center;
-    gap: 12px;
-    padding: 10px 20px;
-    border: 0;
-    background: transparent;
-    &[data-drag=true] { outline: 2px dashed var(--accent); outline-offset: -6px; }
-  }
-  & .wt-file-picker, & .wt-sample {
-    display: flex; align-items: center; background: transparent; color: var(--text);
-    border: 0; padding: 0; cursor: pointer; font: inherit;
-  }
+  & .wt-upload[data-drag=true] { outline: 2px dashed var(--accent); outline-offset: -6px; }
+  & .image-generation-reference { grid-row: 2 / 4; }
+  & .image-generation-reference-thumbnail video { width: 100%; height: 100%; object-fit: cover; }
   & .wt-file-picker {
-    flex: 1 1 340px;
-    min-width: 0;
+    align-self: stretch;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    color: var(--text);
     text-align: start;
-    gap: 18px;
-    &:hover .wt-file-tile { border-color: var(--accent); color: var(--text); }
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.75;
+    & > span { padding: 10px 12px; }
   }
-  & .wt-file-tile {
-    display: grid; gap: 6px; place-items: center; align-content: center;
-    flex: 0 0 104px; min-height: 78px;
-    border: 1px dashed var(--border-strong); border-radius: 10px;
-    color: var(--text-secondary); font-size: 11px;
-    & video { width: 66px; height: 38px; object-fit: cover; border-radius: 4px; }
-  }
+  & .wt-file-hint { color: var(--subtle); }
   & .wt-file-info {
     display: grid; min-width: 0; gap: 5px;
-    & strong { font-size: 14px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    & strong { font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    & small { display: flex; align-items: center; gap: 8px; }
+    & small span { padding: 0 6px; border-radius: 4px; background: var(--surface-active); font-size: 11px; }
   }
   & .wt-sample {
-    gap: 6px; font-size: 12px; color: var(--text-secondary); min-height: 32px;
-    &:hover:enabled { color: var(--text); text-decoration: underline; }
+    display: inline-flex; width: auto; align-items: center; gap: 6px;
+    padding-inline: 6px; font-size: 12px; cursor: pointer;
   }
   & .wt-controls {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
     font-size: 12px;
-    & .wt-languages, & > .app-select {
-      border-radius: 8px;
-      background: color-mix(in srgb, var(--surface-2) 65%, var(--conversation-bg));
-      box-shadow: 0 3px 8px #0002, inset 0 1px 0 #ffffff08;
-    }
+    & .image-generation-settings-trigger { padding: 0; gap: 0; }
     & .wt-languages {
-      display: flex; align-items: center; max-width: 100%;
       & > svg { flex: none; color: var(--muted); }
       & label { min-width: 0; }
+    }
+    & .wt-params .app-select + .app-select::before {
+      content: ""; position: absolute; inset-inline-start: 0; top: 6px; bottom: 6px;
+      border-inline-start: 1px solid var(--border);
     }
     & .app-select { width: auto; }
     & .app-select-trigger {
@@ -125,17 +112,18 @@
       &:hover:enabled, &[aria-expanded=true] { background: var(--surface-active); }
     }
     & .app-select-value { flex: auto; }
-    & .image-generation-submit-row { margin-inline-start: auto; align-items: center; gap: 12px; flex-wrap: wrap; }
-    & .creator-tool-primary:disabled { background: var(--control-disabled-bg); color: var(--muted); border-color: var(--control-disabled-border); }
+    & .wt-params .app-select-trigger { color: var(--muted); font-weight: 400; }
+    & .image-generation-submit-row { margin-inline-start: auto; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 14px; }
+    & .image-generation-submit-row small { font-size: smaller; line-height: 1.6; color: var(--text-secondary); }
   }
   @container image-generation (max-width: 640px) {
-    & .wt-drop { padding: 6px 14px; gap: 4px; }
-    & .wt-file-picker { gap: 10px; }
-    & .wt-file-info strong { white-space: normal; }
+    & .wt-upload { grid-template-rows: auto minmax(104px, auto) auto; }
+    & .wt-file-picker > span { padding: 0; }
     & .wt-controls { padding: 10px 12px; gap: 8px; }
     & .app-select-value { white-space: normal; overflow-wrap: anywhere; }
   }
 }
+:root[data-surface="web"][data-theme="light"] .wt-file-hint { color: var(--muted); }
 .wt-voice { gap: 8px; }
 .wt-voice-header small { margin-inline-start: auto; }
 .wt-result { gap: 0; }

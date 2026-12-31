@@ -172,34 +172,59 @@ function choose(file: File) {
   fireEvent.click(screen.getByText('Start translation'));
 }
 
+it('opens the same local picker from the empty primary action and prompt without API calls', () => {
+  const start = vi.spyOn(TranslationSession.prototype, 'start').mockResolvedValue(undefined);
+  const { container } = show();
+  const input = screen.getByLabelText('Choose local file');
+  const picker = vi.spyOn(input, 'click');
+  const submit = screen.getByRole('button', { name: 'Start translation' });
+  expect(submit).toBeEnabled();
+  expect(container.querySelector('.image-generation-reference-copy')).toHaveTextContent('UploadLocal file');
+  vi.mocked(fetch).mockClear();
+  fireEvent.click(submit);
+  expect(picker).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByText('Drop a video, audio or subtitle file here — MP4, MOV, WebM, MP3, M4A, WAV or SRT'));
+  expect(picker).toHaveBeenCalledTimes(2);
+  expect(start).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it('supports dropping, replacing and removing a local file in the compact composer', async () => {
   const { container } = show();
-  const drop = container.querySelector('.wt-drop')!;
+  const drop = container.querySelector('.wt-upload')!;
   const start = screen.getByRole('button', { name: 'Start translation' });
-  expect(start).toBeDisabled();
+  expect(start).toBeEnabled();
   expect(screen.getByLabelText('Choose local file')).toHaveAttribute('accept', '.mp4,.mov,.webm,.mp3,.m4a,.wav,.srt');
   fireEvent.dragOver(drop);
   expect(drop).toHaveAttribute('data-drag', 'true');
   fireEvent.drop(drop, { dataTransfer: { files: [new File(['audio'], 'local.wav')] } });
   expect(screen.getByText('local.wav')).toBeVisible();
+  expect(screen.getByText('WAV')).toBeVisible();
+  expect(await screen.findByText(/00:06/)).toBeVisible();
+  expect(container.querySelector('.image-generation-reference-remove')).toBeEnabled();
+  expect(screen.getByLabelText('Clear file')).toBeEnabled();
   expect(start).toBeEnabled();
   const input = screen.getByLabelText('Replace file');
   const clicked = vi.spyOn(input, 'click');
-  fireEvent.click(screen.getByRole('button', { name: 'Replace file' }));
+  fireEvent.click(screen.getByText('local.wav'));
   expect(clicked).toHaveBeenCalledOnce();
   fireEvent.change(input, { target: { files: [new File(['text'], 'captions.srt')] } });
   expect(screen.getByText('captions.srt')).toBeVisible();
   expect(screen.queryByLabelText('Translation range')).toBeNull();
   fireEvent.click(screen.getByLabelText('Remove file'));
-  expect(start).toBeDisabled();
+  expect(start).toBeEnabled();
   expect(screen.getByLabelText('Translation range')).toBeVisible();
+  fireEvent.change(input, { target: { files: [new File(['text'], 'captions.srt')] } });
+  fireEvent.click(screen.getByLabelText('Clear file'));
+  expect(screen.getByLabelText('Choose local file')).toBeInTheDocument();
   expect(screen.getByText('Try a 10-second sample')).toBeEnabled();
   expect(container.querySelector('select')).toBeNull();
 });
 
 it('shows the bilingual modes and the compact voice dropdown in Chinese', async () => {
   show(undefined, 'zh-CN');
-  expect(screen.getByText('选择本地文件')).toBeVisible();
+  expect(screen.getByText('上传')).toBeVisible();
+  expect(screen.getByText('本地文件')).toBeVisible();
   const mode = screen.getByRole('combobox', { name: '输出模式' });
   expect(mode).toHaveTextContent('双语字幕');
   const range = screen.getByRole('combobox', { name: '翻译范围' });

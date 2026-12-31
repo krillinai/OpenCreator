@@ -47,7 +47,7 @@ it('keeps disabled tools out of stored modes, deep links, tabs and navigation', 
   window.history.replaceState(null, '', '/app#/workbench?tool=video-download');
   sessionStorage.setItem('opencreator.dashboard-generation-mode', 'download');
   renderApp();
-  expect(screen.getByText('选择本地文件')).toBeVisible();
+  expect(screen.getByText('本地文件')).toBeVisible();
   expect(screen.queryByText('视频下载')).toBeNull();
   expect(screen.queryByText('视频切片')).toBeNull();
   expect(screen.queryByText('定时任务')).toBeNull();
@@ -56,7 +56,7 @@ it('keeps disabled tools out of stored modes, deep links, tabs and navigation', 
   expect(menu.queryByText('处理')).toBeNull();
   expect(menu.queryByText('视频下载')).toBeNull();
   fireEvent.click(menu.getByRole('menuitem', { name: '视频翻译' }));
-  expect(await screen.findByText('选择本地文件')).toBeVisible();
+  expect(await screen.findByText('本地文件')).toBeVisible();
   expect(location.hash).toBe('#/workbench?tool=video-translation');
   expect(screen.queryByRole('tab', { name: /视频切片|视频转录|视频下载/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '生成记录' }));
@@ -83,7 +83,7 @@ it('keeps the translation shortcut on the dashboard and opens the dedicated tool
   expect(screen.getByRole('tab', { name: '视频翻译' })).toHaveAttribute('aria-selected', 'true');
   fireEvent.click(screen.getByRole('button', { name: /^视频翻译/ }));
   await vi.waitFor(() => expect(location.hash).toBe('#/workbench?tool=video-translation'));
-  expect(screen.getByText('选择本地文件')).toBeVisible();
+  expect(screen.getByText('本地文件')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '工作台' }));
   await vi.waitFor(() => expect(location.hash).toBe('#/dashboard'));
   expect(screen.getByRole('tab', { name: '图像生成' })).toBeVisible();
@@ -91,8 +91,8 @@ it('keeps the translation shortcut on the dashboard and opens the dedicated tool
 });
 
 it.each([
-  ['zh-CN', '视频翻译', '选择本地文件', '图像生成', '视频生成'],
-  ['en-US', 'Video Translation', 'Choose local file', 'Image Generation', 'Video Generation']
+  ['zh-CN', '视频翻译', '本地文件', '图像生成', '视频生成'],
+  ['en-US', 'Video Translation', 'Local file', 'Image Generation', 'Video Generation']
 ] as const)('defaults to translation and opens the %s generation forms', async (language, translation, choose, image, video) => {
   window.history.replaceState(null, '', '/app#/dashboard');
   localStorage.setItem(languagePreferenceStorageKey, language);
@@ -193,7 +193,9 @@ it('groups the translation controls and history action in the Web composer', asy
   for (const name of ['Source language', 'Target language', 'Output mode', 'Translation range']) {
     expect(bar).toContainElement(screen.getByRole('combobox', { name }));
   }
-  expect(bar.querySelector('.creator-tool-primary')).toBeDisabled();
+  expect(bar.querySelector('.creator-tool-primary')).toBeEnabled();
+  expect(bar.querySelector('.wt-params')?.querySelectorAll('[role=combobox]')).toHaveLength(2);
+  expect(composer.querySelector('.image-generation-prompt-tools')).toContainElement(screen.getByText('Try a 10-second sample'));
   expect(composer.querySelector('select, input[type=url]')).toBeNull();
   fireEvent.click(screen.getByRole('combobox', { name: 'Output mode' }));
   fireEvent.click(screen.getByRole('option', { name: 'Bilingual subtitles + AI dubbing' }));

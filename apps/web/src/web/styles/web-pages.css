@@ -45,6 +45,14 @@
     padding-top: 0;
     & .dashboard-generation-history-trigger { z-index: 1; top: 27px; right: 20px; font-size: 12px; }
     & .dashboard-generation-tabs { max-width: calc(100% - 164px); margin-inline: auto; justify-content: safe center; }
+    & .image-generation-model-row > .creator-tool-field > span:first-child:not(.official-model-select) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
     & .creator-tool-embedded {
       padding: 16px 20px 20px;
       gap: 16px;
