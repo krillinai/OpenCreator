@@ -127,7 +127,8 @@ function draftRecord(project: ProjectState): ProjectState {
   const guide = brief.guide;
   return {
     fingerprintKey, targetLanguage, voiceModel, voiceId, clipLimitSec, originalVolume: 0, updatedAt: Date.now(),
-    sourceLanguage: project.sourceLanguage, transcript: project.transcript, partialAsr: project.partialAsr, chatCache: project.chatCache,
+    sourceLanguage: project.sourceLanguage, confirmedTarget: project.confirmedTarget,
+    transcript: project.transcript, partialAsr: project.partialAsr, chatCache: project.chatCache,
     subtitleProgress: project.subtitleProgress,
     firstAudioPtsSec: project.firstAudioPtsSec, durationSec: project.durationSec, dubbing: project.dubbing,
     style: normalizeSubtitleStyle(style),

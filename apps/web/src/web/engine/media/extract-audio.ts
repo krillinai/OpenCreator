@@ -149,6 +149,38 @@ async function readMono(
   return mono;
 }
 
+export async function languageProbeInput(file: File, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file) });
+  const dispose = () => input.dispose();
+  signal.addEventListener('abort', dispose, { once: true });
+  try {
+    const track = await input.getPrimaryAudioTrack();
+    if (!track) return;
+    const code = (await track.getLanguageCode()).trim().toLowerCase();
+    if (/^[a-z]{2,3}$/.test(code) && code !== 'und' && code !== 'zxx') {
+      return new Intl.Locale(code).language;
+    }
+    if (!await track.canDecode()) return;
+    const rate = 16_000;
+    // Only scan the opening 20 seconds. Use the actual decoded extent for short clips.
+    const frames = rate * 20;
+    let end = 0;
+    const mono = await readMono(track, await track.getFirstTimestamp(), frames, rate,
+      ratio => { end = Math.round(ratio * frames); }, signal);
+    signal.throwIfAborted();
+    const window = rate / 20;
+    for (let i = 0; i < end; i += window) {
+      if (energy(mono, i, Math.min(i + window, end)) > 10 ** (-42 / 10)) {
+        return encodeMonoWav(mono.subarray(i, Math.min(end, i + rate * 10)), rate);
+      }
+    }
+  } finally {
+    signal.removeEventListener('abort', dispose);
+    if (!signal.aborted) dispose();
+  }
+}
+
 async function decodeFallback(file: File) {
   const context = new AudioContext({ sampleRate: 16000 });
   try {

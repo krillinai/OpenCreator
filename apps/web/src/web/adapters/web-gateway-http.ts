@@ -169,6 +169,27 @@ export async function apiJson<T>(url: string, body?: object): Promise<T> {
   return res.json();
 }
 
+// The free probe must never launch login, pause a paid request or retry a rate limit.
+export async function probeAudioLanguage(wav: Blob, signal: AbortSignal) {
+  if (!wav.size || wav.size > 320 * 1024) return;
+  let token = csrfToken;
+  if (!token) {
+    const response = await gatewayFetch('/api/v1/auth/csrf', { signal });
+    if (!response.ok) return;
+    token = (await response.json()).csrfToken;
+    if (typeof token !== 'string' || !token) return;
+  }
+  signal.throwIfAborted();
+  const body = new FormData();
+  body.set('file', wav, 'probe.wav');
+  const res = await gatewayFetch('/api/v1/models/language-probe', {
+    method: 'POST', body, signal, headers: { 'X-CSRF-Token': token }
+  });
+  if (!res.ok) return;
+  const { language } = await res.json();
+  return typeof language === 'string' ? language.trim() || undefined : undefined;
+}
+
 export async function sha256Hex(value: string | ArrayBuffer) {
   const bytes = typeof value === 'string' ? new TextEncoder().encode(value) : value;
   const hash = await crypto.subtle.digest('SHA-256', bytes);

@@ -50,6 +50,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('skips the ASR reminder only after confirming the matching target in the composer', async () => {
+  await session.start(file, vi.fn(), { confirmSameLanguage: true });
+  expect(session.completed).toBe('translate');
+  expect(brief).toHaveBeenCalledOnce();
+  expect(transcribe).toHaveBeenCalledOnce();
+});
+
 it('persists raw ASR before any translation and resumes from the checkpoint after reload', async () => {
   await session.start(file, vi.fn());
   expect(session.error).toBeUndefined();

@@ -450,7 +450,7 @@ export class TranslationSession {
     });
   }
 
-  start(file: File | undefined, created: (id: string) => void) {
+  start(file: File | undefined, created: (id: string) => void, { confirmSameLanguage = false } = {}) {
     const srt = /\.srt$/i.test(file?.name ?? '');
     const original = file;
     return this.run('reading', async (engine, signal) => {
@@ -464,6 +464,7 @@ export class TranslationSession {
       signal.throwIfAborted();
       if (srt || (this.media?.durationSec ?? 0) <= budgetClipLimitSec) this.project.clipLimitSec = null;
       this.project.fingerprintKey = fingerprintKey(file);
+      if (confirmSameLanguage) this.project.confirmedTarget = this.project.targetLanguage;
       const id = this.id = crypto.randomUUID();
       this.adapters.telemetry.trackEvent(id, 'web_file_selected', srt ? 'srt' : this.media?.hasVideo ? 'video' : 'audio');
       const saved = this.save();
@@ -501,7 +502,8 @@ export class TranslationSession {
 
   get languageConflict() {
     const { sourceLanguage, targetLanguage, transcript, cues } = this.project;
-    if (sourceLanguage || cues.length || !transcript || transcript.confirmedTarget === targetLanguage) return false;
+    if (sourceLanguage || cues.length || !transcript || transcript.confirmedTarget === targetLanguage ||
+        this.project.confirmedTarget === targetLanguage) return false;
     return transcript.chunks.some(chunk => sameLanguage(chunk.language, targetLanguage, true));
   }
 
