@@ -52,17 +52,45 @@ interface Recording {
   skipTts?: boolean;
 }
 
-function shortSlotLimit(item: RewriteBatch['items'][number], round: number, language: string) {
+function shortSlotLimit(item: RewriteBatch['items'][number], round: number, language: string, manual: boolean) {
   const { target_window_ms: window, measured_1x_ms: measured, current_text: text } = item;
-  if (round < 3 || !(window > 0 && window < 4000 && measured > 0)) return;
+  if (round < 3 && !(manual && measured > window * 1.10)) return;
+  if (!(window > 0 && window < 4000 && measured > 0)) return;
   // Leave room for articulation and pauses, tightening again on the last pass.
-  const fraction = round === 3 ? .80 : .72;
+  const fraction = round < 3 ? 1 : round === 3 ? .80 : .72;
   const english = /^en(?:$|[-_])/i.test(language);
   const chars = Math.min(item.target_character_budget, Array.from(text).length * window / measured);
   return {
     max_characters: Math.max(english ? 15 : 3, Math.floor(chars * fraction)),
     max_words: english ? Math.max(3, Math.floor(Math.min(window * .0027, text.trim().split(/\s+/).length * window / measured) * fraction)) : undefined
   };
+}
+
+// The bridge keeps only the last response per unit. Rank alternatives first,
+// then validate one per unit at a time until we have a usable candidate.
+function shortSlotReplies(response: string, limits: Map<string, ReturnType<typeof shortSlotLimit>>) {
+  const entries = JSON.parse(response)?.items;
+  if (!Array.isArray(entries)) return [response];
+  const ranked = new Map<string, { unit_id: string; target_text: string; fits: boolean; chars: number }[]>();
+  for (const entry of entries) {
+    if (typeof entry?.unit_id !== 'string' || typeof entry.target_text !== 'string') continue;
+    const id = entry.unit_id.trim(), cap = limits.get(id);
+    if (!cap) continue;
+    const text = entry.target_text.trim();
+    const chars = Array.from(text).length, words = text.split(/\s+/).length;
+    if (!text) continue;
+    const fits = chars <= cap.max_characters && words <= (cap.max_words ?? Infinity);
+    const choices = ranked.get(id) ?? [];
+    choices.push({ unit_id: id, target_text: text, fits, chars });
+    ranked.set(id, choices);
+  }
+  if (![...ranked.values()].some(choices => choices.length > 1)) return [response];
+  const batches = [entries.filter(entry => typeof entry?.unit_id === 'string' && !ranked.has(entry.unit_id.trim()))];
+  for (const choices of ranked.values()) {
+    choices.sort((a, b) => Number(b.fits) - Number(a.fits) || a.chars - b.chars);
+    choices.forEach(({ unit_id, target_text }, i) => (batches[i] ??= []).push({ unit_id, target_text }));
+  }
+  return batches.map(items => JSON.stringify({ items }));
 }
 
 async function parallel<T>(items: T[], signal: AbortSignal, task: (item: T, lane: number) => Promise<void>) {
@@ -196,16 +224,16 @@ export class DubbingQueue {
         });
         report(0, 0);
         const proposals: Record<string, Decision> = {};
-        const limits = new Map(items.map(item => [item.unit_id, shortSlotLimit(item, round, this.options.targetLanguage)]));
+        const limits = new Map(items.map(item => [item.unit_id, shortSlotLimit(item, round, this.options.targetLanguage, manual === 'shorten')]));
         // Only network calls can overlap. The Go worker has one response handler.
         const collect = async (group: RewriteBatch[], retry: boolean) => {
           const replies = new Map<RewriteBatch, string>();
           let done = 0;
           await parallel(group, signal, async batch => {
             const caps = batch.items.flatMap(({ unit_id }) => limits.get(unit_id) ? [{ unit_id, ...limits.get(unit_id) }] : []);
-            const prompt = caps.length ? `Hard short-slot limits for target_text (count spaces and punctuation). ` +
-              `These override softer length targets and minimums. Keep facts, numbers and negations. ` +
-              `Check each limit before returning JSON: ${JSON.stringify(caps)}\n${batch.prompt}` : batch.prompt;
+            const prompt = caps.length ? `Aim for these short-slot upper limits (including spaces and punctuation), overriding minimums. ` +
+              `If necessary, return the shortest faithful wording below current length. Keep facts, numbers and negations: ` +
+              `${JSON.stringify(caps)}\n${batch.prompt}` : batch.prompt;
             const response = await this.optional(signal, () => chat(prompt, round));
             if (response) replies.set(batch, response);
             else for (const item of batch.items) unavailable.add(item.unit_id);
@@ -213,8 +241,26 @@ export class DubbingQueue {
             report(retry ? .3 + .1 * done / group.length : .3 * done / group.length, 0, done, group.length);
           });
           for (const [{ items }, response] of replies) {
-            const decisions = await this.optional(signal, () => core.call('validateBatchRewrite', { plan, items, response, passMode }));
-            if (decisions) Object.assign(proposals, decisions);
+            const variants = items.some(i => limits.get(i.unit_id)) ? shortSlotReplies(response, limits) : [response];
+            for (const [index, variant] of variants.entries()) {
+              const pending = index === 0 ? items : items.filter(i => !proposals[i.unit_id]?.text && limits.get(i.unit_id));
+              if (!pending.length) break;
+              const decisions = await this.optional(signal, () => core.call('validateBatchRewrite',
+                { plan, items: pending, response: variant, passMode }));
+              if (!decisions) continue;
+              for (const [id, decision] of Object.entries(decisions)) {
+                if (index && decision.missing) continue;
+                if (decision.text && limits.get(id)) {
+                  const current = plan.find(p => p.unit_id === id)!.spoken_text;
+                  if (Array.from(decision.text).length >= Array.from(current).length &&
+                      decision.text.trim().split(/\s+/).length >= current.trim().split(/\s+/).length) {
+                    proposals[id] = { adopt: false, feedback: { outcome: 'not_shorter: reduce characters or words' } };
+                    continue;
+                  }
+                }
+                proposals[id] = decision;
+              }
+            }
           }
         };
         await collect(batches, false);
@@ -227,12 +273,6 @@ export class DubbingQueue {
         const durations: Record<string, number> = {};
         const texts = items.flatMap(({ unit_id }) => {
           const target_text = proposals[unit_id]?.text;
-          const cap = limits.get(unit_id);
-          if (cap && target_text && (Array.from(target_text).length > cap.max_characters ||
-              (cap.max_words && target_text.trim().split(/\s+/).length > cap.max_words))) {
-            proposals[unit_id] = { adopt: false, feedback: { outcome: `exceeded short-slot limit ${JSON.stringify(cap)}` } };
-            return [];
-          }
           return target_text ? [{ unit_id, target_text }] : [];
         });
         const skipped = totalItems - texts.length;

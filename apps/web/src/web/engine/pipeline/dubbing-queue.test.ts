@@ -59,19 +59,36 @@ it('rescues only the manually shortened unit after two rounds and rejects a slow
   expect(take).toMatchObject({ status: 'ok', spokenText: 'Close it.', previousSpokenText: longLine });
 });
 
-it('enforces short-slot rescue limits before paying for a 3.14s retake', async () => {
-  const targetText = 'Second read feels familiar; brain thinks you learned it: false fluency.';
-  const calls = vi.spyOn(gateway, 'idempotentCall').mockResolvedValueOnce(speech(4365)).mockResolvedValue(speech(3200));
+const shorter = 'The second read feels familiar, causing false fluency.';
+const longer = 'Second reads make you think you learned it: false fluency.';
+const compact = 'Second read: false fluency.';
+it.each([
+  { round: 1, replies: [shorter], expected: shorter },
+  { round: 3, replies: [shorter], expected: shorter },
+  { round: 3, replies: [shorter, longer, 'False fluency.'], expected: shorter },
+  { round: 3, replies: [compact, shorter], expected: compact }
+])('measures one valid shorter rewrite for lines 13–15 in round $round: $replies', async ({ round, replies, expected }) => {
+  const cues = ['Second read feels familiar,', 'so your brain thinks you learned it.', 'False fluency.']
+    .map((targetText, i) => ({ ...lines[i]!, id: String(13 + i), sentenceId: 13, targetText, endSec: i === 2 ? 3.14 : i + 1 }));
+  const text = cues.map(c => c.targetText).join(' ');
+  expect(text).toHaveLength(79);
+  expect(text.split(' ')).toHaveLength(13);
+  const old = await fitDubbingSegment({ cue: { ...cues[0]!, endSec: 3.14 }, text, wav: speech(4616) });
+  old.cueIds = cues.map(c => c.id);
+  const current = new Map(cues.map(c => [c.id, old]));
+  const calls = vi.spyOn(gateway, 'idempotentCall').mockResolvedValue(speech(3200));
   const chat = vi.spyOn(gateway, 'chatJson').mockImplementation(async (_options, _system, prompt) => {
-    const { round, items } = rewriteInput(prompt);
-    return { items: items.map(({ unit_id, current_text }) => ({ unit_id, target_text: round < 3 ? current_text :
-      round === 3 ? 'Second reads make you think you learned it: false fluency.' : 'Second read: false fluency.' })) };
+    const input = rewriteInput(prompt);
+    const { unit_id, current_text } = input.items[0]!;
+    return { items: (input.round === round ? replies : [current_text]).map(target_text => ({ unit_id, target_text })) };
   });
-  const [take] = await new DubbingQueue(config).run([{ ...lines[0]!, endSec: 3.14, targetText }]);
-  expect(chat.mock.calls[2]![2]).toMatch(/max_characters":(3\d|40),"max_words":[56]/);
-  expect(chat.mock.calls[3]![2]).toContain('exceeded short-slot limit');
-  expect(calls).toHaveBeenCalledTimes(2);
-  expect(take).toMatchObject({ spokenText: 'Second read: false fluency.', status: 'ok' });
+  const [take] = await new DubbingQueue({ ...config, manual: 'shorten', current }).run(cues, new Set(['13']));
+  expect(chat).toHaveBeenCalledTimes(round);
+  if (round === 3) expect(chat.mock.calls[2]![2]).toContain('"max_characters":40,"max_words":6');
+  expect(calls.mock.calls.map(([o]) => JSON.parse(o.canonicalPayload).input)).toEqual([expected]);
+  expect(take).toMatchObject({ spokenText: expected, status: 'ok', previousSpokenText: text, cueIds: old.cueIds });
+  expect(old.naturalDurationMs / old.borrowedWindowMs).toBeCloseTo(1.47);
+  expect(take!.naturalDurationMs / take!.borrowedWindowMs).toBeCloseTo(1.02);
 });
 
 it('runs three rewrite batches concurrently, retries only omissions, then starts the shared TTS pool', async () => {
