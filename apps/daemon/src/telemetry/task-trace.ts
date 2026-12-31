@@ -10,6 +10,8 @@ export function supportsCreatorTaskTrace(feature: string): boolean {
   return taskTraceFeatures.has(feature);
 }
 
+export type CreatorTaskTraceExecutionMode = 'official_gateway' | 'byok' | 'local';
+
 export type CreatorTaskTrace = {
   event_id: string;
   event_type: 'translation_setup' | 'task_started' | 'task_state' | 'preflight_rejected' | 'stage_started' | 'stage_finished' | 'request_started' | 'request_finished';
@@ -21,7 +23,7 @@ export type CreatorTaskTrace = {
   account_id?: string;
   payment_state?: 'recharged' | 'not_recharged' | 'pending';
   translation_source?: DownloadPlatform | 'upload' | 'subtitle' | 'other_link';
-  execution_mode?: 'local';
+  execution_mode?: CreatorTaskTraceExecutionMode;
   stage_id?: string;
   attempt_id?: string;
   revision?: number;

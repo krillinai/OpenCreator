@@ -725,21 +725,205 @@ describe('creator stage telemetry lifecycle', () => {
     });
     const waiting = await waitingRunner.run(waitingJob.id, 'generate');
     await waitingRunner.close();
-    expect(outbox.list().map(item => item.event_type)).toEqual(['task_finished']);
-    const finished = outbox.list().find(item => item.event_type === 'task_finished');
-    expect(finished).toMatchObject({
+    // Pre-start failures (beforeRun) must not emit an orphan task_finished/stage_finished without stageStarted.
+    expect(outbox.list()).toEqual([]);
+    await telemetry.flushPending(1_000);
+    const traces = await outbox.listTrace();
+    const preflight = traces.find(item => item.task_id === waitingJob.id && item.event_type === 'preflight_rejected');
+    expect(preflight).toMatchObject({
       task_id: waitingJob.id,
-      attempt_id: waiting.id,
       feature: 'image-generation',
+      stage_id: 'generate',
       outcome: 'needs_input',
-      failure: {
-        error_code: 'creator_image_config_missing',
-        category: 'configuration',
-        user_message: 'Creator stage needs input.'
-      }
+      code: 'creator_image_config_missing'
     });
-    expect(JSON.stringify(finished)).not.toContain('/private');
-    expect(JSON.stringify(finished)).not.toContain('secret');
+    expect(traces.filter(item => item.task_id === waitingJob.id && (item.event_type === 'stage_started' || item.event_type === 'stage_finished'))).toEqual([]);
+    expect(waiting.status).toBe('failed');
+    expect(JSON.stringify(preflight)).not.toContain('/private');
+    expect(JSON.stringify(preflight)).not.toContain('secret');
+    await outbox.closeTrace();
+    db.close();
+  });
+
+  it('freezes auth_state and user_id at stageStarted when user signs in mid-stage', async () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'creator-telemetry-mid-login-'));
+    const db = openRuntimeDatabase(join(tempDir, 'app.sqlite'));
+    const repository = createCreatorRepository(db);
+    const templates = createDefaultCreatorTemplateRegistry();
+    const service = createCreatorService({ repository, templates });
+    const outbox = createCreatorTelemetryOutbox(db, { appVersion: '3.3.11' });
+    let currentAccount: CreatorTelemetryAccountSnapshot = {
+      authState: 'signed_out',
+      rechargeState: 'unknown',
+      accountStateObservedAt: '2026-12-31T00:00:00.000Z'
+    };
+    const telemetry = createCreatorTelemetrySink({
+      outbox,
+      appVersion: '3.3.11',
+      readAccount: () => currentAccount,
+      readExecutionMode: () => 'local'
+    });
+    const job = service.createJob({ projectId: 'project_1', templateId: 'video-download', state: {} });
+    const runner = createCreatorStageRunner({
+      repository,
+      templates,
+      telemetry,
+      executors: [{
+        id: 'download',
+        run: async () => {
+          // Simulate user logging in while the download stage is running.
+          currentAccount = {
+            userId: 'acc_logged_in_mid_stage',
+            authState: 'signed_in',
+            rechargeState: 'recharged',
+            accountStateObservedAt: '2026-12-31T00:00:05.000Z'
+          };
+          return { outputs: [] };
+        }
+      }],
+      workRoot: join(tempDir, 'jobs')
+    });
+    await runner.run(job.id, 'probe');
+    await runner.close();
+    const events = outbox.list();
+    expect(events.map(item => item.event_type)).toEqual(['task_started', 'task_finished']);
+    expect(events[0]).toMatchObject({ auth_state: 'signed_out', app_version: '3.3.11' });
+    expect(events[1]).toMatchObject({ auth_state: 'signed_out', app_version: '3.3.11' });
+    expect(events[0]?.user_id).toBeUndefined();
+    expect(events[1]?.user_id).toBeUndefined();
+    await telemetry.flushPending(1_000);
+    await outbox.closeTrace();
+    db.close();
+  });
+
+  it('drops request_started and succeeded request_finished, preserves failed request_finished, and attaches execution_mode + payment_state', async () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'creator-telemetry-slim-'));
+    const db = openRuntimeDatabase(join(tempDir, 'app.sqlite'));
+    const outbox = createCreatorTelemetryOutbox(db, { appVersion: '3.3.11' });
+    const telemetry = createCreatorTelemetrySink({
+      outbox,
+      appVersion: '3.3.11',
+      readAccount: () => account,
+      readStartAccount: () => ({ auth_state: 'signed_in', account_id: 'acc_paid_1', payment_state: 'recharged' }),
+      readExecutionMode: job => job.templateId === 'video-download' ? 'local' : job.state.mode === 'byok' ? 'byok' : 'official_gateway'
+    });
+    const gwJob = { id: 'job_gw', templateId: 'video-translation', status: 'running', revision: 1, state: { sourceType: 'file' } } as unknown as CreatorJob;
+    const byokJob = { id: 'job_byok', templateId: 'image-generation', status: 'running', revision: 1, state: { mode: 'byok' } } as unknown as CreatorJob;
+    const stage = { id: 'stage_gw_1', stageId: 'subtitle', executor: 'krillinai', attempt: 1, progress: {}, startedAt: '2026-12-31T00:00:00.000Z', finishedAt: '2026-12-31T00:00:02.000Z' } as unknown as CreatorStageRun;
+    const byokStage = { ...stage, id: 'stage_byok_1', stageId: 'generate', executor: 'image' } as unknown as CreatorStageRun;
+
+    telemetry.taskStarted(gwJob);
+    telemetry.gatewayCall({ event_type: 'request_started', feature: 'video-translation', task_id: 'job_gw', operation: 'chat/completions', call_id: '11111111-1111-4111-8111-111111111111' });
+    telemetry.gatewayCall({ event_type: 'request_finished', outcome: 'succeeded', feature: 'video-translation', task_id: 'job_gw', operation: 'chat/completions', call_id: '11111111-1111-4111-8111-111111111111', http_status: 200 });
+    telemetry.gatewayCall({ event_type: 'request_finished', outcome: 'failed', feature: 'video-translation', task_id: 'job_gw', operation: 'chat/completions', call_id: '22222222-2222-4222-8222-222222222222', http_status: 502, gateway_request_id: `ocreq_${'b'.repeat(48)}` });
+    telemetry.stageStarted(gwJob, stage, 'video-translation');
+    telemetry.stageFinished(gwJob, stage, 'video-translation', 'succeeded');
+    telemetry.taskStarted(byokJob);
+    telemetry.stageStarted(byokJob, byokStage, 'image-generation');
+    telemetry.stageFinished(byokJob, byokStage, 'image-generation', 'succeeded');
+
+    await telemetry.flushPending(1_000);
+    const traces = await outbox.listTrace();
+    expect(traces.filter(t => t.event_type === 'request_started')).toEqual([]);
+    expect(traces.filter(t => t.event_type === 'request_finished' && t.outcome === 'succeeded')).toEqual([]);
+    expect(traces.filter(t => t.event_type === 'request_finished' && t.outcome === 'failed')).toEqual([
+      expect.objectContaining({
+        task_id: 'job_gw',
+        http_status: 502,
+        gateway_request_id: `ocreq_${'b'.repeat(48)}`,
+        call_id: '22222222-2222-4222-8222-222222222222'
+      })
+    ]);
+    expect(traces.find(t => t.task_id === 'job_gw' && t.event_type === 'task_started')).toMatchObject({
+      auth_state: 'signed_in',
+      account_id: 'acc_paid_1',
+      payment_state: 'recharged',
+      execution_mode: 'official_gateway'
+    });
+    expect(traces.find(t => t.task_id === 'job_gw' && t.event_type === 'stage_finished')).toMatchObject({
+      execution_mode: 'official_gateway',
+      outcome: 'succeeded'
+    });
+    expect(traces.find(t => t.task_id === 'job_byok' && t.event_type === 'stage_finished')).toMatchObject({
+      execution_mode: 'byok',
+      outcome: 'succeeded'
+    });
+
+    // Outbox stamps default app_version when omitted on direct enqueue.
+    outbox.enqueue({ ...event(), app_version: undefined }, 'version-fallback-test');
+    expect(outbox.list().find(item => item.event_id === event().event_id)?.app_version).toBe('3.3.11');
+
+    // Verify .task-trace SQLite uses WAL mode and synchronous = NORMAL (1).
+    await outbox.closeTrace();
+    const traceDb = new Database(join(tempDir, 'app.sqlite.task-trace'));
+    try {
+      expect(String(traceDb.pragma('journal_mode', { simple: true })).toLowerCase()).toBe('wal');
+      expect(traceDb.pragma('synchronous', { simple: true })).toBe(1);
+    } finally {
+      traceDb.close();
+    }
+    db.close();
+  });
+
+  it('exposes has_running_stage and last_task_activity_at on /telemetry/activity-auth and respects ?limit on /telemetry/task-events', async () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'creator-telemetry-routes-'));
+    const db = openRuntimeDatabase(join(tempDir, 'app.sqlite'));
+    const outbox = createCreatorTelemetryOutbox(db);
+    const sink = createCreatorTelemetrySink({ outbox, readAccount: () => account });
+    let running = false;
+    const app = Fastify();
+    await registerTelemetryRoutes(app, outbox, sink, () => 'signed_in', () => running);
+    try {
+      expect((await app.inject('/telemetry/activity-auth')).json()).toEqual({
+        auth_state: 'signed_in',
+        has_running_stage: false
+      });
+      running = true;
+      sink.taskStarted({ id: 'job_route_1', templateId: 'video-download' } as CreatorJob);
+      const activeResp = (await app.inject('/telemetry/activity-auth')).json();
+      expect(activeResp).toMatchObject({ auth_state: 'signed_in', has_running_stage: true });
+      expect(typeof activeResp.last_task_activity_at).toBe('string');
+
+      await sink.flushPending(1_000);
+      await outbox.enqueueTrace([
+        { event_id: '11111111-1111-4111-8111-111111111101', event_type: 'task_started', occurred_at: new Date().toISOString(), task_id: 't1', feature: 'video-download' },
+        { event_id: '11111111-1111-4111-8111-111111111102', event_type: 'task_started', occurred_at: new Date().toISOString(), task_id: 't2', feature: 'video-download' },
+        { event_id: '11111111-1111-4111-8111-111111111103', event_type: 'task_started', occurred_at: new Date().toISOString(), task_id: 't3', feature: 'video-download' }
+      ]);
+      const limited = (await app.inject('/telemetry/task-events?limit=2')).json();
+      expect(limited.events).toHaveLength(2);
+    } finally {
+      await app.close();
+      await outbox.closeTrace();
+      db.close();
+    }
+  });
+
+  it('does not emit orphan stageFinished when cancel-scope cancels a queued stage that never started', () => {
+    tempDir = mkdtempSync(join(tmpdir(), 'creator-telemetry-cancel-queued-'));
+    const db = openRuntimeDatabase(join(tempDir, 'app.sqlite'));
+    const repository = createCreatorRepository(db);
+    const templates = createDefaultCreatorTemplateRegistry();
+    const outbox = createCreatorTelemetryOutbox(db);
+    const telemetry = createCreatorTelemetrySink({ outbox, readAccount: () => account });
+    const service = createCreatorService({ repository, templates, telemetry });
+    const job = service.createJob({ projectId: 'project_1', templateId: 'image-generation', state: {} });
+    const queuedStage = repository.createStageRun({ jobId: job.id, stageId: 'generate', executor: 'image', status: 'queued' });
+    const req = repository.createProviderRequest({
+      jobId: job.id,
+      stageRunId: queuedStage.id,
+      provider: 'openai',
+      requestKey: 'req-queued-1',
+      requestHash: 'hash-queued-1',
+      status: 'unknown_remote_acceptance'
+    });
+    service.applyAction(job.id, {
+      actor: 'user',
+      action: 'resolve-provider-request',
+      expectedRevision: repository.getJob(job.id)!.revision,
+      input: { ledgerId: req.id, decision: 'cancel-scope' }
+    });
+    expect(outbox.list()).toEqual([]);
     db.close();
   });
 

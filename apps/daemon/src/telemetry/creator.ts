@@ -15,7 +15,7 @@ export function createCreatorTelemetrySink(input: {
   outbox: CreatorTelemetryOutbox;
   readAccount(job: CreatorJob): CreatorTelemetryAccountSnapshot;
   readStartAccount?(): Pick<CreatorTaskTrace, 'auth_state' | 'account_id' | 'payment_state'>;
-  readExecutionMode?(job: CreatorJob): CreatorTaskTrace['execution_mode'];
+  readExecutionMode?(job: CreatorJob, stage?: CreatorStageRun): CreatorTaskTrace['execution_mode'];
   appVersion?: string;
   now?(): string;
   enabled?: boolean;
@@ -25,18 +25,42 @@ export function createCreatorTelemetrySink(input: {
   let enabled = input.enabled !== false;
   let pending: CreatorTaskTrace[] = [];
   let scheduled = false;
+  let activeFlush: Promise<void> | undefined;
+  let latestTaskActivityAt: string | undefined;
+  const stageStartAccounts = new Map<string, CreatorTelemetryAccountSnapshot>();
+  const MAX_STAGE_START_ACCOUNTS = 500;
+
+  async function drainPending(): Promise<void> {
+    if (activeFlush) {
+      await activeFlush;
+    }
+    while (enabled && pending.length > 0) {
+      const batch = pending;
+      pending = [];
+      const work = (async () => {
+        try {
+          if (enabled && batch.length > 0) await input.outbox.enqueueTrace(batch);
+        } catch {
+          // Telemetry is best effort.
+        }
+      })();
+      activeFlush = work;
+      try {
+        await work;
+      } finally {
+        if (activeFlush === work) activeFlush = undefined;
+      }
+    }
+  }
   function scheduleTraceFlush(): void {
     if (scheduled || !enabled || pending.length === 0) return;
     scheduled = true;
     setImmediate(async () => {
-      const batch = pending;
-      pending = [];
       try {
-        if (enabled && batch.length > 0) await input.outbox.enqueueTrace(batch);
-      } catch {
+        await drainPending();
       } finally {
         scheduled = false;
-        scheduleTraceFlush();
+        if (enabled && pending.length > 0) scheduleTraceFlush();
       }
     }).unref();
   }
@@ -58,9 +82,16 @@ export function createCreatorTelemetrySink(input: {
       scheduleTraceFlush();
     } catch { /* Telemetry is best effort. */ }
   }
-  const readExecutionMode = (job: CreatorJob): CreatorTaskTrace['execution_mode'] => {
+  const readExecutionMode = (job: CreatorJob, stage?: CreatorStageRun): CreatorTaskTrace['execution_mode'] => {
     if (job.templateId === 'video-download') return 'local';
-    try { return input.readExecutionMode?.(job); } catch { return undefined; }
+    try { return input.readExecutionMode?.(job, stage); } catch { return undefined; }
+  };
+  const rememberStageAccount = (stageId: string, account: CreatorTelemetryAccountSnapshot) => {
+    if (stageStartAccounts.size >= MAX_STAGE_START_ACCOUNTS) {
+      const oldest = stageStartAccounts.keys().next().value;
+      if (oldest !== undefined) stageStartAccounts.delete(oldest);
+    }
+    stageStartAccounts.set(stageId, account);
   };
   const write = (
     eventType: 'task_started' | 'task_finished',
@@ -74,14 +105,23 @@ export function createCreatorTelemetrySink(input: {
   ) => {
     if (!enabled) return;
     try {
+      let accountSnapshot: CreatorTelemetryAccountSnapshot;
+      if (eventType === 'task_started') {
+        accountSnapshot = input.readAccount(job);
+        rememberStageAccount(stage.id, accountSnapshot);
+      } else {
+        const frozen = stageStartAccounts.get(stage.id);
+        stageStartAccounts.delete(stage.id);
+        accountSnapshot = frozen ?? input.readAccount(job);
+      }
       const event = createCreatorTelemetryEvent({
         eventType,
-        occurredAt: stage.finishedAt ?? now(),
+        occurredAt: eventType === 'task_started' ? stage.startedAt ?? now() : stage.finishedAt ?? now(),
         job,
         stage,
         feature,
         ...(outcome === undefined ? {} : { outcome }),
-        account: input.readAccount(job),
+        account: accountSnapshot,
         ...(issue === undefined ? {} : { issue }),
         ...(diagnostic === undefined ? {} : { diagnostic }),
         ...(failureFacts === undefined ? {} : { failureFacts }),
@@ -90,7 +130,7 @@ export function createCreatorTelemetrySink(input: {
       if (supportsCreatorTaskTrace(job.templateId) && eventType === 'task_finished') {
         const failure = event.failure ? { ...event.failure } : undefined;
         if (failure) delete failure.user_message;
-        const executionMode = readExecutionMode(job);
+        const executionMode = readExecutionMode(job, stage);
         trace({ event_type: 'stage_finished', feature: job.templateId, task_id: job.id, stage_id: stage.stageId, attempt_id: stage.id,
           ...(executionMode ? { execution_mode: executionMode } : {}),
           ...(outcome === undefined ? {} : { outcome }), ...(failure?.error_code ? { code: failure.error_code } : {}),
@@ -109,6 +149,8 @@ export function createCreatorTelemetrySink(input: {
       if (!value) {
         enabled = false;
         pending = [];
+        stageStartAccounts.clear();
+        latestTaskActivityAt = undefined;
         input.outbox.clear();
       } else {
         if (!enabled) input.outbox.clear();
@@ -116,6 +158,23 @@ export function createCreatorTelemetrySink(input: {
       }
     },
     traceEnabled(): boolean { return enabled; },
+    lastTaskActivityAt(): string | undefined { return enabled ? latestTaskActivityAt : undefined; },
+    async flushPending(timeoutMs = 1_000): Promise<void> {
+      const work = drainPending();
+      if (timeoutMs <= 0) return work;
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          work,
+          new Promise<void>(resolve => {
+            timer = setTimeout(resolve, timeoutMs);
+            timer.unref();
+          })
+        ]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+    },
     translationSetup({ sessionId, step, jobId, reason, action }: TranslationSetupEvent): void {
       // A draft may have no job yet. Only associate its setup session with a job after submission.
       trace({
@@ -131,12 +190,16 @@ export function createCreatorTelemetrySink(input: {
         : `translation-setup:${sessionId}:${step}`);
     },
     taskStarted(job: CreatorJob): void {
-      if (!enabled || !supportsCreatorTaskTrace(job.templateId)) return;
+      if (!enabled) return;
+      latestTaskActivityAt = now();
+      if (!supportsCreatorTaskTrace(job.templateId)) return;
       let identity: Pick<CreatorTaskTrace, 'auth_state' | 'account_id' | 'payment_state'> | undefined;
       try { identity = input.readStartAccount?.(); } catch { /* Leave unobserved. */ }
       let source: CreatorTaskTrace['translation_source'];
       try { source = translationSourceAtLaunch(job); } catch { source = undefined; }
+      const executionMode = readExecutionMode(job);
       trace({ event_type: 'task_started', feature: job.templateId, task_id: job.id, ...identity,
+        ...(executionMode ? { execution_mode: executionMode } : {}),
         ...(source ? { translation_source: source } : {}) }, `${job.id}:started`);
     },
     taskState(job: CreatorJob): void {
@@ -161,11 +224,17 @@ export function createCreatorTelemetrySink(input: {
       } catch { /* Telemetry is best effort. */ }
     },
     traceStageStarted(job: CreatorJob, stage: CreatorStageRun): void {
+      if (enabled) latestTaskActivityAt = now();
       trace({ event_type: 'stage_started', feature: job.templateId, task_id: job.id,
         stage_id: stage.stageId, attempt_id: stage.id }, `${stage.id}:started`);
     },
-    gatewayCall(event: Omit<CreatorTaskTrace, 'event_id' | 'occurred_at'>): void { trace(event); },
+    gatewayCall(event: Omit<CreatorTaskTrace, 'event_id' | 'occurred_at'>): void {
+      if (event.event_type === 'request_started') return;
+      if (event.event_type === 'request_finished' && event.outcome === 'succeeded') return;
+      trace(event);
+    },
     stageStarted(job: CreatorJob, stage: CreatorStageRun, feature: string): void {
+      if (enabled) latestTaskActivityAt = now();
       write('task_started', job, stage, feature);
     },
     stageFinished(

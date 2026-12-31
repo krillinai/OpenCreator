@@ -1,15 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import type { DesktopLogger } from './logger.js';
 import type { SettingsStore } from './settings-store.js';
 
 const DEFAULT_TELEMETRY_URL = 'https://admin.clawee.work/api/v1/public/desktop-usage';
 const ACTIVE_INTERVAL_MS = 60_000;
-const REPORT_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const REPORT_INTERVAL_MS = 60_000;
 const EVENT_REPORT_INTERVAL_MS = 60_000;
-const REPORT_TIMEOUT_MS = 5_000;
-const EVENT_BATCH_SIZE = 50;
+const LOCAL_DAEMON_TIMEOUT_MS = 3_000;
+const REMOTE_REPORT_TIMEOUT_MS = 25_000;
+const QUIT_FLUSH_TIMEOUT_MS = 1_800;
+const INACTIVE_FLUSH_DEBOUNCE_MS = 30_000;
+const AUTH_CHANGE_DEBOUNCE_MS = 500;
+const DIRTY_REPORT_DEBOUNCE_MS = 500;
+const SYSTEM_IDLE_THRESHOLD_SECONDS = 120;
+const EVENT_BATCH_SIZE = 20;
+const MAX_TASK_TRACE_BATCHES_PER_RUN = 5;
+const TASK_TRACE_DRAIN_BUDGET_MS = 45_000;
+const GZIP_MIN_BYTES = 512;
 
 type TelemetryDay = {
   date: string;
@@ -18,6 +28,14 @@ type TelemetryDay = {
   appVersion?: string;
   seenSignedIn?: true;
   seenSignedOut?: true;
+};
+
+type ReportedDaySnapshot = {
+  launchCount: number;
+  activeMinutes: number;
+  seenSignedIn: boolean;
+  seenSignedOut: boolean;
+  appVersion: string;
 };
 
 type TelemetryState = {
@@ -32,7 +50,11 @@ export type TelemetryPersistence = {
 export type DesktopTelemetryController = {
   enable(): Promise<void>;
   setEnabled(enabled: boolean): Promise<void>;
+  onDaemonConnected(): Promise<void>;
+  notifyAuthStateChanged(): void;
+  scheduleInactiveFlush(): void;
   reportNow(): Promise<void>;
+  flushBeforeQuit(timeoutMs?: number): Promise<void>;
   stop(): Promise<void>;
   resume(): void;
   dispose(): void;
@@ -45,6 +67,7 @@ export function startDesktopTelemetry(input: {
   appVersion: string;
   isOfficialBuild: boolean;
   isWindowActive(): boolean;
+  getSystemIdleTimeSeconds?(): number;
   getDaemonConnection?(): { address: string; token: string } | undefined;
   endpointOverride?: string;
   platform?: NodeJS.Platform;
@@ -55,22 +78,47 @@ export function startDesktopTelemetry(input: {
   activeIntervalMs?: number;
   reportIntervalMs?: number;
   eventReportIntervalMs?: number;
+  localTimeoutMs?: number;
+  remoteTimeoutMs?: number;
+  inactiveFlushDebounceMs?: number;
+  authChangeDebounceMs?: number;
+  dirtyReportDebounceMs?: number;
+  quitFlushTimeoutMs?: number;
+  taskTraceMaxBatches?: number;
+  taskTraceDrainBudgetMs?: number;
+  gzipMinBytes?: number;
 }): DesktopTelemetryController {
   const now = input.now ?? (() => new Date());
   const store = createTelemetryStore(input.path, input.persistence);
   const endpoint = resolveTelemetryEndpoint(input.endpointOverride, input.isOfficialBuild);
   const eventsEndpoint = endpoint === undefined ? undefined : resolveTelemetryEventsEndpoint(endpoint);
   const fetchImpl = input.fetchImpl ?? fetch;
+  const localTimeoutMs = input.localTimeoutMs ?? LOCAL_DAEMON_TIMEOUT_MS;
+  const remoteTimeoutMs = input.remoteTimeoutMs ?? REMOTE_REPORT_TIMEOUT_MS;
+  const inactiveFlushDebounceMs = input.inactiveFlushDebounceMs ?? INACTIVE_FLUSH_DEBOUNCE_MS;
+  const authChangeDebounceMs = input.authChangeDebounceMs ?? AUTH_CHANGE_DEBOUNCE_MS;
+  const dirtyReportDebounceMs = input.dirtyReportDebounceMs ?? DIRTY_REPORT_DEBOUNCE_MS;
+  const quitFlushTimeoutMs = input.quitFlushTimeoutMs ?? QUIT_FLUSH_TIMEOUT_MS;
+  const taskTraceMaxBatches = Math.max(1, input.taskTraceMaxBatches ?? MAX_TASK_TRACE_BATCHES_PER_RUN);
+  const taskTraceDrainBudgetMs = Math.max(1_000, input.taskTraceDrainBudgetMs ?? TASK_TRACE_DRAIN_BUDGET_MS);
+  const gzipMinBytes = input.gzipMinBytes ?? GZIP_MIN_BYTES;
   let launchRecorded = false;
   let stopped = false;
-  let reportQueue = Promise.resolve();
+  let dailyReportQueue = Promise.resolve();
+  let eventReportQueue = Promise.resolve();
   let settingQueue = Promise.resolve();
-  let activeReport: AbortController | undefined;
+  const inFlightControllers = new Set<AbortController>();
+  const lastReportedSnapshots = new Map<string, ReportedDaySnapshot>();
   let activeTimer: NodeJS.Timeout | undefined;
   let reportTimer: NodeJS.Timeout | undefined;
   let eventReportTimer: NodeJS.Timeout | undefined;
+  let inactiveFlushTimer: NodeJS.Timeout | undefined;
+  let authChangeTimer: NodeJS.Timeout | undefined;
+  let dirtyReportTimer: NodeJS.Timeout | undefined;
   let traceReport: AbortController | undefined;
+  let traceReportWork: Promise<void> | undefined;
   let authSample: AbortController | undefined;
+  let authResamplePending = false;
 
   const installId = () => {
     const existing = input.settings.read().telemetryInstallId;
@@ -79,39 +127,170 @@ export function startDesktopTelemetry(input: {
     input.settings.update({ telemetryInstallId: created });
     return created;
   };
+  const readSystemIdleSeconds = (): number => {
+    if (input.getSystemIdleTimeSeconds === undefined) return 0;
+    try {
+      const value = input.getSystemIdleTimeSeconds();
+      return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+    } catch {
+      return 0;
+    }
+  };
+  const isForegroundActive = (): boolean => (
+    input.isWindowActive() && readSystemIdleSeconds() < SYSTEM_IDLE_THRESHOLD_SECONDS
+  );
+  const snapshotForDay = (day: TelemetryDay): ReportedDaySnapshot => ({
+    launchCount: day.launchCount,
+    activeMinutes: day.activeMinutes,
+    seenSignedIn: day.seenSignedIn === true,
+    seenSignedOut: day.seenSignedOut === true,
+    appVersion: day.appVersion ?? input.appVersion
+  });
+  const isDayDirty = (day: TelemetryDay, today: string): boolean => {
+    if (day.date < today) return true;
+    const previous = lastReportedSnapshots.get(day.date);
+    if (previous === undefined) return true;
+    const current = snapshotForDay(day);
+    return previous.launchCount !== current.launchCount
+      || previous.activeMinutes !== current.activeMinutes
+      || previous.seenSignedIn !== current.seenSignedIn
+      || previous.seenSignedOut !== current.seenSignedOut
+      || previous.appVersion !== current.appVersion;
+  };
+  const encodeRemoteJsonPayload = (value: unknown): { body: BodyInit; headers: Record<string, string> } => {
+    const raw = JSON.stringify(value);
+    const rawBuffer = Buffer.from(raw, 'utf8');
+    if (rawBuffer.byteLength >= gzipMinBytes) {
+      const compressed = gzipSync(rawBuffer);
+      if (compressed.byteLength < rawBuffer.byteLength) {
+        return {
+          body: Uint8Array.from(compressed),
+          headers: { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip' }
+        };
+      }
+    }
+    return { body: raw, headers: { 'Content-Type': 'application/json' } };
+  };
+  const fetchWithTimeout = async (
+    url: string | URL,
+    init: RequestInit,
+    timeoutMs: number,
+    parentController?: AbortController
+  ): Promise<Response> => {
+    const controller = new AbortController();
+    inFlightControllers.add(controller);
+    const onParentAbort = () => controller.abort(parentController?.signal.reason);
+    if (parentController !== undefined) {
+      if (parentController.signal.aborted) controller.abort(parentController.signal.reason);
+      else parentController.signal.addEventListener('abort', onParentAbort, { once: true });
+    }
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const signal = AbortSignal.any([controller.signal, timeoutSignal]);
+    try {
+      return await fetchImpl(url, { ...init, signal });
+    } finally {
+      if (parentController !== undefined) {
+        parentController.signal.removeEventListener('abort', onParentAbort);
+      }
+      inFlightControllers.delete(controller);
+    }
+  };
+  const abortInFlight = () => {
+    for (const controller of inFlightControllers) controller.abort();
+    inFlightControllers.clear();
+    traceReport?.abort();
+    authSample?.abort();
+  };
   const recordLaunch = () => {
     if (launchRecorded || !input.settings.read().telemetryEnabled) return;
     launchRecorded = true;
     store.incrementLaunch(usageDate(now()), input.appVersion);
   };
-  const sampleActivityAuth = async (date: string) => {
-    if (!endpoint || stopped || authSample) return;
+  const scheduleDirtyReport = (delayMs = dirtyReportDebounceMs) => {
+    if (stopped || !input.settings.read().telemetryEnabled || endpoint === undefined) return;
+    if (dirtyReportTimer !== undefined) clearTimeout(dirtyReportTimer);
+    dirtyReportTimer = setTimeout(() => {
+      dirtyReportTimer = undefined;
+      void sendDailyReportsQueued();
+    }, delayMs);
+    dirtyReportTimer.unref();
+  };
+  const sampleActivityAuth = async (
+    date: string,
+    options: { countRunningStage?: boolean; triggerDirtyReport?: boolean } = {}
+  ): Promise<void> => {
+    if (!endpoint || stopped) return;
+    if (authSample) {
+      authResamplePending = true;
+      return;
+    }
+    const connection = input.getDaemonConnection?.();
+    if (!connection || !input.settings.read().telemetryEnabled) return;
     const controller = new AbortController();
     authSample = controller;
+    inFlightControllers.add(controller);
     try {
-      const connection = input.getDaemonConnection?.();
-      if (!connection || !input.settings.read().telemetryEnabled) return;
-      const response = await fetchImpl(`${connection.address.replace(/\/+$/, '')}/telemetry/activity-auth`, {
-        headers: { Authorization: `Bearer ${connection.token}` },
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(REPORT_TIMEOUT_MS)])
-      });
+      const response = await fetchWithTimeout(
+        `${connection.address.replace(/\/+$/, '')}/telemetry/activity-auth`,
+        { headers: { Authorization: `Bearer ${connection.token}` } },
+        localTimeoutMs,
+        controller
+      );
       if (!response.ok) return;
-      const state = (await response.json() as { auth_state?: unknown }).auth_state;
-      if (!stopped && !controller.signal.aborted && input.settings.read().telemetryEnabled && date === usageDate(now())
-        && (state === 'signed_in' || state === 'signed_out')) store.observeAuth(date, state);
+      const payload = await response.json() as {
+        auth_state?: unknown;
+        has_running_stage?: unknown;
+        last_task_activity_at?: unknown;
+      };
+      if (stopped || controller.signal.aborted || !input.settings.read().telemetryEnabled) return;
+      const currentDate = usageDate(now());
+      let mutated = false;
+      if (options.countRunningStage && payload.has_running_stage === true) {
+        store.incrementActiveMinute(currentDate, input.appVersion);
+        mutated = true;
+      } else if (
+        typeof payload.last_task_activity_at === 'string'
+        && !Number.isNaN(Date.parse(payload.last_task_activity_at))
+        && usageDate(new Date(payload.last_task_activity_at)) === currentDate
+      ) {
+        if (store.ensureActiveDay(currentDate, input.appVersion)) {
+          mutated = true;
+        }
+      }
+      const state = payload.auth_state;
+      if (state === 'signed_in' || state === 'signed_out') {
+        const targetDate = currentDate === date ? date : currentDate;
+        if (store.observeAuth(targetDate, state)) {
+          mutated = true;
+        }
+      }
+      if (mutated && options.triggerDirtyReport) {
+        scheduleDirtyReport();
+      }
     } catch { /* Telemetry must not affect activity. */ }
-    finally { if (authSample === controller) authSample = undefined; }
+    finally {
+      inFlightControllers.delete(controller);
+      if (authSample === controller) authSample = undefined;
+      if (authResamplePending && !stopped && input.settings.read().telemetryEnabled) {
+        authResamplePending = false;
+        void sampleActivityAuth(usageDate(now()), { triggerDirtyReport: true });
+      }
+    }
   };
   const sendReports = async () => {
     if (stopped || !input.settings.read().telemetryEnabled || endpoint === undefined) return;
     const currentInstallId = installId();
     const today = usageDate(now());
-    for (const day of store.readDays(today)) {
+    const days = store.readDays(today);
+    const activeDates = new Set(days.map(day => day.date));
+    for (const knownDate of lastReportedSnapshots.keys()) {
+      if (!activeDates.has(knownDate)) lastReportedSnapshots.delete(knownDate);
+    }
+    for (const day of days) {
       if (stopped) return;
+      if (!isDayDirty(day, today)) continue;
       const controller = new AbortController();
-      activeReport = controller;
-      const timeout = setTimeout(() => controller.abort(), REPORT_TIMEOUT_MS);
-      timeout.unref();
+      inFlightControllers.add(controller);
       try {
         const report = {
           install_id: currentInstallId, usage_date: day.date, launch_count: day.launchCount,
@@ -119,15 +298,14 @@ export function startDesktopTelemetry(input: {
           operating_system: input.platform ?? process.platform, architecture: input.architecture ?? process.arch
         };
         const identity = { ...(day.seenSignedIn ? { seen_signed_in: true } : {}), ...(day.seenSignedOut ? { seen_signed_out: true } : {}) };
-        const send = (body: typeof report) => fetchImpl(endpoint, {
+        const send = (body: typeof report) => fetchWithTimeout(endpoint, {
           method: 'POST',
           headers: {
             Accept: 'application/json',
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify(body),
-          signal: controller.signal
-        });
+          body: JSON.stringify(body)
+        }, remoteTimeoutMs, controller);
         let response = await send({ ...report, ...identity });
         let invalidPayload = await invalidTelemetryPayload(response);
         if (day.launchCount === 0 && invalidPayload) continue;
@@ -144,7 +322,12 @@ export function startDesktopTelemetry(input: {
           );
           return;
         }
-        store.removeReportedHistory(day.date, today);
+        if (day.date < today) {
+          store.removeReportedHistory(day.date, today);
+          lastReportedSnapshots.delete(day.date);
+        } else {
+          lastReportedSnapshots.set(day.date, snapshotForDay(day));
+        }
       } catch (error) {
         if (stopped) return;
         input.logger.warnRateLimited(
@@ -155,30 +338,20 @@ export function startDesktopTelemetry(input: {
         );
         return;
       } finally {
-        clearTimeout(timeout);
-        if (activeReport === controller) activeReport = undefined;
+        inFlightControllers.delete(controller);
       }
     }
   };
   const sendEventReports = async () => {
     const connection = input.getDaemonConnection?.();
     if (stopped || !input.settings.read().telemetryEnabled || eventsEndpoint === undefined || connection === undefined) return;
-    const request = async (url: string, init: RequestInit): Promise<Response> => {
-      const controller = new AbortController();
-      activeReport = controller;
-      const timeout = setTimeout(() => controller.abort(), REPORT_TIMEOUT_MS);
-      timeout.unref();
-      try {
-        return await fetchImpl(url, { ...init, signal: controller.signal });
-      } finally {
-        clearTimeout(timeout);
-        if (activeReport === controller) activeReport = undefined;
-      }
-    };
+    const daemonBase = connection.address.replace(/\/+$/, '');
     try {
-      const pulled = await request(`${connection.address.replace(/\/+$/, '')}/telemetry/events?limit=${EVENT_BATCH_SIZE}`, {
-        headers: { Accept: 'application/json', Authorization: `Bearer ${connection.token}` }
-      });
+      const pulled = await fetchWithTimeout(
+        `${daemonBase}/telemetry/events?limit=${EVENT_BATCH_SIZE}`,
+        { headers: { Accept: 'application/json', Authorization: `Bearer ${connection.token}` } },
+        localTimeoutMs
+      );
       if (!pulled.ok || stopped || !input.settings.read().telemetryEnabled) return;
       const payload = await pulled.json() as unknown;
       if (!isRecord(payload) || !Array.isArray(payload.events)) return;
@@ -192,11 +365,15 @@ export function startDesktopTelemetry(input: {
         return sanitized === undefined ? [] : [sanitized];
       });
       if (events.length === 0 || stopped || !input.settings.read().telemetryEnabled) return;
-      let sent = await request(eventsEndpoint, {
-        method: 'POST',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ install_id: installId(), events })
-      });
+      const postEvents = (batchEvents: Array<Record<string, unknown>>) => {
+        const encoded = encodeRemoteJsonPayload({ install_id: installId(), events: batchEvents });
+        return fetchWithTimeout(eventsEndpoint, {
+          method: 'POST',
+          headers: { Accept: 'application/json', ...encoded.headers },
+          body: encoded.body
+        }, remoteTimeoutMs);
+      };
+      let sent = await postEvents(events);
       if (!sent.ok && [400, 413, 422].includes(sent.status) && events.some(event => (
         isRecord(event.failure) && event.failure.diagnostic !== undefined
       ))) {
@@ -205,14 +382,10 @@ export function startDesktopTelemetry(input: {
           const { diagnostic: _discarded, ...failure } = event.failure;
           return { ...event, failure };
         });
-        sent = await request(eventsEndpoint, {
-          method: 'POST',
-          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ install_id: installId(), events: basicEvents })
-        });
+        sent = await postEvents(basicEvents);
       }
       if (!sent.ok || stopped || !input.settings.read().telemetryEnabled) return;
-      const acknowledged = await request(`${connection.address.replace(/\/+$/, '')}/telemetry/events/ack`, {
+      const acknowledged = await fetchWithTimeout(`${daemonBase}/telemetry/events/ack`, {
         method: 'POST',
         headers: {
           Accept: 'application/json',
@@ -220,7 +393,7 @@ export function startDesktopTelemetry(input: {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({ event_ids: events.map(event => event.event_id) })
-      });
+      }, localTimeoutMs);
       if (!acknowledged.ok) {
         input.logger.warnRateLimited(
           'desktop-telemetry-events',
@@ -239,74 +412,142 @@ export function startDesktopTelemetry(input: {
       );
     }
   };
-  const sendTaskTrace = async () => {
+  const sendTaskTrace = async (options?: { maxBatches?: number; budgetMs?: number }) => {
     const connection = input.getDaemonConnection?.();
-    if (!endpoint || !connection || stopped || traceReport || !input.settings.read().telemetryEnabled) return;
+    if (!endpoint || !connection || stopped || !input.settings.read().telemetryEnabled) return;
+    if (traceReportWork !== undefined) return traceReportWork;
     const controller = new AbortController();
     traceReport = controller;
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(REPORT_TIMEOUT_MS)]);
+    inFlightControllers.add(controller);
     const daemon = connection.address.replace(/\/+$/, '');
-    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${connection.token}` };
+    const daemonHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${connection.token}` };
     const enabled = () => !stopped && input.settings.read().telemetryEnabled && !controller.signal.aborted;
-    try {
-      const pulled = await fetchImpl(`${daemon}/telemetry/task-events`, { headers, signal });
-      if (!pulled.ok || !enabled()) return;
-      const batch = await pulled.json() as { events?: unknown };
-      if (!Array.isArray(batch.events) || batch.events.length === 0 || !enabled()) return;
-      const events = batch.events.slice(0, EVENT_BATCH_SIZE);
-      const url = new URL(endpoint);
-      url.pathname = `${url.pathname.replace(/\/+$/, '')}/task-events`;
-      const send = (payload: unknown[]) => fetchImpl(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
-        body: JSON.stringify({ install_id: installId(), app_version: input.appVersion,
-          operating_system: input.platform ?? process.platform, events: payload }) });
-      let sent = await send(events);
-      const extensionFields = ['auth_state', 'account_id', 'payment_state', 'execution_mode', 'translation_source'];
-      if (enabled() && events.some(event => isRecord(event) && extensionFields.some(field => Object.hasOwn(event, field))) && await invalidTelemetryPayload(sent) && enabled()) {
-        sent = await send(events.map(event => isRecord(event) ? Object.fromEntries(Object.entries(event).filter(([key]) => !extensionFields.includes(key))) : event));
+    const maxBatches = Math.max(1, options?.maxBatches ?? taskTraceMaxBatches);
+    const budgetMs = Math.max(1_000, options?.budgetMs ?? taskTraceDrainBudgetMs);
+    const startedAt = Date.now();
+    const url = new URL(endpoint);
+    url.pathname = `${url.pathname.replace(/\/+$/, '')}/task-events`;
+    const extensionFields = ['auth_state', 'account_id', 'payment_state', 'execution_mode', 'translation_source'];
+    const work = (async () => {
+      try {
+        for (let batchIndex = 0; batchIndex < maxBatches; batchIndex += 1) {
+          if (!enabled()) return;
+          if (batchIndex > 0 && Date.now() - startedAt >= budgetMs) return;
+          const pulled = await fetchWithTimeout(
+            `${daemon}/telemetry/task-events?limit=${EVENT_BATCH_SIZE}`,
+            { headers: daemonHeaders },
+            localTimeoutMs,
+            controller
+          );
+          if (!pulled.ok || !enabled()) return;
+          const batch = await pulled.json() as { events?: unknown };
+          if (!Array.isArray(batch.events) || batch.events.length === 0 || !enabled()) return;
+          const events = batch.events.slice(0, EVENT_BATCH_SIZE);
+          const today = usageDate(now());
+          if (events.some(event => isRecord(event)
+            && (event.event_type === 'task_started' || event.event_type === 'stage_started')
+            && typeof event.occurred_at === 'string'
+            && !Number.isNaN(Date.parse(event.occurred_at))
+            && usageDate(new Date(event.occurred_at)) === today)) {
+            if (store.ensureActiveDay(today, input.appVersion)) scheduleDirtyReport();
+          }
+          const send = (payload: unknown[]) => {
+            const encoded = encodeRemoteJsonPayload({
+              install_id: installId(),
+              app_version: input.appVersion,
+              operating_system: input.platform ?? process.platform,
+              events: payload
+            });
+            return fetchWithTimeout(url, {
+              method: 'POST',
+              headers: { Accept: 'application/json', ...encoded.headers },
+              body: encoded.body
+            }, remoteTimeoutMs, controller);
+          };
+          let sent = await send(events);
+          if (enabled() && events.some(event => isRecord(event) && extensionFields.some(field => Object.hasOwn(event, field))) && await invalidTelemetryPayload(sent) && enabled()) {
+            sent = await send(events.map(event => isRecord(event) ? Object.fromEntries(Object.entries(event).filter(([key]) => !extensionFields.includes(key))) : event));
+          }
+          if (!sent.ok || !enabled()) return;
+          const receipt = await sent.json() as { error?: unknown; data?: { acknowledged_event_ids?: unknown } };
+          if (receipt.error !== 0 || !Array.isArray(receipt.data?.acknowledged_event_ids) || !enabled()) return;
+          const batchIDs = new Set(events.filter(isRecord).map(event => event.event_id));
+          const ids = receipt.data.acknowledged_event_ids.filter(id => typeof id === 'string' && batchIDs.has(id));
+          if (ids.length === 0) return;
+          const acked = await fetchWithTimeout(`${daemon}/telemetry/task-events/ack`, {
+            method: 'POST',
+            headers: daemonHeaders,
+            body: JSON.stringify({ event_ids: ids })
+          }, localTimeoutMs, controller);
+          if (!acked.ok || !enabled()) return;
+          if (events.length < EVENT_BATCH_SIZE || ids.length < events.length) return;
+        }
+      } catch { /* Telemetry is best effort. */ }
+      finally {
+        inFlightControllers.delete(controller);
+        if (traceReport === controller) {
+          traceReport = undefined;
+          traceReportWork = undefined;
+        }
       }
-      if (!sent.ok || !enabled()) return;
-      const receipt = await sent.json() as { error?: unknown; data?: { acknowledged_event_ids?: unknown } };
-      if (receipt.error !== 0 || !Array.isArray(receipt.data?.acknowledged_event_ids) || !enabled()) return;
-      const batchIDs = new Set(events.filter(isRecord).map(event => event.event_id));
-      const ids = receipt.data.acknowledged_event_ids.filter(id => typeof id === 'string' && batchIDs.has(id));
-      if (ids.length > 0) await fetchImpl(`${daemon}/telemetry/task-events/ack`, { method: 'POST', headers, signal,
-        body: JSON.stringify({ event_ids: ids }) });
-    } catch { /* Telemetry is best effort. */ }
-    finally { if (traceReport === controller) traceReport = undefined; }
-  };
-  const reportNow = () => {
-    const work = reportQueue.then(async () => {
-      await sendReports();
-      await sendEventReports();
-    });
-    reportQueue = work.catch(() => undefined);
+    })();
+    traceReportWork = work;
     return work;
+  };
+  const sendDailyReportsQueued = () => {
+    const work = dailyReportQueue.then(sendReports);
+    dailyReportQueue = work.catch(() => undefined);
+    return work;
+  };
+  const sendEventReportsQueued = () => {
+    const work = eventReportQueue.then(sendEventReports);
+    eventReportQueue = work.catch(() => undefined);
+    return work;
+  };
+  const reportNow = async () => {
+    await Promise.all([
+      sendDailyReportsQueued(),
+      sendEventReportsQueued(),
+      sendTaskTrace()
+    ]);
   };
   const reportEventsNow = () => {
     void sendTaskTrace().catch(() => undefined);
-    const work = reportQueue.then(sendEventReports);
-    reportQueue = work.catch(() => undefined);
-    return work;
+    return sendEventReportsQueued();
   };
-  const clearTimers = () => {
-    traceReport?.abort();
-    authSample?.abort();
+  const clearPeriodicTimers = () => {
     clearInterval(activeTimer);
     clearInterval(reportTimer);
     clearInterval(eventReportTimer);
+    clearTimeout(inactiveFlushTimer);
+    clearTimeout(authChangeTimer);
+    clearTimeout(dirtyReportTimer);
     activeTimer = undefined;
     reportTimer = undefined;
     eventReportTimer = undefined;
+    inactiveFlushTimer = undefined;
+    authChangeTimer = undefined;
+    dirtyReportTimer = undefined;
+  };
+  const clearTimers = () => {
+    clearPeriodicTimers();
+    abortInFlight();
   };
   const startTimers = () => {
     activeTimer = setInterval(() => {
-      if (!input.settings.read().telemetryEnabled || !input.isWindowActive()) return;
+      if (!input.settings.read().telemetryEnabled) return;
       const date = usageDate(now());
-      store.incrementActiveMinute(date, input.appVersion);
-      void sampleActivityAuth(date);
+      const foregroundActive = isForegroundActive();
+      if (foregroundActive) {
+        store.incrementActiveMinute(date, input.appVersion);
+      }
+      void sampleActivityAuth(date, {
+        countRunningStage: !foregroundActive,
+        triggerDirtyReport: true
+      });
     }, input.activeIntervalMs ?? ACTIVE_INTERVAL_MS);
     activeTimer.unref();
-    reportTimer = setInterval(() => void reportNow(), input.reportIntervalMs ?? REPORT_INTERVAL_MS);
+    reportTimer = setInterval(() => void sendDailyReportsQueued(), input.reportIntervalMs ?? REPORT_INTERVAL_MS);
     reportTimer.unref();
     eventReportTimer = setInterval(() => void reportEventsNow(), input.eventReportIntervalMs ?? EVENT_REPORT_INTERVAL_MS);
     eventReportTimer.unref();
@@ -322,40 +563,86 @@ export function startDesktopTelemetry(input: {
       await reportNow();
     },
     setEnabled(enabled) {
-      if (!enabled) activeReport?.abort();
-      if (!enabled) authSample?.abort();
-      if (!enabled) traceReport?.abort();
+      if (!enabled) abortInFlight();
       const work = settingQueue.then(async () => {
         const connection = input.getDaemonConnection?.();
         if (connection !== undefined) {
-          const controller = new AbortController();
-          const timeout = setTimeout(() => controller.abort(), REPORT_TIMEOUT_MS);
-          timeout.unref();
           try {
-            const response = await fetchImpl(`${connection.address.replace(/\/+$/, '')}/telemetry/enabled`, {
+            const response = await fetchWithTimeout(`${connection.address.replace(/\/+$/, '')}/telemetry/enabled`, {
               method: 'POST',
               headers: { Accept: 'application/json', Authorization: `Bearer ${connection.token}`, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ enabled }),
-              signal: controller.signal
-            });
+              body: JSON.stringify({ enabled })
+            }, localTimeoutMs);
             if (!response.ok) input.logger.warn('Could not synchronize telemetry setting', { status: response.status });
           } catch (error) {
             input.logger.warn('Could not synchronize telemetry setting', { message: error instanceof Error ? error.message : String(error) });
-          } finally {
-            clearTimeout(timeout);
           }
         }
-        if (enabled && input.settings.read().telemetryEnabled) await reportNow();
+        if (enabled && input.settings.read().telemetryEnabled) {
+          await sampleActivityAuth(usageDate(now()), { triggerDirtyReport: false });
+          await reportNow();
+        }
       });
       settingQueue = work.catch(() => undefined);
       return work;
     },
+    async onDaemonConnected() {
+      if (stopped || !input.settings.read().telemetryEnabled) return;
+      await sampleActivityAuth(usageDate(now()), { triggerDirtyReport: false });
+      await reportNow();
+    },
+    notifyAuthStateChanged() {
+      if (stopped || !input.settings.read().telemetryEnabled || endpoint === undefined) return;
+      if (authChangeTimer !== undefined) clearTimeout(authChangeTimer);
+      authChangeTimer = setTimeout(() => {
+        authChangeTimer = undefined;
+        void sampleActivityAuth(usageDate(now()), { triggerDirtyReport: true });
+      }, authChangeDebounceMs);
+      authChangeTimer.unref();
+    },
+    scheduleInactiveFlush() {
+      if (stopped || !input.settings.read().telemetryEnabled || endpoint === undefined) return;
+      if (inactiveFlushTimer !== undefined) clearTimeout(inactiveFlushTimer);
+      inactiveFlushTimer = setTimeout(() => {
+        inactiveFlushTimer = undefined;
+        void reportNow();
+      }, inactiveFlushDebounceMs);
+      inactiveFlushTimer.unref();
+    },
     reportNow,
+    async flushBeforeQuit(timeoutMs = quitFlushTimeoutMs) {
+      if (stopped) return;
+      clearPeriodicTimers();
+      if (!input.settings.read().telemetryEnabled || endpoint === undefined) {
+        stopped = true;
+        abortInFlight();
+        return;
+      }
+      const boundedTimeout = Math.max(100, timeoutMs);
+      const flushWork = Promise.allSettled([
+        sendDailyReportsQueued(),
+        sendEventReportsQueued(),
+        sendTaskTrace({ maxBatches: 2, budgetMs: boundedTimeout })
+      ]).then(() => undefined);
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          flushWork,
+          new Promise<void>(resolve => {
+            timer = setTimeout(resolve, boundedTimeout);
+            timer.unref();
+          })
+        ]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+        stopped = true;
+        clearTimers();
+      }
+    },
     async stop() {
       if (!stopped) {
         stopped = true;
         clearTimers();
-        activeReport?.abort();
       }
     },
     resume() {
@@ -367,7 +654,6 @@ export function startDesktopTelemetry(input: {
       if (stopped) return;
       stopped = true;
       clearTimers();
-      activeReport?.abort();
     }
   };
 }
@@ -443,12 +729,28 @@ export function createTelemetryStore(
       prune(date);
       write();
     },
-    observeAuth(date: string, auth: 'signed_in' | 'signed_out') {
+    ensureActiveDay(date: string, appVersion?: string): boolean {
+      const existing = state.days.find(item => item.date === date);
+      if (existing !== undefined && (existing.launchCount > 0 || existing.activeMinutes > 0)) {
+        return false;
+      }
+      const normalizedVersion = appVersion?.trim();
+      updateDay(date, value => ({
+        ...value,
+        activeMinutes: Math.max(1, value.activeMinutes),
+        ...(normalizedVersion ? { appVersion: normalizedVersion } : {})
+      }));
+      prune(date);
+      write();
+      return true;
+    },
+    observeAuth(date: string, auth: 'signed_in' | 'signed_out'): boolean {
       const key = auth === 'signed_in' ? 'seenSignedIn' : 'seenSignedOut';
       const previous = state.days.find(item => item.date === date);
-      if (!previous || previous[key]) return;
+      if (!previous || previous[key]) return false;
       updateDay(date, value => ({ ...value, [key]: true }));
       write();
+      return true;
     },
     readDays(today: string): TelemetryDay[] {
       prune(today);

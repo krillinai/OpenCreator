@@ -373,10 +373,7 @@ it('uses a task-specific official model without changing account defaults and re
   expect(JSON.parse(String(fetcher.mock.lastCall?.[1]?.body))).toMatchObject({ model: 'official/image-second' });
   const callId = new Headers(fetcher.mock.lastCall?.[1]?.headers).get('X-OC-Call-ID');
   expect(callId).toMatch(/^[0-9a-f-]{36}$/);
-  expect(trace.mock.calls.map(([event]) => event)).toEqual([
-    expect.objectContaining({ event_type: 'request_started', feature: 'image-generation', operation: 'images/generations', call_id: callId }),
-    expect.objectContaining({ event_type: 'request_finished', feature: 'image-generation', outcome: 'succeeded', call_id: callId })
-  ]);
+  expect(trace).not.toHaveBeenCalled();
   expect(credentials.defaults.image).toBe('official/image-first');
   expect(state.selectedModels.image).toBe('official/image-first');
   choices = { image: 'personal-model' };
@@ -421,11 +418,13 @@ it.each([
   if (feature === 'unsupported-template') {
     expect(callId).toBeNull();
     expect(trace).not.toHaveBeenCalled();
+  } else if (status >= 200 && status < 300) {
+    expect(callId).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
+    expect(trace).not.toHaveBeenCalled();
   } else {
     expect(callId).toEqual(expect.stringMatching(/^[0-9a-f-]{36}$/));
     expect(trace.mock.calls.map(([event]) => event)).toEqual([
-      expect.objectContaining({ event_type: 'request_started', feature, operation, call_id: callId, task_id: 'fixture-job', attempt_id: 'fixture-attempt' }),
-      expect.objectContaining({ event_type: 'request_finished', feature, operation, call_id: callId, gateway_request_id: requestId, http_status: status })
+      expect.objectContaining({ event_type: 'request_finished', outcome: 'failed', feature, operation, call_id: callId, task_id: 'fixture-job', attempt_id: 'fixture-attempt', gateway_request_id: requestId, http_status: status })
     ]);
   }
 });

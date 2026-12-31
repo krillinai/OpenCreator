@@ -526,9 +526,8 @@ export function createGatewayCreatorSource(input: {
                       if (feature && supportsCreatorTaskTrace(feature)
                         && /^(?:result_read|status_lookup|audio\/(?:speech|transcriptions)|chat\/completions|responses|images\/(?:generations|edits)|video\/(?:jobs|quotes|assets))$/.test(operation)) {
                         const stageId = input.readStageRun?.(original.stageRunId)?.stageId;
-                        trace = { event_type: 'request_started', feature, task_id: original.jobId, attempt_id: original.stageRunId,
+                        trace = { event_type: 'request_finished', feature, task_id: original.jobId, attempt_id: original.stageRunId,
                           ...(stageId ? { stage_id: stageId } : {}), operation, call_id: randomUUID() };
-                        telemetry.gatewayCall(trace);
                       }
                     }
                   } catch { trace = undefined; }
@@ -537,10 +536,11 @@ export function createGatewayCreatorSource(input: {
                   const started = performance.now();
                   const finish = (response?: Response, error?: unknown) => {
                     try {
+                      if (response?.ok) return;
                       const id = response?.headers.get('x-request-id') ?? (target.startsWith('requests/') ? target.split('/')[1] : undefined);
                       const transportCode = response ? undefined : sanitizeTransportCauseCode(error);
                       telemetry?.gatewayCall({ ...facts, event_type: 'request_finished',
-                        outcome: response?.ok ? 'succeeded' : 'failed', duration_ms: Math.round(performance.now() - started),
+                        outcome: 'failed', duration_ms: Math.round(performance.now() - started),
                         ...(response ? { http_status: response.status } : { code: requestSignal.aborted ? 'request_aborted' : transportCode ?? 'transport_error' }),
                         ...(id && /^ocreq_[0-9a-f]{48}$/.test(id) ? { gateway_request_id: id } : {}) });
                     } catch { /* Telemetry is best effort. */ }

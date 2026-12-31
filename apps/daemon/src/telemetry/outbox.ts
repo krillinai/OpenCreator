@@ -12,18 +12,22 @@ export type CreatorTelemetryOutbox = ReturnType<typeof createCreatorTelemetryOut
 
 export function createCreatorTelemetryOutbox(
   db: Database.Database,
-  options: { maxPendingEvents?: number } = {}
+  options: { maxPendingEvents?: number; appVersion?: string } = {}
 ) {
   const maxPendingEvents = Math.max(
     CREATOR_TELEMETRY_BATCH_SIZE,
     options.maxPendingEvents ?? DEFAULT_CREATOR_TELEMETRY_OUTBOX_LIMIT
   );
+  const defaultAppVersion = options.appVersion?.trim() || process.env.OPENCREATOR_APP_VERSION?.trim() || undefined;
   const traceOutbox = createTaskTraceOutbox(db.memory ? ':memory:' : `${db.name}.task-trace`, () => db.open);
 
   return {
     ...traceOutbox,
     enqueue(event: CreatorTelemetryEvent, dedupeKey: string): void {
-      const sanitized = sanitizeCreatorTelemetryEvent(event);
+      const withVersion = !event.app_version && defaultAppVersion
+        ? { ...event, app_version: defaultAppVersion }
+        : event;
+      const sanitized = sanitizeCreatorTelemetryEvent(withVersion);
       db.transaction(() => {
         db.prepare(`
           INSERT INTO telemetry_outbox (event_id, dedupe_key, event_json, created_at)

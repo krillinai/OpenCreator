@@ -11,7 +11,8 @@ function store(): Database.Database {
   if (database) return database;
   const db = new Database(path, { timeout: 0 });
   try {
-    db.pragma('synchronous = OFF');
+    db.pragma('journal_mode = WAL');
+    db.pragma('synchronous = NORMAL');
     db.exec(`CREATE TABLE IF NOT EXISTS trace_outbox (
       event_id TEXT PRIMARY KEY, priority INTEGER NOT NULL, event_json TEXT NOT NULL, created_at TEXT NOT NULL
     )`);
@@ -24,6 +25,13 @@ function store(): Database.Database {
 }
 
 function execute(command: TaskTraceCommand): boolean | number | CreatorTaskTrace[] {
+  if (command.type === 'close') {
+    if (database) {
+      database.close();
+      database = undefined;
+    }
+    return true;
+  }
   if (command.type === 'clear' && !database && !existsSync(path)) return true;
   const db = store();
   switch (command.type) {
@@ -43,8 +51,9 @@ function execute(command: TaskTraceCommand): boolean | number | CreatorTaskTrace
       return true;
     }
     case 'list': {
+      const limit = Math.min(50, Math.max(1, Math.floor(command.limit ?? 50)));
       db.prepare('DELETE FROM trace_outbox WHERE created_at < ?').run(new Date(Date.now() - 30 * 86400000).toISOString());
-      const rows = db.prepare('SELECT event_json FROM trace_outbox ORDER BY rowid ASC LIMIT 50').all() as Array<{ event_json: string }>;
+      const rows = db.prepare('SELECT event_json FROM trace_outbox ORDER BY rowid ASC LIMIT ?').all(limit) as Array<{ event_json: string }>;
       return rows.flatMap(row => {
         try { return [JSON.parse(row.event_json) as CreatorTaskTrace]; } catch { return []; }
       });

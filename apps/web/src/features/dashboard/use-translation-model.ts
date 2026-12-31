@@ -152,6 +152,36 @@ export function translationModelNotice(check: ModelCheck, l: LocalizeCopy) {
   })[field]).join(' · ');
 }
 
+type TranslationSetupTraceSession = {
+  id: string;
+  jobId: string;
+  sent: Set<TranslationSetupEvent['step']>;
+  sentActions: Set<TranslationSetupCardAction>;
+  unmountedAt?: number;
+};
+
+const TRANSLATION_SETUP_REMOUNT_WINDOW_MS = 2_000;
+const recentTranslationSetupSessions = new WeakMap<
+  NonNullable<CreatorServicesSettingsService['recordTranslationSetup']>,
+  TranslationSetupTraceSession
+>();
+
+function canReuseTranslationSetupSession(
+  session: TranslationSetupTraceSession,
+  nextJobId: string,
+  nowMs: number
+): boolean {
+  if (session.sent.has('submitted')) {
+    return session.jobId === nextJobId;
+  }
+  if (session.unmountedAt !== undefined && nowMs - session.unmountedAt > TRANSLATION_SETUP_REMOUNT_WINDOW_MS) {
+    return false;
+  }
+  if (session.jobId === nextJobId) return true;
+  if (session.jobId.startsWith('pending:')) return true;
+  return false;
+}
+
 export function useTranslationSetupTrace(
   service: CreatorServicesSettingsService | null | undefined,
   jobId: string | undefined,
@@ -159,12 +189,7 @@ export function useTranslationSetupTrace(
   status: 'checking' | 'blocked' | 'ready',
   reason?: TranslationSetupBlockReason
 ) {
-  const current = useRef<{
-    id: string;
-    jobId: string;
-    sent: Set<TranslationSetupEvent['step']>;
-    sentActions: Set<TranslationSetupCardAction>;
-  }>();
+  const current = useRef<TranslationSetupTraceSession>();
   const record = useCallback((
     step: TranslationSetupEvent['step'],
     submittedJob?: string,
@@ -173,6 +198,9 @@ export function useTranslationSetupTrace(
     const session = current.current;
     if (!service?.recordTranslationSetup || !session || session.sent.has(step)) return;
     session.sent.add(step);
+    if (step === 'submitted' && submittedJob) {
+      session.jobId = submittedJob;
+    }
     void service.recordTranslationSetup({
       sessionId: session.id,
       step,
@@ -191,14 +219,30 @@ export function useTranslationSetupTrace(
     }).catch(() => undefined);
   }, [service]);
   useEffect(() => {
-    if (!enabled || !jobId || !service?.recordTranslationSetup || !globalThis.crypto?.randomUUID) return;
-    const session = current.current;
-    if (!session || (session.jobId !== jobId && (!session.jobId.startsWith('pending:') || jobId.startsWith('pending:')))) {
-      current.current = { id: crypto.randomUUID(), jobId, sent: new Set(), sentActions: new Set() };
-    } else session.jobId = jobId;
+    const recorder = service?.recordTranslationSetup;
+    if (!enabled || !jobId || !recorder || !globalThis.crypto?.randomUUID) return;
+    const nowMs = Date.now();
+    const candidate = current.current ?? recentTranslationSetupSessions.get(recorder);
+    let session: TranslationSetupTraceSession;
+    if (candidate && canReuseTranslationSetupSession(candidate, jobId, nowMs)) {
+      session = candidate;
+      session.jobId = jobId;
+      session.unmountedAt = undefined;
+    } else {
+      session = { id: crypto.randomUUID(), jobId, sent: new Set(), sentActions: new Set() };
+    }
+    current.current = session;
+    recentTranslationSetupSessions.set(recorder, session);
     record('entered');
     if (status === 'blocked') record('blocked', undefined, reason);
     if (status === 'ready' && current.current?.sent.has('blocked')) record('configured');
   }, [enabled, jobId, status, reason, record, service]);
+  useEffect(() => {
+    return () => {
+      if (current.current) {
+        current.current.unmountedAt = Date.now();
+      }
+    };
+  }, []);
   return { record, recordAction };
 }
