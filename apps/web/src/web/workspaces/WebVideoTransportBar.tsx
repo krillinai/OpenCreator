@@ -17,9 +17,9 @@ export function StudioSlider({ label, value, min = 0, max, step, onChange, descr
 const time = (sec: number) => formatCompactTime(sec).split('.')[0];
 const rates = [.75, 1, 1.25, 1.5, 2].map(rate => [rate, `${rate}×`] as const);
 
-export function WebVideoTransportBar({ video, duration, toggle, disabled, expand }: {
+export function WebVideoTransportBar({ video, duration, toggle, disabled, expand, compact = false }: {
   video: RefObject<HTMLVideoElement>; duration: number; toggle(): void; disabled: boolean;
-  expand?(): void;
+  expand?(): void; compact?: boolean;
 }) {
   const l = useLocalizedCopy();
   const [state, setState] = useState({ paused: true, current: 0, total: duration });
@@ -37,11 +37,11 @@ export function WebVideoTransportBar({ video, duration, toggle, disabled, expand
   }, [video, duration]);
   const { paused, current, total } = state;
   const playLabel = paused ? l('播放视频', 'Play video') : l('暂停视频', 'Pause video');
-  return <div className="wt-transport" role="group" aria-label={l('播放控制', 'Playback controls')}>
+  return <div className="wt-transport" data-compact={compact} role="group" aria-label={l('播放控制', 'Playback controls')}>
     <button aria-label={playLabel} title={playLabel} disabled={disabled} onClick={toggle}>
       {paused ? <Play size={16} fill="currentColor" /> : <Pause size={16} fill="currentColor" />}</button>
-    <StudioSlider label={l('播放进度', 'Seek')} max={total} step={.01} value={Math.min(current, total)}
-      description={`${time(current)} / ${time(total)}`} onChange={sec => { video.current!.currentTime = sec; }} />
+    {!compact && <StudioSlider label={l('播放进度', 'Seek')} max={total} step={.01} value={Math.min(current, total)}
+      description={`${time(current)} / ${time(total)}`} onChange={sec => { video.current!.currentTime = sec; }} />}
     <span className="wt-clock">{time(current)} <span>/ {time(total)}</span></span>
     <VolumeAndRateControls video={video} />
     {expand && <button className="wt-expand" aria-label={l('展开时间轴', 'Expand timeline')} onClick={expand}>

@@ -40,6 +40,8 @@ export async function videoThumbnail(file: File, signal: AbortSignal): Promise<B
     }
   } finally {
     video.removeAttribute('src');
+    // Stop outstanding range requests before Chromium loses the blob URL.
+    video.load();
     URL.revokeObjectURL(url);
   }
 }

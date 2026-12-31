@@ -1,5 +1,5 @@
 import type { CreatorTtsVoice } from '@opencreator/protocol';
-import { Check, ChevronDown, LoaderCircle, Play, Search, Square } from 'lucide-react';
+import { Check, ChevronDown, LoaderCircle, Play, Search, Square, Star } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import AppSelect from '../../components/forms/Select.js';
@@ -9,6 +9,13 @@ import type { TranslationSession } from './translation-session.js';
 import './web-voice-dropdown.css';
 
 type Props = { session: TranslationSession };
+
+function voiceGender(value = '') {
+  if (/^(female|女|女性|女声)$/i.test(value.trim())) return 'female';
+  if (/^(male|男|男性|男声)$/i.test(value.trim())) return 'male';
+  if (/^(neutral|中性)$/i.test(value.trim())) return 'neutral';
+  return '';
+}
 
 export function SpeechModel({ session }: Props) {
   const l = useLocalizedCopy();
@@ -125,7 +132,7 @@ function VoiceDropdown({ session }: Props) {
       const below = bottom - rect.bottom - 6;
       const above = rect.top - top - 6;
       const flip = below < 240 && above > below;
-      const width = Math.min(Math.max(320, rect.width), 460, right - left);
+      const width = Math.min(Math.max(420, rect.width), 480, right - left);
       Object.assign(panel.style, {
         width: `${width}px`, left: `${Math.max(left, Math.min(rect.left, right - width))}px`,
         top: `${flip ? rect.top - 6 : rect.bottom + 6}px`, transform: flip ? 'translateY(-100%)' : '',
@@ -137,7 +144,7 @@ function VoiceDropdown({ session }: Props) {
     };
     place();
     search.current?.focus({ preventScroll: true });
-    panel.querySelector('[aria-pressed=true]')?.scrollIntoView?.({ block: 'nearest' });
+    panel.querySelector('.wt-voice-choice[aria-pressed=true]')?.scrollIntoView?.({ block: 'nearest' });
     const events = new AbortController();
     const { signal } = events;
     document.addEventListener('pointerdown', outside, { signal });
@@ -155,21 +162,37 @@ function VoiceDropdown({ session }: Props) {
   const languageName = (code: string) => names.of(code) ?? code;
   const codes = [...new Set(voices?.flatMap(v => v.previewLanguages ?? []))];
   const preferred = override || target;
-  function genderLabel({ gender }: CreatorTtsVoice) {
-    if (/^(female|女|女性|女声)$/i.test(gender ?? '')) return l('女声', 'Female');
-    if (/^(male|男|男性|男声)$/i.test(gender ?? '')) return l('男声', 'Male');
-    if (/^(neutral|中性)$/i.test(gender ?? '')) return l('中性', 'Neutral');
-    return gender ?? '';
+  const labels = { '': l('全部', 'All'), male: l('男声', 'Male'), female: l('女声', 'Female'), neutral: l('中性', 'Neutral') };
+  const genders = new Set(voices?.map(v => voiceGender(v.gender)).filter(Boolean));
+  function badge(voice: CreatorTtsVoice) {
+    const value = voiceGender(voice.gender);
+    return value && <span className="wt-voice-gender" data-gender={value}>{labels[value]}</span>;
   }
-  const genders = [...new Set(voices?.map(genderLabel).filter(Boolean))];
-  function detail(voice: CreatorTtsVoice) {
-    const traits = voice.traits ?? voice.useCases;
-    const tags = traits?.[language] ?? traits?.[language.split('-')[0]!] ?? traits?.en;
-    return [genderLabel(voice), tags?.[0]].filter(Boolean).join(' · ');
+  function detail(voice: CreatorTtsVoice, summary = false) {
+    const base = language.split('-')[0]!;
+    for (const key of [language, base, 'en', 'zh']) {
+      const description = voice.description?.[key]?.trim();
+      const traits = voice.traits?.[key]?.slice(0, summary ? 2 : 3).join(' · ');
+      const uses = voice.useCases?.[key]?.slice(0, 2);
+      if (summary && traits) return traits;
+      if (description) return description;
+      if (traits || uses?.length) return [traits, uses?.length && l(`适合${uses.join('/')}`, `For ${uses.join(', ')}`)]
+        .filter(Boolean).join(' · ');
+    }
+    return voice.scenario ?? '';
   }
   const selected = voices?.find(v => v.id === voiceId);
-  const filtered = voices?.filter(v => (!gender || genderLabel(v) === gender)
-    && `${v.id} ${v.name} ${detail(v)} ${v.scenario ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())) ?? [];
+  const keyword = query.trim().toLowerCase();
+  const filtered = voices?.filter(v => {
+    const value = voiceGender(v.gender);
+    if (gender && gender !== value) return false;
+    if (!keyword) return true;
+    const match = voiceGender(keyword);
+    if (match) return match === value;
+    return [v.id, v.name, v.scenario, ...Object.values(v.traits ?? {}).flat(),
+      ...Object.values(v.useCases ?? {}).flat(), ...Object.values(v.description ?? {})]
+      .some(item => item?.toLowerCase().includes(keyword));
+  }) ?? [];
   function choose(voice: CreatorTtsVoice) {
     close(true);
     if (voice.id !== voiceId) session.change({ voiceId: voice.id });
@@ -217,7 +240,7 @@ function VoiceDropdown({ session }: Props) {
         aria-label={`${label} · ${selected?.name ?? voiceId}`} aria-expanded={open} aria-controls={open ? id : undefined}
         onClick={() => open ? close() : setOpen(true)}>
         <strong>{selected?.name || voiceId || (voices ? l('暂无可用音色', 'No voices available') : l('加载音色中', 'Loading voices'))}</strong>
-        {selected && <small>{detail(selected)}</small>}<ChevronDown size={15} />
+        {selected && <>{badge(selected)}<small>{detail(selected, true)}</small></>}<ChevronDown size={15} />
       </button>
       {selected && previewButton(selected)}
     </div>
@@ -231,10 +254,11 @@ function VoiceDropdown({ session }: Props) {
           value={query} onChange={event => setQuery(event.target.value)} />
       </div>
       <div className="wt-voice-filters">
-        {!!genders.length && <AppSelect aria-label={l('性别', 'Gender')} value={gender} onValueChange={setGender}>
-          <option value="">{l('全部性别', 'All genders')}</option>
-          {genders.map(value => <option key={value}>{value}</option>)}
-        </AppSelect>}
+        {!!genders.size && <div className="wt-voice-genders" role="group" aria-label={l('性别', 'Gender')}>
+          {(['', 'male', 'female', 'neutral'] as const).map(value => (!value || genders.has(value)) &&
+            <button key={value} type="button" aria-pressed={gender === value}
+              onClick={() => { stop(); setGender(value); }}>{labels[value]}</button>)}
+        </div>}
         {!!codes.length && <AppSelect aria-label={l('试听语言', 'Preview language')} value={override}
           onValueChange={value => { stop(); setOverride(value); }}>
           <option value="">{l('自动', 'Auto')} · {languageName(codes.includes(target) ? target : codes[0]!)}</option>
@@ -244,7 +268,12 @@ function VoiceDropdown({ session }: Props) {
       <ul>
         {filtered.map(voice => <li key={voice.id} data-playing={preview?.id === voice.id}>
           <button type="button" className="wt-voice-choice" aria-pressed={voice.id === voiceId} onClick={() => choose(voice)}>
-            <strong>{voice.name}</strong><small>{detail(voice)}</small>{voice.id === voiceId && <Check size={15} />}
+            <span className="wt-voice-title">
+              <strong>{voice.name}</strong>{badge(voice)}
+              {voice.recommended && <Star size={13} fill="currentColor" aria-label={l('推荐', 'Recommended')} />}
+              {voice.id === voiceId && <Check size={15} />}
+            </span>
+            <small>{detail(voice)}</small>
           </button>
           {previewButton(voice)}
         </li>)}

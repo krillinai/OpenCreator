@@ -22,6 +22,7 @@ const inspect = vi.fn(async () => ({
 }));
 
 beforeEach(() => {
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
   localStorage.clear();
   installDubbingRuntime();
   vi.stubGlobal('Blob', NativeBlob);
@@ -42,8 +43,10 @@ beforeEach(() => {
   };
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // Let the aborted thumbnail decoder release its media before restoring DOM mocks.
+  await Promise.resolve();
   vi.useRealTimers();
   adapters.dispose();
   clearCsrfToken();
@@ -224,15 +227,14 @@ it('searches, filters and selects voices, returning focus without opening the de
   fireEvent.click(trigger);
   const menu = screen.getByRole('group', { name: 'Choose a voice' });
   expect(document.querySelectorAll('select')).toHaveLength(0);
-  const gender = within(menu).getByRole('combobox', { name: 'Gender' });
-  fireEvent.click(gender);
-  fireEvent.keyDown(gender, { key: 'Escape' });
+  const language = within(menu).getByRole('combobox', { name: 'Preview language' });
+  fireEvent.click(language);
+  fireEvent.keyDown(language, { key: 'Escape' });
   expect(menu).toBeVisible();
-  fireEvent.click(gender);
-  const female = screen.getByRole('option', { name: 'Female' });
-  fireEvent.pointerDown(female);
+  const gender = within(menu).getByRole('group', { name: 'Gender' });
+  const female = within(gender).getByRole('button', { name: 'Female' });
   fireEvent.click(female);
-  expect(gender).toHaveFocus();
+  expect(female).toHaveAttribute('aria-pressed', 'true');
   expect(within(menu).queryByText('Altair')).toBeNull();
   const search = within(menu).getByRole('searchbox');
   fireEvent.change(search, { target: { value: 'warm' } });
@@ -265,7 +267,7 @@ it('previews independently of selection, switches audio and stops on selection a
   expect(preview.mock.calls[1]?.[0]).toMatchObject({ voiceId: 'eve', language: 'ja' });
   expect(pause).toHaveBeenCalledOnce();
   expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  expect(menu.getByRole('button', { pressed: true })).toHaveTextContent('Altair');
+  expect(within(menu.getByRole('list')).getByRole('button', { pressed: true })).toHaveTextContent('Altair');
   fireEvent.click(menu.getByRole('combobox', { name: 'Preview language' }));
   fireEvent.click(screen.getByRole('option', { name: 'English' }));
   expect(pause).toHaveBeenCalledTimes(2);
@@ -370,6 +372,7 @@ it('backfills an old cached video with a bounded first frame and releases the te
   await waitFor(async () => expect((await adapters.history.jobStore.loadProject('local')).project?.thumbnail?.size).toBe(4));
   expect(encode).toHaveBeenCalledTimes(2);
   expect(drawImage).toHaveBeenCalledWith(thumbnail, 0, 0, 320, 180);
+  expect(vi.mocked(HTMLMediaElement.prototype.load)).toHaveBeenCalledBefore(vi.mocked(URL.revokeObjectURL));
   expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
   session.dispose();
 });

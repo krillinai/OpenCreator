@@ -142,8 +142,9 @@ export function WebVideoPreviewPane({ session, recovery, video, timeline, unlock
         </div> : <small>{l('字幕文件没有视频画面', 'No video attached to this subtitle file')}</small>)}
         {playbackError && <p role="alert">{l('当前浏览器无法播放此素材。', 'This browser cannot play the media.')}</p>}
       </div>
-      {!timelineOpen && !recovery && url && media && <WebVideoTransportBar video={video} duration={session.duration}
-        toggle={toggle} disabled={!!step} expand={!fullscreen && timeline.length ? expandTimeline : undefined} />}
+      {!recovery && url && media && <WebVideoTransportBar video={video} duration={session.duration}
+        toggle={toggle} disabled={!!step} compact={timelineOpen}
+        expand={!timelineOpen && !fullscreen && timeline.length ? expandTimeline : undefined} />}
       {!url && !timelineOpen && !!timeline.length && <button className="wt-button" onClick={expandTimeline}>
         {l('展开时间轴', 'Expand timeline')}</button>}
       </div>

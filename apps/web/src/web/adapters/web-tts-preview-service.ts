@@ -1,5 +1,6 @@
 import type { TtsVoice, VoiceChoice, VoiceModel } from '../engine/types/voice.js';
 import type { CreatorTtsPreviewRequest, CreatorTtsProvider, CreatorTtsVoicesResponse } from '@opencreator/protocol';
+import { gatewayModelDisplayName } from '@opencreator/protocol';
 import { fetchVoiceLanguages, voicePreviewURL } from './voice-previews.js';
 
 type Fields = Record<string, unknown>;
@@ -32,9 +33,27 @@ function loadCatalog() {
     });
 }
 
+function speechEntry(models: Fields[], model: VoiceModel, previewIds: string[]) {
+  const speech = models.filter(item => item.modality === 'speech');
+  const exact = speech.find(item => item.id === model || item.model === model);
+  if (exact) return exact;
+  const normalize = (value: string) => value.replace(/^.*\//, '').toLowerCase().replace(/[\s_-]/g, '');
+  const named = speech.find(item => {
+    const name = text(item.name) ?? '';
+    const display = gatewayModelDisplayName({ id: text(item.id) ?? '', name }, '');
+    return [display, name].some(value => normalize(value) === normalize(model));
+  });
+  if (named || !previewIds.length) return named;
+  const matches = speech.filter(item => {
+    const ids = new Set(strings(item.voices));
+    return previewIds.filter(id => ids.has(id)).length >= previewIds.length / 2;
+  });
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 async function mergeVoices(model: VoiceModel) {
   const [languages, models] = await Promise.all([fetchVoiceLanguages(model), loadCatalog()]);
-  const entry = models.find(item => item.id === model || item.model === model);
+  const entry = speechEntry(models, model, Object.keys(languages));
   const profiles = entry?.voiceProfiles;
   const byId = new Map<string, Fields>();
   if (Array.isArray(profiles)) {
@@ -48,7 +67,8 @@ async function mergeVoices(model: VoiceModel) {
   return Object.entries(languages).map(([id, previewLanguages]): TtsVoice => {
     const profile = byId.get(id);
     return {
-      id, previewLanguages, name: text(profile?.name) || id, gender: text(profile?.gender),
+      id, previewLanguages, name: text(profile?.name)?.trim() || id.charAt(0).toUpperCase() + id.slice(1),
+      gender: text(profile?.gender),
       scenario: text(profile?.scenario), traits: localized(profile?.traits, strings),
       useCases: localized(profile?.useCases, strings), description: localized(profile?.description, text),
       recommended: profile?.recommended === true || entry?.defaultVoice === id

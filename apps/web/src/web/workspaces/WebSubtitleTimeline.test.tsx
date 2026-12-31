@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testin
 import { afterEach, expect, it, vi } from 'vitest';
 import { mergeSubtitle, retimeSubtitle, splitSubtitle } from '../../features/dashboard/subtitle-editing.js';
 import { LanguageProvider } from '../../i18n/LanguageProvider.js';
+import SubtitleTimeline from '../../features/dashboard/SubtitleTimeline.js';
 import { createWebAdapters } from '../adapters/web-adapters.js';
 import { projectTimeline } from '../engine/subtitle/srt.js';
 import { TranslationSession } from './translation-session.js';
@@ -34,6 +35,7 @@ it('keeps precise audio-relative times and stable IDs except where a split or me
   const apply = (next: ReturnType<typeof retimeSubtitle>) => applyTimelineEdit(project.cues, mapping, next, .25);
   const moved = apply(retimeSubtitle(mapping.cues, 1, .751, 2.25));
   expect(moved[0]).toMatchObject({ id: 'cue-1', startSec: .501, endSec: 2 });
+  expect(apply(retimeSubtitle(mapping.cues, 1, .1, 1.797))[0]).toMatchObject({ startSec: 0, endSec: 1.547 });
   const split = apply(splitSubtitle(mapping.cues, 1, 1.25));
   expect(split.map(c => c.targetText)).toEqual(['Good', 'day', 'Good day', 'Good day']);
   expect(split[0]?.sourceText).toBe('你');
@@ -60,17 +62,15 @@ it('switches between a single transport and the full timeline, retaining height 
   session.media = { hasVideo: false, hasAudio: true, target: { width: 960, height: 540 } } as typeof session.media;
   render(<LanguageProvider initialPreference="en-US"><TranslationResult session={session} /></LanguageProvider>);
   const button = (name: string) => screen.getByRole('button', { name });
-  expect(button('Play / pause')).toBeVisible();
+  expect(button('Play video')).toBeVisible();
+  expect(screen.queryByLabelText('Play / pause')).toBeNull();
   fireEvent.click(screen.getByTitle(/00:00:02,250 – 00:00:04,250/));
   const head = screen.getByLabelText('Playback position');
   fireEvent.keyDown(head, { key: 'Home' });
   for (let i = 0; i < 5; i++) fireEvent.keyDown(head, { key: 'ArrowRight' });
   expect(button('Split')).toBeEnabled();
-  expect(document.querySelector('.wt-transport')).toBeNull();
-  const scroll = document.querySelector('.subtitle-timeline-scroll')!;
-  fireEvent.wheel(scroll, { ctrlKey: true, deltaY: -1 });
-  fireEvent.wheel(scroll, { metaKey: true, deltaY: -1 });
-  expect(screen.getByText('400%')).toBeVisible();
+  expect(document.querySelector('.wt-transport')).toHaveAttribute('data-compact', 'true');
+  expect(screen.queryByLabelText('Seek')).toBeNull();
   const resize = screen.getByLabelText('Resize timeline');
   fireEvent.keyDown(resize, { key: 'ArrowDown' });
   expect(resize).toHaveAttribute('aria-valuenow', '152');
@@ -78,12 +78,58 @@ it('switches between a single transport and the full timeline, retaining height 
   expect(readTimelineLayout()).toEqual({ collapsed: true, height: 152 });
   expect(document.querySelector('.subtitle-timeline')).toBeNull();
   expect(button('Play video')).toBeVisible();
+  expect(screen.getByLabelText('Seek')).toBeVisible();
   expect(button('Playback speed')).toBeVisible();
   fireEvent.click(button('Expand timeline'));
   expect(screen.getByLabelText('Resize timeline')).toHaveAttribute('aria-valuenow', '152');
   expect(button('Playback speed')).toBeVisible();
   expect(screen.getByLabelText('Playback position')).toBeVisible();
-  expect(document.querySelector('.wt-transport')).toBeNull();
+  expect(screen.queryByLabelText('Seek')).toBeNull();
+  expect(button('Play video')).toBeVisible();
+  expect(document.querySelectorAll('.wt-clock')).toHaveLength(1);
+});
+
+it.each([[322, 263], [1200, 1000]])('windows %i seconds of subtitle and dubbing tracks at an anchored density', async (duration, count) => {
+  const cues = mapTimeline(Array.from({ length: count }, (_, i) => ({
+    id: String(i), startSec: i * 1.2, endSec: i * 1.2 + 1.1, sourceText: '', targetText: `Line ${i}`
+  })), new Map()).cues;
+  const onSeek = vi.fn();
+  const { container } = render(<LanguageProvider initialPreference="en-US">
+    <SubtitleTimeline cues={cues} duration={duration} currentTime={0} playing={false} readOnly={false}
+      timeScaleMode="density" hideTransport selectedId={1} onChange={vi.fn()} onSelect={vi.fn()} onSeek={onSeek}
+      onPlaybackChange={vi.fn()} onTogglePlay={vi.fn()} externalWaveform={{ status: 'loading', peaks: [], duration }}
+      dubbing={{ visible: true, onSelect: vi.fn(), onToggle: vi.fn(), segments: cues.map(({ id, text }, i) =>
+        ({ id: String(id), cueIndex: id, text, startMs: 1200 * i, endMs: 1200 * i + 1100 })) }} />
+  </LanguageProvider>);
+  const track = container.querySelector<HTMLElement>('.subtitle-timeline-track')!;
+  const scroll = container.querySelector<HTMLElement>('.subtitle-timeline-scroll')!;
+  const countClips = () => track.querySelectorAll('.subtitle-timeline-clip').length;
+  expect(countClips()).toBeLessThanOrEqual(120);
+  expect(track.style.width).toBe(`${duration * 48}px`);
+  const input = screen.getByRole('spinbutton', { name: 'End time' }) as HTMLInputElement;
+  expect(input.value).toBe('1.100');
+  fireEvent.change(input, { target: { value: '.02' } });
+  fireEvent.blur(input);
+  expect(input.value).toBe('1.100');
+  vi.stubGlobal('PointerEvent', MouseEvent);
+  scroll.setPointerCapture = vi.fn();
+  fireEvent.pointerDown(track, { clientX: 650, button: 0 });
+  fireEvent.pointerMove(scroll, { clientX: 150 });
+  fireEvent.pointerUp(scroll);
+  expect(scroll.scrollLeft).toBe(500);
+  expect(onSeek).not.toHaveBeenCalled();
+  fireEvent.wheel(scroll, { shiftKey: true, deltaY: 2500 });
+  expect(scroll.scrollLeft).toBe(3000);
+  fireEvent.scroll(scroll);
+  await waitFor(() => expect(screen.queryByText('Line 2')).toBeNull());
+  expect(screen.getByText('Line 0')).toBeVisible();
+  expect(countClips()).toBeLessThanOrEqual(120);
+  fireEvent.wheel(scroll, { ctrlKey: true, clientX: 200, deltaY: -1 });
+  expect(screen.getByText('60 px/s')).toBeVisible();
+  fireEvent.click(screen.getByText('Fit'));
+  expect(track.style.width).toBe('900px');
+  fireEvent.click(screen.getByText('Fit'));
+  expect(screen.getByText('48 px/s')).toBeVisible();
 });
 
 it('terminates pending workers on project change and unmount, and skips decoding on a cache hit', async () => {

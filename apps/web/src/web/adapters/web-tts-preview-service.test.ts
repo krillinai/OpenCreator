@@ -15,8 +15,8 @@ it('joins profiles by model and voice, sharing concurrent and subsequent request
   const fetch = vi.fn(async (url: string) => url.includes('/languages?')
     ? Response.json({ voices: { a: ['zh', 'en', 'en'], b: ['ja'] } })
     : Response.json({ models: [
-      { id: 'tts-1', voiceProfiles: { a: { name: 'Wrong' } } },
-      { id: 'grok-tts', defaultVoice: 'a', voiceProfiles: {
+      { modality: 'speech', id: 'tts-1', voiceProfiles: { a: { name: 'Wrong' } } },
+      { modality: 'speech', id: 'grok-tts', defaultVoice: 'a', voiceProfiles: {
         a: { name: 'Alice', gender: 'female', traits: { zh: ['温暖'] }, useCases: { en: ['Narration'] }, description: { zh: '自然' } },
         ghost: { name: 'Missing' }
       } }
@@ -29,7 +29,7 @@ it('joins profiles by model and voice, sharing concurrent and subsequent request
   expect(await first).toMatchObject([
     { id: 'a', name: 'Alice', gender: 'female', recommended: true, previewLanguages: ['zh', 'en'],
       traits: { zh: ['温暖'] }, useCases: { en: ['Narration'] }, description: { zh: '自然' } },
-    { id: 'b', name: 'b', previewLanguages: ['ja'] }
+    { id: 'b', name: 'B', previewLanguages: ['ja'] }
   ]);
   expect(await getTtsVoices('grok-tts')).toBe(await first);
   expect(fetch).toHaveBeenCalledTimes(2);
@@ -39,11 +39,33 @@ it('joins profiles by model and voice, sharing concurrent and subsequent request
 it('keeps previewable voices if the optional catalog fails, and allows a metadata refresh', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({ voices: { calm: ['en'] } }))
     .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce(Response.json({ models: [{ id: 'tts-1', voiceProfiles: [{ voiceId: 'calm', traits: ['Soft'] }] }] }));
+    .mockResolvedValueOnce(Response.json({ models: [{ modality: 'speech', id: 'tts-1', voiceProfiles: [{ voiceId: 'calm', traits: ['Soft'] }] }] }));
   vi.stubGlobal('fetch', fetch);
   const { getTtsVoices } = await import('./web-tts-preview-service.js');
-  expect(await getTtsVoices('tts-1')).toMatchObject([{ id: 'calm', name: 'calm', previewLanguages: ['en'] }]);
+  expect(await getTtsVoices('tts-1')).toMatchObject([{ id: 'calm', name: 'Calm', previewLanguages: ['en'] }]);
   expect(await getTtsVoices('tts-1', true)).toMatchObject([{ traits: { en: ['Soft'] } }]);
+});
+
+it('resolves public speech aliases by exact ID, normalized name, then unique preview overlap', async () => {
+  const profile = { gender: 'male', traits: { zh: ['自然'] }, useCases: { en: ['News'] },
+    description: { zh: '清晰自然' }, recommended: true };
+  const alias = { modality: 'speech', id: 'oc_0123456789abcdef', name: '88api/Grok TTS',
+    voices: ['castor'], voiceProfiles: { castor: profile } };
+  const other = { ...alias, name: 'Other', id: 'grok-tts', voiceProfiles: { castor: { name: 'Exact' } } };
+  const models = [{ ...other, modality: 'video' }, alias];
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.includes('/languages?')
+    ? { voices: { castor: ['zh'], eve: ['en'] } } : { models })));
+  const { getTtsVoices } = await import('./web-tts-preview-service.js');
+  const voice = async () => (await getTtsVoices('grok-tts', true))[0];
+  expect(await voice()).toMatchObject({ ...profile, id: 'castor', name: 'Castor' });
+  models.push(other);
+  expect(await voice()).toMatchObject({ name: 'Exact' });
+  other.id = 'oc_other';
+  expect(await voice()).toMatchObject(profile);
+  alias.name = 'Unnamed';
+  expect((await voice())?.gender).toBeUndefined();
+  models.pop();
+  expect(await voice()).toMatchObject(profile);
 });
 
 it('evicts failed language requests for retry', async () => {

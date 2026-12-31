@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { AudioLines, Captions, ChevronDown, ChevronUp, Merge, Mic2, Pause, Play, Scissors, ZoomIn, ZoomOut } from 'lucide-react';
 import type { CreatorDubbingSegment } from '@opencreator/protocol';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
@@ -68,7 +68,159 @@ function useWaveform(src: string | undefined, duration: number) {
   return result.src === src ? result : { peaks: [], duration: 0, status: 'loading' as const };
 }
 
+function WaveformCanvas({ peaks, width, left, span }: { peaks: number[]; width: number; left: number; span: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const reference = useMemo(() => {
+    const sorted = peaks.filter(Number.isFinite).sort((a, b) => a - b);
+    return Math.max(.005, sorted[Math.floor(sorted.length * .98)] ?? 0);
+  }, [peaks]);
+  useLayoutEffect(() => {
+    const node = canvas.current;
+    if (!node || !peaks.length || !span) return;
+    const ctx = node.getContext('2d');
+    if (!ctx) return;
+    const stride = span / peaks.length;
+    const start = Math.max(0, Math.floor(left / stride));
+    const end = Math.min(peaks.length, Math.ceil((left + width) / stride));
+    ctx.clearRect(0, 0, width, 28);
+    ctx.fillStyle = getComputedStyle(node).color;
+    for (let i = start; i < end; i++) {
+      const amplitude = Math.round(Math.min(1, peaks[i]! / reference) * 13);
+      ctx.fillRect(Math.round(i * stride - left), 14 - amplitude, Math.max(1, Math.floor(stride * .55)), amplitude * 2 || 1);
+    }
+  }, [peaks, width, left, span, reference]);
+  return <canvas ref={canvas} className="subtitle-timeline-waveform-canvas" width={width} height={28} />;
+}
+
+function useTimeDensity(enabled: boolean, scrollRef: RefObject<HTMLDivElement>, viewport: RefObject<HTMLDivElement>,
+  duration: number, width: number, time: number, playing: boolean, selected?: SubtitleCue) {
+  const [scale, setScale] = useState<number | 'fit'>(48);
+  const [left, setLeft] = useState(0);
+  const minimum = Math.max(.5, width / duration);
+  const resolve = (value: typeof scale) => value === 'fit' ? minimum : Math.max(minimum, Math.min(240, value));
+  const px = resolve(scale);
+  const trackWidth = px === width / duration ? width : Math.max(width, Math.ceil(duration * px));
+  const winStart = Math.max(0, (left - width / 2) / px);
+  const winEnd = Math.min(duration, (left + width * 1.5) / px);
+  const ticks: number[] = [];
+  if (enabled) {
+    const step = [.5, 1, 2, 5, 10, 15, 30, 60, 120, 300].find(s => s * px >= 84) ?? 300;
+    for (let t = Math.ceil(winStart / step) * step; t < winEnd; t += step) ticks.push(t);
+  }
+  const manualPanUntilRef = useRef(0);
+  const followingUntil = useRef(0);
+  const pan = useRef<{ id: number; x: number; left: number }>();
+  const space = useRef(false);
+  const spacePanned = useRef(false);
+  const pendingLeft = useRef<number>();
+  const hold = () => { manualPanUntilRef.current = Date.now() + 2500; };
+  function zoomTo(value: typeof scale, anchor = time) {
+    const scroll = scrollRef.current;
+    if (!scroll || resolve(value) === px) return;
+    const offset = anchor * px - scroll.scrollLeft;
+    pendingLeft.current = Math.max(0, anchor * resolve(value) - offset);
+    setScale(value === 'fit' ? value : resolve(value));
+  }
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    if (!enabled || !scroll || pendingLeft.current === undefined) return;
+    scroll.scrollLeft = Math.min(trackWidth - width, pendingLeft.current);
+    pendingLeft.current = undefined;
+    setLeft(scroll.scrollLeft);
+  }, [enabled, px, trackWidth, width, scrollRef]);
+
+  useEffect(() => {
+    const scroll = scrollRef.current;
+    if (!enabled || !scroll) return;
+    let frame = 0;
+    function sync() {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; setLeft(scroll!.scrollLeft); });
+    }
+    function wheel(event: WheelEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.deltaY) {
+        event.preventDefault();
+        const x = event.clientX - viewport.current!.getBoundingClientRect().left;
+        zoomTo(px * (event.deltaY < 0 ? 1.25 : .8), Math.max(0, Math.min(duration, x / px)));
+      } else if (event.shiftKey && event.deltaY) {
+        event.preventDefault();
+        hold();
+        scroll!.scrollLeft += event.deltaY;
+      } else if (event.deltaX) hold();
+    }
+    function key(event: globalThis.KeyboardEvent) {
+      if (event.code !== 'Space' && event.key !== ' ') return;
+      const editing = event.target instanceof Element && event.target.closest('input, textarea, [contenteditable=true]');
+      space.current = event.type === 'keydown' && !editing;
+      if (space.current && !event.repeat) spacePanned.current = false;
+      if (space.current && event.target === document.body) event.preventDefault();
+      if (event.type === 'keyup' && spacePanned.current) event.preventDefault();
+    }
+    const reset = () => { space.current = false; };
+    scroll.addEventListener('scroll', sync);
+    scroll.addEventListener('wheel', wheel, { passive: false });
+    window.addEventListener('keydown', key);
+    window.addEventListener('keyup', key, true);
+    window.addEventListener('blur', reset);
+    return () => {
+      cancelAnimationFrame(frame);
+      scroll.removeEventListener('scroll', sync);
+      scroll.removeEventListener('wheel', wheel);
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('keyup', key, true);
+      window.removeEventListener('blur', reset);
+    };
+  }, [enabled, px, duration, width, scrollRef, viewport]);
+
+  const previous = useRef<number>();
+  useEffect(() => {
+    const scroll = scrollRef.current;
+    const changed = previous.current !== selected?.id;
+    previous.current = selected?.id;
+    if (!enabled || !scroll || pan.current || Date.now() < manualPanUntilRef.current) return;
+    const start = scroll.scrollLeft, end = start + width;
+    if (playing && Date.now() >= followingUntil.current && (time * px < start || time * px > end - 48)) {
+      followingUntil.current = Date.now() + 500;
+      scroll.scrollTo({ left: time * px - width * .2, behavior: 'smooth' });
+    } else if (changed && !playing && selected) {
+      const a = subtitleSeconds(selected.start) * px, b = subtitleSeconds(selected.end) * px;
+      if (b < start || a > end) scroll.scrollTo({ left: (a + b - width) / 2, behavior: 'smooth' });
+    }
+  }, [enabled, playing, time, px, width, selected, scrollRef]);
+
+  function startPan(event: PointerEvent<HTMLDivElement>) {
+    const target = event.target as Element;
+    if (event.button !== 1 && (event.button !== 0 || !space.current &&
+      target.closest('.subtitle-timeline-clip, .subtitle-timeline-ruler, .subtitle-timeline-track-labels'))) return;
+    const scroll = event.currentTarget;
+    if (event.target === scroll) { hold(); return; } // Native scrollbar
+    event.preventDefault();
+    event.stopPropagation();
+    if (space.current) spacePanned.current = true;
+    scroll.setPointerCapture(event.pointerId);
+    pan.current = { id: event.pointerId, x: event.clientX, left: scroll.scrollLeft };
+    scroll.dataset.panning = 'true';
+    hold();
+  }
+  function movePan(event: PointerEvent<HTMLDivElement>) {
+    const active = pan.current;
+    if (!active || active.id !== event.pointerId) return;
+    event.currentTarget.scrollLeft = active.left + active.x - event.clientX;
+    hold();
+  }
+  function finishPan(event: PointerEvent<HTMLDivElement>) {
+    if (!pan.current || pan.current.id !== event.pointerId) return;
+    pan.current = undefined;
+    delete event.currentTarget.dataset.panning;
+    hold();
+  }
+  return { px, minimum, trackWidth, left, winStart, winEnd, ticks, zoomTo, spacePanned,
+    handlers: enabled ? { onPointerDownCapture: startPan, onPointerMove: movePan,
+      onPointerUp: finishPan, onPointerCancel: finishPan, onLostPointerCapture: finishPan } : undefined };
+}
+
 export default function SubtitleTimeline(props: {
+  timeScaleMode?: 'legacy' | 'density';
+  hideTransport?: boolean;
   externalWaveform?: { peaks: number[]; duration: number; status: 'loading' | 'ready' | 'unavailable' };
   extraToolbarActions?: ReactNode;
   defaultCollapsed?: boolean;
@@ -115,7 +267,9 @@ export default function SubtitleTimeline(props: {
   const waveform = props.externalWaveform ?? internal;
   const minHeight = external ? 152 : 160;
   const maxHeight = external ? 360 : window.innerHeight * .5;
-  const duration = Math.max(1, props.duration, waveform.duration, ...props.cues.map(cue => subtitleSeconds(cue.end) || 0),
+  const density = props.timeScaleMode === 'density';
+  const cueDuration = useMemo(() => Math.max(1, ...props.cues.map(cue => subtitleSeconds(cue.end) || 0)), [props.cues]);
+  const duration = Math.max(cueDuration, props.duration, waveform.duration,
     ...(props.review ? props.dubbing?.segments.map(segment => segment.endMs / 1000) ?? [] : []));
   const review = props.review;
   const showCues = !review || review.timing || !props.dubbing?.segments.length;
@@ -130,18 +284,39 @@ export default function SubtitleTimeline(props: {
   const sourceLabel = l('原文', 'Original', 'Original');
   const dubbingLabel = review || external ? l('配音', 'Dubbing', 'Dubbning') : l('配音片段', 'Dubbing segments', 'Dubbningssegment');
   const selected = props.cues.find(cue => cue.id === props.selectedId);
+  const scale = useTimeDensity(density && !collapsed, scrollRef, trackViewportRef, duration, viewportWidth,
+    props.currentTime, props.playing, selected);
+  const { px, winStart, winEnd } = scale;
+  const clipStyle = (start: number, length: number): CSSProperties => density
+    ? { left: start * px, width: Math.max(4, length * px) }
+    : { left: `${start / duration * 100}%`, width: `${length / duration * 100}%` };
   const canSplit = selected && props.currentTime - subtitleSeconds(selected.start) >= 0.08
     && subtitleSeconds(selected.end) - props.currentTime >= 0.08;
   const canMerge = selected && props.cues.findIndex(cue => cue.id === selected.id) < props.cues.length - 1;
-  const displayed = dragCue ? props.cues.map(cue => cue.id === dragCue.id ? dragCue : cue) : props.cues;
-  const lanes: number[] = [];
-  const positioned = displayed.map(cue => {
-    const start = subtitleSeconds(cue.start), end = subtitleSeconds(cue.end);
-    let lane = lanes.findIndex(until => until <= start);
-    if (lane === -1) lane = lanes.length;
-    lanes[lane] = end;
-    return { cue, start, end, lane };
-  });
+  const { positioned, lanes, laneById } = useMemo(() => {
+    const lanes: number[] = [];
+    const laneById = new Map<number, number>();
+    const positioned = props.cues.map(original => {
+      const cue = dragCue?.id === original.id ? dragCue : original;
+      const start = subtitleSeconds(cue.start), end = subtitleSeconds(cue.end);
+      let lane = lanes.findIndex(until => until <= start);
+      if (lane === -1) lane = lanes.length;
+      lanes[lane] = end;
+      laneById.set(cue.id, lane);
+      return { cue, start, end, lane };
+    });
+    return { positioned, lanes, laneById };
+  }, [props.cues, dragCue]);
+  const visibleCues = useMemo(() => positioned.filter(({ start, end, cue }) => Number.isFinite(start) && end > start &&
+    (!density || (end >= winStart && start <= winEnd) || cue.id === props.selectedId || cue.id === dragCue?.id)),
+    [positioned, density, winStart, winEnd, props.selectedId, dragCue]);
+  const visibleDubbing = useMemo(() => dubbing?.segments.flatMap((segment, index) => {
+    const start = segment.adopted?.actualStartMs ?? segment.startMs;
+    const end = segment.adopted?.actualEndMs ?? segment.endMs;
+    if (density && (end < winStart * 1000 || start > winEnd * 1000) && segment.cueIndex !== props.selectedId &&
+        segment.cueIndex !== dragCue?.id && segment.id !== dubbing.selectedId) return [];
+    return [{ segment, index }];
+  }), [dubbing?.segments, dubbing?.selectedId, density, winStart, winEnd, props.selectedId, dragCue]);
   const rulerWindows = review ? (compareDubbing && dubbing
     ? dubbing.segments.map(segment => ({ key: segment.id, start: segment.startMs / 1000, end: segment.endMs / 1000 }))
     : positioned.map(({ cue, start, end }) => ({ key: cue.id, start, end })))
@@ -155,7 +330,7 @@ export default function SubtitleTimeline(props: {
   const dubbingTop = clipTop + (compareDubbing ? 32 : showCues ? Math.max(1, lanes.length) * laneHeight : 0);
   const waveformTop = review ? compareDubbing ? dubbingTop + 32 : clipTop + Math.max(1, lanes.length) * 40 : 33;
   const trackHeight = review ? waveformTop + 38 : clipTop + (external ? 0 : 7) + Math.max(1, lanes.length) * laneHeight * (dubbing ? 2 : 1);
-  const waveformPath = useMemo(() => waveformSvgPath(waveform.peaks), [waveform.peaks]);
+  const waveformPath = useMemo(() => density ? '' : waveformSvgPath(waveform.peaks), [density, waveform.peaks]);
 
   useEffect(() => { props.onLayoutChange?.({ collapsed, height }); }, [collapsed, height, props.onLayoutChange]);
 
@@ -172,7 +347,7 @@ export default function SubtitleTimeline(props: {
 
   useEffect(() => {
     const scroll = scrollRef.current;
-    if (!external || !scroll) return;
+    if (density || !external || !scroll) return;
     function wheel(e: WheelEvent) {
       if (!(e.ctrlKey || e.metaKey) || !e.deltaY) return;
       e.preventDefault();
@@ -180,7 +355,7 @@ export default function SubtitleTimeline(props: {
     }
     scroll.addEventListener('wheel', wheel, { passive: false });
     return () => scroll.removeEventListener('wheel', wheel);
-  }, [external, collapsed]);
+  }, [external, collapsed, density]);
   const lastZoom = useRef(zoom);
   useEffect(() => {
     if (!external || zoom === lastZoom.current || !scrollRef.current || !trackRef.current) return;
@@ -189,15 +364,15 @@ export default function SubtitleTimeline(props: {
   }, [external, zoom, props.currentTime, duration, viewportWidth]);
 
   useEffect(() => {
-    if (scrub.current || !props.playing || !scrollRef.current || !trackRef.current) return;
+    if (density || scrub.current || !props.playing || !scrollRef.current || !trackRef.current) return;
     const scroll = scrollRef.current;
     const x = props.currentTime / duration * trackRef.current.scrollWidth;
     if (x < scroll.scrollLeft || x > scroll.scrollLeft + viewportWidth - 40) scroll.scrollLeft = Math.max(0, x - 80);
-  }, [props.currentTime, props.playing, duration, viewportWidth]);
+  }, [props.currentTime, props.playing, duration, viewportWidth, density]);
 
   function pointTime(clientX: number) {
     const rect = trackRef.current!.getBoundingClientRect();
-    return Math.max(0, Math.min(duration, (clientX - rect.left) / rect.width * duration));
+    return Math.max(0, Math.min(duration, density ? (clientX - rect.left) / px : (clientX - rect.left) / rect.width * duration));
   }
 
   function beginScrub(event: PointerEvent<HTMLDivElement>) {
@@ -226,7 +401,7 @@ export default function SubtitleTimeline(props: {
       props.onSeek(event.key === 'Home' ? 0 : event.key === 'End' ? duration : Math.max(0, Math.min(duration, props.currentTime + (event.key === 'ArrowRight' ? 1 : -1) * (event.shiftKey ? 5 : .1))));
     } else if (props.src && (event.key === ' ' || event.key === 'Enter')) {
       event.preventDefault();
-      if (!event.repeat && !scrub.current) props.onTogglePlay();
+      if (!event.repeat && !scrub.current && (!density || event.key !== ' ')) props.onTogglePlay();
     }
   }
 
@@ -237,7 +412,7 @@ export default function SubtitleTimeline(props: {
     event.currentTarget.setPointerCapture(event.pointerId);
     props.onSelect(cue.id);
     props.onSeek(subtitleSeconds(cue.start));
-    drag.current = { cue, x: event.clientX, mode, pixelsPerSecond: trackRef.current!.getBoundingClientRect().width / duration };
+    drag.current = { cue, x: event.clientX, mode, pixelsPerSecond: density ? px : trackRef.current!.getBoundingClientRect().width / duration };
   }
 
   function moveDrag(event: PointerEvent<HTMLElement>, commit = false) {
@@ -255,17 +430,22 @@ export default function SubtitleTimeline(props: {
 
   function timingInput(field: 'start' | 'end') {
     if (!selected) return null;
+    const seconds = subtitleSeconds(selected[field]);
+    const formatted = density ? seconds.toFixed(3) : String(seconds);
     const label = field === 'start' ? l('开始时间', 'Start time') : l('结束时间', 'End time');
     return <label className="subtitle-timeline-time-field">{label}<input key={`${selected.id}-${selected[field]}`} type="number" min={0} step="0.001"
-      aria-label={label} disabled={props.readOnly} defaultValue={subtitleSeconds(selected[field])} dir="ltr"
+      aria-label={label} disabled={props.readOnly} defaultValue={formatted} dir="ltr"
       onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}
       onBlur={event => {
         const value = event.currentTarget.value === '' ? Number.NaN : event.currentTarget.valueAsNumber;
         const next = retimeSubtitle(props.cues, selected.id, field === 'start' ? value : subtitleSeconds(selected.start), field === 'end' ? value : subtitleSeconds(selected.end));
         if (next === props.cues) {
-          event.currentTarget.value = String(subtitleSeconds(selected[field]));
+          event.currentTarget.value = formatted;
           setError(l('结束时间须晚于开始时间至少 0.08 秒。', 'End time must be at least 0.08 seconds after start time.'));
-        } else { setError(''); props.onChange(next); }
+        } else {
+          if (density) event.currentTarget.value = value.toFixed(3);
+          setError(''); props.onChange(next);
+        }
       }} /></label>;
   }
 
@@ -283,10 +463,10 @@ export default function SubtitleTimeline(props: {
         if (event.currentTarget.hasPointerCapture(event.pointerId)) setHeight(Math.max(minHeight, Math.min(maxHeight, Number(event.currentTarget.dataset.dragHeight) + Number(event.currentTarget.dataset.dragY) - event.clientY)));
       }} onPointerUp={event => event.currentTarget.releasePointerCapture(event.pointerId)} /> : null}
     <div className="subtitle-timeline-toolbar">
-      {props.src ? <button type="button" onClick={props.onTogglePlay} title={l('播放 / 暂停', 'Play / pause')} aria-label={l('播放 / 暂停', 'Play / pause')}>
+      {!props.hideTransport && props.src ? <button type="button" onClick={props.onTogglePlay} title={l('播放 / 暂停', 'Play / pause')} aria-label={l('播放 / 暂停', 'Play / pause')}>
         {props.playing ? <Pause size={16} /> : <Play size={16} />}
       </button> : null}
-      <span className="subtitle-timeline-time" dir="ltr">{subtitleTimestamp(props.currentTime)} <span>/ {subtitleTimestamp(duration)}</span></span>
+      {!props.hideTransport && <span className="subtitle-timeline-time" dir="ltr">{subtitleTimestamp(props.currentTime)} <span>/ {subtitleTimestamp(duration)}</span></span>}
       {!collapsed && review && hasSelectedWindow ? <span className="subtitle-timeline-window-time" dir="ltr"
         title={`${subtitleTimestamp(selectedWindow.start)} \u2013 ${subtitleTimestamp(selectedWindow.end)}`}>
         {subtitleCueShortTime(subtitleTimestamp(selectedWindow.start))}{'\u2013'}{subtitleCueShortTime(subtitleTimestamp(selectedWindow.end))}
@@ -307,7 +487,7 @@ export default function SubtitleTimeline(props: {
           ? l('收起分段配音', 'Close segment dubbing', 'Stäng segmentdubbning')
           : l('编辑本段配音', 'Edit segment dubbing', 'Redigera segmentets dubbning')}
       </button> : null}
-      {collapsed ? <input className="subtitle-timeline-compact-seek" type="range" min={0} max={duration} step="0.01"
+      {collapsed && !props.hideTransport ? <input className="subtitle-timeline-compact-seek" type="range" min={0} max={duration} step="0.01"
         value={Math.min(props.currentTime, duration)} aria-label={l('字幕预览进度', 'Subtitle preview progress')}
         onChange={event => props.onSeek(event.currentTarget.valueAsNumber)} /> : null}
       {!collapsed && timing ? <div className="subtitle-timeline-tools">
@@ -317,7 +497,12 @@ export default function SubtitleTimeline(props: {
           title={l('与下一条合并', 'Merge with next')}><Merge size={15} /><span>{l('合并', 'Merge')}</span></button>
       </div> : null}
       {!collapsed && timing ? <div className="subtitle-timeline-timing">{timingInput('start')}{timingInput('end')}</div> : null}
-      {!collapsed ? <div className="subtitle-timeline-zoom">
+      {!collapsed && density ? <div className="subtitle-timeline-zoom">
+        <button type="button" aria-label={l('缩小时间轴', 'Zoom out timeline')} disabled={px <= scale.minimum} onClick={() => scale.zoomTo(px / 1.35)}><ZoomOut size={15} /></button>
+        <button type="button" title={l('恢复默认密度', 'Reset timeline density')} onClick={() => scale.zoomTo(48)}>{Number(px.toFixed(1))} px/s</button>
+        <button type="button" aria-label={l('放大时间轴', 'Zoom in timeline')} disabled={px >= 240} onClick={() => scale.zoomTo(px * 1.35)}><ZoomIn size={15} /></button>
+        <button type="button" aria-pressed={px === scale.minimum} onClick={() => scale.zoomTo(px === scale.minimum ? 48 : 'fit')}>{l('全片', 'Fit')}</button>
+      </div> : !collapsed ? <div className="subtitle-timeline-zoom">
         <button type="button" aria-label={l('缩小时间轴', 'Zoom out timeline')} disabled={zoom <= 1} onClick={() => setZoom(value => Math.max(1, value / 1.5))}><ZoomOut size={15} /></button>
         <span>{Math.round(zoom * 100)}%</span>
         <button type="button" aria-label={l('放大时间轴', 'Zoom in timeline')} disabled={zoom >= 16} onClick={() => setZoom(value => Math.min(16, value * 1.5))}><ZoomIn size={15} /></button>
@@ -338,7 +523,7 @@ export default function SubtitleTimeline(props: {
         )}
       </p>
     ) : null}
-    {!collapsed ? <div className="subtitle-timeline-scroll" ref={scrollRef} dir="ltr">
+    {!collapsed ? <div className="subtitle-timeline-scroll" ref={scrollRef} dir="ltr" {...scale.handlers}>
       <div className="subtitle-timeline-track-labels" style={{ minHeight: trackHeight }}>
         <span className="subtitle-timeline-track-label" style={{ top: waveformTop, height: review ? 36 : 56 }}><AudioLines size={14} aria-hidden="true" />
           <span dir="auto">{review ? l('音频波形', 'Audio waveform', 'Ljudvågform') : props.voiceSrc ? l('配音音频', 'Dubbing audio', 'Dubbljud')
@@ -352,7 +537,7 @@ export default function SubtitleTimeline(props: {
           <span dir="auto">{dubbingLabel}</span></span> : null}
       </div>
       <div className="subtitle-timeline-viewport" ref={trackViewportRef}>
-      <div className="subtitle-timeline-track" ref={trackRef} style={{ width: `${zoom * 100}%`, minHeight: trackHeight }}>
+      <div className="subtitle-timeline-track" ref={trackRef} style={{ width: density ? scale.trackWidth : `${zoom * 100}%`, minHeight: trackHeight }}>
         <div className="subtitle-timeline-seek" role="slider" tabIndex={0} aria-label={l('播放位置', 'Playback position')}
           aria-valuemin={0} aria-valuemax={duration} aria-valuenow={props.currentTime} aria-valuetext={subtitleTimestamp(props.currentTime)}
           aria-keyshortcuts={props.src ? 'Space Enter ArrowLeft ArrowRight Home End' : 'ArrowLeft ArrowRight Home End'}
@@ -361,9 +546,14 @@ export default function SubtitleTimeline(props: {
           onPointerUp={event => finishScrub(event, true)} onPointerCancel={event => finishScrub(event)}
           onLostPointerCapture={event => finishScrub(event)}
           onDoubleClick={() => { if (props.src) props.onTogglePlay(); }}
+          onKeyUp={density ? event => {
+            if (event.key === ' ' && !event.altKey && !event.ctrlKey && !event.metaKey &&
+                !scale.spacePanned.current && !scrub.current && props.src) props.onTogglePlay();
+          } : undefined}
           onKeyDown={positionKeyDown}>
           <div className="subtitle-timeline-ruler" data-segmented={Boolean(review) || undefined} aria-hidden="true">
-            {review ? rulerWindows.map(({ key, start, end }, index) => {
+            {density ? scale.ticks.map(t => <span key={t} style={{ left: t * px }}>{subtitleTimestamp(t).replace(/^00:/, '').replace(/,000$/, '').replace(',500', '.5')}</span>)
+              : review ? rulerWindows.map(({ key, start, end }, index) => {
               const startTime = subtitleTimestamp(start), endTime = subtitleTimestamp(end);
               const visibleEnd = Math.min(end, rulerWindows[index + 1]?.start ?? end);
               if (visibleEnd <= start) return null;
@@ -374,20 +564,21 @@ export default function SubtitleTimeline(props: {
               </div>;
             }) : Array.from({ length: tickCount }, (_, i) => <span key={i} style={{ left: `${i / tickCount * 100}%` }}>{subtitleTimestamp(duration * i / tickCount).replace(/^00:/, '').replace(',', '.')}</span>)}
           </div>
-          <div className="subtitle-timeline-waveform" aria-hidden="true" style={{ width: `${(waveform.duration || duration) / duration * 100}%` }}>
-            {waveform.status === 'ready' || props.externalWaveform?.peaks.length ? <svg viewBox="0 0 10000 60" preserveAspectRatio="none"><path d={waveformPath} /></svg> : null}
+          <div className="subtitle-timeline-waveform" aria-hidden="true" style={{ width: density ? '100%' : `${(waveform.duration || duration) / duration * 100}%` }}>
+            {density ? <WaveformCanvas peaks={waveform.peaks} width={viewportWidth} left={scale.left} span={(waveform.duration || duration) * px} />
+              : waveform.status === 'ready' || props.externalWaveform?.peaks.length ? <svg viewBox="0 0 10000 60" preserveAspectRatio="none"><path d={waveformPath} /></svg> : null}
           </div>
           {waveform.status !== 'ready' ? <span className="subtitle-timeline-waveform-status" role="status">
             {!waveformSrc ? l('仅字幕时间轴', 'Subtitle timing only') : waveform.status === 'loading' ? l('正在生成音频波形…', 'Generating audio waveform…')
               : l('无法生成此媒体的波形，仍可调整字幕时间。', 'Waveform unavailable for this media. Subtitle timing is still editable.')}
           </span> : null}
         </div>
-        {showCues ? positioned.filter(({ start, end }) => Number.isFinite(start) && end > start).map(({ cue, start, end, lane }) => <div key={cue.id}
+        {showCues ? visibleCues.map(({ cue, start, end, lane }) => <div key={cue.id}
           className="subtitle-timeline-clip" data-selected={props.selectedId === cue.id} data-active={props.currentTime >= start && props.currentTime < end}
           data-focused={props.playing || props.selectedId === undefined
             ? props.currentTime >= start && props.currentTime < end
             : props.selectedId === cue.id}
-          style={{ left: `${start / duration * 100}%`, width: `${(end - start) / duration * 100}%`, top: `${clipTop + lane * laneHeight}px` }}>
+          style={{ ...clipStyle(start, end - start), top: `${clipTop + lane * laneHeight}px` }}>
           <button type="button" className="subtitle-timeline-clip-body" title={`${cue.start} – ${cue.end}\n${cue.text}`}
             onFocus={() => props.onSelect(cue.id)} onClick={() => { props.onSelect(cue.id); props.onSeek(start); }}
             onPointerDown={timing ? event => beginDrag(event, cue, 'move') : undefined} onPointerMove={event => moveDrag(event)} onPointerUp={event => moveDrag(event, true)}
@@ -422,8 +613,8 @@ export default function SubtitleTimeline(props: {
           })}
         </div> : null}
         {dubbing ? <div role="group" aria-label={dubbingLabel}>
-          {dubbing.segments.map((segment, index) => {
-            const subtitleLane = review ? 0 : positioned.find(item => item.cue.id === segment.cueIndex)?.lane ?? 0;
+          {visibleDubbing?.map(({ segment, index }) => {
+            const subtitleLane = review ? 0 : laneById.get(segment.cueIndex) ?? 0;
             const status = segment.candidate ? l('待采用', 'Awaiting adoption', 'Väntar på godkännande') : segment.adopted ? l('已采用', 'Adopted', 'Godkänd') : l('未生成', 'Not generated', 'Inte genererad');
             const label = review ? l(`片段 ${index + 1}：${status}`, `Segment ${index + 1}: ${status}`, `Klipp ${index + 1}: ${status}`)
               : l(`配音第 ${index + 1} 段：${status}`, `Dubbing segment ${index + 1}: ${status}`);
@@ -443,7 +634,7 @@ export default function SubtitleTimeline(props: {
             return <div key={segment.id} className="subtitle-timeline-clip subtitle-timeline-dubbing" data-focused={dubbing.selectedId === segment.id}
               data-ready={Boolean(segment.adopted)} data-pending={Boolean(segment.candidate)}
               data-tone={ratioTone} style={{
-                left: `${clipStartMs / 10 / duration}%`, width: `${clipWidthMs / 10 / duration}%`,
+                ...clipStyle(clipStartMs / 1000, clipWidthMs / 1000),
                 top: `${dubbingTop + subtitleLane * laneHeight}px`,
                 '--dubbing-fill': ratio === undefined ? undefined : `${Math.min(100, ratio * 100)}%`,
                 '--dubbing-overflow': ratio !== undefined && ratio > 1 ? `${Math.min(100, (ratio - 1) * 100)}%` : undefined
@@ -457,7 +648,7 @@ export default function SubtitleTimeline(props: {
             </div>;
           })}
         </div> : null}
-        <div className="subtitle-timeline-playhead" style={{ left: `${props.currentTime / duration * 100}%` }} aria-hidden="true" />
+        <div className="subtitle-timeline-playhead" style={{ left: density ? props.currentTime * px : `${props.currentTime / duration * 100}%` }} aria-hidden="true" />
       </div>
       </div>
     </div> : null}

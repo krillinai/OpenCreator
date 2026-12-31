@@ -5,7 +5,6 @@ import type { SubtitleCue } from '../../features/dashboard/VideoTranslationResul
 import { sameSubtitleCues, subtitleSeconds, subtitleTimestamp } from '../../features/dashboard/subtitle-editing.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { CueItem, FittedDubbingSegment } from '../engine/types.js';
-import { VolumeAndRateControls } from './WebVideoTransportBar.js';
 import { useWaveform } from './use-waveform.js';
 import type { TranslationSession } from './translation-session.js';
 
@@ -25,11 +24,12 @@ export function applyTimelineEdit(project: CueItem[], mapping: ReturnType<typeof
   const before = new Map(mapping.cues.map(c => [c.id, c]));
   const originals = new Map(project.map(c => [c.id, c]));
   const visible = new Set([...mapping.rows.values()].map(c => c.id));
+  const relative = (time: string) => Math.max(0, Math.round((subtitleSeconds(time) - offset) * 1000) / 1000);
   const changed = next.map(c => {
     const prior = before.get(c.id);
     const old = originals.get(mapping.rows.get(c.id)?.id ?? '');
     if (prior === c && old) return old;
-    const startSec = subtitleSeconds(c.start) - offset, endSec = subtitleSeconds(c.end) - offset;
+    const startSec = relative(c.start), endSec = relative(c.end);
     if (old && prior && next.length === mapping.cues.length) {
       return { ...old, startSec: c.start === prior.start ? old.startSec : startSec,
         endSec: c.end === prior.end ? old.endSec : endSec };
@@ -106,6 +106,7 @@ export function WebSubtitleTimeline({ session, timeline, video, clock, selected,
   }
   return <div className="subtitle-editor-timeline-area" data-waveform={waveform.status}>
     <SubtitleTimeline src={url} cues={mapping.cues} externalWaveform={waveform} currentTime={currentTime}
+      timeScaleMode="density" hideTransport
       readOnly={!!step} playing={playing} duration={duration} defaultHeight={height} onLayoutChange={onLayoutChange}
       selectedId={focus && ids.current.get(focus.id)} onSelect={id => select(mapping.rows.get(id)!.id)}
       dubbing={segments.size || session.needsRedub || project.dubbing ? {
@@ -127,7 +128,6 @@ export function WebSubtitleTimeline({ session, timeline, video, clock, selected,
           if (first) select(first.id);
         }
         session.change({ cues });
-      }}
-      extraToolbarActions={url && <VolumeAndRateControls video={video} />} />
+      }} />
   </div>;
 }
