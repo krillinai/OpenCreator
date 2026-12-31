@@ -16,7 +16,7 @@ export type SaveOptions = {
 };
 
 export interface AudioTake extends Partial<Pick<FittedDubbingSegment, 'unitId' | 'cueIds' | 'spokenText' | 'previousSpokenText' |
-  'actualStartSec' | 'actualEndSec' | 'borrowedWindowMs' | 'status' | 'skipTts'>> {
+  'previousCueTexts' | 'previousTake' | 'actualStartSec' | 'actualEndSec' | 'borrowedWindowMs' | 'status' | 'skipTts'>> {
   savedAt?: number;
   voiceModel?: string;
   takeKey: string;
@@ -52,6 +52,7 @@ export async function makeAudioTake(project: ProjectState, segment: FittedDubbin
   return {
     takeKey: `${fingerprintKey}:${cueId}:${textHash}:${voiceId}`,
     savedAt: Date.now(), voiceModel: project.voiceModel, unitId, cueIds, spokenText, previousSpokenText,
+    previousCueTexts: segment.previousCueTexts, previousTake: segment.previousTake,
     ...(status === 'pending_fit' ? {} : { actualStartSec, actualEndSec, borrowedWindowMs }), status, skipTts,
     fingerprintKey, cueId, textHash, voiceId, wav, naturalDurationMs, speedFactor
   };
@@ -129,7 +130,7 @@ function draftRecord(project: ProjectState): ProjectState {
     fingerprintKey, targetLanguage, voiceModel, voiceId, clipLimitSec, originalVolume: 0, updatedAt: Date.now(),
     sourceLanguage: project.sourceLanguage, confirmedTarget: project.confirmedTarget,
     transcript: project.transcript, partialAsr: project.partialAsr, chatCache: project.chatCache,
-    subtitleProgress: project.subtitleProgress,
+    subtitleProgress: project.subtitleProgress, voiceCaptions: project.voiceCaptions,
     firstAudioPtsSec: project.firstAudioPtsSec, durationSec: project.durationSec, dubbing: project.dubbing,
     style: normalizeSubtitleStyle(style),
     cues: cues.map(({ id, startSec, endSec, sourceText, targetText, sentenceId, subSegmentIndex, protectedBefore, protectedAfter }) =>
@@ -323,11 +324,12 @@ export class WebJobStore {
       if (take.fingerprintKey !== fingerprintKey || wav instanceof File) throw new Error('invalid_audio_take');
       await validateWav(wav);
       const takeKey = `${fingerprintKey}:${cueId}:${textHash}:${voiceId}`;
-      const originalId = previousSpokenText && voiceModel
+      const originalId = previousSpokenText && voiceModel && !take.previousTake
         ? originalKey(jobId, takeKey, voiceModel, await sha256Hex(previousSpokenText)) : undefined;
       return { originalId, jobId, artifactId: `${jobId}:take:${voiceModel ?? draft.voiceModel}:${takeKey}`, blob: wav,
         take: { takeKey, fingerprintKey, cueId, voiceId, textHash, naturalDurationMs, speedFactor, savedAt, voiceModel,
-          unitId, cueIds, spokenText, previousSpokenText, actualStartSec, actualEndSec, borrowedWindowMs, status, skipTts } };
+          unitId, cueIds, spokenText, previousSpokenText, actualStartSec, actualEndSec, borrowedWindowMs, status, skipTts,
+          previousCueTexts: take.previousCueTexts, previousTake: take.previousTake } };
     }));
     const text: Binary[] = [{ artifactId: `${jobId}:draft`, jobId,
       blob: new Blob([JSON.stringify(draft)], { type: 'application/json' }) }];
@@ -343,6 +345,8 @@ export class WebJobStore {
     }
     for (let attempt = 0; attempt < 3; attempt++) {
       const textOnly = attempt === 2;
+      // A linked rewrite must never replace the draft without its matching take and undo audio.
+      if (textOnly && takes.some(record => record.take.previousCueTexts)) return 'unavailable';
       try {
         const removed: string[] = [];
         await this.transaction('write', async tx => {
@@ -384,7 +388,7 @@ export class WebJobStore {
             }
           }
           for (const record of textOnly ? text : [...text, ...takes]) {
-            sizes[record.artifactId] = record.blob.size;
+            sizes[record.artifactId] = record.blob.size + (record.take?.previousTake?.wav?.size ?? 0);
             blobs.put(record);
           }
           const row: Metadata = { job, accessed: Date.now(), sizes };

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as gateway from '../../adapters/web-gateway-http.js';
 import { formatDiagnosticDetail } from '../../workspaces/translation-errors.js';
 import { encodeMonoWav } from '../media/extract-audio.js';
+import { fitDubbingSegment } from '../media/audio-fit.js';
 import { DubbingQueue } from './dubbing-queue.js';
 import { installDubbingRuntime } from '../wasm/test-dubbing-runtime.js';
 
@@ -37,6 +38,25 @@ it('tracks pending audio and all four rounds through hard rescue without billing
   expect(ratios).toEqual(expect.arrayContaining([0, .45, .85, .99, 1]));
   expect(calls).toHaveBeenCalledTimes(2);
   expect(take).toMatchObject({ status: 'ok', spokenText: 'Close the book.', previousSpokenText: longLine });
+});
+
+it('rescues only the manually shortened unit after two rounds and rejects a slower candidate', async () => {
+  const cue = { ...lines[0]!, targetText: longLine };
+  const old = await fitDubbingSegment({ cue, text: longLine, wav: speech(1310) });
+  const calls = vi.spyOn(gateway, 'idempotentCall').mockResolvedValueOnce(speech(1160))
+    .mockResolvedValueOnce(speech(1250)).mockResolvedValueOnce(speech(1000));
+  const chat = vi.spyOn(gateway, 'chatJson').mockImplementation(async (_options, _system, prompt) => {
+    const { round, items } = rewriteInput(prompt);
+    expect(items).toHaveLength(1);
+    return { items: items.map(({ unit_id, current_text }) => ({ unit_id,
+      target_text: ['Please close the book.', current_text, 'Close the book.', 'Close it.'][round - 1] })) };
+  });
+  const [take] = await new DubbingQueue({ ...config, manual: 'shorten', current: new Map([[cue.id, old]]) })
+    .run([cue, lines[1]!], new Set([cue.id]));
+  expect(chat.mock.calls.map(([, , prompt]) => rewriteInput(prompt).round)).toEqual([1, 2, 3, 4]);
+  expect(chat.mock.calls[2]![2]).toContain('hard_overrun_blocker');
+  expect(calls).toHaveBeenCalledTimes(3);
+  expect(take).toMatchObject({ status: 'ok', spokenText: 'Close it.', previousSpokenText: longLine });
 });
 
 it('runs three rewrite batches concurrently, retries only omissions, then starts the shared TTS pool', async () => {

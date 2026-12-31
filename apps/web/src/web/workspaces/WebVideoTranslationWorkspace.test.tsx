@@ -699,7 +699,7 @@ it('places one review after all four lines, selects the card and keeps undubbed 
   const card = document.querySelector('.wt-take-group')!;
   expect([...card.children].map(n => n.className)).toEqual([...Array(4).fill('video-subtitle-cue'), 'wt-review']);
   expect(screen.getByText('Combined 01–04')).toBeVisible();
-  expect(screen.getByText('1.25× fast')).toHaveAttribute('title', expect.stringContaining('speed up'));
+  expect(screen.getByText('1.25× fast')).toHaveAttribute('title', expect.stringContaining('no cutoff'));
   expect(screen.queryByText(/Needs .*×/)).toBeNull();
   fireEvent.click(screen.getByTitle('Next issue'));
   expect(card.children[0]).toHaveAttribute('data-focused', 'true');
@@ -714,6 +714,25 @@ it('places one review after all four lines, selects the card and keeps undubbed 
   view.rerender(content());
   expect(document.querySelectorAll('.video-subtitle-cue')).toHaveLength(4);
   expect(document.querySelector('.wt-review, .wt-take-group')).toBeNull();
+  session.dispose();
+});
+
+it.each(['zh-CN', 'en-US'] as const)('distinguishes full playback and the 1.25× cap in %s', async locale => {
+  const session = await reviewSession();
+  const zh = locale === 'zh-CN';
+  const take = session.segments.get('1')!;
+  take.spokenText = 'Hello everyone';
+  const content = () => <LanguageProvider initialPreference={locale}><TranslationResult session={session} /></LanguageProvider>;
+  take.naturalDurationMs = 2320;
+  const view = render(content());
+  expect(screen.getByText(zh ? '偏快 1.16×' : '1.16× fast')).toHaveAttribute('title', expect.stringContaining(
+    zh ? '已按 1.16× 加速完整播放（无截断）' : 'Playing complete audio at 1.16× speed (no cutoff)'));
+  take.naturalDurationMs = 2620;
+  view.rerender(content());
+  expect(screen.getByText(zh ? '偏快 1.31×' : '1.31× fast')).toHaveAttribute('title', expect.stringContaining(
+    zh ? '超出 1.25× 最高加速上限（需 1.31×）' : 'Exceeds the 1.25× speed cap (needs 1.31×)'));
+  fireEvent.click(screen.getByText(zh ? '已改配音稿' : 'Script edited'));
+  expect(screen.getByText(zh ? '同步到字幕' : 'Sync to subtitles')).toBeEnabled();
   session.dispose();
 });
 
@@ -803,13 +822,16 @@ it.each([true, false])('undo restores the original script with a cached recordin
   restored.change({ cues: restored.project.cues.map(c => c.id === '2' ? { ...c, endSec: 1.98 } : c) });
   await restored.flush();
   await restored.undoRewrite(restored.project.cues[0]!);
-  expect(restored.error).toBeUndefined();
-  expect(calls).toEqual(cached ? [] : ['Hi there']);
-  expect(restored.segments.get('1')?.spokenText).toBe('Hi there');
-  expect(restored.segments.get('1')?.previousSpokenText).toBeUndefined();
+  expect(calls).toEqual([]);
+  expect(fetch).not.toHaveBeenCalled();
   if (cached) {
-    expect(fetch).not.toHaveBeenCalled();
+    expect(restored.error).toBeUndefined();
+    expect(restored.segments.get('1')?.spokenText).toBe('Hi there');
+    expect(restored.segments.get('1')?.previousSpokenText).toBeUndefined();
     expect(await restored.segments.get('1')!.wav.arrayBuffer()).toEqual(await wav.arrayBuffer());
+  } else {
+    expect(restored.error).toMatchObject({ message: 'missing_original_recording' });
+    expect(restored.segments.get('1')?.spokenText).toBe('Hello');
   }
   restored.dispose();
 });
@@ -1307,7 +1329,7 @@ it.each([401, 402])('opens a popup synchronously for %s and resumes only the rej
   expect(restored.project?.cues[24]?.targetText).toBe('Line cue-25');
 });
 
-it('persists the shortened dialogue and its previous version independently from the displayed caption', async () => {
+it('persists shortened dialogue together with the displayed caption and a local undo', async () => {
   await seed();
   vi.stubGlobal('fetch', async (path: string) => {
     if (path.endsWith('/me')) return Response.json({ account: { id: 'account' } });
@@ -1324,11 +1346,11 @@ it('persists the shortened dialogue and its previous version independently from 
   session.segments.set(cue.id, await engine.fitDubbingSegment({ cue, text: cue.targetText,
     wav: engine.encodeMonoWav(new Float32Array(60000), 24000) }));
   await session.generate(cue, true);
-  expect(session.project.cues[0]?.targetText).toBe('Hello');
+  expect(session.project.cues[0]?.targetText).toBe('Hi');
   session.dispose();
   const reopened = new TranslationSession(adapters, vi.fn(), 'en');
   await reopened.restore('local');
-  expect(reopened.project.cues[0]?.targetText).toBe('Hello');
+  expect(reopened.project.cues[0]?.targetText).toBe('Hi');
   expect(reopened.segments.get(cue.id)).toMatchObject({ spokenText: 'Hi', previousSpokenText: 'Hello' });
   reopened.dispose();
 });

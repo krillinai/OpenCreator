@@ -42,6 +42,15 @@ export interface FittedDubbingSegment {
   cueIds?: string[];
   spokenText?: string;
   previousSpokenText?: string;
+  previousCueTexts?: string[];
+  previousTake?: {
+    wav?: Blob;
+    actualStartSec: number;
+    actualEndSec?: number;
+    borrowedWindowMs: number;
+    speedFactor: number;
+    previousSpokenText?: string;
+  };
   skipTts?: boolean;
   actualEndSec?: number;
   cueId: string;
@@ -80,6 +89,8 @@ export interface ProjectState {
   durationSec?: number;
   dubbing?: boolean;
   cues: CueItem[];
+  /** Only rows synchronized from a voice-specific script differ between tracks. */
+  voiceCaptions?: Record<string, Record<string, string>>;
   brief: TranslationBrief;
   targetLanguage: string;
   voiceModel: VoiceModel;

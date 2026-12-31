@@ -8,6 +8,7 @@ import type { PaywallOptions, Stage } from '../adapters/web-paywall-bridge.js';
 import type { SourceMediaInfo, Capabilities, Container } from '../engine/media/exporter.js';
 import { videoThumbnail } from '../engine/media/video-thumbnail.js';
 import { parseSrt, projectTimeline, serializeSrtVariant, toRenderCue } from '../engine/subtitle/srt.js';
+import { distributeDialogue } from '../engine/subtitle/dubbing-captions.js';
 import type { CaptionMode } from '../engine/types/subtitle.js';
 import { budgetClipLimitSec, createProject, effectiveDurationSec, isDubbingOverrun, type CueItem,
   type ExportMode, type FittedDubbingSegment, type ProjectState } from '../engine/types.js';
@@ -29,6 +30,12 @@ interface DubbingRequest {
   regenerationId?: string;
 }
 const voiceKey = ({ voiceModel, voiceId }: Voice) => `${voiceModel}:${voiceId}`;
+function voiceCues(project: ProjectState, voice: Voice, cues = project.cues) {
+  const captions = project.voiceCaptions?.[voiceKey(voice)];
+  if (!captions) return cues;
+  return cues.map(c => Object.hasOwn(captions, c.id) && captions[c.id] !== c.targetText
+    ? { ...c, targetText: captions[c.id]! } : c);
+}
 function dubbingTrack({ voiceModel, voiceId, cues }: Voice & { cues: CueItem[] }) {
   return {
     voiceModel, voiceId, cues, segments: new Map<string, FittedDubbingSegment>(),
@@ -146,12 +153,12 @@ export class TranslationSession {
   undo() {
     if (!this.canUndo) return;
     this.future.push(this.project.cues);
-    this.applyChange({ cues: this.past.pop()! });
+    this.applyChange({ cues: voiceCues(this.project, this.project, this.past.pop()!) });
   }
   redo() {
     if (!this.canRedo) return;
     this.past.push(this.project.cues);
-    this.applyChange({ cues: this.future.pop()! });
+    this.applyChange({ cues: voiceCues(this.project, this.project, this.future.pop()!) });
   }
   get duration() {
     const seconds = this.project.durationSec ?? this.project.cues.reduce((end, c) => Math.max(end, c.endSec), 0);
@@ -221,7 +228,7 @@ export class TranslationSession {
     this.adapters.paywall.getSnapshot()?.cancel();
   };
 
-  private save(takes: AudioTake[] = []) {
+  private save(takes: (AudioTake | Promise<AudioTake>)[] = []) {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
     const jobId = this.id;
@@ -233,8 +240,11 @@ export class TranslationSession {
     const status = !snapshot.cues.length || this.pending.length ? 'needs_input' : 'completed';
     this.storage = 'pending';
     const write = this.saves.then(async () => {
-      const result = await this.adapters.history.jobStore.saveProject(snapshot, takes, { jobId, status })
-        .catch(() => 'unavailable' as const);
+      let result: SaveResult;
+      try {
+        const records = takes.length ? await Promise.all(takes) : [];
+        result = await this.adapters.history.jobStore.saveProject(snapshot, records, { jobId, status });
+      } catch { result = 'unavailable'; }
       if (result === 'text-only') this.textOnly = true;
       if (write === this.saves && !this.saveTimer) {
         this.storage = result === 'saved' && this.textOnly ? 'text-only' : result;
@@ -344,14 +354,19 @@ export class TranslationSession {
 
   private activateTrack(next: ReturnType<typeof dubbingTrack>) {
     const { voiceModel, voiceId, cues } = this.project;
+    const captions = this.project.voiceCaptions;
+    if (captions && !captions[voiceKey(next)]) {
+      captions[voiceKey(next)] = { ...captions[voiceKey(this.project)] };
+    }
+    const target = voiceCues(this.project, next);
     if (voiceId && (this.segments.size || this.retiredTakes.size)) {
       this.tracks.set(voiceKey(this.project), Object.assign(this.track, { voiceModel, voiceId, cues }));
     }
     this.tracks.delete(voiceKey(next));
     this.track = next;
     this.pendingVoice = undefined;
-    this.project = { ...this.project, voiceModel: next.voiceModel, voiceId: next.voiceId };
-    if (next.cues !== cues) this.reconcileTakes(cues, next.cues);
+    this.project = { ...this.project, voiceModel: next.voiceModel, voiceId: next.voiceId, cues: target };
+    if (next.cues !== target) this.reconcileTakes(target, next.cues);
   }
 
   private selectVoice(voiceModel: Voice['voiceModel'], voiceId: string) {
@@ -388,6 +403,15 @@ export class TranslationSession {
       }
     }
     if (patch.cues) {
+      // User edits are shared across voices. Only deliberate script syncs are voice-specific.
+      if (this.project.voiceCaptions) {
+        const next = new Map(patch.cues.map(c => [c.id, c.targetText]));
+        for (const cue of this.project.cues) {
+          if (next.get(cue.id) !== cue.targetText) {
+            for (const captions of Object.values(this.project.voiceCaptions)) delete captions[cue.id];
+          }
+        }
+      }
       this.reconcileTakes(patch.cues);
       this.failedDubbingCueIds = this.failedDubbingCueIds.filter(id => patch.cues!.some(c => c.id === id));
       if (this.id) this.adapters.telemetry.trackEvent(this.id, 'web_subtitle_edited', 'text');
@@ -451,12 +475,13 @@ export class TranslationSession {
           const voiceModel = take.voiceModel === 'tts-1' ? 'tts-1' : 'grok-tts';
           const voice = { voiceModel, voiceId: take.voiceId } as const;
           const key = voiceKey(voice);
-          const track = key === voiceKey(project) ? this.track : this.tracks.get(key) ?? dubbingTrack({ ...voice, cues: project.cues });
+          const track = key === voiceKey(project) ? this.track : this.tracks.get(key) ?? dubbingTrack({ ...voice, cues: voiceCues(project, voice) });
           const ids = take.cueIds ?? [take.cueId];
-          const cue = project.cues.find(c => c.id === take.cueId);
+          const cue = track.cues.find(c => c.id === take.cueId);
           if (!cue || ids.some(id => track.segments.has(id))) continue;
           const display = cue.targetText.trim() || cue.sourceText;
-          if (take.textHash !== (take.cueIds ? await captionHash(project, ids) : await sha256Hex(display))) continue;
+          const trackProject = { ...project, ...voice, cues: track.cues };
+          if (take.textHash !== (take.cueIds ? await captionHash(trackProject, ids) : await sha256Hex(display))) continue;
           try {
             const last = project.cues.find(c => c.id === ids.at(-1))!;
             const plan = take.status !== 'pending_fit' && take.borrowedWindowMs &&
@@ -466,12 +491,13 @@ export class TranslationSession {
             } : undefined;
             const fitted = await engine.fitDubbingSegment({ cue: { ...cue, endSec: last.endSec },
               text: take.spokenText ?? display, wav: take.wav, worker, plan, skipTts: take.skipTts });
-            const segment = { ...fitted, cueIds: ids, unitId: take.unitId, previousSpokenText: take.previousSpokenText, skipTts: take.skipTts };
+            const segment = { ...fitted, cueIds: ids, unitId: take.unitId, previousSpokenText: take.previousSpokenText,
+              previousTake: take.previousTake, previousCueTexts: take.previousCueTexts, skipTts: take.skipTts };
             for (const id of ids) track.segments.set(id, segment);
             if (track !== this.track) this.tracks.set(key, track);
             if (take.status === 'pending_fit' || (take.status === 'needs_shorten' &&
                 (fitted.status !== take.status || fitted.speedFactor !== take.speedFactor))) {
-              corrected.push(await makeAudioTake({ ...project, ...voice }, segment));
+              corrected.push(await makeAudioTake(trackProject, segment));
             }
           } catch {
             signal.throwIfAborted();
@@ -550,6 +576,7 @@ export class TranslationSession {
       if (confirmSameLanguage) this.project.confirmedTarget = this.project.targetLanguage;
       const id = this.id = crypto.randomUUID();
       this.tracks.clear();
+      delete this.project.voiceCaptions;
       this.track = dubbingTrack(this.project);
       this.pendingVoice = undefined;
       this.adapters.telemetry.trackEvent(id, 'web_file_selected', srt ? 'srt' : this.media?.hasVideo ? 'video' : 'audio');
@@ -666,6 +693,7 @@ export class TranslationSession {
       project.firstAudioPtsSec = audio.firstAudioPtsSec;
       this.past.length = this.future.length = 0;
       project.cues = [];
+      delete project.voiceCaptions;
       project.brief = { terms: [] };
       if (full) project.clipLimitSec = null;
       this.track = dubbingTrack(project);
@@ -820,13 +848,77 @@ export class TranslationSession {
     return this.run('preflight', (engine, signal) => this.dub(engine, signal, { one: cue, dialogue: { text: text.trim() } }));
   }
 
+  // This is an atomic change of a take and its display text, not a user edit
+  // that invalidates the take. Keep the alternate tracks' caption hashes intact.
+  private writeCaptions(ids: string[], texts: string[]) {
+    const captions = this.project.voiceCaptions ??= {};
+    const active = voiceKey(this.project);
+    const updates = new Map(ids.map((id, i) => [id, texts[i]!]));
+    this.project.cues = this.project.cues.map(c => {
+      const targetText = updates.get(c.id);
+      if (targetText === undefined || targetText === c.targetText) return c;
+      for (const key of this.tracks.keys()) (captions[key] ??= {})[c.id] ??= c.targetText;
+      (captions[active] ??= {})[c.id] = targetText;
+      return { ...c, targetText };
+    });
+  }
+
+  private syncTake(take: FittedDubbingSegment, original: FittedDubbingSegment) {
+    const ids = members(take);
+    const rows = ids.map(id => this.project.cues.find(c => c.id === id)!);
+    const texts = distributeDialogue(take.spokenText ?? take.text, rows);
+    const { actualStartSec, actualEndSec, borrowedWindowMs, speedFactor, previousSpokenText } = original;
+    const linked = {
+      ...take, cueIds: ids, previousSpokenText: original.spokenText ?? original.text,
+      previousCueTexts: rows.map(c => c.targetText),
+      previousTake: { actualStartSec, actualEndSec, borrowedWindowMs, speedFactor, previousSpokenText,
+        wav: take === original ? undefined : original.wav }
+    };
+    if (texts) this.writeCaptions(ids, texts);
+    return linked;
+  }
+
+  private publishTake(take: FittedDubbingSegment) {
+    this.segments = new Map(this.segments);
+    for (const id of members(take)) {
+      this.segments.set(id, take);
+      this.redubIds.delete(id);
+    }
+    return this.save([makeAudioTake(this.project, take)]);
+  }
+
+  syncToSubtitles(cue: CueItem) {
+    const take = this.segments.get(cue.id);
+    if (!take || this.step || this.refitting) return;
+    const saved = this.publishTake(this.syncTake(take, take));
+    this.render();
+    return saved;
+  }
+
   undoRewrite(cue: CueItem) {
     const take = this.segments.get(cue.id);
     const text = take?.previousSpokenText;
-    if (!take || !text) return;
+    if (!take || !text || this.refitting) return;
     return this.run('preflight', async (engine, signal) => {
+      const previous = take.previousTake;
+      if (previous && take.previousCueTexts) {
+        const ids = members(take);
+        const last = this.project.cues.find(c => c.id === ids.at(-1))!;
+        const fitted = previous.wav ? await engine.fitDubbingSegment({
+          cue: { ...cue, endSec: last.endSec }, text, wav: previous.wav, plan: {
+            new_start: previous.actualStartSec, new_end: previous.actualEndSec ?? last.endSec,
+            original_start: 0, original_end: previous.borrowedWindowMs / 1000, speed_factor: previous.speedFactor
+          }
+        }) : take;
+        signal.throwIfAborted();
+        this.writeCaptions(ids, take.previousCueTexts);
+        await this.publishTake({ ...fitted, unitId: take.unitId, cueIds: ids, previousTake: undefined,
+          previousCueTexts: undefined, previousSpokenText: previous.previousSpokenText });
+        return;
+      }
       const wav = this.id ? await this.adapters.history.jobStore.originalRecording(this.id, this.project, take, text) : undefined;
       signal.throwIfAborted();
+      if (!wav) throw new Error('missing_original_recording');
       await this.dub(engine, signal, { one: cue, dialogue: { text, wav } });
     });
   }
@@ -871,14 +963,15 @@ export class TranslationSession {
     if (one) telemetry.trackEvent(this.id!, 'web_segment_redub', shorten ? 'shorten' : voice.model);
     const store = async (take: FittedDubbingSegment, initial = false) => {
       if (selected && this.pendingVoice === selected) this.activateTrack(dubbingTrack(project));
-      const ids = take.cueIds ?? [take.cueId];
-      this.segments = new Map(this.segments);
-      for (const id of ids) {
-        this.segments.set(id, take);
-        this.redubIds.delete(id);
+      const ids = members(take);
+      const previous = this.segments.get(take.cueId);
+      if (shorten && !initial && previous && take.previousSpokenText) {
+        take = this.syncTake(take, previous);
+      } else if (one && !dialogue && previous?.previousTake) {
+        take = { ...take, previousCueTexts: previous.previousCueTexts, previousTake: previous.previousTake };
       }
       if (!initial) this.failedDubbingCueIds = this.failedDubbingCueIds.filter(id => !ids.includes(id));
-      await this.save([await makeAudioTake(project, take)]);
+      await this.publishTake(take);
     };
     const queue = new engine.DubbingQueue({
       accountId: this.owner, voice, targetLanguage, signal,

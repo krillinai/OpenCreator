@@ -9,6 +9,9 @@ import * as engine from '../engine/index.js';
 import { installDubbingRuntime } from '../engine/wasm/test-dubbing-runtime.js';
 import { TranslationSession } from './translation-session.js';
 import { DubbingControls } from './WebVideoPreviewPane.js';
+import { TranslationResult } from './TranslationResult.js';
+import { projectTimeline, toRenderCue } from '../engine/subtitle/srt.js';
+import { distributeDialogue } from '../engine/subtitle/dubbing-captions.js';
 
 const wav = (seconds: number) => engine.encodeMonoWav(new Float32Array(24000 * seconds).fill(.2), 24000);
 const refresh = vi.fn();
@@ -163,6 +166,106 @@ it('keeps the original export track when the new voice fails before returning an
   await session.export('audio');
   expect(mix.mock.calls[0]![0].segments[0]).toBe(original.get('cue-1'));
   expect((await store.loadProject('job')).project?.voiceId).toBe('atlas');
+});
+
+it('syncs a shortened four-line take to captions, isolates voices and undoes both text and audio offline after reload', async () => {
+  const original = ['Lin Xiaoyu used four highlighters', 'to turn a 142-page textbook cyberpunk,',
+    'pulled three all-nighters,', 'and got 38 on his report card.'];
+  const short = 'Lin Xiaoyu used four highlighters to make a 142-page textbook cyberpunk, pulled three all-nighters, and got 38.';
+  const cues = original.map((targetText, i) => ({ id: `cue-${i+1}`, sourceText: '原文', targetText,
+    sentenceId: 1, startSec: i * 1.62, endSec: (i+1) * 1.62 }));
+  const project = { ...session.project, cues, durationSec: 6.48 };
+  const old = await engine.fitDubbingSegment({ cue: { ...cues[0]!, endSec: 6.48 }, text: original.join(' '), wav: wav(8.49) });
+  const other = await engine.fitDubbingSegment({ cue: { ...cues[0]!, endSec: 6.48 }, text: original.join(' '), wav: wav(6.48) });
+  const take = { ...old, cueIds: cues.map(c => c.id), unitId: 'S1_0' };
+  await store.saveProject(project, [await makeAudioTake(project, take),
+    await makeAudioTake({ ...project, voiceId: 'castor' }, { ...take, ...other })], { jobId: 'lesson' });
+  await session.restore('lesson');
+  vi.mocked(gateway.chatJson).mockResolvedValue({ items: [{ unit_id: 'S1_0', target_text: short }] });
+  const synth = vi.spyOn(gateway, 'idempotentCall').mockResolvedValue(wav(7.515));
+  await session.generate(session.project.cues[0], true);
+  expect(session.error).toBeUndefined();
+  expect(session.segments.get('cue-1')?.spokenText).toBe(short);
+  const texts = () => session.project.cues.map(c => c.targetText);
+  expect(texts().join(' ')).toBe(short);
+  expect(texts().every(Boolean)).toBe(true);
+  expect(texts()[1]).toMatch(/cyberpunk,$/);
+  expect(texts()[2]).toMatch(/all-nighters,$/);
+  const synced = texts();
+  expect(projectTimeline(session.project).map(c => toRenderCue(c).primary)).toEqual(synced);
+  const file = await store.openArtifact('lesson', 'lesson:subtitle');
+  const srt = await file.text();
+  for (const line of synced) expect(srt).toContain(`\n${line}\n`);
+  expect(srt).not.toContain('report card');
+  expect(synth).toHaveBeenCalledTimes(1);
+  synth.mockClear();
+  await session.restore('lesson');
+  expect(session.fullyDubbed).toBe(true);
+  expect(session.segments.get('cue-4')?.spokenText).toBe(short);
+  session.change({ voiceId: 'castor' });
+  expect(session.project.voiceId).toBe('castor');
+  expect(texts()).toEqual(original);
+  expect(session.segments.get('cue-4')?.speedFactor).toBe(1);
+  await session.flush();
+  await session.restore('lesson');
+  session.change({ voiceId: 'atlas' });
+  expect(texts()).toEqual(synced);
+  const content = () => <LanguageProvider initialPreference="en-US"><TranslationResult session={session} /></LanguageProvider>;
+  const view = render(content());
+  refresh.mockImplementation(() => view.rerender(content()));
+  synced.forEach((line, i) => expect(screen.getByLabelText(`Translation ${i+1}`)).toHaveValue(line));
+  const undo = vi.spyOn(session, 'undoRewrite');
+  fireEvent.click(screen.getByLabelText('Undo script edit'));
+  await act(async () => { await undo.mock.results[0]!.value; });
+  expect(texts()).toEqual(original);
+  await act(async () => { await session.restore('lesson'); });
+  expect(texts()).toEqual(original);
+  expect(session.fullyDubbed).toBe(true);
+  expect(await session.segments.get('cue-4')!.wav.arrayBuffer()).toEqual(await old.wav.arrayBuffer());
+  expect(session.segments.get('cue-1')?.speedFactor).toBe(old.speedFactor);
+  expect(synth).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(0);
+});
+
+it('keeps mixed CJK and English words intact, uses duration for missing captions and avoids empty lines', () => {
+  const rows = session.project.cues.map((c, i) => ({ ...c, targetText: i ? '旧稿' : '', startSec: i, endSec: i ? 4 : 1 }));
+  expect(distributeDialogue('甲乙丙丁戊己庚辛', rows)).toEqual(['甲乙', '丙丁戊己庚辛']);
+  expect(distributeDialogue('甲乙，WebCodecs 也可以。', rows)).toEqual(['甲乙，', 'WebCodecs 也可以。']);
+  expect(distributeDialogue('can’t', rows)).toBeUndefined();
+  expect(distributeDialogue('142-page', rows)).toBeUndefined();
+});
+
+it('keeps synced captions and their recording when undoing an earlier unrelated edit', async () => {
+  const original = session.project.cues;
+  session.change({ cues: [...original, { ...original[1]!, id: 'cue-3', sentenceId: 2, startSec: 2, endSec: 3 }] });
+  await session.redubDialogue(original[0]!, 'One, two.');
+  await session.syncToSubtitles(original[0]!);
+  session.undo();
+  expect(session.project.cues.map(c => c.targetText)).toEqual(['One,', 'two.']);
+  expect(session.fullyDubbed).toBe(true);
+});
+
+it('syncs a manually edited script without replacing the recording and can undo after reload', async () => {
+  const original = session.project.cues;
+  await session.redubDialogue(original[0]!, 'Close this book, then read.');
+  const take = session.segments.get('cue-1')!;
+  expect(session.project.cues).toBe(original);
+  const content = () => <LanguageProvider initialPreference="en-US"><TranslationResult session={session} /></LanguageProvider>;
+  const view = render(content());
+  refresh.mockImplementation(() => view.rerender(content()));
+  fireEvent.click(screen.getByText('Script edited'));
+  fireEvent.click(screen.getByText('Sync to subtitles'));
+  await act(async () => { await session.flush(); });
+  expect(session.project.cues.map(c => c.targetText)).toEqual(['Close this book,', 'then read.']);
+  expect(session.segments.get('cue-1')?.wav).toBe(take.wav);
+  await act(async () => {
+    await session.restore('job');
+    await session.undoRewrite(session.project.cues[0]!);
+    await session.restore('job');
+  });
+  expect(session.project.cues).toEqual(original);
+  expect(session.segments.get('cue-1')?.spokenText).toBe('Close this book, then read.');
+  expect(requests).toHaveLength(1);
 });
 
 it('recovers an old draft saved while the selected voice had no recordings', async () => {

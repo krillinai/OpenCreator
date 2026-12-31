@@ -40,6 +40,7 @@ export function translationError(error: unknown, l: LocalizeCopy) {
     case 'stream_too_large': return l('模型响应过大，已停止读取。', 'The model response exceeded the size limit.');
     case 'translation_mismatch': case 'Incomplete JSON': return l('译文不完整，请继续翻译。', 'Incomplete translation. Resume to fill missing lines.');
     case 'no_shorter_line': return l('没有更短的等义译文，请手动修改。', 'No shorter equivalent found. Edit this line manually.');
+    case 'missing_original_recording': return l('未找到原录音，已保留当前配音，未扣积分。', 'Original recording unavailable. Current audio kept. No credits used.');
     case 'no_voice': return l('未找到可用音色，请切换模型。', 'No voices available. Switch models.');
     case 'empty_line': return l('请先填写空白字幕。', 'Fill in empty lines first.');
     case 'missing_project': return l('本地草稿已失效，请重新选择文件。', 'Local draft unavailable. Select the file again.');

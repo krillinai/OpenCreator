@@ -316,6 +316,8 @@
     color: var(--text); border-color: var(--border-strong); background: var(--surface-input);
   }
   & .wt-review .wt-script { display: grid; gap: 5px; margin-block: 6px 3px; }
+  & .wt-review .wt-sync { flex-wrap: wrap; justify-content: space-between; gap: 4px; }
+  & .wt-review .wt-sync button { border: 1px solid var(--border); color: var(--text); background: var(--surface-2); }
   & .wt-review .wt-script textarea {
     min-height: 3.8em; padding: 6px 8px; background: var(--surface-input); border: 1px solid var(--border); border-radius: 5px;
   }

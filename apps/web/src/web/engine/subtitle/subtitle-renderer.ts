@@ -109,7 +109,7 @@ export function tokenizeText(text: string): string[] {
  * - No NO_LINE_START character starts a cluster (attached to previous unit)
  * - No NO_LINE_END character ends a cluster when followed by another non-space unit
  */
-function buildKinsokuClusters(tokens: string[]): string[] {
+export function buildKinsokuClusters(tokens: string[]): string[] {
   const clusters: string[] = [];
   let i = 0;
 

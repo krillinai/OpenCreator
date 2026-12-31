@@ -235,7 +235,7 @@ export class DubbingQueue {
           const id = p.unit_id, d = proposals[id], take = candidates.get(id);
           if (!d) continue;
           p.rewrite_attempts = (p.rewrite_attempts ?? 0) + 1;
-          if (take && d.adopt && d.text) {
+          if (take && d.adopt && d.text && (manual !== 'shorten' || durations[id]! < p.actual_duration)) {
             take.previousSpokenText = audio.get(id)?.previousSpokenText ?? p.spoken_text;
             p.spoken_text = d.text;
             p.actual_duration = durations[id]!;
@@ -249,12 +249,14 @@ export class DubbingQueue {
     };
     await adaptPass('bidirectional', [.45, .55, .65]);
     plan = await allocate();
-    if (!manual) {
-      await adaptPass('post_reborrow_compress', [.65, .68, .70]);
-      plan = await allocate();
+    if (manual === 'shorten') {
+      // The core filters the selected units by their reborrowed window and 1.10x cap.
+      await adaptPass('hard_overrun_rescue', [.65, .75, .85]);
+      if (![...audio.values()].some(t => t.previousSpokenText)) throw new Error('no_shorter_line');
+      return allocate();
     }
-    if (manual === 'shorten' && ![...audio.values()].some(t => t.previousSpokenText)) throw new Error('no_shorter_line');
-    if (manual) return plan;
+    await adaptPass('post_reborrow_compress', [.65, .68, .70]);
+    plan = await allocate();
     // Rescue uses the proposed timeline. Commit accepted recordings only after the last rewrite pass.
     const accepted: { left: string; right: string; take: Recording }[] = [];
     const merges = await core.call('planStubbornMerges', { plan });
