@@ -102,6 +102,13 @@ async function run(job: ExportJob) {
       };
     } else {
       if (!await video.canDecode()) throw new Error('video_decode_unsupported');
+      const { fonts } = self as typeof self & { fonts?: FontFaceSet };
+      if (job.cues.length && (job.style.fontFamily ?? 'sans') === 'sans' && typeof FontFace !== 'undefined' && fonts) {
+        const url = new URL('../../assets/fonts/inter-latin-wght-normal.woff2', import.meta.url);
+        const inter = new FontFace('Inter Variable', `url("${url.href}")`, { weight: '400 700' });
+        fonts.add(await inter.load());
+        signal.throwIfAborted();
+      }
       const { width, height } = computeTargetDimensions({
         displayWidth: await video.getDisplayWidth(), displayHeight: await video.getDisplayHeight(),
         codedWidth: await video.getCodedWidth(), codedHeight: await video.getCodedHeight(), rotation
@@ -109,6 +116,10 @@ async function run(job: ExportJob) {
       const canvas = new OffscreenCanvas(width, height);
       const ctx = canvas.getContext('2d', { alpha: false });
       if (!ctx) throw new Error('canvas_unavailable');
+      // Match preview compositing and rasterize each caption only once.
+      const captions = job.cues.length ? new OffscreenCanvas(width, height).getContext('2d') : null;
+      if (job.cues.length && !captions) throw new Error('canvas_unavailable');
+      let lastCue: ExportJob['cues'][number] | undefined;
       const source = new CanvasSource(canvas, { codec: 'avc', quality: new Quality('high'), keyFrameInterval: 2 });
       output.addVideoTrack(source);
       pumpVideo = async () => {
@@ -126,7 +137,14 @@ async function run(job: ExportJob) {
             ctx.fillStyle = '#000';
             ctx.fillRect(0, 0, width, height);
             sample.draw(ctx, 0, 0, width, height);
-            drawSubtitleCue(ctx, findActiveCue(job.cues, timing.timestamp), width, height, job.style);
+            const cue = findActiveCue(job.cues, timing.timestamp);
+            if (captions && cue) {
+              if (cue !== lastCue) {
+                drawSubtitleCue(captions, cue, width, height, job.style, { clearCanvas: true });
+                lastCue = cue;
+              }
+              ctx.drawImage(captions.canvas, 0, 0);
+            }
             await source.add(timing.timestamp, Math.min(timing.duration, effectiveDurationSec - timing.timestamp));
             progress();
           } finally { sample.close(); }

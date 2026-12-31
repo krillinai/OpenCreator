@@ -11,6 +11,16 @@ import { WebSubtitleEditorPane } from './WebSubtitleEditorPane.js';
 import { WebVideoPreviewPane } from './WebVideoPreviewPane.js';
 import { WebWorkflowSteps } from './WebProgressBar.js';
 import { StudioMenu } from './StudioMenu.js';
+import { readSettings, saveSettings, type SettingsTab } from './studio-preferences.js';
+
+function paneLimits(viewport: number, docked: boolean) {
+  if (viewport < 1120) return [340, 340, Math.max(340, viewport - 447)] as const;
+  if (!docked) return [380, Math.min(540, viewport * .36), Math.min(640, viewport * .52)] as const;
+  if (viewport >= 2240) return [440, 580, 640] as const;
+  if (viewport >= 1680) return [400, 520, 620] as const;
+  if (viewport >= 1360) return [360, 430, 540] as const;
+  return [340, 360, Math.min(440, viewport - 280 - 7 - 440)] as const;
+}
 
 export function TranslationResult({ session, recovery, onBack, notices }: {
   session: TranslationSession; recovery?: ReactNode; onBack?(): void; notices?: ReactNode;
@@ -26,13 +36,25 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
   const [exporting, setExporting] = useState(false);
   const [reviewTarget, setReviewTarget] = useState<CueItem>();
   const [viewport, setViewport] = useState(window.innerWidth);
+  const [settings, setSettings] = useState(readSettings);
+  const [overlay, setOverlay] = useState(false);
+  const narrow = viewport < 1120;
+  const open = narrow ? overlay : settings.open;
+  function updateSettings(show: boolean, tab: SettingsTab = settings.tab) {
+    setOverlay(narrow && show);
+    setSettings({ open: show, tab });
+    saveSettings(show, tab);
+  }
   const [preferredWidth, setPreferredWidth] = useState<number>();
-  const maximum = Math.max(380, Math.min(viewport >= 1920 ? 640 : 680, viewport * .52));
-  const clamp = (value: number) => Math.max(380, Math.min(maximum, value));
-  const width = clamp(preferredWidth ?? Math.min(540, viewport * .36));
+  const [minimum, initial, maximum] = paneLimits(viewport, open);
+  const clamp = (value: number) => Math.max(minimum, Math.min(maximum, value));
+  const width = clamp(preferredWidth ?? initial);
   const resize = (value: number) => setPreferredWidth(clamp(value));
   useEffect(() => {
-    const update = () => setViewport(window.innerWidth);
+    const update = () => {
+      setViewport(window.innerWidth);
+      if (window.innerWidth >= 1120) setOverlay(false);
+    };
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
@@ -92,12 +114,12 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
     </header>
     {notices}
     <section className="video-result-workspace" data-immersive="true" data-workbench="true">
-    <div ref={layout} className="video-result-subtitle-preview-layout"
-      style={{ '--subtitle-editor-width': preferredWidth === undefined ? 'clamp(380px, 36vw, 540px)' : `${width}px` } as CSSProperties}>
+    <div ref={layout} className="video-result-subtitle-preview-layout" data-settings-open={open}
+      style={{ '--subtitle-editor-width': `${width}px` } as CSSProperties}>
       <WebSubtitleEditorPane session={session} activeId={activeId} seek={seek} reviewTarget={reviewTarget}
         pauseVideo={() => { if (video.current && !video.current.paused) video.current.pause(); }} />
       <div className="subtitle-editor-divider" role="separator" aria-orientation="vertical" tabIndex={0}
-        aria-label={l('调整字幕和预览宽度', 'Resize subtitles and preview')} aria-valuemin={380} aria-valuemax={Math.round(maximum)} aria-valuenow={Math.round(width)}
+        aria-label={l('调整字幕和预览宽度', 'Resize subtitles and preview')} aria-valuemin={minimum} aria-valuemax={Math.round(maximum)} aria-valuenow={Math.round(width)}
         onKeyDown={event => {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
           event.preventDefault();
@@ -107,6 +129,7 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
           if (rect?.width) resize(paneInlineDirection(layout.current) === -1 ? rect.right - x : x - rect.left);
         })} />
       <WebVideoPreviewPane session={session} recovery={recovery} video={video} timeline={timeline}
+        panel={open ? settings.tab : undefined} updateSettings={updateSettings} narrow={narrow}
         unlock={() => player.current?.unlock()} playbackError={playbackError} onError={() => setPlaybackError(true)} />
     </div>
     {exporting && <WebExportDialog session={session} close={() => setExporting(false)}

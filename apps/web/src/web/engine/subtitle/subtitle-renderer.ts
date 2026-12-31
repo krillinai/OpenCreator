@@ -1,7 +1,9 @@
 import type { SubtitleCue } from './srt.js';
 import type { CaptionMode } from '../types/subtitle.js';
 
-export type BackdropMode = 'stroke' | 'pill';
+import { classic, normalizeSubtitleStyle, subtitleFonts, subtitleWeights, subtitleSizes } from './subtitle-presets.js';
+
+export type BackdropMode = 'none' | 'stroke' | 'pill';
 
 export interface SubtitleStyle {
   bilingual: boolean;
@@ -11,19 +13,25 @@ export interface SubtitleStyle {
   backdropMode: BackdropMode;
   primaryColor: string;
   secondaryColor: string;
+  presetId?: string;
+  fontFamily?: keyof typeof subtitleFonts;
+  fontWeight?: keyof typeof subtitleWeights;
+  sizePreset?: keyof typeof subtitleSizes;
+  translationPosition?: 'top' | 'bottom';
+  outlineColor?: string;
+  outlineWidth?: number;
+  shadowEnabled?: boolean;
+  shadowColor?: string;
+  shadowOpacity?: number;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
+  shadowBlur?: number;
+  posX?: number;
+  posY?: number;
 }
 
-export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = {
-  bilingual: true,
-  fontScale: 1.0,
-  bottomMarginPct: 7,
-  backdropMode: 'pill',
-  primaryColor: '#FFFFFF',
-  secondaryColor: '#F4D914'
-};
-
-export const SUBTITLE_FONT_FAMILY =
-  "'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif";
+export const DEFAULT_SUBTITLE_STYLE = classic;
+export const SUBTITLE_FONT_FAMILY = subtitleFonts.sans;
 
 // Characters forbidden at the start of a wrapped line (Chinese & Latin kinsoku).
 export const NO_LINE_START_CHARS = new Set([
@@ -250,7 +258,9 @@ export function computeSubtitleMetrics(
   style: SubtitleStyle
 ): SubtitleLayoutMetrics {
   const shortSide = Math.max(160, Math.min(width, height));
-  const scale = Math.min(2.0, Math.max(0.5, style.fontScale));
+  const scale = Math.min(1.6, Math.max(0.6, style.fontScale));
+  const outline = style.outlineWidth ?? 2.5;
+  const stroke = outline > 0 ? Math.max(.5, outline * 1.45 * shortSide / 720) : 0;
   const isPortrait = height > width;
 
   // Slightly compact relative ratio on portrait so bilingual lines wrap gracefully within narrow width.
@@ -265,10 +275,10 @@ export function computeSubtitleMetrics(
     secondaryFontSize,
     primaryLineHeight: Math.round(primaryFontSize * 1.28),
     secondaryLineHeight: Math.round(secondaryFontSize * 1.3),
-    primaryStrokeWidth: Math.max(2, Number((primaryFontSize * 0.145).toFixed(2))),
-    secondaryStrokeWidth: Math.max(1.5, Number((secondaryFontSize * 0.135).toFixed(2))),
+    primaryStrokeWidth: stroke,
+    secondaryStrokeWidth: stroke,
     maxTextWidth: Math.max(120, Math.round(width * (isPortrait ? 0.88 : 0.86))),
-    bottomMarginPx: Math.round(height * (Math.min(40, Math.max(2, style.bottomMarginPct)) / 100)),
+    bottomMarginPx: Math.round(height * (Math.min(95, Math.max(2, style.bottomMarginPct)) / 100)),
     gapBetweenTracks: Math.round(primaryFontSize * 0.22),
     pillPadX: Math.round(primaryFontSize * 0.56),
     pillPadY: Math.round(primaryFontSize * 0.34),
@@ -302,21 +312,12 @@ export interface DrawCueOptions {
   clearCanvas?: boolean;
 }
 
-/**
- * Single shared subtitle renderer used identically by live <canvas> preview
- * and WebCodecs burn-in export so output pixels match 1:1.
- */
-export function drawSubtitleCue(
-  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
-  cue: SubtitleCue | null,
-  width: number,
-  height: number,
-  style: SubtitleStyle = DEFAULT_SUBTITLE_STYLE,
-  options: DrawCueOptions = {}
-): void {
-  if (options.clearCanvas) {
-    ctx.clearRect(0, 0, width, height);
-  }
+type DrawingContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+export interface SubtitleBox { x: number; y: number; width: number; height: number }
+
+export function layoutSubtitleCue(ctx: DrawingContext, cue: SubtitleCue | null, width: number, height: number,
+  raw: SubtitleStyle = DEFAULT_SUBTITLE_STYLE) {
+  const style = normalizeSubtitleStyle(raw);
   const mode = style.displayMode ?? (style.bilingual ? 'bilingual' : 'target');
   if (!cue || mode === 'off') return;
 
@@ -325,111 +326,86 @@ export function drawSubtitleCue(
   if (!primaryText && !secondaryText) return;
 
   const metrics = computeSubtitleMetrics(width, height, style);
-  const primaryFont = `700 ${metrics.primaryFontSize}px ${SUBTITLE_FONT_FAMILY}`;
-  const secondaryFont = `600 ${metrics.secondaryFontSize}px ${SUBTITLE_FONT_FAMILY}`;
+  const weight = subtitleWeights[style.fontWeight];
+  const family = subtitleFonts[style.fontFamily];
+  let widest = 0;
+  // Measure independently of the anchor so dragging never changes line breaks.
+  function track(text: string, size: number, lineHeight: number, bold: number, color: string) {
+    const font = `${bold} ${size}px ${family}`;
+    ctx.font = font;
+    const lines = wrapSubtitleLines(text, metrics.maxTextWidth, s => ctx.measureText(s).width);
+    for (const line of lines) widest = Math.max(widest, ctx.measureText(line).width);
+    return { lines, lineHeight, font, color };
+  }
+  ctx.save();
+  const tracks = [
+    track(primaryText, metrics.primaryFontSize, metrics.primaryLineHeight, weight, style.primaryColor),
+    track(secondaryText, metrics.secondaryFontSize, metrics.secondaryLineHeight, weight === 700 ? 600 : 400, style.secondaryColor)
+  ].filter(t => t.lines.length);
+  ctx.restore();
+  if (!tracks.length) return;
+  if (style.translationPosition === 'bottom') tracks.reverse();
 
+  const safeX = Math.round(width * .03), safeY = Math.round(height * .02);
+  const pill = style.backdropMode === 'pill';
+  const padX = pill ? metrics.pillPadX : metrics.primaryStrokeWidth;
+  const padY = pill ? metrics.pillPadY : metrics.primaryStrokeWidth;
+  const textHeight = tracks.reduce((sum, t) => sum + t.lines.length * t.lineHeight, 0)
+    + (tracks.length - 1) * metrics.gapBetweenTracks;
+  // Fit oversized manual captions as one block, including their padding.
+  const scale = Math.min(1, (height - 2 * safeY) / (textHeight + 2 * padY),
+    (width - 2 * safeX) / (widest + 2 * metrics.primaryStrokeWidth));
+  const boxWidth = Math.min(width - safeX * 2, (widest + 2 * padX) * scale);
+  const boxHeight = (textHeight + 2 * padY) * scale;
+  const x = Math.max(safeX, Math.min(width - safeX - boxWidth, style.posX * width - boxWidth / 2));
+  const y = Math.max(safeY, Math.min(height - safeY, style.posY * height) - boxHeight);
+  return { style, metrics, scale, tracks, padY, boxRect: { x, y, width: boxWidth, height: boxHeight } };
+}
+
+export function drawSubtitleCue(ctx: DrawingContext, cue: SubtitleCue | null, width: number, height: number,
+  raw: SubtitleStyle = DEFAULT_SUBTITLE_STYLE, options: DrawCueOptions = {}): SubtitleBox | undefined {
+  if (options.clearCanvas) ctx.clearRect(0, 0, width, height);
+  if (!cue) return;
+  const layout = layoutSubtitleCue(ctx, cue, width, height, raw);
+  if (!layout) return;
+  const { style, metrics, tracks, scale, boxRect, padY } = layout;
+  const refScale = Math.max(160, Math.min(width, height)) / 720;
+  const rgb = parseInt(style.shadowColor.slice(1), 16);
+  const shadow = style.shadowEnabled && style.shadowOpacity > 0
+    ? `rgba(${rgb >> 16}, ${rgb >> 8 & 255}, ${rgb & 255}, ${style.shadowOpacity})` : 'transparent';
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.miterLimit = 2;
-
-  ctx.font = primaryFont;
-  const primaryLines = primaryText
-    ? wrapSubtitleLines(primaryText, metrics.maxTextWidth, (s) => ctx.measureText(s).width)
-    : [];
-  const primaryWidths = primaryLines.map((line) => ctx.measureText(line).width);
-
-  ctx.font = secondaryFont;
-  const secondaryLines = secondaryText
-    ? wrapSubtitleLines(secondaryText, metrics.maxTextWidth, (s) => ctx.measureText(s).width)
-    : [];
-  const secondaryWidths = secondaryLines.map((line) => ctx.measureText(line).width);
-
-  if (primaryLines.length === 0 && secondaryLines.length === 0) {
-    ctx.restore();
-    return;
-  }
-
-  const primaryBlockHeight = primaryLines.length * metrics.primaryLineHeight;
-  const secondaryBlockHeight = secondaryLines.length * metrics.secondaryLineHeight;
-  const interGap = primaryLines.length > 0 && secondaryLines.length > 0 ? metrics.gapBetweenTracks : 0;
-  const totalTextHeight = primaryBlockHeight + interGap + secondaryBlockHeight;
-
-  const maxLineWidth = Math.max(0, ...primaryWidths, ...secondaryWidths);
-  const boxBottomY = height - metrics.bottomMarginPx;
-  const boxTopY = Math.max(
-    metrics.pillPadY,
-    boxBottomY - totalTextHeight - (style.backdropMode === 'pill' ? metrics.pillPadY * 2 : 0)
-  );
-
+  ctx.shadowColor = 'transparent';
   if (style.backdropMode === 'pill') {
-    const pillWidth = Math.min(width - metrics.pillPadX, maxLineWidth + metrics.pillPadX * 2);
-    const pillHeight = totalTextHeight + metrics.pillPadY * 2;
-    const pillX = (width - pillWidth) / 2;
-    const pillY = boxTopY;
-
     ctx.fillStyle = 'rgba(11, 14, 18, 0.74)';
-    drawRoundedRect(ctx, pillX, pillY, pillWidth, pillHeight, metrics.pillRadius);
+    drawRoundedRect(ctx, boxRect.x, boxRect.y, boxRect.width, boxRect.height, metrics.pillRadius);
     ctx.fill();
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-    ctx.lineWidth = Math.max(1, metrics.primaryFontSize * 0.03);
-    ctx.stroke();
   }
-
-  const centerX = width / 2;
-  let cursorY = boxTopY + (style.backdropMode === 'pill' ? metrics.pillPadY : 0);
-
-  if (primaryLines.length > 0) {
-    ctx.font = primaryFont;
-    ctx.lineWidth = metrics.primaryStrokeWidth;
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.92)';
-    ctx.fillStyle = style.primaryColor;
-    if (style.backdropMode === 'stroke') {
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-      ctx.shadowBlur = Math.round(metrics.primaryFontSize * 0.2);
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = Math.round(metrics.primaryFontSize * 0.06);
-    } else {
-      ctx.shadowColor = 'transparent';
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetY = 0;
+  if (scale < 1) ctx.scale(scale, scale);
+  const center = (boxRect.x + boxRect.width / 2) / scale;
+  let top = boxRect.y / scale + padY;
+  ctx.strokeStyle = style.outlineColor;
+  ctx.lineWidth = metrics.primaryStrokeWidth;
+  ctx.shadowBlur = style.shadowBlur * 1.5 * refScale * scale;
+  ctx.shadowOffsetX = style.shadowOffsetX * refScale * scale;
+  ctx.shadowOffsetY = style.shadowOffsetY * refScale * scale;
+  for (const track of tracks) {
+    ctx.font = track.font;
+    ctx.fillStyle = track.color;
+    for (const line of track.lines) {
+      const y = top + track.lineHeight / 2;
+      ctx.shadowColor = shadow;
+      if (metrics.primaryStrokeWidth > 0) {
+        ctx.strokeText(line, center, y);
+        ctx.shadowColor = 'transparent';
+      }
+      ctx.fillText(line, center, y);
+      top += track.lineHeight;
     }
-
-    for (const line of primaryLines) {
-      const lineY = cursorY + metrics.primaryLineHeight / 2;
-      ctx.strokeText(line, centerX, lineY);
-      ctx.fillText(line, centerX, lineY);
-      cursorY += metrics.primaryLineHeight;
-    }
+    top += metrics.gapBetweenTracks;
   }
-
-  if (secondaryLines.length > 0) {
-    cursorY += interGap;
-    ctx.font = secondaryFont;
-    ctx.lineWidth = metrics.secondaryStrokeWidth;
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.9)';
-    ctx.fillStyle = style.secondaryColor;
-    if (style.backdropMode === 'stroke') {
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.68)';
-      ctx.shadowBlur = Math.round(metrics.secondaryFontSize * 0.18);
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = Math.round(metrics.secondaryFontSize * 0.05);
-    } else {
-      ctx.shadowColor = 'transparent';
-      ctx.shadowBlur = 0;
-      ctx.shadowOffsetY = 0;
-    }
-
-    for (const line of secondaryLines) {
-      const lineY = cursorY + metrics.secondaryLineHeight / 2;
-      ctx.strokeText(line, centerX, lineY);
-      ctx.fillText(line, centerX, lineY);
-      cursorY += metrics.secondaryLineHeight;
-    }
-  }
-
   ctx.restore();
+  return boxRect;
 }

@@ -70,6 +70,16 @@ it('lists only metadata and loads a projected draft, SRT and WAV on demand, then
   expect((await store.listJobs()).jobs).toEqual([]);
 });
 
+it('round trips positioned subtitle styles without dropping shadow or outline settings', async () => {
+  const store = new WebJobStore(crypto.randomUUID());
+  const { project, key } = await fixture();
+  Object.assign(project.style, { posX: .2, posY: .37, bottomMarginPct: 63, translationPosition: 'bottom',
+    presetId: 'mine', fontFamily: 'serif', fontWeight: 'regular', outlineWidth: 0, outlineColor: '#345678',
+    shadowEnabled: true, shadowOpacity: .35, shadowColor: '#123456', shadowOffsetX: -4, shadowOffsetY: 8, shadowBlur: 7 });
+  await store.saveProject(project);
+  expect((await store.loadProject(key)).project?.style).toEqual(project.style);
+});
+
 it('persists a lightweight cover separately without changing the history date or the subtitle download', async () => {
   const store = new WebJobStore(crypto.randomUUID());
   const { project, key } = await fixture();

@@ -22,6 +22,7 @@ const inspect = vi.fn(async () => ({
 }));
 
 beforeEach(() => {
+  localStorage.clear();
   installDubbingRuntime();
   vi.stubGlobal('Blob', NativeBlob);
   vi.stubGlobal('File', NativeFile);
@@ -442,7 +443,7 @@ it('offers six subtitle swatches, custom color and numeric slider feedback', asy
   const { container } = show('local');
   fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
   expect(container.querySelector('.wt-studio')).toHaveAttribute('data-aspect', 'landscape');
-  const colors = within(screen.getByRole('group', { name: 'Primary color' }));
+  const colors = within(screen.getByRole('group', { name: 'Translation color' }));
   expect(colors.getAllByRole('button', { name: /^#/ })).toHaveLength(6);
   fireEvent.click(colors.getByLabelText('#67e8f9'));
   expect(colors.getByLabelText('#67e8f9')).toHaveAttribute('aria-pressed', 'true');
@@ -505,16 +506,86 @@ it('keeps transport controls inside fullscreen and distinguishes denied requests
   }
 });
 
+it('edits and manages localized subtitle presets without overwriting the current position', async () => {
+  vi.stubGlobal('innerWidth', 1440);
+  await seed();
+  show('local', 'zh-CN');
+  const button = (name: string) => screen.getByRole('button', { name });
+  const margin = await screen.findByLabelText('底边距');
+  fireEvent.change(margin, { target: { value: '31' } });
+  fireEvent.click(button('醒目黄字'));
+  expect(margin).toHaveValue('31');
+  expect(screen.getByLabelText('字号')).toHaveValue('1.18');
+  expect(screen.getByRole('group', { name: '原文颜色' })).toBeVisible();
+  fireEvent.click(button('译文在下'));
+  fireEvent.click(button('另存为模版'));
+  const name = screen.getByLabelText('模版名称');
+  fireEvent.change(name, { target: { value: '自定义样式' } });
+  fireEvent.keyDown(name, { key: 'Enter' });
+  expect(button('自定义样式')).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByTitle('重命名'));
+  fireEvent.change(screen.getByLabelText('模版名称'), { target: { value: '新名称' } });
+  fireEvent.keyDown(screen.getByLabelText('模版名称'), { key: 'Enter' });
+  expect(button('新名称')).toBeVisible();
+  fireEvent.click(screen.getByTitle('删除'));
+  expect(screen.getByText('暂无已保存的样式')).toBeVisible();
+});
+
+it('reveals the first paused caption once and when returning to the style tab', async () => {
+  vi.stubGlobal('innerWidth', 1440);
+  await seed();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.spyOn(adapters.history.jobStore.media, 'loadProjectMedia').mockResolvedValue(original);
+  inspect.mockResolvedValueOnce({ ...await inspect(), hasVideo: true });
+  const { container } = show('local');
+  const style = await screen.findByRole('tab', { name: 'Subtitle style' });
+  const video = container.querySelector('video')!;
+  await waitFor(() => expect(video.currentTime).toBeCloseTo(.4));
+  video.currentTime = 0;
+  fireEvent.click(screen.getByRole('button', { name: 'Classic' }));
+  expect(video.currentTime).toBe(0);
+  fireEvent.click(screen.getByRole('tab', { name: 'AI dubbing' }));
+  fireEvent.click(style);
+  expect(video.currentTime).toBeCloseTo(.4);
+  expect(video.paused).toBe(true);
+});
+
+it('docks style settings by default and only closes the narrow overlay on Escape', async () => {
+  vi.stubGlobal('innerWidth', 1120);
+  await seed();
+  const view = show('local');
+  const toggle = await screen.findByRole('button', { name: 'Settings' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('tab', { name: 'Subtitle style' })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(screen.getByRole('tab', { name: 'AI dubbing' }));
+  expect(localStorage.getItem('opencreator.web.studio.settingsTab')).toBe('voice');
+  fireEvent.click(toggle);
+  expect(localStorage.getItem('opencreator.web.studio.settingsOpen')).toBe('0');
+  fireEvent.click(toggle);
+  expect(screen.getByRole('tab', { name: 'AI dubbing' })).toHaveAttribute('aria-selected', 'true');
+  view.unmount();
+  vi.stubGlobal('innerWidth', 1119);
+  show('local');
+  const narrow = await screen.findByRole('button', { name: 'Settings' });
+  expect(narrow).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(narrow);
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(narrow).toHaveAttribute('aria-expanded', 'false');
+});
+
 it('clamps keyboard resizing when the Studio viewport changes', async () => {
   vi.stubGlobal('innerWidth', 1440);
   await seed();
   show('local');
   const handle = await screen.findByRole('separator');
-  expect(handle).toHaveAttribute('aria-valuenow', '518');
+  expect(handle).toHaveAttribute('aria-valuenow', '430');
   for (let i = 0; i < 10; i++) fireEvent.keyDown(handle, { key: 'ArrowRight' });
-  expect(handle).toHaveAttribute('aria-valuenow', '680');
+  expect(handle).toHaveAttribute('aria-valuenow', '540');
   vi.stubGlobal('innerWidth', 2560);
   fireEvent.resize(window);
+  for (let i = 0; i < 10; i++) fireEvent.keyDown(handle, { key: 'ArrowRight' });
   expect(handle).toHaveAttribute('aria-valuenow', '640');
 });
 

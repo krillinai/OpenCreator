@@ -8,7 +8,7 @@ type Target = { stream: WritableStream };
 const fixture = vi.hoisted(() => ({
   track: { getCodec: (): string => 'avc' }, audioCodec: '', bitrate: 0, fastStart: '',
   packets: [] as Packet[], frames: [] as Frame[], video: [] as Video[], audio: [] as Audio[],
-  range: [] as number[], canvas: { width: 0, height: 0 },
+  range: [] as number[], canvas: { width: 0, height: 0 }, drawImage: vi.fn(), fillText: vi.fn(),
   writable: { close: vi.fn(), write: vi.fn(), abort: vi.fn() },
   canceled: vi.fn(), disposed: vi.fn(), closed: vi.fn(), audioClosed: vi.fn(), post: vi.fn()
 }));
@@ -82,9 +82,12 @@ beforeEach(async () => {
   });
   vi.stubGlobal('OffscreenCanvas', class {
     constructor(public width: number, public height: number) {}
-    getContext() { return { fillRect: vi.fn() }; }
+    getContext() {
+      return { canvas: this, fillRect: vi.fn(), clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(),
+        measureText: () => ({ width: 80 }), strokeText: vi.fn(), fillText: fixture.fillText, drawImage: fixture.drawImage };
+    }
   });
-  vi.stubGlobal('self', { postMessage: fixture.post.mockReset() });
+  vi.stubGlobal('self', { postMessage: fixture.post.mockReset(), location: window.location });
   await import('./export-worker.js');
 });
 
@@ -130,6 +133,19 @@ it('burns rotated frames at even dimensions and honors the lower supported bitra
   expect(fixture.video[1]?.duration).toBeCloseTo(0.005);
   fixture.frames.forEach(frame => expect(frame.close).toHaveBeenCalledOnce());
   expect(fixture.frames[2]?.draw).not.toHaveBeenCalled();
+});
+
+it('loads the local Inter face and composites a single transparent caption across frames', async () => {
+  const add = vi.fn();
+  const load = vi.fn().mockResolvedValue({ family: 'Inter Variable' });
+  vi.stubGlobal('FontFace', class { load = load; });
+  Object.assign(self, { fonts: { add } });
+  const cues = [{ id: 'one', startSec: 0, endSec: 1, primary: 'One', secondary: '' }];
+  expect((await run({ mode: 'burn-in-dub', cues, style: { fontFamily: 'sans' } })).type).toBe('done');
+  expect(add).toHaveBeenCalledExactlyOnceWith({ family: 'Inter Variable' });
+  expect(fixture.fillText).toHaveBeenCalledOnce();
+  expect(fixture.drawImage).toHaveBeenCalledTimes(2);
+  expect(fixture.drawImage.mock.calls[0]?.[0]).not.toBe(fixture.canvas);
 });
 
 it('uses Opus for copied VP9 and discards failed writes', async () => {

@@ -4,6 +4,7 @@ import type { CreatorArtifact, CreatorJob } from '@opencreator/protocol';
 import { projectTimeline, serializeSrtVariant } from '../engine/subtitle/srt.js';
 import { WebMediaCache } from './web-media-cache.js';
 import { thumbnailByteLimit } from '../engine/media/video-thumbnail.js';
+import { normalizeSubtitleStyle } from '../engine/subtitle/subtitle-presets.js';
 
 export const webProjectId = 'web';
 type Metadata = { job: CreatorJob; accessed: number; sizes: Record<string, number> };
@@ -122,14 +123,13 @@ async function others(tx: IDBTransaction, id: string) {
 // temporary URLs, decoded audio and in-flight request metadata.
 function draftRecord(project: ProjectState): ProjectState {
   const { fingerprintKey, cues, brief, targetLanguage, voiceModel, voiceId, style, clipLimitSec } = project;
-  const { bilingual, fontScale, bottomMarginPct, backdropMode, primaryColor, secondaryColor } = style;
   const guide = brief.guide;
   return {
     fingerprintKey, targetLanguage, voiceModel, voiceId, clipLimitSec, originalVolume: 0, updatedAt: Date.now(),
     sourceLanguage: project.sourceLanguage, transcript: project.transcript, partialAsr: project.partialAsr, chatCache: project.chatCache,
     subtitleProgress: project.subtitleProgress,
     firstAudioPtsSec: project.firstAudioPtsSec, durationSec: project.durationSec, dubbing: project.dubbing,
-    style: { bilingual, displayMode: style.displayMode, fontScale, bottomMarginPct, backdropMode, primaryColor, secondaryColor },
+    style: normalizeSubtitleStyle(style),
     cues: cues.map(({ id, startSec, endSec, sourceText, targetText, sentenceId, subSegmentIndex, protectedBefore, protectedAfter }) =>
       ({ id, startSec, endSec, sourceText, targetText, sentenceId, subSegmentIndex, protectedBefore, protectedAfter })),
     brief: {
@@ -239,6 +239,7 @@ export class WebJobStore {
       if (project.targetLanguage === 'zh') project.targetLanguage = 'zh_cn';
       delete project.mixMode;
       project.originalVolume = 0;
+      project.style = normalizeSubtitleStyle(project.style);
       project.thumbnail = records.find(item => item.artifactId === `${jobId}:cover`)?.blob;
     }
     const audioTakes = records.flatMap(record => record.take ? [{ ...record.take, wav: record.blob }] : []);

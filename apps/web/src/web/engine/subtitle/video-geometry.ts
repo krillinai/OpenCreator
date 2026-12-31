@@ -1,5 +1,11 @@
 export type VideoOrientation = 'landscape' | 'portrait' | 'square';
 
+export function getContainedVideoRect(containerWidth: number, containerHeight: number, videoWidth: number, videoHeight: number) {
+  const scale = Math.min(containerWidth / videoWidth, containerHeight / videoHeight);
+  const width = videoWidth * scale, height = videoHeight * scale;
+  return { left: (containerWidth - width) / 2, top: (containerHeight - height) / 2, width, height, scale };
+}
+
 export interface VideoDimensionInput {
   displayWidth?: number;
   displayHeight?: number;
