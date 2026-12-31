@@ -688,6 +688,49 @@ it('resumes an interrupted local fit when undoing a split before WSOLA finishes'
   session.dispose();
 });
 
+it('places one review after all four lines, selects the card and keeps undubbed rows compact', async () => {
+  const session = await reviewSession();
+  const take = session.segments.get('1')!;
+  session.project.cues.push({ id: '4', targetText: 'Later', sourceText: 'Mas', startSec: 3, endSec: 4 });
+  take.cueIds = session.project.cues.map(c => c.id);
+  session.segments = new Map(take.cueIds.map(id => [id, take]));
+  const content = () => <LanguageProvider initialPreference="en-US"><TranslationResult session={session} /></LanguageProvider>;
+  const view = render(content());
+  const card = document.querySelector('.wt-take-group')!;
+  expect([...card.children].map(n => n.className)).toEqual([...Array(4).fill('video-subtitle-cue'), 'wt-review']);
+  expect(screen.getByText('Combined 01–04')).toBeVisible();
+  expect(screen.getByText('1.25× fast')).toHaveAttribute('title', expect.stringContaining('speed up'));
+  expect(screen.queryByText(/Needs .*×/)).toBeNull();
+  fireEvent.click(screen.getByTitle('Next issue'));
+  expect(card.children[0]).toHaveAttribute('data-focused', 'true');
+  fireEvent.click(screen.getByLabelText('Translation 3'));
+  expect(card).toHaveAttribute('data-current', 'true');
+  expect(card.children[2]).toHaveAttribute('data-focused', 'true');
+  fireEvent.click(screen.getByText('Script edited'));
+  expect(screen.getByLabelText('Dubbing script 01–04').closest('.wt-script')?.previousElementSibling).toHaveClass('wt-retake');
+  expect(screen.getByText('Affects AI dubbing only; on-screen subtitles stay unchanged')).toBeVisible();
+  session.segments = new Map();
+  session.project.dubbing = true;
+  view.rerender(content());
+  expect(document.querySelectorAll('.video-subtitle-cue')).toHaveLength(4);
+  expect(document.querySelector('.wt-review, .wt-take-group')).toBeNull();
+  session.dispose();
+});
+
+it('keeps the caret on the edited line when its recording is retired and the group splits', async () => {
+  const session = await reviewSession();
+  const content = () => <LanguageProvider initialPreference="en-US"><TranslationResult session={session} /></LanguageProvider>;
+  const view = render(content());
+  const field = screen.getByLabelText('Translation 2');
+  act(() => field.focus());
+  fireEvent.change(field, { target: { value: 'there!', selectionStart: 3, selectionEnd: 3 } });
+  view.rerender(content());
+  expect(screen.getByLabelText('Translation 2')).toHaveFocus();
+  expect(screen.getByLabelText('Translation 2')).toHaveProperty('selectionStart', 3);
+  expect(screen.queryByText('Combined 01–02')).toBeNull();
+  session.dispose();
+});
+
 it('shows controls once per unit, plays normalized samples exclusively and releases the context', async () => {
   const session = await reviewSession();
   const created = vi.fn(), close = vi.fn(), stop = vi.fn(), start = vi.fn(), buffers: Float32Array[] = [];
@@ -703,16 +746,15 @@ it('shows controls once per unit, plays normalized samples exclusively and relea
     };
   });
   const view = render(<LanguageProvider initialPreference="zh-CN"><TranslationResult session={session} /></LanguageProvider>);
-  expect(screen.getByText('01–02')).toBeVisible();
-  expect(document.querySelectorAll('.wt-take-info > .subtitle-dubbing-ratio + .wt-listen')).toHaveLength(2);
-  expect(screen.getAllByText('缩字重配')).toHaveLength(2);
-  expect(screen.queryByText('配音台词与画面字幕不同')).toBeNull();
-  expect(screen.queryByText('撤销 AI 改写')).toBeNull();
-  expect(document.querySelectorAll('.wt-script-dot')).toHaveLength(1);
-  expect(document.querySelector('.wt-retake [data-urgent=true]')).toHaveTextContent('缩字重配');
-  fireEvent.click(screen.getAllByText('朗读稿')[0]!);
-  expect(screen.getByText('配音台词与画面字幕不同')).toBeVisible();
-  expect(screen.getByText('撤销 AI 改写')).toBeEnabled();
+  expect(screen.getByText('合句配音 01–02')).toBeVisible();
+  expect(document.querySelectorAll('.wt-take-info > .wt-listen')).toHaveLength(2);
+  expect(screen.getByText('偏快 1.25×').closest('.wt-review')).toHaveAttribute('data-disclosure', 'always');
+  expect(document.querySelector('.wt-review[data-disclosure=auto] .subtitle-dubbing-ratio')).toHaveAttribute('data-tone', 'normal');
+  expect(document.querySelector('.wt-script-dot')).toBeNull();
+  expect(document.querySelector('.wt-retake [data-urgent=true]')).toHaveTextContent('缩短并重配');
+  fireEvent.click(screen.getByText('已改配音稿'));
+  expect(screen.getByText('仅影响 AI 配音口播，不改画面字幕')).toBeVisible();
+  expect(screen.getByLabelText('撤销配音稿修改')).toBeEnabled();
   expect(screen.getByText('1 段超出 1.10×').closest('header')).toBeVisible();
   fireEvent.click(screen.getAllByText('试听本段')[0]!);
   expect(buffers[0]).toEqual(session.segments.get('1')!.samples);
@@ -734,7 +776,7 @@ it('edits only the grouped dialogue and keeps all caption text and the other tak
   const previous = session.segments.get('3');
   const calls = mockSpeech();
   render(<LanguageProvider initialPreference="en-US"><TranslationResult session={session} /></LanguageProvider>);
-  fireEvent.click(screen.getAllByText('Script')[0]!);
+  fireEvent.click(screen.getByText('Script edited'));
   fireEvent.change(screen.getByLabelText('Dubbing script 01–02'), { target: { value: 'Welcome!' } });
   fireEvent.click(screen.getAllByText('Redub')[0]!);
   await waitFor(() => expect(session.completed).toBe('dubbing'));
@@ -798,7 +840,7 @@ it('keeps pending edits while filtering and does not charge when reading the ori
   const session = await reviewSession();
   const calls = mockSpeech();
   render(<LanguageProvider initialPreference="en-US"><TranslationResult session={session} /></LanguageProvider>);
-  fireEvent.click(screen.getAllByText('Script')[1]!);
+  fireEvent.click(screen.getByText('Script'));
   fireEvent.change(screen.getByLabelText('Dubbing script 03'), { target: { value: 'Later!' } });
   fireEvent.click(screen.getByLabelText('Issues only'));
   expect(screen.getByLabelText('Dubbing script 03')).not.toBeVisible();
@@ -1371,7 +1413,7 @@ it('keeps completed takes while an interrupted speech request resumes in the sam
   fireEvent.click(screen.getByLabelText('Dub automatically after translation'));
   choose(new File(['1\n00:00:00,000 --> 00:00:01,000\nOne\nUno\n\n2\n00:00:01,000 --> 00:00:02,000\nTwo\nDos'], 'lines.srt'));
   const verify = await screen.findByRole('button', { name: 'Verify sign-in' });
-  await waitFor(() => expect(screen.getByText('1 / 2 lines complete')).toBeInTheDocument());
+  await screen.findByText('Generating initial dubbing · 1 / 2 lines');
   fireEvent.click(verify);
   await screen.findByText('Dubbing ready');
   expect(calls.sort()).toEqual(['One', 'Two', 'Two']);

@@ -77,46 +77,48 @@ export function DubbingReview({ session, cue, index, preview, segment }: {
   const dirty = draft.trim() !== spoken;
   const playing = !!segment && preview.playing === segment;
   const overrun = isDubbingOverrun(segment);
-  const failed = session.failedDubbingCueIds.includes(cue.id);
+  const failed = (segment?.cueIds ?? [cue.id]).some(id => session.failedDubbingCueIds.includes(id));
+  const edited = spoken !== display;
+  const script = edited ? l('已改配音稿', 'Script edited') : l('配音稿', 'Script');
+  const shorten = l('缩短并重配', 'Shorten & redub');
+  const redub = failed ? l('重试', 'Retry') : l('重配', 'Redub');
   if (segment?.skipTts) return <small className="wt-silent">{l('静音', 'Silent')}</small>;
-  return <div className="wt-review" data-expanded={expanded}>
+  return <div className="wt-review" data-expanded={expanded} data-disclosure={segment && !overrun && !failed ? 'auto' : 'always'}>
     <div className="subtitle-review-list-actions wt-retake">
-      {count > 1 && <span className="wt-range">{range}</span>}
-      {failed && <span className="wt-issue">{l('配音失败', 'Failed')}</span>}
-      {!failed && !segment && <span className="wt-issue">{session.needsRedubFor(cue.id)
-        ? l('需重新配音', 'Needs redub') : l('未生成', 'Not generated')}</span>}
-      {segment && <>
-        <div className="wt-take-info">
-          <span className="subtitle-dubbing-ratio" data-tone={overrun ? 'danger' : 'normal'}
-            title={overrun ? l(`建议缩字，实际播放 ${segment.speedFactor.toFixed(2)}×`, `Shorten this segment. Plays at ${segment.speedFactor.toFixed(2)}×`) : undefined}>
-            {segment.status === 'pending_fit' ? l('待对齐', 'Pending fit') : overrun ? l(`需 ${(segment.naturalDurationMs / segment.borrowedWindowMs).toFixed(2)}×`,
-              `Needs ${(segment.naturalDurationMs / segment.borrowedWindowMs).toFixed(2)}×`) : `${segment.speedFactor.toFixed(2)}×`}</span>
-          <button className="wt-listen" title={playing ? l('停止', 'Stop') : l('试听本段', 'Play')}
-            disabled={busy} aria-pressed={playing} onClick={() => preview.toggle(segment)}>
-            {playing ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
-            <span className="wt-sr">{playing ? l('停止', 'Stop') : l('试听本段', 'Play')}</span></button>
-        </div>
-        <button className="wt-secondary" title={l('朗读稿', 'Script')} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          <AudioLines size={14} /><span>{l('朗读稿', 'Script')}{dirty && ' *'}</span>
-          {spoken !== display && <i className="wt-script-dot" title={l('配音台词与画面字幕不同', 'Dialogue differs from subtitles')} />}</button>
-      </>}
-      <button className="wt-secondary" data-urgent={overrun} title={l('缩字重配', 'Shorten and redub')}
-        disabled={busy || dirty || !cue.targetText.trim()} onClick={() => void session.generate(cue, true)}>
-        <Wand2 size={13} /><span>{l('缩字重配', 'Shorten and redub')}</span></button>
-      <button className="wt-secondary" title={l('重新配音', 'Redub')} disabled={busy || (segment ? !draft.trim() : !cue.targetText.trim())}
-        onClick={() => void (dirty ? session.redubDialogue(cue, draft) : session.generate(cue))}>
-        <Mic2 size={13} /><span>{l('重新配音', 'Redub')}</span></button>
+      <div className="wt-take-info">
+        {segment && <button className="wt-listen" title={playing ? l('停止', 'Stop') : l('试听本段', 'Play')}
+          disabled={busy} aria-pressed={playing} onClick={() => preview.toggle(segment)}>
+          {playing ? <Square size={10} fill="currentColor" /> : <Play size={10} fill="currentColor" />}
+          <span className="wt-sr">{playing ? l('停止', 'Stop') : l('试听本段', 'Play')}</span></button>}
+        {count > 1 && <span className="wt-range">{l(`合句配音 ${range}`, `Combined ${range}`)}</span>}
+        {failed && <span className="wt-issue">{l('配音失败', 'Failed')}</span>}
+        {!failed && !segment && <span className="wt-issue">{l('需重新配音', 'Needs redub')}</span>}
+        {segment && <span className="subtitle-dubbing-ratio" data-tone={overrun ? 'warning' : 'normal'}
+          title={overrun ? l('AI 配音需要提速才能对齐画面时长，可缩短配音稿并重配。',
+            'AI dubbing needs to speed up to fit the scene. Shorten the script and redub for a more natural pace.') : undefined}>
+          {segment.status === 'pending_fit' ? l('待对齐', 'Pending fit') : overrun ? l(`偏快 ${(segment.naturalDurationMs / segment.borrowedWindowMs).toFixed(2)}×`,
+            `${(segment.naturalDurationMs / segment.borrowedWindowMs).toFixed(2)}× fast`) : `${segment.speedFactor.toFixed(2)}×`}</span>}
+      </div>
+      <div className="wt-take-actions">
+        {segment && <button data-urgent={overrun} title={shorten} aria-label={shorten}
+          disabled={busy || dirty || !cue.targetText.trim()} onClick={() => void session.generate(cue, true)}>
+          <Wand2 size={13} /><span>{shorten}</span></button>}
+        {segment && <button data-edited={edited} title={script} aria-label={script} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          <AudioLines size={14} /><span>{script}{dirty && ' *'}</span></button>}
+        <button title={redub} aria-label={redub} disabled={busy || (segment ? !draft.trim() : !cue.targetText.trim())}
+          onClick={() => void (dirty ? session.redubDialogue(cue, draft) : session.generate(cue))}>
+          <Mic2 size={13} /><span>{redub}</span></button>
+        {segment?.previousSpokenText && <button disabled={busy} onClick={() => void session.undoRewrite(cue)}
+          aria-label={l('撤销配音稿修改', 'Undo script edit')} title={l(`撤销，恢复「${segment.previousSpokenText}」`, `Undo and restore “${segment.previousSpokenText}”`)}>
+          <Undo2 size={13} /><span>{l('撤销', 'Undo')}</span></button>}
+      </div>
     </div>
     {segment && expanded &&
       <div className="wt-script" data-expanded={expanded}>
-        <textarea rows={2} dir="auto" aria-label={l(`朗读稿 ${range}`, `Dubbing script ${range}`)}
+        <small>{l('仅影响 AI 配音口播，不改画面字幕', 'Affects AI dubbing only; on-screen subtitles stay unchanged')}</small>
+        <textarea rows={2} dir="auto" aria-label={l(`配音稿 ${range}`, `Dubbing script ${range}`)}
           readOnly={busy} value={draft} onChange={e => setDraft(e.target.value)} />
-        <div className="subtitle-review-list-actions">
-          {(spoken !== display || dirty) && <small>{dirty ? l('重配后生效', 'Redub to apply changes')
-            : l('配音台词与画面字幕不同', 'Dialogue differs from subtitles')}</small>}
-          {segment.previousSpokenText && <button disabled={busy} onClick={() => void session.undoRewrite(cue)}
-            title={segment.previousSpokenText}><Undo2 size={13} />{l('撤销 AI 改写', 'Undo AI rewrite')}</button>}
-        </div>
+        {dirty && <small>{l('重配后生效', 'Redub to apply changes')}</small>}
       </div>}
     {segment && preview.failed === segment && <small role="alert">{l('无法试听本段', 'Could not play segment')}</small>}
   </div>;

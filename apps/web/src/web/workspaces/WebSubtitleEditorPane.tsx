@@ -1,20 +1,32 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, CircleAlert, Redo2, RefreshCw, Search, Undo2 } from 'lucide-react';
 import { DubbingReview, useSegmentPreview } from './DubbingReview.js';
 import SubtitleFindReplace from '../../features/dashboard/SubtitleFindReplace.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { formatCompactTime, formatSrtTimestamp } from '../engine/subtitle/srt.js';
-import type { CueItem } from '../engine/types.js';
+import type { CueItem, FittedDubbingSegment } from '../engine/types.js';
 import type { TranslationSession } from './translation-session.js';
 
-export function WebSubtitleEditorPane({ session, activeId, seek, reviewTarget, pauseVideo, select }: {
-  session: TranslationSession; activeId?: string; seek(cue: CueItem): void;
+function groupCues(cues: CueItem[], segments: Map<string, FittedDubbingSegment>) {
+  const groups: { start: number; rows: CueItem[]; segment?: FittedDubbingSegment }[] = [];
+  cues.forEach((cue, start) => {
+    const segment = segments.get(cue.id);
+    const last = groups.at(-1);
+    if (segment && last?.segment === segment) last.rows.push(cue);
+    else groups.push({ start, rows: [cue], segment });
+  });
+  return groups;
+}
+
+export function WebSubtitleEditorPane({ session, activeId, selected, seek, reviewTarget, pauseVideo, select }: {
+  session: TranslationSession; activeId?: string; selected?: string; seek(cue: CueItem): void;
   reviewTarget?: CueItem; pauseVideo(): void;
   select(id: string): void;
 }) {
   const l = useLocalizedCopy();
-  const { project, step } = session;
+  const { project, step, segments } = session;
   const { cues, firstAudioPtsSec: offset = 0 } = project;
+  const groups = useMemo(() => groupCues(cues, segments), [cues, segments, segments.size]);
   const [find, setFind] = useState(false);
   const [match, setMatch] = useState<number>();
   const [filtered, setFiltered] = useState(false);
@@ -36,13 +48,18 @@ export function WebSubtitleEditorPane({ session, activeId, seek, reviewTarget, p
     }
   }, [reviewTarget]);
   useEffect(() => { if (!issues.size) setFiltered(false); }, [issues.size]);
+  useEffect(() => { if (activeId && !find) setMatch(undefined); }, [activeId]);
+  function selectRow(id: string) {
+    if (!find) setMatch(undefined);
+    select(id);
+  }
   const list = useRef<HTMLDivElement>(null);
   const searchable = useMemo(() => find ? cues.map((cue, index) => ({
     id: index + 1, text: cue.targetText, sourceText: cue.sourceText,
     start: formatSrtTimestamp(cue.startSec + offset), end: formatSrtTimestamp(cue.endSec + offset)
   })) : [], [find, cues, offset]);
   useEffect(() => {
-    const row = list.current?.querySelector(match === undefined ? '[data-active=true]' : '[data-selected=true]');
+    const row = list.current?.querySelector(match === undefined ? '[data-active=true]' : '.video-subtitle-cue[data-selected=true]');
     row?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   }, [activeId, match, jump]);
   useEffect(() => {
@@ -58,8 +75,43 @@ export function WebSubtitleEditorPane({ session, activeId, seek, reviewTarget, p
     document.addEventListener('keydown', shortcut);
     return () => document.removeEventListener('keydown', shortcut);
   }, [session]);
-  const edit = (cue: CueItem, patch: Partial<CueItem>) =>
-    session.change({ cues: cues.map(c => c === cue ? { ...cue, ...patch } : c) });
+  // Editing a paid line retires its recording and can move the textarea out of the card.
+  const caret = useRef<{ field: HTMLTextAreaElement; index: number; pos: number }>();
+  useLayoutEffect(() => {
+    const saved = caret.current;
+    caret.current = undefined;
+    if (!saved || saved.field.isConnected) return;
+    const field = list.current?.querySelectorAll<HTMLTextAreaElement>(`.${saved.field.className}`)[saved.index];
+    field?.focus({ preventScroll: true });
+    field?.setSelectionRange(saved.pos, saved.pos);
+  }, [cues]);
+  function edit(index: number, field: HTMLTextAreaElement, key: 'sourceText' | 'targetText') {
+    if (field === document.activeElement && segments.has(cues[index]!.id)) {
+      caret.current = { field, index, pos: field.selectionStart };
+    }
+    session.change({ cues: cues.map((c, i) => i === index ? { ...c, [key]: field.value } : c) });
+  }
+  const focusedId = match === undefined ? activeId ?? selected : cues[match]?.id;
+  function row(cue: CueItem, index: number, hidden: boolean) {
+    const start = formatCompactTime(cue.startSec + offset);
+    const end = formatCompactTime(cue.endSec + offset);
+    return <div key={cue.id} role="listitem" className="video-subtitle-cue" hidden={hidden} data-active={cue.id === activeId && !hidden}
+      data-selected={match === index || (match === undefined && selected === cue.id)} data-focused={cue.id === focusedId}
+      onClick={() => selectRow(cue.id)}>
+      <button className="video-subtitle-cue-time" disabled={!session.url} onClick={() => seek(cue)} title={`${start}–${end}`}>
+        <strong>{String(index + 1).padStart(2, '0')}</strong>
+        <small>{start.split('.')[0]}–{end.split('.')[0]}</small>
+      </button>
+      <div className="video-subtitle-cue-lines" onFocus={() => selectRow(cue.id)}>
+        <div className="video-subtitle-cue-pair">
+          <textarea rows={2} dir="auto" className="video-subtitle-cue-source" aria-label={l(`原文 ${index + 1}`, `Source ${index + 1}`)}
+            readOnly={!!step} value={cue.sourceText} onChange={event => edit(index, event.currentTarget, 'sourceText')} />
+          <textarea rows={2} dir="auto" className="video-subtitle-cue-translation" aria-label={l(`译文 ${index + 1}`, `Translation ${index + 1}`)}
+            readOnly={!!step} value={cue.targetText} onChange={event => edit(index, event.currentTarget, 'targetText')} />
+        </div>
+      </div>
+    </div>;
+  }
   const close = () => { setFind(false); setMatch(undefined); };
   const filterLabel = onlyIssues ? l('全部', 'Show all') : l('仅看异常', 'Issues only');
   return <section className="video-result-output-column" aria-label={l('字幕列表', 'Subtitle editor')}>
@@ -103,28 +155,14 @@ export function WebSubtitleEditorPane({ session, activeId, seek, reviewTarget, p
     <div className="subtitle-editor-column-labels"><span>{l('时间', 'Time')}</span>
       <span>{l('原文', 'Source')}</span><span>{l('译文', 'Translation')}</span></div>
     <div ref={list} className="video-subtitle-editor" role="list">
-      {cues.map((cue, index) => {
-        const segment = session.segments.get(cue.id);
-        const head = segment?.cueIds?.[0] ?? segment?.cueId ?? cue.id;
-        const hidden = onlyIssues && !issues.has(head);
-        const start = formatCompactTime(cue.startSec + offset);
-        const end = formatCompactTime(cue.endSec + offset);
-        return <div key={cue.id} role="listitem" className="video-subtitle-cue" hidden={hidden} data-active={cue.id === activeId && !hidden}
-          data-selected={match === index} data-focused={cue.id === activeId || match === index}>
-          <button className="video-subtitle-cue-time" disabled={!session.url} onClick={() => seek(cue)} title={`${start}–${end}`}>
-            <strong>{String(index + 1).padStart(2, '0')}</strong>
-            <small>{start.split('.')[0]}–{end.split('.')[0]}</small>
-          </button>
-          <div className="video-subtitle-cue-lines" onFocus={() => select(cue.id)}>
-            <div className="video-subtitle-cue-pair">
-              <textarea rows={2} dir="auto" className="video-subtitle-cue-source" aria-label={l(`原文 ${index + 1}`, `Source ${index + 1}`)}
-                readOnly={!!step} value={cue.sourceText} onChange={event => edit(cue, { sourceText: event.target.value })} />
-              <textarea rows={2} dir="auto" className="video-subtitle-cue-translation" aria-label={l(`译文 ${index + 1}`, `Translation ${index + 1}`)}
-                readOnly={!!step} value={cue.targetText} onChange={event => edit(cue, { targetText: event.target.value })} />
-            </div>
-            {head === cue.id && (project.dubbing || segment || issues.has(cue.id) || session.needsRedubFor(cue.id)) &&
-              <DubbingReview session={session} cue={cue} index={index} preview={preview} segment={segment} />}
-          </div>
+      {groups.map(({ rows, start, segment }) => {
+        const cue = rows[0]!;
+        const hidden = onlyIssues && !rows.some(c => issues.has(c.id));
+        if (!segment && !issues.has(cue.id) && !session.needsRedubFor(cue.id)) return row(cue, start, hidden);
+        return <div key={cue.id} className="wt-take-group" role="presentation" hidden={hidden}
+          data-current={rows.some(c => c.id === focusedId)}>
+          {rows.map((c, i) => row(c, start + i, false))}
+          <DubbingReview session={session} cue={cue} index={start} preview={preview} segment={segment} />
         </div>;
       })}
     </div>

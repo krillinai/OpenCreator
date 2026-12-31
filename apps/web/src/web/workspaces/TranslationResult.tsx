@@ -132,7 +132,8 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
     <section className="video-result-workspace" data-immersive="true" data-workbench="true">
     <div ref={layout} className="video-result-subtitle-preview-layout" data-settings-open={open}
       style={{ '--subtitle-editor-width': `${width}px` } as CSSProperties}>
-      <WebSubtitleEditorPane session={session} activeId={activeId} seek={seek} reviewTarget={reviewTarget} select={setSelected}
+      <WebSubtitleEditorPane session={session} activeId={activeId} selected={selected} seek={seek} reviewTarget={reviewTarget}
+        select={id => { setSelected(id); if (video.current?.paused) setActiveId(undefined); }}
         pauseVideo={() => { if (video.current && !video.current.paused) video.current.pause(); }} />
       <div className="subtitle-editor-divider" role="separator" aria-orientation="vertical" tabIndex={0}
         aria-label={l('调整字幕和预览宽度', 'Resize subtitles and preview')} aria-valuemin={minimum} aria-valuemax={Math.round(maximum)} aria-valuenow={Math.round(width)}

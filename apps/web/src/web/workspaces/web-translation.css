@@ -104,7 +104,6 @@
 }
 .wt-script textarea:focus { outline: 1px solid var(--accent); }
 .wt-script small { font-size: 11px; }
-.wt-script button { margin-inline-start: auto; }
 .wt-export-warning {
   display: flex; align-items: center; padding: 8px 12px; gap: 8px; font-size: 12px;
 }
@@ -282,14 +281,44 @@
   & .video-subtitle-cue-pair:has(textarea + textarea) { gap: 10px; }
   & .video-subtitle-cue-pair textarea { min-height: 42px; padding: 0; }
   & .video-subtitle-cue-lines { gap: 4px; }
-  & .wt-retake { gap: 4px; }
-  & .wt-take-info { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: auto; }
-  & .wt-retake .subtitle-dubbing-ratio { border-radius: 12px; padding: 1px 6px; background: var(--status-success-bg); }
-  & .wt-retake .subtitle-dubbing-ratio[data-tone=danger] { background: var(--status-danger-bg); }
-  & .wt-review .wt-retake button { min-height: 24px; padding: 2px 5px; border-radius: 6px; color: var(--muted); }
-  & .wt-review .wt-retake .wt-listen { width: 24px; border-radius: 50%; background: var(--surface-3); color: var(--text); }
-  & .wt-review .wt-retake button[data-urgent=true] { color: var(--danger); background: var(--status-danger-bg); border-radius: 12px; }
-  & .wt-script-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--status-info); }
+  & .wt-take-group {
+    position: relative; overflow: hidden; margin: 8px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--surface-2);
+    &[data-current=true] {
+      border-color: color-mix(in srgb, #f4d914 38%, var(--border));
+      &::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: #f4d914; pointer-events: none; }
+    }
+    & .video-subtitle-cue { padding: 8px 5px; min-height: 60px; }
+    & .video-subtitle-cue[data-focused=true] { background: color-mix(in srgb, #f4d914 8%, var(--surface-2)); }
+    & .video-subtitle-cue + .video-subtitle-cue { border-top: 1px solid var(--border-hairline); }
+    & .wt-review, & .wt-silent {
+      display: block; background: color-mix(in srgb, var(--surface-3) 65%, var(--surface-2));
+      border-top: 1px solid var(--border); padding: 6px 9px;
+    }
+  }
+  & .wt-retake, & .wt-take-actions, & .wt-take-info { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  & .wt-take-info { gap: 6px; }
+  & .wt-take-actions { margin-inline-start: auto; justify-content: flex-end; gap: 2px; }
+  & .wt-retake :is(.subtitle-dubbing-ratio, .wt-range, .wt-issue) {
+    border-radius: 5px; padding: 2px 5px; font: 550 11px/1.4 var(--font); font-variant-numeric: tabular-nums;
+    white-space: nowrap; background: var(--surface); color: var(--muted);
+  }
+  & .wt-retake .subtitle-dubbing-ratio[data-tone=normal] { color: var(--status-success); background: var(--status-success-bg); }
+  & .wt-retake .wt-issue { color: var(--danger); background: var(--status-danger-bg); }
+  & .wt-review .wt-retake button { min-height: 24px; padding: 2px 5px; border-radius: 5px; color: var(--muted); }
+  & .wt-review .wt-retake .wt-listen { width: 24px; border-radius: 50%; background: var(--surface); color: var(--text); }
+  & .wt-review .wt-retake button[data-edited=true] { color: var(--text); background: var(--surface); }
+  & .wt-retake .subtitle-dubbing-ratio[data-tone=warning], & .wt-review .wt-retake button[data-urgent=true] {
+    color: var(--status-warning); background: var(--status-warning-bg);
+  }
+  & .wt-review .wt-retake button[data-urgent=true] { border: 1px solid var(--status-warning-border); }
+  & .wt-review .wt-retake button:is(:hover:enabled, :focus-visible, [aria-expanded=true], [aria-pressed=true]) {
+    color: var(--text); border-color: var(--border-strong); background: var(--surface-input);
+  }
+  & .wt-review .wt-script { display: grid; gap: 5px; margin-block: 6px 3px; }
+  & .wt-review .wt-script textarea {
+    min-height: 3.8em; padding: 6px 8px; background: var(--surface-input); border: 1px solid var(--border); border-radius: 5px;
+  }
   & .wt-player { display: flex; flex: 1; flex-direction: column; min-width: 0; position: relative; }
   & .wt-player .subtitle-review-player-fit { padding: 8px; overflow: hidden; }
   & .wt-video video { cursor: pointer; }
@@ -433,17 +462,16 @@
     & .video-result-subtitle-preview-layout:not(:has(.subtitle-editor-divider:active)) { transition: grid-template-columns .16s ease; }
   }
   @media (hover: hover) {
-    & .video-subtitle-cue:not(:hover, :focus-within, [data-focused=true]) .wt-review[data-expanded=false] .wt-secondary:not([data-urgent=true]) {
+    & .wt-take-group:not(:hover, :focus-within, [data-current=true]) .wt-review[data-disclosure=auto][data-expanded=false] .wt-take-actions {
       opacity: 0; pointer-events: none;
     }
   }
-  @container wt-review (max-width: 438px) {
-    & .wt-retake .wt-secondary:not([data-urgent=true]) span { display: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    & .wt-take-actions { transition: opacity 140ms ease; }
   }
-  @container wt-review (max-width: 340px) {
-    & .wt-retake .wt-secondary span { display: none; }
+  @container wt-review (max-width: 470px) {
+    & .wt-take-actions button svg { display: none; }
     & .wt-review .wt-retake button { padding-inline: 3px; }
-    & .wt-range { white-space: nowrap; }
   }
   @container wt-editor (max-width: 510px) {
     & .wt-issues button span { display: none; }
