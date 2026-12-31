@@ -22,6 +22,7 @@ import {
   type VideoGenerationSize
 } from '@opencreator/protocol';
 import { useGenerationAccess } from './DashboardGenerationAccess.js';
+import { useAppCapabilities } from '../../app/app-capabilities.js';
 import {
   Clapperboard,
   Download,
@@ -101,6 +102,7 @@ const referenceImageTypes = ['image/jpeg', 'image/png', 'image/webp'] as const;
 const maxReferenceImageBytes = 5 * 1024 * 1024;
 
 export default function VideoGenerationWorkspace(props: {
+  quoteVideo?(settings: { model: string; size: string; duration: number; generate_audio?: boolean }, signal: AbortSignal): Promise<number>;
   onBack(): void;
   promptHint?: string;
   embedded?: boolean;
@@ -113,6 +115,7 @@ export default function VideoGenerationWorkspace(props: {
 }) {
   const l = useLocalizedCopy();
   const requireGenerationAccess = useGenerationAccess();
+  const { gatewayOnly, videoPreviewUrl } = useAppCapabilities();
   const session = useOptionalCreatorSession();
   const gatewayAccount = useContext(OfficialServicesContext);
   const official = useOfficialServices('video', true, models => session?.job.stages.length === 0 && session.job.artifacts.length === 0
@@ -146,7 +149,7 @@ export default function VideoGenerationWorkspace(props: {
         || (official.ready && official.model?.id === preferredSeedanceVideoModel(official.models)?.id)
         ? 'gateway' : 'manual'
   ));
-  const usingOfficial = selectedSource === 'gateway';
+  const usingOfficial = gatewayOnly || selectedSource === 'gateway';
   const localConfigured = videoConfig !== null && localVideoProviderReady(videoConfig, configuredCredentials, provider);
   const defaultOfficialModel = official.ready ? official.model
     : [...official.models].filter(gatewayModelReady).sort(compareGatewayModelsByName)[0];
@@ -185,7 +188,7 @@ export default function VideoGenerationWorkspace(props: {
   const recoveryInFlight = useRef(false);
   const characterCount = useMemo(() => [...prompt.trim()].length, [prompt]);
   const selectedProvider = usingOfficial ? { zh: '官方服务', en: 'Official service' } : { zh: '本地视频服务', en: 'Local video service' };
-  const localModel: GatewayModel | undefined = videoConfig ? {
+  const localModel: GatewayModel | undefined = !gatewayOnly && videoConfig ? {
     id: localVideoModelId, name: l('本地视频服务', 'Local video service', 'Lokal videotjänst'),
     vendor: l('本地', 'Local', 'Lokal'), modality: 'video', capabilities: [],
     status: localConfigured ? 'ready' : 'temporarily_unavailable', durations: [...providerDurations[provider]]
@@ -235,6 +238,8 @@ export default function VideoGenerationWorkspace(props: {
     ? undefined
     : resultVersions.find(version => version.value === resultVersion) ?? resultVersions.at(-1);
   const selectedResultArtifactId = selectedResult?.artifact.id;
+  const requestId = selectedResult?.artifact.metadata.requestId;
+  const streamUrl = typeof requestId === 'string' ? videoPreviewUrl?.(requestId) : undefined;
   const latestStage = session?.job.stages.filter(stage => stage.stageId === 'generate').at(-1);
   const latestStageIssue = session?.job.issues?.find(issue => (
     issue.stageRunId === latestStage?.id && issue.status !== 'resolved'
@@ -296,7 +301,7 @@ export default function VideoGenerationWorkspace(props: {
     [usingOfficial, official.model, size, duration]
   );
   const creditGuard = useOfficialCreditGuard({
-    enabled: usingOfficial && official.authState === 'signed_in',
+    enabled: !gatewayOnly && usingOfficial && official.authState === 'signed_in',
     accountId: gatewayAccount?.authState === 'signed_in' ? gatewayAccount.account?.id : undefined,
     gatewayAccountService: props.gatewayAccountService,
     estimatedUnits: estimatedVideoUnits,
@@ -306,7 +311,10 @@ export default function VideoGenerationWorkspace(props: {
     '视频预览加载失败，可以稍后重试或直接下载',
     'The video preview failed to load. Retry later or download the file.'
   ) : '';
-  const visibleError = error || (needsRecovery ? '' : paidResultUnavailable
+  const webError = gatewayOnly && latestStage?.status === 'failed'
+    ? l('视频生成失败，请检查提示词或更换模型后重试。', 'Video generation failed. Check the prompt or try another model.')
+    : '';
+  const visibleError = error || webError || (needsRecovery ? '' : paidResultUnavailable
     ? l('原视频已生成，但无法读取结果；可以重新生成',
       'The original video was generated, but its result is unavailable. You can regenerate.',
       'Originalvideon skapades, men resultatet kan inte läsas. Du kan generera igen.')
@@ -314,7 +322,7 @@ export default function VideoGenerationWorkspace(props: {
   useEffect(() => {
     if (latestStage?.status === 'failed' || latestStage?.status === 'interrupted') setNotice('');
   }, [latestStage?.id, latestStage?.status]);
-  const settingsDeepLink = readNeedsInputDeepLink(session?.state.needsInput);
+  const settingsDeepLink = gatewayOnly ? undefined : readNeedsInputDeepLink(session?.state.needsInput);
   const activeReferenceArtifact = findArtifact(
     session?.job.artifacts ?? [],
     session?.state.referenceImageArtifactId,
@@ -377,7 +385,7 @@ export default function VideoGenerationWorkspace(props: {
   );
 
   useEffect(() => {
-    if (props.creatorServicesService === null || props.creatorServicesService === undefined) {
+    if (gatewayOnly || props.creatorServicesService === null || props.creatorServicesService === undefined) {
       return undefined;
     }
     let active = true;
@@ -549,7 +557,7 @@ export default function VideoGenerationWorkspace(props: {
 
   useEffect(() => {
     const { session, localize } = mediaPreviewContextRef.current;
-    if (selectedResultArtifactId === undefined || session === null || !canOpenMediaPreview) {
+    if (streamUrl || selectedResultArtifactId === undefined || session === null || !canOpenMediaPreview) {
       setVideoUrl('');
       setPreviewFailed(false);
       return undefined;
@@ -579,7 +587,23 @@ export default function VideoGenerationWorkspace(props: {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [canOpenMediaPreview, mediaPreviewJobId, selectedResultArtifactId]);
+  }, [canOpenMediaPreview, mediaPreviewJobId, selectedResultArtifactId, streamUrl]);
+
+  const [quote, setQuote] = useState<number>();
+  useEffect(() => {
+    setQuote(undefined);
+    const request = props.quoteVideo;
+    if (!request || !serviceReady || official.authState !== 'signed_in' || generating) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void request({ model: activeModel, size, duration,
+        ...(typeof persistedGenerateAudio === 'boolean' ? { generate_audio: persistedGenerateAudio } : {}) },
+      controller.signal).then(value => {
+        if (!controller.signal.aborted) setQuote(value);
+      }).catch(() => undefined);
+    }, 300);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [props.quoteVideo, serviceReady, activeModel, size, duration, persistedGenerateAudio, official.authState, generating]);
 
   useEffect(() => {
     if (latestVersion !== undefined && !generating) {
@@ -804,7 +828,7 @@ export default function VideoGenerationWorkspace(props: {
     setNotice('');
     setSubmitting(true);
     try {
-      if (usingOfficial && !recoverLegacyPriceRejection) {
+      if (!gatewayOnly && usingOfficial && !recoverLegacyPriceRejection) {
         const creditCheck = await creditGuard.checkBeforeSubmit(
           estimateOfficialVideoUnits(official.model, reconciled.size, reconciled.duration)
         );
@@ -818,7 +842,7 @@ export default function VideoGenerationWorkspace(props: {
       }
       session.updateDraft({
         prompt: prompt.trim(),
-        videoServiceSource: selectedSource,
+        videoServiceSource: gatewayOnly ? 'gateway' : selectedSource,
         provider: usingOfficial ? 'seedance' : provider,
         model: activeModel,
         size: reconciled.size,
@@ -1094,7 +1118,7 @@ export default function VideoGenerationWorkspace(props: {
       embedded={props.embedded && !selectedResult}
     >
       <div className="creator-tool-stack video-generation-studio">
-        {!props.embedded ? <section className="video-generation-intro" aria-label={l('视频生成功能说明', 'Video generation overview')}>
+        {!props.embedded && !gatewayOnly ? <section className="video-generation-intro" aria-label={l('视频生成功能说明', 'Video generation overview')}>
           <p>{l(
             '描述主体动作、镜头和光线，选择模型、画幅与时长，生成可下载的视频片段。',
             'Describe the action, camera, and lighting, then choose a model, aspect ratio, and duration to generate a downloadable video clip.'
@@ -1219,6 +1243,7 @@ export default function VideoGenerationWorkspace(props: {
                 hideHeader={props.embedded}
               />
               <div className="video-generation-submit-row">
+                {quote !== undefined && <small>{l(`${quote} 积分`, `${quote} credits`)}</small>}
                 {!needsRecovery ? <button className="creator-tool-primary" type="submit" disabled={busy || taskControlPending !== undefined}>
                   {busy ? <LoaderCircle className="smart-dubbing-spinner" size={16} /> : selectedResult || latestStage ? <RotateCcw size={16} /> : <Sparkles size={16} />}
                   {generationLabel}
@@ -1258,10 +1283,16 @@ export default function VideoGenerationWorkspace(props: {
               ) : null}
             </div>
             {generating ? <CreatorTaskProgressNotice stageId="generate" /> : null}
+            {gatewayOnly && generating && latestStage?.progress.videoGenerationResultId && (
+              <button type="button" className="creator-tool-secondary" disabled={!!taskControlPending}
+                onClick={() => void cancelTask()}>{l('取消生成', 'Cancel generation')}</button>
+            )}
+            {streamUrl && <p className="creator-tool-notice">{l('生成视频云端保留 7 天，请及时下载保存',
+              'Generated videos are kept in the cloud for 7 days. Download to save.')}</p>}
             {selectedResult ? (
               <div className="video-generation-result" data-ratio={resultRatio}>
-                {videoUrl ? (
-                  <GeneratedVideoPreview src={videoUrl} duration={resultArtifactDuration} />
+                {streamUrl || videoUrl ? (
+                  <GeneratedVideoPreview src={streamUrl || videoUrl} duration={resultArtifactDuration} />
                 ) : (
                   <div className="video-result-player-status" role="status">
                     {previewFailed ? previewError : (
@@ -1322,7 +1353,7 @@ function GeneratedVideoPreview(props: { src: string; duration?: number }) {
   const duration = (playback.src === props.src ? playback.duration : undefined) ?? props.duration;
 
   function updatePlayback(video: HTMLVideoElement) {
-    if (video.currentSrc && video.currentSrc !== props.src) return;
+    if (video.currentSrc && video.currentSrc !== video.src) return;
     const currentTime = Number.isFinite(video.currentTime) && video.currentTime >= 0 ? video.currentTime : 0;
     const measuredDuration = readVideoDuration(video.duration);
     setPlayback(previous => {

@@ -11,6 +11,7 @@ import { isMeaningfulCreatorJob, ProjectCoverImage, projectCover, youtubeThumbna
 import { writingPrompts } from '../projects/writing-prompts.js';
 import { isYtDlpCaptionConnectionRefused, isYtDlpCaptionTimeout, isYtDlpPreviewConnectionRefused, isYtDlpPreviewTimeout } from '../issues/issue-catalog.js';
 import { generationHistoryTypeForWorkspace, type GenerationHistoryType } from './generation-history-type.js';
+import { useAppCapabilities } from '../../app/app-capabilities.js';
 import { creatorWorkspaceForTemplate } from './creator-workspace.js';
 import { autoClipPanelAdapter, creatorPanelAdapterFor } from './creator-panel-adapters.js';
 import { formatDuration, hasDownloadFormats } from './download-probe.js';
@@ -274,7 +275,9 @@ export default function DashboardGenerationHistory(props: {
                 const startupIssue = translationStartupIssue(job);
                 const failed = stage.status === 'failed' || startupIssue !== undefined;
                 const pending = !failed && (job.status === 'draft' || job.status === 'needs_input');
-                const openable = failed || pending || (job.templateId === 'video-download'
+                const webGeneration = stage.executor === 'web' && ['image-generation', 'video-generation'].includes(job.templateId);
+                const canceled = webGeneration && stage.status === 'canceled';
+                const openable = webGeneration || failed || pending || (job.templateId === 'video-download'
                   && (stage.status === 'queued' || stage.status === 'running'));
                 const percent = translationAdapter !== undefined
                   ? translationWaitingForSource ? 99 : Math.min(backgroundSourceActive ? 99 : 100,
@@ -285,7 +288,8 @@ export default function DashboardGenerationHistory(props: {
                   ? creatorPanelAdapterFor(job.templateId).readStageProgress(stage, l).percent
                   : typeof stage.progress.percent === 'number' ? Math.round(stage.progress.percent) : 0;
                 const translationConnectionFailure = failed ? videoTranslationConnectionFailureMessage(job, stage, l) : undefined;
-                const message = pending
+                const message = canceled ? l('已取消', 'Canceled')
+                  : webGeneration && !pending ? failed ? l('生成失败', 'Generation failed') : l('正在生成', 'Generating') : pending
                   ? job.templateId === 'video-download'
                     ? l('请选择下载格式并继续创作', 'Choose a download format to continue')
                     : l('继续配置这个创作项目', 'Continue configuring this project')
@@ -307,7 +311,7 @@ export default function DashboardGenerationHistory(props: {
                       : job.templateId === 'image-generation' && stage.progress.phase === 'generating_candidates'
                         ? l('正在生成图片', 'Generating image', 'Skapar bild') : stage.stageId;
                 const title = resultTitle(job, l);
-                const statusLabel = failed ? l('生成失败', 'Generation failed') : pending ? l('待配置', 'Pending setup') : l('正在生成', 'Generating');
+                const statusLabel = canceled ? l('已取消', 'Canceled') : failed ? l('生成失败', 'Generation failed') : pending ? l('待配置', 'Pending setup') : l('正在生成', 'Generating');
                 const downloadable = downloadableArtifact(job);
                 return <article
                   className={`dashboard-generation-result-card dashboard-generation-running-card${failed ? ' is-failed' : ''}`}
@@ -332,8 +336,8 @@ export default function DashboardGenerationHistory(props: {
                       : <ProjectCoverImage job={job} youtubeCovers={projectPreviewUrls(job)} fallback={projectCover(job.templateId)} service={props.service.openProjectCover ? props.service as Pick<CreatorWebService, 'openProjectCover'> : undefined} />}
                     <HistoryMediaBadges job={job}>
                       <span className="dashboard-generation-job-status" title={statusLabel}>
-                        {failed ? <CircleAlert size={15} /> : pending ? <PackageOpen size={15} /> : <LoaderCircle size={15} className="smart-dubbing-spinner" />}
-                        <span className="dashboard-generation-running-percent">{failed || pending || percent === null ? statusLabel : `${percent}%`}</span>
+                        {canceled ? <X size={15} /> : failed ? <CircleAlert size={15} /> : pending ? <PackageOpen size={15} /> : <LoaderCircle size={15} className="smart-dubbing-spinner" />}
+                        <span className="dashboard-generation-running-percent">{canceled || failed || pending || percent === null ? statusLabel : `${percent}%`}</span>
                       </span>
                     </HistoryMediaBadges>
                     {downloadable ? <button type="button" className="dashboard-generation-result-download" disabled={downloadingId !== undefined} aria-busy={downloadingId === downloadable.id} aria-label={`${l('下载', 'Download')} ${artifactName(downloadable, l)}`} title={l('下载', 'Download')} onClick={event => { event.stopPropagation(); void downloadJob(job); }}>
@@ -465,18 +469,26 @@ function HistoryMediaBadges({ job, output, children }: { job: CreatorJob; output
   </div>;
 }
 
+function useVideoStream(output: HistoryOutput) {
+  const { videoPreviewUrl } = useAppCapabilities();
+  const requestId = output.artifact.metadata.requestId;
+  return output.artifact.kind === 'generated_video' && typeof requestId === 'string'
+    ? videoPreviewUrl?.(requestId) : undefined;
+}
+
 function GenerationArtifactMedia(props: {
   output: HistoryOutput;
   service: Pick<CreatorWebService, 'openArtifact'> & Partial<Pick<CreatorWebService, 'openProjectCover'>>;
 }) {
   const { output } = props;
+  const stream = useVideoStream(output);
   const showProjectCover = output.job.templateId === 'auto-clip'
     || (output.kind === 'subtitle' && output.job.templateId === 'video-translation');
   const loadMedia = !showProjectCover && (output.kind === 'video' || output.kind === 'image');
   const [url, setUrl] = useState<string>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (!loadMedia) return;
+    if (!loadMedia || stream) return;
     let active = true;
     let objectUrl: string | undefined;
     setFailed(false);
@@ -493,15 +505,15 @@ function GenerationArtifactMedia(props: {
       setUrl(undefined);
       if (objectUrl !== undefined) URL.revokeObjectURL(objectUrl);
     };
-  }, [loadMedia, output.artifact.id, output.job.id, output.kind, props.service]);
+  }, [loadMedia, stream, output.artifact.id, output.job.id, output.kind, props.service]);
 
   return <div className="dashboard-generation-result-media" data-kind={output.kind}>
-    {output.kind === 'video' && url ? <video src={url} preload="metadata" aria-label={output.name} /> : null}
+    {output.kind === 'video' && (stream || url) ? <video src={stream || url} preload="metadata" aria-label={output.name} /> : null}
     {output.kind === 'image' && url ? <img src={url} alt={output.name} /> : null}
     {showProjectCover ? <ProjectCoverImage job={output.job} youtubeCovers={projectPreviewUrls(output.job)} fallback={projectCover(output.job.templateId)} service={props.service.openProjectCover ? props.service as Pick<CreatorWebService, 'openProjectCover'> : undefined} /> : null}
     {!showProjectCover && (!loadMedia || failed) ? <span>{artifactIcon(output.kind, 30)}</span> : null}
     {output.kind === 'video' && isPreviewableOutput(output) ? <span className="dashboard-generation-result-play"><Play size={24} fill="currentColor" /></span> : null}
-    {loadMedia && !url && !failed ? <span className="dashboard-generation-result-loading"><LoaderCircle size={22} className="smart-dubbing-spinner" /></span> : null}
+    {loadMedia && !stream && !url && !failed ? <span className="dashboard-generation-result-loading"><LoaderCircle size={22} className="smart-dubbing-spinner" /></span> : null}
     <HistoryMediaBadges job={output.job} output={output} />
   </div>;
 }
@@ -520,8 +532,14 @@ function HistoryMediaPreviewDialog(props: {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
+  const stream = useVideoStream(props.output);
 
   useEffect(() => {
+    if (stream) {
+      setUrl(stream);
+      setLoading(false);
+      return;
+    }
     let active = true;
     let objectUrl: string | undefined;
     setUrl(undefined);
@@ -540,7 +558,7 @@ function HistoryMediaPreviewDialog(props: {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [props.output.artifact.id, props.output.job.id, props.service, retryCount]);
+  }, [stream, props.output.artifact.id, props.output.job.id, props.service, retryCount]);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -599,6 +617,9 @@ function isPreviewableOutput(output: HistoryOutput): boolean {
 }
 
 function processStageForJob(job: CreatorJob): CreatorJob['stages'][number] | undefined {
+  if (job.stages.at(-1)?.executor === 'web' && ['image-generation', 'video-generation'].includes(job.templateId)) {
+    return job.status === 'completed' ? undefined : job.stages.at(-1);
+  }
   const activeStage = job.stages.filter(stage => stage.status === 'queued' || stage.status === 'running' || stage.status === 'failed').at(-1);
   if (job.templateId === 'video-translation') {
     const foreground = job.stages.filter(stage => stage.progress.backgroundSourceDownload !== true

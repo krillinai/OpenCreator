@@ -169,6 +169,40 @@ export async function apiJson<T>(url: string, body?: object): Promise<T> {
   return res.json();
 }
 
+// Unlike the speech queue, a video 202 is a receipt, not a reason to resubmit.
+async function mediaPost<T>(url: string, payload: object, key: string, signal?: AbortSignal): Promise<T> {
+  const res = await post(() => payload instanceof FormData || payload instanceof Blob
+    ? { url, body: payload }
+    : { url, body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' } }, signal, key);
+  if (!res.ok) {
+    const data = await envelope(res);
+    const code = data.error?.code ?? data.errorCode ?? 'generation_failed';
+    throw new GatewayError(code, res.status, code, data.requestId, res.status === 429, retryAfterMs(res));
+  }
+  return res.status === 204 ? {} as T : res.json();
+}
+
+export type VideoReceipt = {
+  requestId?: string; state?: string; status?: string; phase?: string; progress?: number; errorCode?: string;
+};
+type ImageResponse = { data: Array<{ b64_json: string; mime_type?: string }>; output_format?: string };
+export function requestPath(id: string) {
+  if (!/^[\w-]{1,128}$/.test(id)) throw new GatewayError('invalid_request', 0, 'invalid_request');
+  return `/v1/requests/${id}`;
+}
+export const generationGateway = {
+  image: (payload: object, key: string) => mediaPost<ImageResponse>(
+    payload instanceof FormData ? '/v1/images/edits' : '/v1/images/generations', payload, key),
+  asset: (file: Blob, key: string) =>
+    mediaPost<{ assetId: string; expiresAt: string }>('/v1/video/assets', file, key),
+  quote: (payload: object, key: string, signal?: AbortSignal) =>
+    mediaPost<{ creditUnits: string; unitScale?: number }>('/v1/video/quotes', payload, key, signal),
+  video: (payload: object, key: string) => mediaPost<VideoReceipt>('/v1/video/jobs', payload, key),
+  status: (id: string) => apiJson<VideoReceipt>(requestPath(id)),
+  cancel: (id: string, key: string) => mediaPost<VideoReceipt>(`${requestPath(id)}/cancel`, {}, key),
+  download: (id: string) => apiResponse(`${requestPath(id)}/result`)
+};
+
 // The free probe must never launch login, pause a paid request or retry a rate limit.
 export async function probeAudioLanguage(wav: Blob, signal: AbortSignal) {
   if (!wav.size || wav.size > 320 * 1024) return;

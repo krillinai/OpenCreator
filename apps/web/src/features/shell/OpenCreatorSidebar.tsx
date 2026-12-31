@@ -219,7 +219,7 @@ export function OpenCreatorSidebar(props: {
         { workspace: 'video-translation', label: l('字幕翻译', 'Subtitle Translation'), icon: Captions, section: 'translate' },
         { workspace: 'video-translation', label: l('视频配音', 'Voiceover'), icon: Mic2, section: 'translate' },
         { workspace: 'video-generation', label: l('文生视频', 'Text to Video'), icon: Video, section: 'generate' },
-        { workspace: 'video-generation', label: l('图生视频', 'Image to Video'), icon: ImageIcon, section: 'generate' },
+        { workspace: 'video-generation', label: l('图生视频', 'Image to Video'), icon: ImageIcon, section: 'generate', mode: allowedWorkspaces ? 'image-to-video' : undefined },
         { workspace: 'video-download', label: l('视频下载', 'Video Downloader'), icon: Download, section: 'process', mode: 'download' },
         { workspace: 'transcription', label: l('视频转录', 'Video Transcription'), icon: Captions, section: 'process', mode: 'transcription' },
         { workspace: 'auto-clips', label: l('视频切片', 'Video Clips'), icon: Clapperboard, section: 'process', mode: 'clips', experimental: true }
@@ -231,7 +231,7 @@ export function OpenCreatorSidebar(props: {
       icon: ImageIcon,
       children: [
         { workspace: 'image-generation', label: l('文生图', 'Text to Image'), icon: ImageIcon },
-        { workspace: 'image-generation', label: l('图生图', 'Image to Image'), icon: ImagePlus }
+        { workspace: 'image-generation', label: l('图生图', 'Image to Image'), icon: ImagePlus, mode: allowedWorkspaces ? 'image-edit' : undefined }
       ]
     },
     {

@@ -91,10 +91,9 @@ it('keeps the translation shortcut on the dashboard and opens the dedicated tool
 });
 
 it.each([
-  ['zh-CN', '视频翻译', '选择本地文件', '图像生成', '图像生成网页版即将上线。', '视频生成', '视频生成网页版即将上线。'],
-  ['en-US', 'Video Translation', 'Choose local file', 'Image Generation', 'Image generation is coming soon on Web.',
-    'Video Generation', 'Video generation is coming soon on Web.']
-] as const)('defaults to translation on the %s dashboard and labels upcoming tools', (language, translation, choose, image, imageCopy, video, videoCopy) => {
+  ['zh-CN', '视频翻译', '选择本地文件', '图像生成', '视频生成'],
+  ['en-US', 'Video Translation', 'Choose local file', 'Image Generation', 'Video Generation']
+] as const)('defaults to translation and opens the %s generation forms', async (language, translation, choose, image, video) => {
   window.history.replaceState(null, '', '/app#/dashboard');
   localStorage.setItem(languagePreferenceStorageKey, language);
   renderApp();
@@ -104,22 +103,57 @@ it.each([
   expect(screen.getByRole('heading', { level: 1 })).toBeVisible();
   expect(location.hash).toBe('#/dashboard');
   fireEvent.click(screen.getByRole('tab', { name: image }));
-  expect(screen.getByText(imageCopy)).toBeVisible();
+  await vi.waitFor(() => expect(document.querySelector('.image-generation-composer textarea')).toBeVisible());
+  expect(screen.queryByText(/Local image service|本地生图服务/)).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: video }));
-  expect(screen.getByText(videoCopy)).toBeVisible();
+  await vi.waitFor(() => expect(document.querySelector('.video-generation-composer textarea')).toBeVisible());
+  expect(screen.queryByText(/Local video service|本地视频服务/)).toBeNull();
+  expect(document.querySelector('select, a[href^="#/settings"]')).toBeNull();
   fireEvent.click(screen.getByRole('tab', { name: translation }));
   expect(screen.getByText(choose)).toBeVisible();
 });
 
-it('keeps image job links in the browser workspace', () => {
-  window.history.replaceState(null, '', '/app#/workbench?tool=image-generation&jobId=generated');
+it('keeps image links in the browser workspace', async () => {
+  window.history.replaceState(null, '', '/app#/workbench?tool=image-generation');
   localStorage.setItem(languagePreferenceStorageKey, 'en-US');
   renderApp();
-  expect(screen.getByText('Image generation is coming soon on Web.')).toBeVisible();
+  await vi.waitFor(() => expect(document.querySelector('.image-generation-composer textarea')).toBeVisible());
   expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/v1/site-events')).toEqual([
     ['/api/v1/site-events', expect.objectContaining({ credentials: 'omit',
       body: JSON.stringify({ event: 'web_workspace_open', page: '/app', target: 'image' }) })]
   ]);
+});
+
+it('allows signed-out visitors to select public image and video models without local providers', async () => {
+  window.history.replaceState(null, '', '/app#/dashboard');
+  localStorage.setItem(languagePreferenceStorageKey, 'en-US');
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/v1/me') return new Response(null, { status: 401 });
+    if (url === '/api/v1/models/catalog?sizeLabels=1') return Response.json({
+      models: ['image', 'video'].flatMap(modality => [1, 2].map(n => ({
+        modality, id: `${modality}-${n}`, name: `Test ${modality} ${n}`, capabilities: ['generate', 'edit'],
+        sizes: ['1280x720'], durations: [5]
+      })))
+    });
+    return Response.json({});
+  }));
+  adapters = createWebAdapters();
+  render(<WebApp adapters={adapters} />);
+  for (const type of ['Image', 'Video']) {
+    fireEvent.click(screen.getByRole('tab', { name: `${type} Generation` }));
+    const name = `Test ${type.toLowerCase()} 1`;
+    const trigger = await screen.findByDisplayValue(name);
+    expect(trigger).toBeEnabled();
+    fireEvent.click(trigger);
+    const next = `Test ${type.toLowerCase()} 2`;
+    fireEvent.click(await screen.findByRole('option', { name: next }));
+    expect(trigger).toHaveValue(next);
+    expect(screen.queryByText(/local (video|image) service/i)).toBeNull();
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+  }
+  const events = vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/v1/site-events');
+  expect(events.map(([, init]) => [init?.credentials, JSON.parse(String(init?.body)).target]))
+    .toEqual([['omit', 'image'], ['omit', 'video']]);
 });
 
 it.each(['settings', 'settings?tab=ai-services', 'settings?tab=account', 'settings?tab=subscription', 'settings/about'])(

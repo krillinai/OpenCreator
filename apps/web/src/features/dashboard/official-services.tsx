@@ -1,4 +1,5 @@
 import { gatewayModelIdMatches } from '@opencreator/protocol';
+import { useAppCapabilities } from '../../app/app-capabilities.js';
 import { createContext, useContext, useEffect } from 'react';
 import { gatewayModelReady, gatewayModelSupports, gatewayTranslationFlashModel, type CreatorJson, type GatewayAccountState, type GatewayModel } from '@opencreator/protocol';
 import OfficialModelSelect, { officialModelLabel } from '../../components/forms/OfficialModelSelect.js';
@@ -21,7 +22,8 @@ export function useOfficialServices(modality: GatewayModel['modality'], enabled 
   const memory = useContext(OfficialModelMemoryContext);
   const l = useLocalizedCopy();
   const session = useOptionalCreatorSession();
-  const official = state === null || (state !== undefined && state.authState !== 'authorizing'
+  const { gatewayOnly } = useAppCapabilities();
+  const official = gatewayOnly || state === null || (state !== undefined && state.authState !== 'authorizing'
     && (state.source === 'gateway' || state.authState !== 'signed_out'));
   const models = state?.models.filter(model => model.modality === modality
     && (state.transport !== 'gateway' || (gatewayModelSupports(model, modality)
@@ -35,10 +37,11 @@ export function useOfficialServices(modality: GatewayModel['modality'], enabled 
   const rememberedId = state?.taskModels?.[session?.job.templateId ?? '']?.[modality];
   const remembered = models.find(candidate => gatewayModelIdMatches(candidate.id, rememberedId) && gatewayModelReady(candidate))?.id;
   const selected = saved ?? remembered ?? translationDefault ?? preferredModel?.(models.filter(gatewayModelReady))?.id
-    ?? state?.selectedModels?.[modality] ?? fallbackModel?.(models.filter(gatewayModelReady))?.id;
+    ?? state?.selectedModels?.[modality] ?? fallbackModel?.(models.filter(gatewayModelReady))?.id
+    ?? (gatewayOnly ? models.find(gatewayModelReady)?.id : undefined);
   const model = models.find(candidate => gatewayModelIdMatches(candidate.id, selected)) ?? (!selected && state?.transport !== 'gateway' ? models[0] : undefined);
-  const canChooseModel = enabled && state?.authState === 'signed_in' && models.some(gatewayModelReady);
-  const selectable = canChooseModel && state.activationState === 'ready';
+  const canChooseModel = enabled && (gatewayOnly || state?.authState === 'signed_in') && models.some(gatewayModelReady);
+  const selectable = canChooseModel && state?.activationState === 'ready';
   const ready = selectable && model !== undefined && gatewayModelReady(model);
   useEffect(() => {
     if (ready && official && !taskRunning && model && !gatewayModelIdMatches(saved, model.id)) session?.updateDraft(

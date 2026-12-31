@@ -24,6 +24,12 @@
   }
 
   & .creator-tools-page-inner:not(:has(.wt-result)) { max-width: 1080px; margin-inline: auto; }
+  & .video-generation-submit-row {
+    align-items: center;
+    gap: 12px;
+    & small { white-space: nowrap; color: var(--text-secondary); }
+  }
+  & .video-generation-output > .creator-tool-notice { margin-block: 0 16px; }
   & .dashboard-generation:has(.creator-tool-embedded) {
     max-width: 1080px;
     margin-inline: auto;

@@ -23,6 +23,7 @@ import {
 import { OfficialModelField, OfficialServicesContext, useOfficialServices } from './official-services.js';
 import { OfficialCreditGuardBanner, estimateOfficialImageUnits, useOfficialCreditGuard } from './official-credit-guard.js';
 import { useGenerationAccess } from './DashboardGenerationAccess.js';
+import { useAppCapabilities } from '../../app/app-capabilities.js';
 import {
   Download,
   Image as ImageIcon,
@@ -107,6 +108,7 @@ export default function ImageGenerationWorkspace(props: {
 }) {
   const l = useLocalizedCopy();
   const requireGenerationAccess = useGenerationAccess();
+  const { imageMaxUploadBytes, gatewayOnly } = useAppCapabilities();
   const session = useOptionalCreatorSession();
   const gatewayAccount = useContext(OfficialServicesContext);
   const official = useOfficialServices('image', true, undefined, models => models[0]);
@@ -131,7 +133,7 @@ export default function ImageGenerationWorkspace(props: {
   const localConfigured = imageConfig !== null && (localProvider === 'codex-native' ? codexImageReady === true
     : localProvider === 'kling' ? configuredCredentials.includes('image.kling.accessKey') && configuredCredentials.includes('image.kling.secretKey') && !!imageConfig.kling.model
       : configuredCredentials.includes(`image.${localProvider}.apiKey` as CreatorServicesCredentialField) && !!imageConfig[localProvider].model);
-  const localModel: GatewayModel | undefined = imageConfig ? {
+  const localModel: GatewayModel | undefined = !gatewayOnly && imageConfig ? {
     id: localImageModelId, name: l('本地生图服务', 'Local image service'), modality: 'image', capabilities: [],
     vendor: l('本地', 'Local'), status: localConfigured ? 'ready' : 'temporarily_unavailable'
   } : undefined;
@@ -247,7 +249,14 @@ export default function ImageGenerationWorkspace(props: {
   const imageCreditsInsufficient = latestStage?.status === 'failed'
     ? isCreditsInsufficientError({ code: latestStage.errorCode, publicFacts: latestStageFacts })
     : isCreditsInsufficientError(session?.error);
-  const visibleError = error || (props.embedded ? '' : runtimeError || previewError);
+  const webError = gatewayOnly && latestStage?.status === 'failed'
+    ? latestStage.errorCode === 'image_storage_failed'
+      ? l('浏览器未能保存图片，请检查本地存储空间。', 'Images could not be saved. Check browser storage.')
+      : latestStage.errorCode === 'partial_generation'
+        ? l('部分图片未生成，成功的图片已保存。', 'Some images failed. Completed images have been saved.')
+        : l('图像生成失败，请检查提示词或更换模型后重试。', 'Image generation failed. Check the prompt or try another model.')
+    : '';
+  const visibleError = error || webError || (props.embedded ? '' : runtimeError || previewError);
   const resultSettings = selectedResult?.state;
   const resultSize = readSize(resultSettings?.size);
   const resultSizeOption = typeof resultSettings?.aspectRatio === 'string' && resultSettings.aspectRatio
@@ -260,7 +269,7 @@ export default function ImageGenerationWorkspace(props: {
     ? { zh: imageQualityLabel(savedModelQuality, l) || l('默认', 'Default'), en: imageQualityLabel(savedModelQuality, l) || l('默认', 'Default') }
     : qualities.find(item => item.value === readQuality(resultSettings?.quality)) ?? qualities[1]!;
   const outputBatchSize = official.model?.catalogSchema === 2 ? official.model.imageOptions?.imagesPerRequest ?? 1 : 1;
-  const usingOfficialImage = official.official
+  const usingOfficialImage = !gatewayOnly && official.official
     && gatewayAccount?.source === 'gateway'
     && gatewayAccount.authState === 'signed_in';
   const estimatedImageUnits = useMemo(
@@ -556,8 +565,9 @@ export default function ImageGenerationWorkspace(props: {
 
   function chooseReference(file: File | null) {
     if (file !== null && (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)
-      || file.size === 0 || file.size > 20 * 1024 * 1024)) {
-      setError(l('参考图必须是非空的 PNG、JPEG 或 WebP 图片，且不超过 20 MB。',
+      || file.size === 0 || file.size > imageMaxUploadBytes)) {
+      setError(gatewayOnly ? l('请选择非空的 PNG、JPEG 或 WebP 图片，最大 10 MiB。',
+        'Select a non-empty PNG, JPEG, or WebP image up to 10 MiB.') : l('参考图必须是非空的 PNG、JPEG 或 WebP 图片，且不超过 20 MB。',
         'Select a non-empty PNG, JPEG, or WebP reference image no larger than 20 MB.'));
       return;
     }
@@ -841,7 +851,8 @@ export default function ImageGenerationWorkspace(props: {
             <div className="image-generation-editor">
               <div className="image-generation-composer-heading">
                 {props.embeddedTabs ?? <h2 id="image-prompt-title"><ImageIcon size={17} strokeWidth={1.7} aria-hidden="true" />{l('图像', 'Image', 'Bild')}</h2>}
-                {!props.embedded ? <span>{l('文字生成图像', 'Text to image', 'Text till bild')}</span> : null}
+                {!props.embedded ? <span>{gatewayOnly && currentReferenceName ? l('图生图', 'Image to image')
+                  : l('文字生成图像', 'Text to image', 'Text till bild')}</span> : null}
               </div>
               {supportsReferenceImage ? (
                 <div className="image-generation-reference" data-loaded={Boolean(currentReferenceName)}>
@@ -862,7 +873,8 @@ export default function ImageGenerationWorkspace(props: {
                     {!currentReferenceName ? <span className="image-generation-reference-copy">
                       <span><strong>{l('参考图', 'Reference', 'Referens')}</strong>
                         <small>{l('选填', 'Optional')}</small></span>
-                      <small>{l('JPG、PNG、WebP，最大 20 MB', 'JPG, PNG, WebP, up to 20 MB', 'JPG, PNG, WebP, högst 20 MB')}</small>
+                      <small>{gatewayOnly ? l('JPG、PNG、WebP，最大 10 MiB', 'JPG, PNG, WebP, up to 10 MiB')
+                        : l('JPG、PNG、WebP，最大 20 MB', 'JPG, PNG, WebP, up to 20 MB', 'JPG, PNG, WebP, högst 20 MB')}</small>
                     </span> : null}
                     <span className="image-generation-reference-count">{currentReferenceName ? 1 : 0}/1</span>
                   </label>

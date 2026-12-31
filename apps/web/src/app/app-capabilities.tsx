@@ -11,6 +11,8 @@ export type AppCapabilities = {
   allowedWorkspaces?: readonly CreatorWorkspace[];
   defaultComposerWorkspace?: 'image-generation' | 'video-translation' | 'video-generation';
   imageMaxUploadBytes: number;
+  gatewayOnly?: boolean;
+  videoPreviewUrl?(requestId: string): string;
 };
 
 export const AppCapabilitiesContext = createContext<AppCapabilities>({

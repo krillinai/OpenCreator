@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import type { GatewayAccountState } from '@opencreator/protocol';
 import { AppProviders } from '../app/AppProviders.js';
@@ -18,6 +18,8 @@ import type { WebAdapters } from './adapters/web-adapters.js';
 import { billingReturnUrl } from './adapters/web-billing.js';
 import { webCapabilities } from './capabilities.js';
 import WebVideoTranslationWorkspace from './workspaces/WebVideoTranslationWorkspace.js';
+import WebGenerationWorkspace from './workspaces/WebGenerationWorkspace.js';
+import { AuthPaywallModals } from './workspaces/AuthPaywallModals.js';
 
 function prepareBillingNavigation(): ExternalNavigation {
   const popup = window.open('about:blank', '_blank');
@@ -51,7 +53,8 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mode, setMode] = useState<DashboardGenerationMode>();
   const [accountState, setAccountState] = useState<GatewayAccountState>();
-  const { account, history, telemetry } = adapters;
+  const { account, history, telemetry, creator } = adapters;
+  const dialog = useSyncExternalStore(creator.access.subscribe, creator.access.getSnapshot);
   const [billingRevision, setBillingRevision] = useState(0);
   const lastWorkspace = useRef<CreatorWorkspace>();
   // Keep the originating composer mounted when the new job gets a URL.
@@ -62,12 +65,14 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
     if (inlineJob.current?.id !== jobId) inlineJob.current = undefined;
   }, [jobId]);
 
+  const visibleWorkspace = workspace ?? (route.view === 'dashboard' && mode === 'image' ? 'image-generation'
+    : route.view === 'dashboard' && mode === 'video' ? 'video-generation' : undefined);
   useEffect(() => {
-    if (lastWorkspace.current === workspace) return;
-    lastWorkspace.current = workspace;
-    if (workspace) telemetry.trackEvent('route', 'web_workspace_open',
-      workspace === 'video-translation' ? 'translation' : workspace === 'image-generation' ? 'image' : 'video');
-  }, [workspace, telemetry]);
+    if (lastWorkspace.current === visibleWorkspace) return;
+    lastWorkspace.current = visibleWorkspace;
+    if (visibleWorkspace) telemetry.trackEvent('route', 'web_workspace_open',
+      visibleWorkspace === 'video-translation' ? 'translation' : visibleWorkspace === 'image-generation' ? 'image' : 'video');
+  }, [visibleWorkspace, telemetry]);
 
   useEffect(() => {
     let active = true;
@@ -123,7 +128,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
       main = <DashboardGenerationHistory
         typeLabels={{ all: l('全部', 'All'), image: l('图像', 'Image'), video: l('视频', 'Video'),
           text: l('文案', 'Text'), audio: l('音频', 'Audio') }}
-        service={history.service}
+        service={creator}
         projectId={history.projectId}
         hideDeleteFilesOption={true}
         onBackCreation={dashboard}
@@ -131,6 +136,12 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
       />;
       break;
     default:
+      if (workspace === 'image-generation' || workspace === 'video-generation') {
+        main = <WebGenerationWorkspace key={`${workspace}:${jobId}`} adapters={adapters}
+          tool={workspace} state={accountState} jobId={jobId} onBack={dashboard}
+          onGenerated={id => openWorkspace(workspace, id, { replace: true })} />;
+        break;
+      }
       main = <DashboardPage
         key={composerWorkspace ?? 'home'}
         workspace={composerWorkspace}
@@ -153,12 +164,10 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
                 openWorkspace(tool, id, { replace: true });
               }}
             />
-          : <div className="creator-tool-embedded">
-              {tabs}
-              <p role="status">{tool === 'image-generation'
-                ? l('图像生成网页版即将上线。', 'Image generation is coming soon on Web.')
-                : l('视频生成网页版即将上线。', 'Video generation is coming soon on Web.')}</p>
-            </div>}
+          : tool === 'image-generation' || tool === 'video-generation'
+            ? <WebGenerationWorkspace key={tool} adapters={adapters} tool={tool} tabs={tabs}
+                state={accountState} onBack={dashboard} onGenerated={id => openWorkspace(tool, id)} />
+            : null}
       />;
   }
 
@@ -166,6 +175,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
     main={<BillingRechargeProvider gatewayAccountService={account} gatewayState={accountState}
       billingReturnUrl={billingReturnUrl()} prepareExternalNavigation={prepareBillingNavigation}>
       {main}
+      {dialog && <AuthPaywallModals dialog={dialog} />}
     </BillingRechargeProvider>}
     sidebarCollapsed={collapsed}
     mobileSidebarOpen={mobileOpen}
@@ -187,8 +197,10 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
         else dashboard();
       }}
       onOpenWorkspace={(tool, nextMode) => {
-        selectDashboardGenerationMode(nextMode ?? (tool === 'video-translation' ? 'translation'
-          : tool === 'video-generation' ? 'video' : 'image'));
+        const next = nextMode ?? (tool === 'video-translation' ? 'translation'
+          : tool === 'video-generation' ? 'video' : 'image');
+        selectDashboardGenerationMode(next);
+        setMode(next);
         openWorkspace(tool);
       }}
     />}

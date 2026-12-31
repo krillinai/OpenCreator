@@ -1,4 +1,5 @@
 import { createWebGatewayAccount } from './web-gateway-account.js';
+import { createWebCreatorService } from './web-creator-service.js';
 import { webProjectId, WebJobStore } from './web-job-store.js';
 import { webTtsPreviewService } from './web-tts-preview-service.js';
 import { createPaywallBridge } from './web-paywall-bridge.js';
@@ -11,11 +12,12 @@ export function createWebAdapters() {
   const account = createWebGatewayAccount();
   const paywall = createPaywallBridge();
   const jobStore = new WebJobStore();
+  const creator = createWebCreatorService(jobStore, account);
   return {
-    account, history: { projectId: webProjectId, service: jobStore, jobStore },
+    account, creator, history: { projectId: webProjectId, service: jobStore, jobStore },
     ttsPreview: webTtsPreviewService, paywall, telemetry, fetchPricingReference,
     loadEngine: () => import('../engine/index.js'),
-    dispose() { account.dispose(); paywall.dispose(); }
+    dispose() { creator.dispose(); account.dispose(); paywall.dispose(); }
   };
 }
 

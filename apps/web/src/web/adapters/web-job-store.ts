@@ -187,6 +187,32 @@ export class WebJobStore {
     await this.media.deleteProjectMedia(jobId);
   }
 
+  async readJob(id: string) {
+    return this.transaction('list', async tx => {
+      const row = await read<Metadata | undefined>(tx.objectStore('jobs').get(id));
+      if (!row) throw new Error('job_not_found');
+      return row.job;
+    });
+  }
+
+  // Commit metadata and binary outputs atomically. Late poll replies cannot
+  // resurrect deleted jobs or overwrite a newer run in another tab.
+  async writeGeneration(job: CreatorJob, files: Map<string, Blob> = new Map()) {
+    if (!['image-generation', 'video-generation'].includes(job.templateId)) throw new Error('invalid_template');
+    await this.transaction('write', async tx => {
+      const jobs = tx.objectStore('jobs');
+      const previous = await read<Metadata | undefined>(jobs.get(job.id));
+      if ((previous?.job.revision ?? 0) !== job.revision - 1 ||
+          (previous && previous.job.templateId !== job.templateId)) throw new Error('revision_conflict');
+      const sizes = { ...previous?.sizes };
+      for (const [artifactId, blob] of files) {
+        sizes[artifactId] = blob.size;
+        tx.objectStore('blobs').put({ jobId: job.id, artifactId, blob });
+      }
+      jobs.put({ job, accessed: Date.now(), sizes });
+    });
+  }
+
   private async touch(tx: IDBTransaction, id: string) {
     const jobs = tx.objectStore('jobs');
     const row: Metadata | undefined = await read(jobs.get(id));
