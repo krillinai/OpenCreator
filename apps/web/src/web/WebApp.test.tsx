@@ -186,9 +186,17 @@ it('groups the translation controls and history action in the Web composer', asy
   renderApp();
   const card = document.querySelector('.dashboard-generation')!;
   expect(card.querySelector(':scope > .dashboard-generation-history-trigger')).toHaveTextContent('Generation history');
-  expect(card.querySelector('.wt-language-grid')).toContainElement(screen.getByLabelText('Target language'));
-  expect(within(card as HTMLElement).getByText('Output mode')).toBeVisible();
-  fireEvent.click(screen.getByText('Bilingual subtitles + AI dubbing'));
+  const composer = card.querySelector('.creator-tool-embedded .image-generation-composer')!;
+  expect(composer.querySelector('.image-generation-composer-heading')).toContainElement(screen.getByRole('tab', { name: 'Video Translation' }));
+  expect(composer.querySelector('.image-generation-editor')).toContainElement(screen.getByText('Try a 10-second sample'));
+  const bar = composer.querySelector('.image-generation-action-bar')!;
+  for (const name of ['Source language', 'Target language', 'Output mode', 'Translation range']) {
+    expect(bar).toContainElement(screen.getByRole('combobox', { name }));
+  }
+  expect(bar.querySelector('.creator-tool-primary')).toBeDisabled();
+  expect(composer.querySelector('select, input[type=url]')).toBeNull();
+  fireEvent.click(screen.getByRole('combobox', { name: 'Output mode' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Bilingual subtitles + AI dubbing' }));
   expect(card.querySelector('.wt-voice-grid')).toContainElement(screen.getByLabelText('Speech model'));
   fireEvent.click(screen.getByRole('button', { name: 'Generation history' }));
   expect(await screen.findByRole('tab', { name: 'Generation history' })).toBeVisible();

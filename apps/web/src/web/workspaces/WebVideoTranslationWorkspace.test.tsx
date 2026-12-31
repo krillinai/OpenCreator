@@ -172,16 +172,43 @@ function choose(file: File) {
   fireEvent.click(screen.getByText('Start translation'));
 }
 
+it('supports dropping, replacing and removing a local file in the compact composer', async () => {
+  const { container } = show();
+  const drop = container.querySelector('.wt-drop')!;
+  const start = screen.getByRole('button', { name: 'Start translation' });
+  expect(start).toBeDisabled();
+  expect(screen.getByLabelText('Choose local file')).toHaveAttribute('accept', '.mp4,.mov,.webm,.mp3,.m4a,.wav,.srt');
+  fireEvent.dragOver(drop);
+  expect(drop).toHaveAttribute('data-drag', 'true');
+  fireEvent.drop(drop, { dataTransfer: { files: [new File(['audio'], 'local.wav')] } });
+  expect(screen.getByText('local.wav')).toBeVisible();
+  expect(start).toBeEnabled();
+  const input = screen.getByLabelText('Replace file');
+  const clicked = vi.spyOn(input, 'click');
+  fireEvent.click(screen.getByRole('button', { name: 'Replace file' }));
+  expect(clicked).toHaveBeenCalledOnce();
+  fireEvent.change(input, { target: { files: [new File(['text'], 'captions.srt')] } });
+  expect(screen.getByText('captions.srt')).toBeVisible();
+  expect(screen.queryByLabelText('Translation range')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Remove file'));
+  expect(start).toBeDisabled();
+  expect(screen.getByLabelText('Translation range')).toBeVisible();
+  expect(screen.getByText('Try a 10-second sample')).toBeEnabled();
+  expect(container.querySelector('select')).toBeNull();
+});
+
 it('shows the bilingual modes and the compact voice dropdown in Chinese', async () => {
   show(undefined, 'zh-CN');
   expect(screen.getByText('选择本地文件')).toBeVisible();
-  expect(screen.getByText('输出模式')).toBeVisible();
+  const mode = screen.getByRole('combobox', { name: '输出模式' });
+  expect(mode).toHaveTextContent('双语字幕');
   const range = screen.getByRole('combobox', { name: '翻译范围' });
   fireEvent.click(range);
   fireEvent.click(screen.getByRole('option', { name: '体验前 180 秒' }));
   expect(range).toHaveTextContent('体验前 180 秒');
   expect(screen.queryByText('配音设置')).toBeNull();
-  fireEvent.click(screen.getByText('双语字幕 + AI 配音'));
+  fireEvent.click(mode);
+  fireEvent.click(screen.getByRole('option', { name: '双语字幕 + AI 配音' }));
   expect(screen.getByText('配音设置')).toBeVisible();
   expect(screen.getByText('免费试听')).toBeVisible();
   const heading = screen.getByText('配音设置').parentElement!;
@@ -216,7 +243,8 @@ function voiceCatalog() {
 
 async function startVoice() {
   const view = show();
-  fireEvent.click(screen.getByText('Bilingual subtitles + AI dubbing'));
+  fireEvent.click(screen.getByRole('combobox', { name: 'Output mode' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Bilingual subtitles + AI dubbing' }));
   const trigger = await screen.findByRole('button', { name: 'Voice · Altair' });
   return { trigger, ...view };
 }
@@ -1465,7 +1493,8 @@ it('keeps completed takes while an interrupted speech request resumes in the sam
     return new Response(wav);
   }));
   show();
-  fireEvent.click(screen.getByText('Bilingual subtitles + AI dubbing'));
+  fireEvent.click(screen.getByRole('combobox', { name: 'Output mode' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Bilingual subtitles + AI dubbing' }));
   fireEvent.click(screen.getByLabelText('Dub automatically after translation'));
   choose(new File(['1\n00:00:00,000 --> 00:00:01,000\nOne\nUno\n\n2\n00:00:01,000 --> 00:00:02,000\nTwo\nDos'], 'lines.srt'));
   const verify = await screen.findByRole('button', { name: 'Verify sign-in' });

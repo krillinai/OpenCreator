@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ArrowRight, Captions, FileVideo, Mic2, PlayCircle, TriangleAlert, Upload, X } from 'lucide-react';
+import { ArrowRight, Captions, Clock3, FileAudio, FileVideo, Mic2, PlayCircle, Sparkles, TriangleAlert, Upload, X } from 'lucide-react';
 import type { CreatorArtifact } from '@opencreator/protocol';
 import AppSelect from '../../components/forms/Select.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
@@ -33,12 +33,30 @@ export function resultVersionsFromArtifacts(artifacts: CreatorArtifact[]): numbe
   ).map(artifact => artifact.version)));
 }
 
-function FileDrop({ session, select }: { session: TranslationSession; select(file: File): void }) {
+function FilePreview({ file }: { file: File }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [failed, setFailed] = useState<File>();
+  useEffect(() => {
+    if (!video.current) return;
+    const url = URL.createObjectURL(file);
+    video.current.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  if (/\.srt$/i.test(file.name)) return <Captions size={24} />;
+  if (/\.(mp3|m4a|wav)$/i.test(file.name)) return <FileAudio size={24} />;
+  if (typeof URL.createObjectURL !== 'function' || failed === file) return <FileVideo size={24} />;
+  return <video ref={video} muted playsInline preload="metadata" aria-hidden onError={() => setFailed(file)} />;
+}
+
+function FileDrop({ session, select, file, children }: {
+  session: TranslationSession; select(file: File): void; file?: File; children?: ReactNode;
+}) {
   const l = useLocalizedCopy();
   const input = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState(false);
   const restoring = !!session.id;
-  const label = restoring ? l('重新选择原文件', 'Reselect original file') : l('选择本地文件', 'Choose local file');
+  const label = restoring ? l('重新选择原文件', 'Reselect original file')
+    : file ? l('更换文件', 'Replace file') : l('选择本地文件', 'Choose local file');
   return <div className="wt-drop" data-drag={drag} onDragOver={event => { event.preventDefault(); setDrag(true); }}
     onDragLeave={() => setDrag(false)} onDrop={event => {
       event.preventDefault();
@@ -52,12 +70,23 @@ function FileDrop({ session, select }: { session: TranslationSession; select(fil
         event.target.value = '';
         if (file) select(file);
       }} />
-    <Upload size={24} strokeWidth={1.6} />
-    <strong>{restoring ? l('重新选择原文件即可恢复预览与导出，不会重新扣费。', 'Reselect the original media to preview and export at no extra charge.')
-      : l('拖入视频、音频或字幕文件', 'Drop a video, audio or subtitle file')}</strong>
-    {restoring && !!session.project.cues.length && <small>{l('字幕与翻译已保存在本地。', 'Your subtitles and translations are saved locally.')}</small>}
-    <small>{restoring ? session.title : l('MP4、MOV、WebM、MP3、M4A、WAV 或 SRT', 'MP4, MOV, WebM, MP3, M4A, WAV or SRT')}</small>
-    <button className="wt-button" disabled={!!session.step} onClick={() => input.current?.click()}><FileVideo size={15} />{label}</button>
+    {restoring ? <>
+      <Upload size={24} strokeWidth={1.6} />
+      <strong>{l('重新选择原文件即可恢复预览与导出，不会重新扣费。', 'Reselect the original media to preview and export at no extra charge.')}</strong>
+      {!!session.project.cues.length && <small>{l('字幕与翻译已保存在本地。', 'Your subtitles and translations are saved locally.')}</small>}
+      <small>{session.title}</small>
+      <button className="wt-button" disabled={!!session.step} onClick={() => input.current?.click()}><FileVideo size={15} />{label}</button>
+    </> : <>
+      <button type="button" className="wt-file-picker" disabled={!!session.step} onClick={() => input.current?.click()}>
+        <span className="wt-file-tile">{file ? <FilePreview file={file} /> : <Upload size={22} strokeWidth={1.6} />}{label}</span>
+        <span className="wt-file-info" aria-hidden>
+          <strong title={file?.name}>{file?.name ?? l('拖入视频、音频或字幕文件', 'Drop a video, audio or subtitle file')}</strong>
+          <small>{file ? `${file.name.split('.').pop()?.toUpperCase()} · ${(file.size / 1048576).toFixed(2)} MB`
+            : l('MP4、MOV、WebM、MP3、M4A、WAV 或 SRT', 'MP4, MOV, WebM, MP3, M4A, WAV or SRT')}</small>
+        </span>
+      </button>
+      {children}
+    </>}
   </div>;
 }
 
@@ -108,7 +137,7 @@ function DetectedLanguageNotice({ session }: { session: TranslationSession }) {
   </div>;
 }
 
-function Start({ session, created }: { session: TranslationSession; created(id: string): void }) {
+function Start({ session, created, tabs }: { session: TranslationSession; created(id: string): void; tabs?: ReactNode }) {
   const l = useLocalizedCopy();
   const { options, label } = useLanguageOptions();
   const targetLabel = useRef<HTMLLabelElement>(null);
@@ -139,33 +168,59 @@ function Start({ session, created }: { session: TranslationSession; created(id: 
   }, [file, session]);
   const seconds = Math.min(duration ?? 10, project.clipLimitSec ?? Infinity);
   const estimated = Math.ceil(estimateTranslation(undefined, seconds).total);
+  const cost = !file ? l(`示例约 ${estimated} 积分`, `Sample ≈ ${estimated} credits`)
+    : duration ? l(`约 ${estimated} 积分`, `≈ ${estimated} credits`) : l('按量计费', 'Usage-based');
+  const costHint = l('转写与翻译预估费用，配音另计。', 'Estimated transcription and translation cost. Dubbing costs extra.');
   return <>
-    {file ? <div className="wt-row wt-selected"><FileVideo size={24} /><strong>{file.name}</strong>
-      <button className="wt-button" aria-label={l('移除文件', 'Remove file')} disabled={!!step} onClick={() => setFile(undefined)}><X size={16} /></button>
-    </div> : <FileDrop session={session} select={setFile} />}
-    <div className="wt-language-grid">
-      <label>{l('视频原语言', 'Source language')}
-        <AppSelect aria-label={l('视频原语言', 'Source language')} value={project.sourceLanguage ?? ''} disabled={!!step}
-          onValueChange={value => session.change({ sourceLanguage: value || undefined })}>
-          <option value="">{l('自动检测', 'Detect automatically')}</option>
-          {options}
-        </AppSelect>
-      </label>
-      <label ref={targetLabel}>{l('目标语言', 'Target language')}
-        <AppSelect aria-label={l('目标语言', 'Target language')} value={project.targetLanguage} disabled={!!step}
-          onValueChange={targetLanguage => session.change({ targetLanguage })}>
-          {options}
-        </AppSelect>
-      </label>
-      <div className="wt-output-mode">
-        {l('输出模式', 'Output mode')}
-        <div>
-          <button className="wt-button" disabled={!!step} aria-pressed={!project.dubbing} onClick={() => session.change({ dubbing: false })}>
-            <Captions size={16} />{l('双语字幕', 'Bilingual subtitles')}</button>
-          <button className="wt-button" disabled={!!step} aria-pressed={project.dubbing} onClick={() => session.change({ dubbing: true })}>
-            <Mic2 size={16} />{l('双语字幕 + AI 配音', 'Bilingual subtitles + AI dubbing')}</button>
-        </div>
-      </div>
+    <div className="creator-tool-stack image-generation-studio">
+      <form className="image-generation-composer wt-composer" onSubmit={event => {
+        event.preventDefault();
+        if (file && !step && !checking) start('file');
+      }}>
+        <fieldset className="image-generation-fields">
+          <div className="image-generation-editor">
+            <div className="image-generation-composer-heading">
+              {tabs ?? <h2><FileVideo size={17} />{l('视频翻译', 'Video Translation')}</h2>}
+            </div>
+            <FileDrop session={session} select={setFile} file={file}>
+              {file && <button type="button" className="wt-button" aria-label={l('移除文件', 'Remove file')}
+                title={l('移除文件', 'Remove file')} disabled={!!step} onClick={() => setFile(undefined)}><X size={16} /></button>}
+              <button type="button" className="wt-sample" disabled={!!step || checking} onClick={() => start('sample')}>
+                <PlayCircle size={16} />{l('10 秒示例视频体验', 'Try a 10-second sample')}</button>
+            </FileDrop>
+          </div>
+          <div className="image-generation-action-bar wt-controls">
+            <div className="wt-languages">
+              <AppSelect aria-label={l('视频原语言', 'Source language')} value={project.sourceLanguage ?? ''} disabled={!!step}
+                onValueChange={value => session.change({ sourceLanguage: value || undefined })}>
+                <option value="">{l('自动检测', 'Auto-detect')}</option>
+                {options}
+              </AppSelect>
+              <ArrowRight size={15} aria-hidden />
+              <label ref={targetLabel}>
+                <AppSelect aria-label={l('目标语言', 'Target language')} value={project.targetLanguage} disabled={!!step}
+                  onValueChange={targetLanguage => session.change({ targetLanguage })}>{options}</AppSelect>
+              </label>
+            </div>
+            <AppSelect aria-label={l('输出模式', 'Output mode')} value={project.dubbing ? 'dub' : 'subtitles'} disabled={!!step}
+              renderOptionIcon={value => value === 'dub' ? <Mic2 size={16} /> : <Captions size={16} />}
+              onValueChange={value => session.change({ dubbing: value === 'dub' })}>
+              <option value="subtitles">{l('双语字幕', 'Bilingual subtitles')}</option>
+              <option value="dub">{l('双语字幕 + AI 配音', 'Bilingual subtitles + AI dubbing')}</option>
+            </AppSelect>
+            {!file?.name.toLowerCase().endsWith('.srt') && <AppSelect aria-label={l('翻译范围', 'Translation range')} disabled={!!step}
+              renderOptionIcon={() => <Clock3 size={15} />}
+              value={project.clipLimitSec ?? ''} onValueChange={value => session.change({ clipLimitSec: value ? budgetClipLimitSec : null })}>
+              <option value="">{l('全片', 'Full length')}</option><option value={budgetClipLimitSec}>{l('体验前 180 秒', 'First 180 seconds')}</option>
+            </AppSelect>}
+            <div className="image-generation-submit-row">
+              <small title={costHint}>{cost}{project.dubbing && l('，配音另计', ' + dubbing')}</small>
+              <button type="submit" className="creator-tool-primary" disabled={!file || !!step || checking}>
+                <Sparkles size={16} />{checking ? l('检测中…', 'Checking...') : l('开始翻译', 'Start translation')}</button>
+            </div>
+          </div>
+        </fieldset>
+      </form>
     </div>
     {confirm && <div className="wt-row wt-language-notice">
       <TriangleAlert size={17} aria-hidden />
@@ -184,22 +239,6 @@ function Start({ session, created }: { session: TranslationSession; created(id: 
       }}>{l('仍要继续', 'Continue anyway')}</button>
     </div>}
     {project.dubbing && <VoiceSettings session={session} />}
-    <small>{!file ? l(`示例转写与翻译预计消耗 ${estimated} 积分，配音另计。`, `Sample transcription and translation cost about ${estimated} credits, plus dubbing.`)
-      : duration ? l(`转写与翻译预计消耗 ${estimated} 积分，配音另计。`, `Transcription and translation cost about ${estimated} credits, plus dubbing.`)
-        : l('翻译和配音按实际用量消耗积分。', 'Translation and dubbing use credits based on usage.')}</small>
-    <div className="wt-row wt-between">
-      <button className="wt-button" disabled={!!step || checking} onClick={() => start('sample')}>
-        <PlayCircle size={16} />{l('10 秒示例视频体验', 'Try a 10-second sample')}</button>
-      <div className="wt-row">
-        {!file?.name.toLowerCase().endsWith('.srt') && <AppSelect aria-label={l('翻译范围', 'Translation range')} disabled={!!step}
-          value={project.clipLimitSec ?? ''} onValueChange={value => session.change({ clipLimitSec: value ? budgetClipLimitSec : null })}>
-          <option value="">{l('全片', 'Full length')}</option><option value={budgetClipLimitSec}>{l('体验前 180 秒', 'First 180 seconds')}</option>
-        </AppSelect>}
-        <button className="wt-button primary" disabled={!file || !!step || checking}
-          onClick={() => start('file')}>
-          {checking ? l('检测中…', 'Checking...') : l('开始翻译', 'Start translation')}<ArrowRight size={16} /></button>
-      </div>
-    </div>
   </>;
 }
 
@@ -235,9 +274,8 @@ export default function WebVideoTranslationWorkspace(props: WebVideoTranslationW
   </>;
   return <section className={id ? 'wt wt-result video-translation-page' : 'creator-tool-embedded wt'}
     data-subtitle-immersive={!!id} aria-label={l('视频翻译', 'Video Translation')}>
-    {!id && props.embeddedTabs}
     {!id && notices}
-    {!id && !jobId && <Start session={session} created={props.onJobCreated} />}
+    {!id && !jobId && <Start session={session} created={props.onJobCreated} tabs={props.embeddedTabs} />}
     {jobId && !id && !step && <button className="wt-button" onClick={props.onBack}>{l('返回首页', 'Back home')}</button>}
     {id && <TranslationResult key={id} session={session} onBack={props.onBack} notices={notices}
       recovery={restore && step === 'restore' ? <small role="status">{l('正在恢复本地视频…', 'Restoring local video…')}</small>
