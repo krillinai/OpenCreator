@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioLines, Captions, Mic2, Play, Square, Undo2, Wand2 } from 'lucide-react';
-import { distributeDialogue } from '../engine/subtitle/dubbing-captions.js';
+import { matchesDialogue } from '../engine/subtitle/dubbing-captions.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { isDubbingOverrun, type CueItem, type FittedDubbingSegment } from '../engine/types.js';
 import type { TranslationSession } from './translation-session.js';
@@ -73,7 +73,6 @@ export function DubbingReview({ session, cue, index, preview, segment }: {
   const number = (n: number) => String(n).padStart(2, '0');
   const range = count > 1 ? `${number(index + 1)}–${number(index + count)}` : number(index + 1);
   const rows = session.project.cues.slice(index, index + count);
-  const display = rows.map(c => c.targetText.trim()).join(' ');
   const busy = !!session.step;
   const dirty = draft.trim() !== spoken;
   const playing = !!segment && preview.playing === segment;
@@ -86,10 +85,7 @@ export function DubbingReview({ session, cue, index, preview, segment }: {
     : l(`已按 ${required}× 加速完整播放（无截断）；可点「缩短并重配」精简台词以恢复自然语速`,
       `Playing complete audio at ${required}× speed (no cutoff). Click Shorten & redub to tighten wording for natural pace.`);
   const failed = (segment?.cueIds ?? [cue.id]).some(id => session.failedDubbingCueIds.includes(id));
-  const normalized = (s: string) => s.replace(/\s+/g, ' ').trim();
-  const edited = normalized(spoken) !== normalized(display) &&
-    normalized(spoken) !== normalized(rows.map(c => c.targetText.trim()).join(''));
-  const canSync = expanded && edited && !!distributeDialogue(spoken, rows);
+  const edited = !!spoken.trim() && !matchesDialogue(spoken, rows);
   const script = edited ? l('已改配音稿', 'Script edited') : l('配音稿', 'Script');
   const shorten = l('缩短并重配', 'Shorten & redub');
   const redub = failed ? l('重试', 'Retry') : l('重配', 'Redub');
@@ -128,13 +124,13 @@ export function DubbingReview({ session, cue, index, preview, segment }: {
     </div>
     {segment && expanded &&
       <div className="wt-script" data-expanded={expanded}>
-        <small>{l('仅影响 AI 配音口播，不改画面字幕', 'Affects AI dubbing only; on-screen subtitles stay unchanged')}</small>
+        <small>{l('重配后将同步更新当前音色的画面与导出字幕，可撤销还原。',
+          'Redubbing updates on-screen and exported subtitles for this voice. Use Undo to restore both.')}</small>
         <textarea rows={2} dir="auto" aria-label={l(`配音稿 ${range}`, `Dubbing script ${range}`)}
           readOnly={busy} value={draft} onChange={e => setDraft(e.target.value)} />
         {edited && <div className="subtitle-review-list-actions wt-sync">
-          <small>{canSync ? l('当前口播与画面字幕不同', 'Audio differs from subtitles.')
-            : l('口播过短，无法分配到每一行，已保留原字幕。', 'Too few words for every line. Original subtitles kept.')}</small>
-          <button disabled={busy || session.refitting || dirty || !canSync} onClick={() => void session.syncToSubtitles(cue)}>
+          <small>{l('当前口播与画面字幕不同', 'Audio differs from subtitles.')}</small>
+          <button disabled={busy || session.refitting || dirty} onClick={() => void session.syncToSubtitles(cue)}>
             <Captions size={14} />{l('同步到字幕', 'Sync to subtitles')}</button>
         </div>}
         {dirty && <small>{l('重配后生效', 'Redub to apply changes')}</small>}

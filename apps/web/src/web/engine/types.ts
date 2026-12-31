@@ -14,6 +14,7 @@ export interface CueItem extends Alignment {
   endSec: number;
   sourceText: string;
   targetText: string;
+  targetEdited?: boolean;
 }
 
 export interface TranslationTerm {

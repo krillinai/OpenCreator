@@ -8,7 +8,7 @@ import type { PaywallOptions, Stage } from '../adapters/web-paywall-bridge.js';
 import type { SourceMediaInfo, Capabilities, Container } from '../engine/media/exporter.js';
 import { videoThumbnail } from '../engine/media/video-thumbnail.js';
 import { parseSrt, projectTimeline, serializeSrtVariant, toRenderCue } from '../engine/subtitle/srt.js';
-import { distributeDialogue } from '../engine/subtitle/dubbing-captions.js';
+import { distributeDialogue, matchesDialogue } from '../engine/subtitle/dubbing-captions.js';
 import type { CaptionMode } from '../engine/types/subtitle.js';
 import { budgetClipLimitSec, createProject, effectiveDurationSec, isDubbingOverrun, type CueItem,
   type ExportMode, type FittedDubbingSegment, type ProjectState } from '../engine/types.js';
@@ -140,7 +140,10 @@ export class TranslationSession {
 
   get title() { return this.project.fingerprintKey.replace(/:\d+:\d+$/, ''); }
   get isSrt() { return /\.srt$/i.test(this.title); }
-  get pending() { return this.project.cues.filter(c => !c.targetText.trim()); }
+  get pending() {
+    const captions = this.project.voiceCaptions?.[voiceKey(this.project)];
+    return this.project.cues.filter(c => !c.targetText.trim() && captions?.[c.id] !== '');
+  }
   get captionDisplay(): CaptionMode {
     return this.project.style.displayMode ?? (this.project.style.bilingual ? 'bilingual' : 'target');
   }
@@ -263,6 +266,9 @@ export class TranslationSession {
     'style' | 'clipLimitSec' | 'cues'>>) {
     if (patch.cues && patch.cues !== this.project.cues) {
       // Edits replace the array and only the changed rows. Never snapshot audio.
+      const before = new Map(this.project.cues.map(c => [c.id, c.targetText]));
+      patch = { ...patch, cues: patch.cues.map(c => before.has(c.id) && before.get(c.id) !== c.targetText
+        ? { ...c, targetEdited: true } : c) };
       this.past.push(this.project.cues);
       if (this.past.length > 30) this.past.shift();
       this.future.length = 0;
@@ -366,6 +372,10 @@ export class TranslationSession {
     this.pendingVoice = undefined;
     this.project = { ...this.project, voiceModel: next.voiceModel, voiceId: next.voiceId, cues: target };
     if (next.cues !== target) this.reconcileTakes(target, next.cues);
+    if (this.step !== 'restore') {
+      const repairs = this.repairCaptions();
+      if (repairs.length) void this.save(repairs);
+    }
   }
 
   private selectVoice(voiceModel: Voice['voiceModel'], voiceId: string) {
@@ -402,7 +412,7 @@ export class TranslationSession {
       }
     }
     if (patch.cues) {
-      // User edits are shared across voices. Only deliberate script syncs are voice-specific.
+      // Direct edits are shared across voices. Script syncs are voice-specific.
       if (this.project.voiceCaptions) {
         const next = new Map(patch.cues.map(c => [c.id, c.targetText]));
         for (const cue of this.project.cues) {
@@ -478,7 +488,7 @@ export class TranslationSession {
           const track = key === voiceKey(project) ? this.track : this.tracks.get(key) ?? dubbingTrack({ ...voice, cues: voiceCues(project, voice) });
           const ids = take.cueIds ?? [take.cueId];
           const cue = track.cues.find(c => c.id === take.cueId);
-          if (!cue || ids.some(id => track.segments.has(id))) continue;
+          if (!cue || (!take.cueIds && cue.targetEdited) || ids.some(id => track.segments.has(id))) continue;
           const display = cue.targetText.trim() || cue.sourceText;
           const trackProject = { ...project, ...voice, cues: track.cues };
           if (take.textHash !== (take.cueIds ? await captionHash(trackProject, ids) : await sha256Hex(display))) continue;
@@ -512,7 +522,8 @@ export class TranslationSession {
         this.activateTrack(fallback);
         if (project.voiceId) this.pendingVoice = { voiceModel: project.voiceModel, voiceId: project.voiceId };
       }
-      if (corrected.length || fallback) await this.save(corrected);
+      const repairs = this.repairCaptions();
+      if (corrected.length || repairs.length || fallback) await this.save([...corrected, ...repairs]);
     });
   }
 
@@ -863,19 +874,35 @@ export class TranslationSession {
     });
   }
 
-  private syncTake(take: FittedDubbingSegment, original: FittedDubbingSegment) {
+  private syncTake(take: FittedDubbingSegment, original?: FittedDubbingSegment) {
+    const spoken = take.spokenText?.trim();
+    if (!spoken || take.skipTts) return take;
     const ids = members(take);
     const rows = ids.map(id => this.project.cues.find(c => c.id === id)!);
-    const texts = distributeDialogue(take.spokenText ?? take.text, rows);
+    if (matchesDialogue(spoken, rows)) return take;
+    const previousCueTexts = rows.map(c => c.targetText);
+    this.writeCaptions(ids, distributeDialogue(spoken, rows));
+    if (!original || members(original).length !== ids.length) {
+      return { ...take, cueIds: ids, previousCueTexts: take.previousCueTexts ?? previousCueTexts };
+    }
     const { actualStartSec, actualEndSec, borrowedWindowMs, speedFactor, previousSpokenText } = original;
-    const linked = {
-      ...take, cueIds: ids, previousSpokenText: original.spokenText ?? original.text,
-      previousCueTexts: rows.map(c => c.targetText),
+    return {
+      ...take, cueIds: ids, previousSpokenText: original.spokenText ?? original.text, previousCueTexts,
       previousTake: { actualStartSec, actualEndSec, borrowedWindowMs, speedFactor, previousSpokenText,
         wav: take === original ? undefined : original.wav }
     };
-    if (texts) this.writeCaptions(ids, texts);
-    return linked;
+  }
+
+  // Only repair recordings that survived the draft hash or track edit checks.
+  private repairCaptions() {
+    const repairs: Promise<AudioTake>[] = [];
+    for (const take of new Set(this.segments.values())) {
+      const synced = this.syncTake(take);
+      if (synced === take) continue;
+      for (const id of members(take)) this.segments.set(id, synced);
+      repairs.push(makeAudioTake(this.project, synced));
+    }
+    return repairs;
   }
 
   private publishTake(take: FittedDubbingSegment) {
@@ -965,9 +992,12 @@ export class TranslationSession {
       if (selected && this.pendingVoice === selected) this.activateTrack(dubbingTrack(project));
       const ids = members(take);
       const previous = this.segments.get(take.cueId);
-      if (shorten && !initial && previous && take.previousSpokenText) {
-        take = this.syncTake(take, previous);
-      } else if (one && !dialogue && previous?.previousTake) {
+      if (dialogue?.wav && previous?.previousCueTexts) {
+        this.writeCaptions(ids, previous.previousCueTexts);
+      } else if (!initial) {
+        take = this.syncTake(take, dialogue?.wav ? undefined : previous);
+      }
+      if (one && !shorten && !dialogue && previous?.previousTake && !take.previousTake) {
         take = { ...take, previousCueTexts: previous.previousCueTexts, previousTake: previous.previousTake };
       }
       if (!initial) this.failedDubbingCueIds = this.failedDubbingCueIds.filter(id => !ids.includes(id));
@@ -989,7 +1019,11 @@ export class TranslationSession {
       onSegment: take => store(take)
     });
     try {
-      await queue.run(project.cues, new Set(pending.map(c => c.id)));
+      // The planner normally speaks source text when a translation is missing.
+      // A blank tail of a synced group has deliberately no words to speak.
+      const captions = this.project.voiceCaptions?.[voiceKey(this.project)];
+      const cues = project.cues.map(c => captions?.[c.id] === '' && !c.targetText ? { ...c, sourceText: '' } : c);
+      await queue.run(cues, new Set(pending.map(c => c.id)));
     } catch (error) {
       if (!one && voiceKey(this.project) === voiceKey(project) && error instanceof Error && 'failedCues' in error && Array.isArray(error.failedCues)) {
         this.failedDubbingCueIds = [...new Set([...this.failedDubbingCueIds, ...error.failedCues])];

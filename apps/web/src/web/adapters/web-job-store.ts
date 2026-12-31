@@ -36,7 +36,9 @@ export function fingerprintKey({ name, size, lastModified }: Pick<File, 'name' |
 export function captionHash(project: ProjectState, ids: string[]) {
   return sha256Hex(JSON.stringify(ids.map(id => {
     const cue = project.cues.find(c => c.id === id);
-    return cue && [id, cue.targetText, cue.sourceText, cue.startSec, cue.endSec, cue.sentenceId, cue.subSegmentIndex];
+    // Preserve legacy hashes unless the user explicitly replaced the target.
+    return cue && [id, cue.targetText, cue.sourceText, cue.startSec, cue.endSec, cue.sentenceId, cue.subSegmentIndex,
+      ...(cue.targetEdited ? [true] : [])];
   })));
 }
 
@@ -133,8 +135,8 @@ function draftRecord(project: ProjectState): ProjectState {
     subtitleProgress: project.subtitleProgress, voiceCaptions: project.voiceCaptions,
     firstAudioPtsSec: project.firstAudioPtsSec, durationSec: project.durationSec, dubbing: project.dubbing,
     style: normalizeSubtitleStyle(style),
-    cues: cues.map(({ id, startSec, endSec, sourceText, targetText, sentenceId, subSegmentIndex, protectedBefore, protectedAfter }) =>
-      ({ id, startSec, endSec, sourceText, targetText, sentenceId, subSegmentIndex, protectedBefore, protectedAfter })),
+    cues: cues.map(({ id, startSec, endSec, sourceText, targetText, targetEdited, sentenceId, subSegmentIndex, protectedBefore, protectedAfter }) =>
+      ({ id, startSec, endSec, sourceText, targetText, targetEdited, sentenceId, subSegmentIndex, protectedBefore, protectedAfter })),
     brief: {
       terms: brief.terms.map(({ src, tgt, note }) => ({ src, tgt, note })),
       guide: guide && { tone: guide.tone, register: guide.register, context: guide.context }

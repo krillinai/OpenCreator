@@ -708,7 +708,7 @@ it('places one review after all four lines, selects the card and keeps undubbed 
   expect(card.children[2]).toHaveAttribute('data-focused', 'true');
   fireEvent.click(screen.getByText('Script edited'));
   expect(screen.getByLabelText('Dubbing script 01–04').closest('.wt-script')?.previousElementSibling).toHaveClass('wt-retake');
-  expect(screen.getByText('Affects AI dubbing only; on-screen subtitles stay unchanged')).toBeVisible();
+  expect(screen.getByText('Redubbing updates on-screen and exported subtitles for this voice. Use Undo to restore both.')).toBeVisible();
   session.segments = new Map();
   session.project.dubbing = true;
   view.rerender(content());
@@ -772,7 +772,7 @@ it('shows controls once per unit, plays normalized samples exclusively and relea
   expect(document.querySelector('.wt-script-dot')).toBeNull();
   expect(document.querySelector('.wt-retake [data-urgent=true]')).toHaveTextContent('缩短并重配');
   fireEvent.click(screen.getByText('已改配音稿'));
-  expect(screen.getByText('仅影响 AI 配音口播，不改画面字幕')).toBeVisible();
+  expect(screen.getByText('重配后将同步更新当前音色的画面与导出字幕，可撤销还原。')).toBeVisible();
   expect(screen.getByLabelText('撤销配音稿修改')).toBeEnabled();
   expect(screen.getByText('1 段超出 1.10×').closest('header')).toBeVisible();
   fireEvent.click(screen.getAllByText('试听本段')[0]!);
@@ -790,7 +790,7 @@ it('shows controls once per unit, plays normalized samples exclusively and relea
   session.dispose();
 });
 
-it('edits only the grouped dialogue and keeps all caption text and the other take', async () => {
+it('syncs grouped dialogue, clears unused caption rows and keeps the other take', async () => {
   const session = await reviewSession();
   const previous = session.segments.get('3');
   const calls = mockSpeech();
@@ -803,7 +803,7 @@ it('edits only the grouped dialogue and keeps all caption text and the other tak
   expect(session.segments.get('2')?.spokenText).toBe('Welcome!');
   expect(session.segments.get('1')).toBe(session.segments.get('2'));
   expect(session.segments.get('3')).toBe(previous);
-  expect(session.project.cues.map(c => c.targetText)).toEqual(['Hi', 'there', 'Bye']);
+  expect(session.project.cues.map(c => c.targetText)).toEqual(['Welcome!', '', 'Bye']);
   session.dispose();
 });
 

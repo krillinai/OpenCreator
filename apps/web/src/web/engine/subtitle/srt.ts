@@ -3,8 +3,10 @@ import type { CueItem, ProjectState } from '../types.js';
 export function projectTimeline(project: ProjectState): CueItem[] {
   const offset = project.firstAudioPtsSec ?? 0;
   const limit = Math.min(project.durationSec ?? Infinity, project.clipLimitSec ?? Infinity);
+  const captions = project.voiceCaptions?.[`${project.voiceModel}:${project.voiceId}`];
   return project.cues.map(cue => ({
-    ...cue, startSec: Math.max(0, cue.startSec + offset), endSec: Math.min(limit, cue.endSec + offset)
+    ...cue, ...(captions?.[cue.id] === '' && !cue.targetText && { silentTarget: true }),
+    startSec: Math.max(0, cue.startSec + offset), endSec: Math.min(limit, cue.endSec + offset)
   })).filter(cue => cue.endSec > cue.startSec);
 }
 
@@ -16,9 +18,9 @@ export interface SubtitleCue {
   secondary: string;
 }
 
-export function toRenderCue(item: CueItem): SubtitleCue {
+export function toRenderCue(item: CueItem & { silentTarget?: boolean }): SubtitleCue {
   const { id, startSec, endSec, sourceText, targetText } = item;
-  return targetText.trim()
+  return targetText.trim() || item.silentTarget
     ? { id, startSec, endSec, primary: targetText, secondary: sourceText }
     : { id, startSec, endSec, primary: sourceText, secondary: '' };
 }
@@ -26,10 +28,13 @@ export function toRenderCue(item: CueItem): SubtitleCue {
 export function serializeSrtVariant(cues: CueItem[], mode: 'bilingual' | 'target' | 'source'): string {
   return serializeSrt(cues.map(item => {
     const cue = toRenderCue(item);
-    if (mode === 'source') cue.primary = item.sourceText;
+    if (mode === 'source' || (mode === 'bilingual' && !cue.primary)) {
+      cue.primary = item.sourceText;
+      cue.secondary = '';
+    }
     if (mode !== 'bilingual') cue.secondary = '';
     return cue;
-  }));
+  }).filter(cue => cue.primary.trim()));
 }
 
 const TIMESTAMP_LINE_RE =

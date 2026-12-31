@@ -2,7 +2,7 @@ import type { CueItem } from '../types.js';
 import { buildKinsokuClusters, tokenizeText } from './subtitle-renderer.js';
 
 // Split only at word boundaries or between CJK characters. Keep punctuation attached.
-export function distributeDialogue(text: string, cues: CueItem[]): string[] | undefined {
+export function distributeDialogue(text: string, cues: CueItem[]): string[] {
   if (cues.length === 1) return [text.trim()];
   const clusters = buildKinsokuClusters(tokenizeText(text));
   const script = clusters.join('');
@@ -15,8 +15,9 @@ export function distributeDialogue(text: string, cues: CueItem[]): string[] | un
     if (/[\p{Script=Latin}\d’'-]$/u.test(token) && /^[\p{Script=Latin}\d]/u.test(script.slice(offset))) continue;
     ends.push(offset);
   }
-  // Keep the existing captions if there are too few words for nonempty lines.
-  if (ends.length < cues.length) return;
+  if (ends.length < cues.length) {
+    return cues.map((_, i) => i < ends.length ? script.slice(ends[i - 1] ?? 0, ends[i]).trim() : '');
+  }
   const lengths = cues.map(c => c.targetText.trim().length);
   const weights = lengths.every(Boolean) ? lengths : cues.map(c => Math.max(.001, c.endSec - c.startSec));
   const total = weights.reduce((sum, n) => sum + n, 0);
@@ -39,4 +40,11 @@ export function distributeDialogue(text: string, cues: CueItem[]): string[] | un
     first = best + 1;
     return line;
   });
+}
+
+export function matchesDialogue(text: string, rows: CueItem[]) {
+  const normalize = (s: string) => s.trim().replace(/\s+/g, ' ');
+  const spoken = normalize(text);
+  const lines = rows.map(c => c.targetText.trim());
+  return spoken === normalize(lines.join(' ')) || spoken === normalize(lines.join(''));
 }
