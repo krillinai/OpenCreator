@@ -12,6 +12,7 @@ import type { CaptionMode } from '../engine/types/subtitle.js';
 import { budgetClipLimitSec, createProject, effectiveDurationSec, type CueItem,
   type ExportMode, type FittedDubbingSegment, type ProjectState } from '../engine/types.js';
 import { availableCredits, estimateSpeech, estimateTranslation } from '../engine/ui/budget-gate.js';
+import { sameLanguage } from '../engine/wasm/translation.js';
 import { checkpointPercent, progressPercent, resumePercent, resumeStage, type WebStageKey, type WebStageProgress,
   type WorkflowPlan } from './translation-progress.js';
 
@@ -498,7 +499,21 @@ export class TranslationSession {
     signal.throwIfAborted();
   }
 
+  get languageConflict() {
+    const { sourceLanguage, targetLanguage, transcript, cues } = this.project;
+    if (sourceLanguage || cues.length || !transcript || transcript.confirmedTarget === targetLanguage) return false;
+    return transcript.chunks.some(chunk => sameLanguage(chunk.language, targetLanguage, true));
+  }
+
+  continueTranslation(targetLanguage: string) {
+    const { transcript } = this.project;
+    if (this.controller || !transcript || !this.languageConflict) return;
+    this.applyChange({ targetLanguage, transcript: { ...transcript, confirmedTarget: targetLanguage } });
+    return this.resume();
+  }
+
   resume(full = false) {
+    if (this.languageConflict) return;
     return this.run('preflight', (engine, signal) => this.translate(engine, signal, full), full ? 'start' : 'resume');
   }
 
@@ -574,6 +589,8 @@ export class TranslationSession {
     }
     if (!project.cues.length && project.transcript) {
       signal.throwIfAborted();
+      // Pause after the durable ASR checkpoint, before either engine can request a glossary.
+      if (this.languageConflict) return;
       const { chunks } = project.transcript;
       this.workflow.paired = engine.subtitleEngine() === 'wasm' && chunks.some(c => c.text?.trim() || c.words?.length);
       if (this.workflow.paired) {

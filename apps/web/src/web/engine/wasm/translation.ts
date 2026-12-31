@@ -14,15 +14,28 @@ export function subtitleEngine() {
 
 export const languages = ['zh_cn', 'zh_tw', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'it', 'pt', 'ru', 'ar', 'hi', 'th', 'vi', 'id', 'tr', 'nl', 'pl'];
 
-function originLanguage(language: string | undefined, text: string) {
+function normalizeLanguage(language?: string) {
   const detected = language?.trim().toLowerCase() ?? '';
-  if (/^(zh\b|zh_|chinese|mandarin|cantonese|yue)/.test(detected)) return 'zh_cn';
-  if (/^[a-z]{2,3}$/.test(detected)) return detected;
+  if (!detected || detected === 'auto') return;
+  if (/^zh[-_](tw|hant|hk|mo)\b|^traditional chinese/.test(detected)) return 'zh_tw';
+  if (/^(zh\b|zh_|chinese|simplified chinese|mandarin|cantonese|yue|中文)/.test(detected)) return 'zh_cn';
+  const tag = /^([a-z]{2,3})(?:[-_][a-z]+)*$/.exec(detected);
+  if (tag) return tag[1];
   const names = new Intl.DisplayNames(['en'], { type: 'language' });
-  const code = languages.find(code => !code.includes('_') && names.of(code)?.toLowerCase() === detected);
-  if (code) return code;
+  return languages.find(code => !code.includes('_') && names.of(code)?.toLowerCase() === detected);
+}
+
+export function sameLanguage(source: string | undefined, target: string, detected = false) {
+  const from = normalizeLanguage(source);
+  const to = normalizeLanguage(target);
+  // Whisper's Chinese script is unreliable, even for clearly Mandarin audio.
+  return !!from && (from === to || (detected && from.startsWith('zh_') && !!to?.startsWith('zh_')));
+}
+
+export function languageFromScript(text: string) {
   if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return 'ja';
-  return /\p{Script=Han}/u.test(text) ? 'zh_cn' : 'en';
+  if (/\p{Script=Hangul}/u.test(text)) return 'ko';
+  if (/\p{Script=Han}/u.test(text)) return 'zh_cn';
 }
 
 function limits(code: string, portrait: boolean) {
@@ -33,7 +46,7 @@ function limits(code: string, portrait: boolean) {
 export function subtitleInput({ chunks, portrait }: TimedTranscript, duration: number, target: string, source?: string): SubtitleRequest {
   const parts = chunks.map(chunk => chunk.text?.trim() || chunk.segments?.map(s => s.text).join('').trim()
     || chunk.words?.map(w => w.word).join('').trim() || '');
-  const origin = source || originLanguage(chunks.find(c => c.language)?.language, parts.join(''));
+  const origin = source || normalizeLanguage(chunks.find(c => c.language)?.language) || languageFromScript(parts.join('')) || 'en';
   const text = parts.join(/^(zh|ja|th)/.test(origin) ? '' : ' ');
   const words = chunks.flatMap(({ words, segments, chunkStartSec }) => {
     const timed = words?.filter(w => w.end > w.start && w.word.trim());

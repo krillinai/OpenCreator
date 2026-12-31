@@ -1,12 +1,13 @@
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ArrowRight, Captions, FileVideo, Mic2, PlayCircle, Upload, X } from 'lucide-react';
+import { ArrowRight, Captions, FileVideo, Mic2, PlayCircle, TriangleAlert, Upload, X } from 'lucide-react';
 import type { CreatorArtifact } from '@opencreator/protocol';
 import AppSelect from '../../components/forms/Select.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from '../adapters/web-adapters.js';
 import { budgetClipLimitSec } from '../engine/types.js';
-import { languages } from '../engine/wasm/translation.js';
+import { parseSrt } from '../engine/subtitle/srt.js';
+import { languageFromScript, languages, sameLanguage } from '../engine/wasm/translation.js';
 import { estimateTranslation } from '../engine/ui/budget-gate.js';
 import { AuthPaywallModals } from './AuthPaywallModals.js';
 import { WebProgressBar } from './WebProgressBar.js';
@@ -75,22 +76,64 @@ function VoiceSettings({ session }: { session: TranslationSession }) {
   </div>;
 }
 
-function Start({ session, created }: { session: TranslationSession; created(id: string): void }) {
+function useLanguageOptions() {
   const l = useLocalizedCopy();
   const { language } = useAppLanguage();
   const names = new Intl.DisplayNames([language], { type: 'language' });
-  const options = languages.map(code => <option key={code} value={code}>
-    {code === 'zh_cn' ? l('简体中文', 'Simplified Chinese') :
-      code === 'zh_tw' ? l('繁體中文', 'Traditional Chinese') : names.of(code)}
-  </option>);
+  const label = (code: string) => code === 'zh_cn' ? l('简体中文', 'Simplified Chinese') :
+    code === 'zh_tw' ? l('繁體中文', 'Traditional Chinese') : names.of(code);
+  return { label, options: languages.map(code => <option key={code} value={code}>{label(code)}</option>) };
+}
+
+function DetectedLanguageNotice({ session }: { session: TranslationSession }) {
+  const l = useLocalizedCopy();
+  const { options, label } = useLanguageOptions();
+  const { targetLanguage } = session.project;
+  const chinese = targetLanguage.startsWith('zh');
+  const [target, setTarget] = useState(chinese ? 'en' : 'zh_cn');
+  const detected = chinese ? l('中文', 'Chinese') : label(targetLanguage);
+  return <div className="wt-row wt-language-notice">
+    <TriangleAlert size={17} aria-hidden />
+    <div role="alert">
+      <strong>{l(`检测到源语言为${detected}，与当前目标语言相同。请确认目标语言。`,
+        `Detected ${detected}, the same as your target language. Double-check your target.`)}</strong>
+      <p>{l('翻译已暂停。继续时将复用转写结果，不会重复收取转写费用。',
+        'Translation paused. Your transcript will be reused at no extra transcription cost.')}</p>
+    </div>
+    <AppSelect aria-label={l('目标语言', 'Target language')} value={target} onValueChange={setTarget}>{options}</AppSelect>
+    <button className="wt-button primary" disabled={target === targetLanguage} onClick={() => void session.continueTranslation(target)}>
+      {l('改用此语言继续翻译', 'Translate to selected language')}</button>
+    <button className="wt-button" onClick={() => void session.continueTranslation(targetLanguage)}>
+      {l('仍按当前语言继续', 'Continue with current language')}</button>
+  </div>;
+}
+
+function Start({ session, created }: { session: TranslationSession; created(id: string): void }) {
+  const l = useLocalizedCopy();
+  const { options } = useLanguageOptions();
+  const targetLabel = useRef<HTMLLabelElement>(null);
   const [file, setFile] = useState<File>();
   const [duration, setDuration] = useState<number>();
+  const [srt, setSrt] = useState<{ file: File; language?: string }>();
+  const [confirm, setConfirm] = useState<'file' | 'sample'>();
   const { project, step } = session;
+  const explicitMatch = sameLanguage(project.sourceLanguage, project.targetLanguage);
+  const srtMatch = !project.sourceLanguage && srt?.file === file && sameLanguage(srt?.language, project.targetLanguage, true);
+  function start(kind: 'file' | 'sample') {
+    if (explicitMatch || (kind === 'file' && srtMatch)) setConfirm(kind);
+    else void session.start(kind === 'file' ? file : undefined, created);
+  }
+  useEffect(() => { setConfirm(undefined); }, [file, project.sourceLanguage, project.targetLanguage]);
   useEffect(() => {
     setDuration(undefined);
-    if (!file || /\.srt$/i.test(file.name)) return;
+    if (!file) return;
     let active = true;
-    void session.adapters.loadEngine().then(engine => engine.inspectMediaFile(file)).then(media => {
+    if (/\.srt$/i.test(file.name)) {
+      void file.text().then(text => {
+        const source = parseSrt(text).filter(cue => !cue.secondary).map(cue => cue.primary).join('');
+        if (active) setSrt({ file, language: languageFromScript(source) });
+      }).catch(() => { if (active) setSrt({ file }); });
+    } else void session.adapters.loadEngine().then(engine => engine.inspectMediaFile(file)).then(media => {
       if (active) setDuration(media.durationSec);
     }).catch(() => { /* Starting the task reports a localized media error. */ });
     return () => { active = false; };
@@ -109,7 +152,7 @@ function Start({ session, created }: { session: TranslationSession; created(id: 
           {options}
         </AppSelect>
       </label>
-      <label>{l('目标语言', 'Target language')}
+      <label ref={targetLabel}>{l('目标语言', 'Target language')}
         <AppSelect aria-label={l('目标语言', 'Target language')} value={project.targetLanguage} disabled={!!step}
           onValueChange={targetLanguage => session.change({ targetLanguage })}>
           {options}
@@ -125,19 +168,35 @@ function Start({ session, created }: { session: TranslationSession; created(id: 
         </div>
       </div>
     </div>
+    {(explicitMatch || srtMatch) && <div className="wt-row wt-language-notice">
+      <TriangleAlert size={17} aria-hidden />
+      <strong role="alert">{l('源语言与目标语言相同，请确认是否选错了目标语言。',
+        'Source and target languages are the same. Double-check your target language.')}</strong>
+      {confirm && <>
+        <button className="wt-button primary" disabled={!!step} onClick={() => {
+          setConfirm(undefined);
+          targetLabel.current?.control?.click();
+        }}>{l('修改目标语言', 'Change target language')}</button>
+        <button className="wt-button" disabled={!!step} onClick={() => {
+          setConfirm(undefined);
+          void session.start(confirm === 'file' ? file : undefined, created);
+        }}>{l('仍要继续', 'Continue anyway')}</button>
+      </>}
+    </div>}
     {project.dubbing && <VoiceSettings session={session} />}
     <small>{!file ? l(`示例转写与翻译预计消耗 ${estimated} 积分，配音另计。`, `Sample transcription and translation cost about ${estimated} credits, plus dubbing.`)
       : duration ? l(`转写与翻译预计消耗 ${estimated} 积分，配音另计。`, `Transcription and translation cost about ${estimated} credits, plus dubbing.`)
         : l('翻译和配音按实际用量消耗积分。', 'Translation and dubbing use credits based on usage.')}</small>
     <div className="wt-row wt-between">
-      <button className="wt-button" disabled={!!step} onClick={() => void session.start(undefined, created)}>
+      <button className="wt-button" disabled={!!step} onClick={() => start('sample')}>
         <PlayCircle size={16} />{l('10 秒示例视频体验', 'Try a 10-second sample')}</button>
       <div className="wt-row">
         {!file?.name.toLowerCase().endsWith('.srt') && <AppSelect aria-label={l('翻译范围', 'Translation range')} disabled={!!step}
           value={project.clipLimitSec ?? ''} onValueChange={value => session.change({ clipLimitSec: value ? budgetClipLimitSec : null })}>
           <option value="">{l('全片', 'Full length')}</option><option value={budgetClipLimitSec}>{l('体验前 180 秒', 'First 180 seconds')}</option>
         </AppSelect>}
-        <button className="wt-button primary" disabled={!file || !!step} onClick={() => void session.start(file, created)}>
+        <button className="wt-button primary" disabled={!file || !!step || (/\.srt$/i.test(file.name) && srt?.file !== file)}
+          onClick={() => start('file')}>
           {l('开始翻译', 'Start translation')}<ArrowRight size={16} /></button>
       </div>
     </div>
@@ -172,7 +231,7 @@ export default function WebVideoTranslationWorkspace(props: WebVideoTranslationW
   const notices = <>
     {storage === 'text-only' && <p role="alert">{l('空间不足或配音不可用，仅保留字幕。请及时导出。', 'Only subtitles are available locally. Export now to keep your audio.')}</p>}
     {storage === 'unavailable' && <p role="alert">{l('本地存储不可用，刷新前请先导出。', 'Local storage unavailable. Export before refreshing.')}</p>}
-    <WebProgressBar session={session} />
+    {!step && session.languageConflict ? <DetectedLanguageNotice session={session} /> : <WebProgressBar session={session} />}
   </>;
   return <section className={id ? 'wt wt-result video-translation-page' : 'creator-tool-embedded wt'}
     data-subtitle-immersive={!!id} aria-label={l('视频翻译', 'Video Translation')}>

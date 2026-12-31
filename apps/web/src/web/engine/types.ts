@@ -59,6 +59,7 @@ export interface FittedDubbingSegment {
 export interface TimedTranscript {
   chunks: WhisperVerboseResponse[];
   portrait: boolean;
+  confirmedTarget?: string;
 }
 
 export interface ProjectState {

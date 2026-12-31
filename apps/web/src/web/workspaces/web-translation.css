@@ -140,6 +140,17 @@
   .wt-result .video-result-workspace[data-immersive] .video-result-subtitle-video { height: 36dvh; }
 }
 
+:root[data-surface="web"] .wt-language-notice {
+  flex: none;
+  padding: 10px 14px;
+  border: 1px solid var(--status-warning-border);
+  border-radius: 8px;
+  background: var(--status-warning-bg);
+  & > svg, & strong { color: var(--status-warning); }
+  & > [role=alert] { flex: 1 1 320px; }
+  & .app-select { width: 190px; max-width: 100%; }
+}
+:root[data-surface="web"] .wt-result > .wt-language-notice { margin: 8px 12px; }
 :root[data-surface="web"] .wt-result {
   & .video-result-workspace[data-immersive=true] {
     display: grid; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
