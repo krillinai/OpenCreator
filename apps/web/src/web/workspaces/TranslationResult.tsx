@@ -11,7 +11,8 @@ import { WebSubtitleEditorPane } from './WebSubtitleEditorPane.js';
 import { WebVideoPreviewPane } from './WebVideoPreviewPane.js';
 import { WebWorkflowSteps } from './WebProgressBar.js';
 import { StudioMenu } from './StudioMenu.js';
-import { readSettings, saveSettings, type SettingsTab } from './studio-preferences.js';
+import { readSettings, saveSettings, readTimelineLayout, saveTimelineLayout, type SettingsTab } from './studio-preferences.js';
+import { WebSubtitleTimeline } from './WebSubtitleTimeline.js';
 
 function paneLimits(viewport: number, docked: boolean) {
   if (viewport < 1120) return [340, 340, Math.max(340, viewport - 447)] as const;
@@ -32,6 +33,14 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
   const video = useRef<HTMLVideoElement>(null);
   const player = useRef<LiveAudioPlayer>();
   const [activeId, setActiveId] = useState<string>();
+  const [selected, setSelected] = useState<string>();
+  const [fullscreen, setFullscreen] = useState(false);
+  const [axis, setAxis] = useState(readTimelineLayout);
+  function updateAxis(next: typeof axis) {
+    if (next.height === axis.height && next.collapsed === axis.collapsed) return;
+    setAxis(next);
+    saveTimelineLayout(next);
+  }
   const [playbackError, setPlaybackError] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [reviewTarget, setReviewTarget] = useState<CueItem>();
@@ -59,12 +68,15 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
     return () => window.removeEventListener('resize', update);
   }, []);
   const timeline = useMemo(() => projectTimeline(project), [project.cues, project.durationSec, firstAudioPtsSec, project.clipLimitSec]);
+  const timelineOpen = !axis.collapsed && !fullscreen && !!timeline.length;
+  const clock = useRef<(t: number) => void>();
   const current = useRef(timeline);
   current.current = timeline;
   useEffect(() => {
     const node = video.current;
     if (!node || !engine) return;
     const audio = player.current = new engine.LiveAudioPlayer(node, time => {
+      clock.current?.(time);
       setActiveId(current.current.find(c => c.startSec <= time && time < c.endSec)?.id);
     }, () => setActiveId(undefined));
     const pauseOnPreview = (event: Event) => {
@@ -84,6 +96,7 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
     if (step && video.current && !video.current.paused) video.current.pause();
   }, [step]);
   function seek(cue: CueItem) {
+    setSelected(cue.id);
     const node = video.current;
     if (!node) return;
     player.current?.unlock();
@@ -108,15 +121,18 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
         {!!project.cues.length && <StudioMenu label={l('下载字幕', 'Download subtitles')}
           options={[['bilingual', l('双语字幕 (.srt)', 'Bilingual subtitles (.srt)')], ['target', l('仅译文字幕 (.srt)', 'Translation only (.srt)')],
             ['source', l('仅原文字幕 (.srt)', 'Source only (.srt)')]] as const} onSelect={variant => session.subtitles(variant)} />}
-        <button className="wt-button primary" disabled={!!step || !project.cues.length} onClick={() => setExporting(true)}>
+        <button className="wt-button primary" disabled={!!step || session.refitting || !project.cues.length} onClick={() => setExporting(true)}>
           <Download size={15} />{l('导出视频', 'Export video')}</button>
       </div>
     </header>
     {notices}
+    {session.needsRedub && <div className="wt-redub-notice" role="status">
+      {l('受影响片段需重新配音，撤销可恢复原配音。', 'Affected clips need redubbing. Undo to restore the original audio.')}
+    </div>}
     <section className="video-result-workspace" data-immersive="true" data-workbench="true">
     <div ref={layout} className="video-result-subtitle-preview-layout" data-settings-open={open}
       style={{ '--subtitle-editor-width': `${width}px` } as CSSProperties}>
-      <WebSubtitleEditorPane session={session} activeId={activeId} seek={seek} reviewTarget={reviewTarget}
+      <WebSubtitleEditorPane session={session} activeId={activeId} seek={seek} reviewTarget={reviewTarget} select={setSelected}
         pauseVideo={() => { if (video.current && !video.current.paused) video.current.pause(); }} />
       <div className="subtitle-editor-divider" role="separator" aria-orientation="vertical" tabIndex={0}
         aria-label={l('调整字幕和预览宽度', 'Resize subtitles and preview')} aria-valuemin={minimum} aria-valuemax={Math.round(maximum)} aria-valuenow={Math.round(width)}
@@ -129,9 +145,14 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
           if (rect?.width) resize(paneInlineDirection(layout.current) === -1 ? rect.right - x : x - rect.left);
         })} />
       <WebVideoPreviewPane session={session} recovery={recovery} video={video} timeline={timeline}
+        fullscreen={fullscreen} setFullscreen={setFullscreen} timelineOpen={timelineOpen}
+        expandTimeline={() => updateAxis({ ...axis, collapsed: false })}
         panel={open ? settings.tab : undefined} updateSettings={updateSettings} narrow={narrow}
         unlock={() => player.current?.unlock()} playbackError={playbackError} onError={() => setPlaybackError(true)} />
     </div>
+    {timelineOpen && <WebSubtitleTimeline session={session} timeline={timeline} video={video} clock={clock}
+      selected={selected} select={setSelected} height={axis.height} onLayoutChange={updateAxis}
+      unlock={() => player.current?.unlock()} onError={() => setPlaybackError(true)} />}
     {exporting && <WebExportDialog session={session} close={() => setExporting(false)}
       review={cue => { setExporting(false); setReviewTarget({ ...cue }); }} />}
     </section>

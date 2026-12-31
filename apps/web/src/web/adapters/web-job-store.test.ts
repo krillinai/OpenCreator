@@ -70,6 +70,23 @@ it('lists only metadata and loads a projected draft, SRT and WAV on demand, then
   expect((await store.listJobs()).jobs).toEqual([]);
 });
 
+it('keys waveform bytes by media and effective duration and removes them with the project', async () => {
+  const name = crypto.randomUUID();
+  const store = new WebJobStore(name);
+  const { project, key } = await fixture();
+  const peaks = new Uint8Array(4000).fill(39);
+  await store.saveProject(project);
+  await store.saveWaveform(key, key, 900, peaks);
+  await store.saveProject(project);
+  expect(Array.from((await store.loadWaveform(key, key, 900))!)).toEqual(Array.from(peaks));
+  expect((await store.loadProject(key)).waveform?.peaks.byteLength).toBe(4000);
+  expect(await store.loadWaveform(key, 'different', 900)).toBeUndefined();
+  expect(await store.loadWaveform(key, key, 180)).toBeUndefined();
+  await store.deleteJob(key);
+  await store.saveWaveform(key, key, 900, peaks);
+  expect(await binaryCount(name, key)).toBe(0);
+});
+
 it('round trips positioned subtitle styles without dropping shadow or outline settings', async () => {
   const store = new WebJobStore(crypto.randomUUID());
   const { project, key } = await fixture();
@@ -158,6 +175,14 @@ it.each([[1, 'saved'], [2, 'text-only'], [3, 'unavailable']] as const)(
     expect(await binaryCount(name, 'new')).toBe(failures === 1 ? 3 : failures === 2 ? 2 : 0);
   }
 );
+
+it('keeps existing paid WAVs when another edit exceeds the project quota', async () => {
+  const store = new WebJobStore(crypto.randomUUID(), 60_000);
+  const { project, take } = await fixture();
+  await store.saveProject(project, [take]);
+  expect(await store.saveProject(project, [{ ...take, textHash: 'edited' }])).toBe('text-only');
+  expect((await store.loadProject(project.fingerprintKey)).audioTakes.map(t => t.takeKey)).toEqual([take.takeKey]);
+});
 
 it('shares concurrent opens and reconnects after version changes and unexpected closure', async () => {
   const name = crypto.randomUUID();

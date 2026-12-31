@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { AudioLines, Captions, ChevronDown, ChevronUp, Merge, Mic2, Pause, Play, Scissors, ZoomIn, ZoomOut } from 'lucide-react';
 import type { CreatorDubbingSegment } from '@opencreator/protocol';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
@@ -69,6 +69,8 @@ function useWaveform(src: string | undefined, duration: number) {
 }
 
 export default function SubtitleTimeline(props: {
+  externalWaveform?: { peaks: number[]; duration: number; status: 'loading' | 'ready' | 'unavailable' };
+  extraToolbarActions?: ReactNode;
   defaultCollapsed?: boolean;
   defaultHeight?: number;
   onLayoutChange?(layout: { collapsed: boolean; height: number }): void;
@@ -108,20 +110,25 @@ export default function SubtitleTimeline(props: {
   const trackViewportRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const waveformSrc = props.voiceSrc ?? props.src;
-  const waveform = useWaveform(collapsed ? undefined : waveformSrc, props.duration);
+  const external = !!props.externalWaveform;
+  const internal = useWaveform(collapsed || external ? undefined : waveformSrc, props.duration);
+  const waveform = props.externalWaveform ?? internal;
+  const minHeight = external ? 152 : 160;
+  const maxHeight = external ? 360 : window.innerHeight * .5;
   const duration = Math.max(1, props.duration, waveform.duration, ...props.cues.map(cue => subtitleSeconds(cue.end) || 0),
     ...(props.review ? props.dubbing?.segments.map(segment => segment.endMs / 1000) ?? [] : []));
   const review = props.review;
   const showCues = !review || review.timing || !props.dubbing?.segments.length;
   const timing = !review || review.timing;
-  const clipTop = review ? 30 : 98;
+  const clipTop = review ? 30 : external ? 54 : 98;
+  const laneHeight = external ? 26 : 40;
   const dubbing = props.dubbing?.visible && (!review || !review.timing) && (!review || props.dubbing.segments.length > 0) ? props.dubbing : undefined;
   const compareDubbing = Boolean(review && dubbing);
   const selectedDubbingIndex = compareDubbing
     ? dubbing?.segments.findIndex(segment => segment.id === dubbing.selectedId) ?? -1 : -1;
   const selectedDubbing = dubbing?.segments[selectedDubbingIndex];
   const sourceLabel = l('原文', 'Original', 'Original');
-  const dubbingLabel = review ? l('配音', 'Dubbing', 'Dubbning') : l('配音片段', 'Dubbing segments', 'Dubbningssegment');
+  const dubbingLabel = review || external ? l('配音', 'Dubbing', 'Dubbning') : l('配音片段', 'Dubbing segments', 'Dubbningssegment');
   const selected = props.cues.find(cue => cue.id === props.selectedId);
   const canSplit = selected && props.currentTime - subtitleSeconds(selected.start) >= 0.08
     && subtitleSeconds(selected.end) - props.currentTime >= 0.08;
@@ -145,9 +152,9 @@ export default function SubtitleTimeline(props: {
     : selected && { start: subtitleSeconds(selected.start), end: subtitleSeconds(selected.end) };
   const hasSelectedWindow = selectedWindow && Number.isFinite(selectedWindow.start) && Number.isFinite(selectedWindow.end);
   const tickCount = Math.max(2, Math.round(Math.floor(viewportWidth / 110) * zoom));
-  const dubbingTop = clipTop + (compareDubbing ? 32 : showCues ? Math.max(1, lanes.length) * 40 : 0);
+  const dubbingTop = clipTop + (compareDubbing ? 32 : showCues ? Math.max(1, lanes.length) * laneHeight : 0);
   const waveformTop = review ? compareDubbing ? dubbingTop + 32 : clipTop + Math.max(1, lanes.length) * 40 : 33;
-  const trackHeight = review ? waveformTop + 38 : clipTop + 7 + Math.max(1, lanes.length) * (dubbing ? 80 : 40);
+  const trackHeight = review ? waveformTop + 38 : clipTop + (external ? 0 : 7) + Math.max(1, lanes.length) * laneHeight * (dubbing ? 2 : 1);
   const waveformPath = useMemo(() => waveformSvgPath(waveform.peaks), [waveform.peaks]);
 
   useEffect(() => { props.onLayoutChange?.({ collapsed, height }); }, [collapsed, height, props.onLayoutChange]);
@@ -162,6 +169,24 @@ export default function SubtitleTimeline(props: {
   }, [collapsed]);
 
   useEffect(() => { setError(''); }, [props.selectedId]);
+
+  useEffect(() => {
+    const scroll = scrollRef.current;
+    if (!external || !scroll) return;
+    function wheel(e: WheelEvent) {
+      if (!(e.ctrlKey || e.metaKey) || !e.deltaY) return;
+      e.preventDefault();
+      setZoom(value => Math.max(1, Math.min(16, value * (e.deltaY < 0 ? 2 : .5))));
+    }
+    scroll.addEventListener('wheel', wheel, { passive: false });
+    return () => scroll.removeEventListener('wheel', wheel);
+  }, [external, collapsed]);
+  const lastZoom = useRef(zoom);
+  useEffect(() => {
+    if (!external || zoom === lastZoom.current || !scrollRef.current || !trackRef.current) return;
+    lastZoom.current = zoom;
+    scrollRef.current.scrollLeft = Math.max(0, props.currentTime / duration * trackRef.current.scrollWidth - viewportWidth / 2);
+  }, [external, zoom, props.currentTime, duration, viewportWidth]);
 
   useEffect(() => {
     if (scrub.current || !props.playing || !scrollRef.current || !trackRef.current) return;
@@ -247,15 +272,15 @@ export default function SubtitleTimeline(props: {
   return <section className="subtitle-timeline" style={{ '--subtitle-timeline-height': `${height}px`, '--subtitle-waveform-top': `${waveformTop}px` } as CSSProperties}
     data-collapsed={collapsed} data-dubbing={Boolean(dubbing)} data-review={Boolean(review)} data-timing={review?.timing} aria-label={l('字幕时间轴', 'Subtitle timeline', 'Tidslinje för undertexter')}>
     {!collapsed ? <div className="subtitle-timeline-resizer" role="separator" tabIndex={0} aria-orientation="horizontal"
-      aria-label={l('调整时间轴高度', 'Resize timeline')} aria-valuemin={160} aria-valuemax={Math.max(160, Math.round(window.innerHeight * .5))} aria-valuenow={height}
+      aria-label={l('调整时间轴高度', 'Resize timeline')} aria-valuemin={minHeight} aria-valuemax={Math.max(minHeight, Math.round(maxHeight))} aria-valuenow={height}
       onKeyDown={event => {
         if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-          event.preventDefault(); setHeight(value => Math.max(160, Math.min(window.innerHeight * .5, value + (event.key === 'ArrowUp' ? 20 : -20))));
+          event.preventDefault(); setHeight(value => Math.max(minHeight, Math.min(maxHeight, value + (event.key === 'ArrowUp' ? 20 : -20))));
         }
       }}
       onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); event.currentTarget.dataset.dragY = String(event.clientY); event.currentTarget.dataset.dragHeight = String(height); }}
       onPointerMove={event => {
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) setHeight(Math.max(160, Math.min(window.innerHeight * .5, Number(event.currentTarget.dataset.dragHeight) + Number(event.currentTarget.dataset.dragY) - event.clientY)));
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) setHeight(Math.max(minHeight, Math.min(maxHeight, Number(event.currentTarget.dataset.dragHeight) + Number(event.currentTarget.dataset.dragY) - event.clientY)));
       }} onPointerUp={event => event.currentTarget.releasePointerCapture(event.pointerId)} /> : null}
     <div className="subtitle-timeline-toolbar">
       {props.src ? <button type="button" onClick={props.onTogglePlay} title={l('播放 / 暂停', 'Play / pause')} aria-label={l('播放 / 暂停', 'Play / pause')}>
@@ -276,7 +301,9 @@ export default function SubtitleTimeline(props: {
         if (!props.dubbing!.visible) setCollapsed(false);
         props.dubbing!.onToggle();
       }}>
-        <Mic2 size={15} />{props.dubbing.visible
+        <Mic2 size={15} />{external
+          ? props.dubbing.visible ? l('隐藏配音轨', 'Hide dubbing') : l('显示配音轨', 'Show dubbing')
+          : props.dubbing.visible
           ? l('收起分段配音', 'Close segment dubbing', 'Stäng segmentdubbning')
           : l('编辑本段配音', 'Edit segment dubbing', 'Redigera segmentets dubbning')}
       </button> : null}
@@ -295,6 +322,7 @@ export default function SubtitleTimeline(props: {
         <span>{Math.round(zoom * 100)}%</span>
         <button type="button" aria-label={l('放大时间轴', 'Zoom in timeline')} disabled={zoom >= 16} onClick={() => setZoom(value => Math.min(16, value * 1.5))}><ZoomIn size={15} /></button>
       </div> : null}
+      {props.extraToolbarActions}
       <button type="button" aria-label={collapsed ? l('展开时间轴', 'Expand timeline') : l('收起时间轴', 'Collapse timeline')} aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>
         {collapsed ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         {collapsed ? <span>{l('调整时间', 'Adjust timing')}</span> : null}
@@ -317,7 +345,7 @@ export default function SubtitleTimeline(props: {
             : props.renderedAudio ? l('成片音频', 'Rendered audio', 'Renderat ljud')
               : props.src ? l('源音频', 'Source audio', 'Källjud') : l('音频', 'Audio', 'Ljud')}</span></span>
         {showCues ? <span className="subtitle-timeline-track-label" style={{ top: clipTop }}><Captions size={14} aria-hidden="true" />
-          <span dir="auto">{review && !timing ? dubbingLabel : l('译文字幕', 'Translated subtitles', 'Översatta undertexter')}</span></span> : null}
+          <span dir="auto">{external ? l('字幕', 'Subtitles') : review && !timing ? dubbingLabel : l('译文字幕', 'Translated subtitles', 'Översatta undertexter')}</span></span> : null}
         {compareDubbing ? <span className="subtitle-timeline-track-label" style={{ top: clipTop }}><Captions size={14} aria-hidden="true" />
           <span dir="auto">{sourceLabel} <small dir="ltr">1.0x</small></span></span> : null}
         {dubbing ? <span className="subtitle-timeline-track-label" style={{ top: dubbingTop }}><Mic2 size={14} aria-hidden="true" />
@@ -347,7 +375,7 @@ export default function SubtitleTimeline(props: {
             }) : Array.from({ length: tickCount }, (_, i) => <span key={i} style={{ left: `${i / tickCount * 100}%` }}>{subtitleTimestamp(duration * i / tickCount).replace(/^00:/, '').replace(',', '.')}</span>)}
           </div>
           <div className="subtitle-timeline-waveform" aria-hidden="true" style={{ width: `${(waveform.duration || duration) / duration * 100}%` }}>
-            {waveform.status === 'ready' ? <svg viewBox="0 0 10000 60" preserveAspectRatio="none"><path d={waveformPath} /></svg> : null}
+            {waveform.status === 'ready' || props.externalWaveform?.peaks.length ? <svg viewBox="0 0 10000 60" preserveAspectRatio="none"><path d={waveformPath} /></svg> : null}
           </div>
           {waveform.status !== 'ready' ? <span className="subtitle-timeline-waveform-status" role="status">
             {!waveformSrc ? l('仅字幕时间轴', 'Subtitle timing only') : waveform.status === 'loading' ? l('正在生成音频波形…', 'Generating audio waveform…')
@@ -359,7 +387,7 @@ export default function SubtitleTimeline(props: {
           data-focused={props.playing || props.selectedId === undefined
             ? props.currentTime >= start && props.currentTime < end
             : props.selectedId === cue.id}
-          style={{ left: `${start / duration * 100}%`, width: `${(end - start) / duration * 100}%`, top: `${clipTop + lane * 40}px` }}>
+          style={{ left: `${start / duration * 100}%`, width: `${(end - start) / duration * 100}%`, top: `${clipTop + lane * laneHeight}px` }}>
           <button type="button" className="subtitle-timeline-clip-body" title={`${cue.start} – ${cue.end}\n${cue.text}`}
             onFocus={() => props.onSelect(cue.id)} onClick={() => { props.onSelect(cue.id); props.onSeek(start); }}
             onPointerDown={timing ? event => beginDrag(event, cue, 'move') : undefined} onPointerMove={event => moveDrag(event)} onPointerUp={event => moveDrag(event, true)}
@@ -402,7 +430,7 @@ export default function SubtitleTimeline(props: {
             const clipStartMs = segment.adopted?.actualStartMs ?? segment.startMs;
             const clipEndMs = segment.adopted?.actualEndMs ?? segment.endMs;
             const clipWidthMs = Math.max(50, clipEndMs - clipStartMs);
-            const ratio = compareDubbing ? dubbingTakeRatio(segment, segment.adopted) : undefined;
+            const ratio = external ? segment.adopted?.speedFactor : compareDubbing ? dubbingTakeRatio(segment, segment.adopted) : undefined;
             const ratioTone = segment.adopted?.issueState === 'needs_action_overrun'
               ? 'danger'
               : ratio === undefined ? undefined : dubbingRatioTone(ratio);
@@ -416,7 +444,7 @@ export default function SubtitleTimeline(props: {
               data-ready={Boolean(segment.adopted)} data-pending={Boolean(segment.candidate)}
               data-tone={ratioTone} style={{
                 left: `${clipStartMs / 10 / duration}%`, width: `${clipWidthMs / 10 / duration}%`,
-                top: `${dubbingTop + subtitleLane * 40}px`,
+                top: `${dubbingTop + subtitleLane * laneHeight}px`,
                 '--dubbing-fill': ratio === undefined ? undefined : `${Math.min(100, ratio * 100)}%`,
                 '--dubbing-overflow': ratio !== undefined && ratio > 1 ? `${Math.min(100, (ratio - 1) * 100)}%` : undefined
               } as CSSProperties}>

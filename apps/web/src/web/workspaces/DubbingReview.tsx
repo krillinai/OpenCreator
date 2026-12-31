@@ -83,6 +83,8 @@ export function DubbingReview({ session, cue, index, preview, segment }: {
     <div className="subtitle-review-list-actions wt-retake">
       {count > 1 && <span className="wt-range">{range}</span>}
       {failed && <span className="wt-issue">{l('配音失败', 'Failed')}</span>}
+      {!failed && !segment && <span className="wt-issue">{session.needsRedubFor(cue.id)
+        ? l('需重新配音', 'Needs redub') : l('未生成', 'Not generated')}</span>}
       {segment && <>
         <div className="wt-take-info">
           <span className="subtitle-dubbing-ratio" data-tone={overrun ? 'danger' : 'normal'}

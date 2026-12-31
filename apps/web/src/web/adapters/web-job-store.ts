@@ -9,6 +9,7 @@ import { normalizeSubtitleStyle } from '../engine/subtitle/subtitle-presets.js';
 export const webProjectId = 'web';
 type Metadata = { job: CreatorJob; accessed: number; sizes: Record<string, number> };
 type Binary = { artifactId: string; jobId: string; blob: Blob; take?: Omit<AudioTake, 'wav'> };
+export type CachedWaveform = { fingerprint: string; duration: number; peaks: Uint8Array };
 export type SaveOptions = {
   jobId?: string; title?: string; status?: CreatorJob['status'];
   stageId?: string; percent?: number; errorCode?: string;
@@ -228,23 +229,45 @@ export class WebJobStore {
     return new Response(record.blob);
   }
 
+  async loadWaveform(jobId: string, fingerprint: string, duration: number) {
+    const db = await openDatabase(this.database);
+    const record = await read<CachedWaveform | undefined>(
+      db.transaction('blobs').objectStore('blobs').get(`${jobId}:waveform`));
+    if (record?.fingerprint === fingerprint && record.duration === duration && record.peaks?.length <= 4000) return record.peaks;
+  }
+
+  saveWaveform(jobId: string, fingerprint: string, duration: number, peaks: Uint8Array) {
+    return this.transaction('write', async tx => {
+      const jobs = tx.objectStore('jobs');
+      const row: Metadata | undefined = await read(jobs.get(jobId));
+      if (!row || peaks.length > 4000 || !peaks.length) return;
+      const artifactId = `${jobId}:waveform`;
+      row.sizes[artifactId] = peaks.length;
+      if (bytes(row) > this.limit) return;
+      tx.objectStore('blobs').put({ artifactId, jobId, fingerprint, duration, peaks: peaks.slice() });
+      jobs.put(row);
+    });
+  }
+
   async loadProject(jobId: string) {
     const records = await this.transaction('write', async tx => {
       if (!await this.touch(tx, jobId)) return [];
-      return read<Binary[]>(tx.objectStore('blobs').index('jobId').getAll(jobId));
+      return read<(Binary | (CachedWaveform & { artifactId: string }))[]>(tx.objectStore('blobs').index('jobId').getAll(jobId));
     });
-    const json = records.find(item => item.artifactId === `${jobId}:draft`);
+    const waveform = records.find(item => 'peaks' in item);
+    const binaries = records.filter(item => 'blob' in item);
+    const json = binaries.find(item => item.artifactId === `${jobId}:draft`);
     const project: (ProjectState & { mixMode?: string }) | undefined = json && JSON.parse(await json.blob.text());
     if (project) {
       if (project.targetLanguage === 'zh') project.targetLanguage = 'zh_cn';
       delete project.mixMode;
       project.originalVolume = 0;
       project.style = normalizeSubtitleStyle(project.style);
-      project.thumbnail = records.find(item => item.artifactId === `${jobId}:cover`)?.blob;
+      project.thumbnail = binaries.find(item => item.artifactId === `${jobId}:cover`)?.blob;
     }
-    const audioTakes = records.flatMap(record => record.take ? [{ ...record.take, wav: record.blob }] : []);
+    const audioTakes = binaries.flatMap(record => record.take ? [{ ...record.take, wav: record.blob }] : []);
     await Promise.all(audioTakes.map(take => validateWav(take.wav)));
-    return { project, audioTakes };
+    return { project, audioTakes, waveform };
   }
 
   async originalRecording(jobId: string, project: ProjectState, segment: FittedDubbingSegment, text: string) {
@@ -255,6 +278,12 @@ export class WebJobStore {
       const blobs = tx.objectStore('blobs');
       const original = await read<Binary | undefined>(blobs.get(originalKey(jobId, key, project.voiceModel, spokenHash)));
       if (original) return original.blob;
+      // A timing edit changes the caption hash, but the recording is still valid for the same script and voice.
+      const prefix = `${jobId}:original:${project.fingerprintKey}:${segment.cueId}:`;
+      const suffix = `:${project.voiceId}:${project.voiceModel}:${spokenHash}`;
+      const keys = await read<IDBValidKey[]>(blobs.getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`)));
+      const previous = keys.find(id => typeof id === 'string' && id.endsWith(suffix));
+      if (previous) return (await read<Binary>(blobs.get(previous))).blob;
       // Older single-line projects used the displayed text hash directly.
       if (ids.length !== 1) return;
       const legacy = await read<Binary | undefined>(blobs.get(
@@ -317,7 +346,8 @@ export class WebJobStore {
             }] : [],
             createdAt: previous?.job.createdAt ?? now, updatedAt: now
           };
-          const replace = textOnly || previous?.job.state.fingerprintKey !== fingerprintKey;
+          // Quota fallback may skip new recordings, never erase existing paid takes.
+          const replace = previous?.job.state.fingerprintKey !== fingerprintKey;
           if (previous && previous.job.state.fingerprintKey !== fingerprintKey) removed.push(jobId);
           const sizes = replace ? {} : { ...previous?.sizes };
           if (replace) await remove(tx, jobId);

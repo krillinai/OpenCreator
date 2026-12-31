@@ -7,9 +7,10 @@ import { formatCompactTime, formatSrtTimestamp } from '../engine/subtitle/srt.js
 import type { CueItem } from '../engine/types.js';
 import type { TranslationSession } from './translation-session.js';
 
-export function WebSubtitleEditorPane({ session, activeId, seek, reviewTarget, pauseVideo }: {
+export function WebSubtitleEditorPane({ session, activeId, seek, reviewTarget, pauseVideo, select }: {
   session: TranslationSession; activeId?: string; seek(cue: CueItem): void;
   reviewTarget?: CueItem; pauseVideo(): void;
+  select(id: string): void;
 }) {
   const l = useLocalizedCopy();
   const { project, step } = session;
@@ -114,14 +115,14 @@ export function WebSubtitleEditorPane({ session, activeId, seek, reviewTarget, p
             <strong>{String(index + 1).padStart(2, '0')}</strong>
             <small>{start.split('.')[0]}–{end.split('.')[0]}</small>
           </button>
-          <div className="video-subtitle-cue-lines">
+          <div className="video-subtitle-cue-lines" onFocus={() => select(cue.id)}>
             <div className="video-subtitle-cue-pair">
               <textarea rows={2} dir="auto" className="video-subtitle-cue-source" aria-label={l(`原文 ${index + 1}`, `Source ${index + 1}`)}
                 readOnly={!!step} value={cue.sourceText} onChange={event => edit(cue, { sourceText: event.target.value })} />
               <textarea rows={2} dir="auto" className="video-subtitle-cue-translation" aria-label={l(`译文 ${index + 1}`, `Translation ${index + 1}`)}
                 readOnly={!!step} value={cue.targetText} onChange={event => edit(cue, { targetText: event.target.value })} />
             </div>
-            {head === cue.id && (project.dubbing || segment || issues.has(cue.id)) &&
+            {head === cue.id && (project.dubbing || segment || issues.has(cue.id) || session.needsRedubFor(cue.id)) &&
               <DubbingReview session={session} cue={cue} index={index} preview={preview} segment={segment} />}
           </div>
         </div>;

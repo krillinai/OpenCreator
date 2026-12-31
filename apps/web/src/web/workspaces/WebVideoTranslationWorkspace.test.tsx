@@ -624,6 +624,67 @@ function mockSpeech() {
   return calls;
 }
 
+it('refits a paid take locally, persists timing and restores exact PCM on undo and redo', async () => {
+  const session = await reviewSession();
+  const original = session.segments.get('3')!;
+  const calls = mockSpeech();
+  session.change({ cues: session.project.cues.map(c => c.id === '3' ? { ...c, endSec: 2.95 } : c) });
+  await session.flush();
+  const adjusted = session.segments.get('3');
+  expect(adjusted?.wav).toBe(original.wav);
+  expect(adjusted!.speedFactor).toBeGreaterThan(1);
+  expect(adjusted!.actualEndSec).toBeLessThanOrEqual(2.95);
+  const reload = new TranslationSession(adapters, vi.fn(), 'en');
+  await reload.restore('local');
+  expect(reload.segments.get('3')?.speedFactor).toBe(adjusted!.speedFactor);
+  session.undo();
+  expect(session.segments.get('3')).toBe(original);
+  session.redo();
+  expect(session.segments.get('3')).toBe(adjusted);
+  expect(calls).toEqual([]);
+  session.dispose();
+  reload.dispose();
+});
+
+it('preserves a grouped take across inner edits, split, merge, undo and a stale async fit', async () => {
+  const session = await reviewSession();
+  const original = session.segments.get('1')!;
+  const [a, b, c] = session.project.cues;
+  const inner = [{ ...a!, endSec: .9 }, { ...b!, startSec: .9 }, c!];
+  session.change({ cues: inner });
+  expect(session.segments.get('2')).toBe(original);
+  await session.flush();
+  session.change({ cues: [a!, { ...b!, endSec: 2.4 }, c!] });
+  session.undo();
+  await session.flush();
+  expect(session.segments.get('1')).toBe(original);
+  for (const cues of [[{ ...a!, id: 'x' }, { ...a!, id: 'y' }, b!, c!], [{ ...a!, id: 'merged' }, c!]]) {
+    session.change({ cues });
+    expect(session.segments.has('1')).toBe(false);
+    session.undo();
+    expect(session.segments.get('2')).toBe(original);
+    session.redo();
+    expect(session.segments.has('2')).toBe(false);
+    session.undo();
+  }
+  expect(fetch).not.toHaveBeenCalled();
+  session.dispose();
+});
+
+it('resumes an interrupted local fit when undoing a split before WSOLA finishes', async () => {
+  const session = await reviewSession();
+  const take = session.segments.get('3')!;
+  const [first, second, last] = session.project.cues;
+  session.change({ cues: [first!, second!, { ...last!, endSec: 2.95 }] });
+  session.change({ cues: [first!, second!, { ...last!, id: 'split1' }, { ...last!, id: 'split2' }] });
+  session.undo();
+  await session.flush();
+  expect(session.segments.get('3')?.wav).toBe(take.wav);
+  expect(session.segments.get('3')!.speedFactor).toBeGreaterThan(1);
+  expect(session.needsRedub).toBe(false);
+  session.dispose();
+});
+
 it('shows controls once per unit, plays normalized samples exclusively and releases the context', async () => {
   const session = await reviewSession();
   const created = vi.fn(), close = vi.fn(), stop = vi.fn(), start = vi.fn(), buffers: Float32Array[] = [];
@@ -694,6 +755,8 @@ it.each([true, false])('undo restores the original script with a cached recordin
   const restored = new TranslationSession(adapters, vi.fn(), 'en');
   await restored.restore('local');
   const calls = mockSpeech();
+  restored.change({ cues: restored.project.cues.map(c => c.id === '2' ? { ...c, endSec: 1.98 } : c) });
+  await restored.flush();
   await restored.undoRewrite(restored.project.cues[0]!);
   expect(restored.error).toBeUndefined();
   expect(calls).toEqual(cached ? [] : ['Hi there']);

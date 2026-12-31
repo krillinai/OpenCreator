@@ -29,10 +29,11 @@ function DubbingControls({ session }: { session: TranslationSession }) {
 }
 
 export function WebVideoPreviewPane({ session, recovery, video, timeline, unlock, onError, playbackError,
-  panel, updateSettings, narrow }: {
+  panel, updateSettings, narrow, timelineOpen, expandTimeline, fullscreen, setFullscreen }: {
   session: TranslationSession; recovery?: ReactNode; video: RefObject<HTMLVideoElement>;
   timeline: CueItem[]; unlock(): void; onError(): void; playbackError: boolean;
   panel?: SettingsTab; updateSettings(open: boolean, tab?: SettingsTab): void; narrow: boolean;
+  timelineOpen: boolean; expandTimeline(): void; fullscreen: boolean; setFullscreen(value: boolean): void;
 }) {
   const l = useLocalizedCopy();
   const { media, url, project, segments, step } = session;
@@ -40,7 +41,6 @@ export function WebVideoPreviewPane({ session, recovery, video, timeline, unlock
   const settings = useRef<HTMLButtonElement>(null);
   const screen = useRef<HTMLDivElement>(null);
   const [ratio, setRatio] = useState<number>();
-  const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenDenied, setFullscreenDenied] = useState(false);
   const drawer = useRef<HTMLElement>(null);
   const close = () => { updateSettings(false); settings.current?.focus(); };
@@ -142,7 +142,10 @@ export function WebVideoPreviewPane({ session, recovery, video, timeline, unlock
         </div> : <small>{l('字幕文件没有视频画面', 'No video attached to this subtitle file')}</small>)}
         {playbackError && <p role="alert">{l('当前浏览器无法播放此素材。', 'This browser cannot play the media.')}</p>}
       </div>
-      {!recovery && url && media && <WebVideoTransportBar video={video} duration={session.duration} toggle={toggle} disabled={!!step} />}
+      {!timelineOpen && !recovery && url && media && <WebVideoTransportBar video={video} duration={session.duration}
+        toggle={toggle} disabled={!!step} expand={!fullscreen && timeline.length ? expandTimeline : undefined} />}
+      {!url && !timelineOpen && !!timeline.length && <button className="wt-button" onClick={expandTimeline}>
+        {l('展开时间轴', 'Expand timeline')}</button>}
       </div>
       {panel && <aside ref={drawer} className="subtitle-editor-settings" id="wt-settings" aria-label={l('项目设置', 'Project settings')}>
         <header><h2>{l('项目设置', 'Project settings')}</h2>

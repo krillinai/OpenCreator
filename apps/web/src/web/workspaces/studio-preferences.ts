@@ -4,6 +4,28 @@ import { normalizeSubtitleStyle, type NormalizedStyle } from '../engine/subtitle
 const openKey = 'opencreator.web.studio.settingsOpen';
 const tabKey = 'opencreator.web.studio.settingsTab';
 const stylesKey = 'opencreator.videoTranslation.savedSubtitleStyles';
+const collapsedKey = 'opencreator.web.studio.timelineCollapsed';
+const heightKey = 'opencreator.web.studio.timelineHeight';
+
+export function readTimelineLayout() {
+  const vh = window.innerHeight;
+  let collapsed = vh < 860;
+  let height = vh >= 1200 ? 208 : vh >= 1000 ? 188 : 168;
+  try {
+    const saved = localStorage.getItem(collapsedKey);
+    if (saved === '0' || saved === '1') collapsed = saved === '1';
+    const px = Number(localStorage.getItem(heightKey));
+    if (px >= 152 && px <= 360) height = px;
+  } catch { /* Use viewport defaults. */ }
+  return { collapsed, height };
+}
+
+export function saveTimelineLayout(layout: { collapsed: boolean; height: number }) {
+  try {
+    localStorage.setItem(collapsedKey, layout.collapsed ? '1' : '0');
+    localStorage.setItem(heightKey, String(layout.height));
+  } catch { /* Keep the current session usable without storage. */ }
+}
 export type SettingsTab = 'style' | 'voice';
 export type SavedStyle = { id: string; name: string; style: NormalizedStyle };
 export const maxSavedStyles = 12;

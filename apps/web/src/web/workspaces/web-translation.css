@@ -141,6 +141,55 @@
 }
 
 :root[data-surface="web"] .wt-result {
+  & .video-result-workspace[data-immersive=true] {
+    display: grid; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr);
+  }
+  & .wt-redub-notice {
+    padding: 5px 16px; color: var(--warning); font: var(--type-meta); background: var(--surface);
+  }
+  & .subtitle-editor-timeline-area .subtitle-timeline {
+    height: var(--subtitle-timeline-height); min-height: 152px; max-height: 360px;
+    background: var(--surface-page); color: var(--text);
+    & .subtitle-timeline-toolbar { gap: 8px; padding: 0 10px 4px; min-height: 34px; flex-wrap: nowrap; }
+    & .subtitle-timeline-resizer { background: var(--surface); }
+    & .subtitle-timeline-resizer:hover::after { background: var(--accent); }
+    & .subtitle-timeline-toolbar button { min-height: 26px; padding: 3px 6px; }
+    & .subtitle-timeline-time, & .subtitle-timeline-ruler, & input, & .subtitle-timeline-zoom, & .wt-button {
+      font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap;
+    }
+    & .subtitle-timeline-zoom span { min-width: 40px; text-align: center; }
+    & .subtitle-timeline-time-field input { background: var(--surface-input); font-size: 11px; }
+    & .subtitle-timeline-dubbing-action { color: var(--muted); }
+    & .subtitle-timeline-scroll { grid-template-columns: 119px minmax(0, 1fr); scrollbar-width: thin; }
+    & .subtitle-timeline-track-label { height: 24px !important; }
+    & .subtitle-timeline-track-label:first-child { top: 24px !important; }
+    & .subtitle-timeline-seek { height: 53px; }
+    & .subtitle-timeline-ruler { height: 21px; }
+    & .subtitle-timeline-ruler > span { top: 2px; }
+    & .subtitle-timeline-waveform { top: 23px; height: 28px; color: var(--muted); }
+    & .subtitle-timeline-waveform-status { top: 28px; background: var(--surface); padding-inline: 6px; }
+    & .subtitle-timeline-clip { height: 23px; background: var(--surface-3); border-color: var(--border-strong); }
+    & .subtitle-timeline-clip[data-focused=true] { outline-color: var(--accent); background: var(--surface-active); }
+    & .subtitle-timeline-clip-body { color: inherit; padding-block: 1px; }
+    & .subtitle-timeline-dubbing { color: var(--muted); background: var(--surface-input); }
+    & .subtitle-timeline-dubbing[data-tone] {
+      color: var(--success); border-color: currentColor; background: color-mix(in srgb, currentColor 10%, var(--surface));
+      &::before, &::after { display: none; }
+      &[data-tone=warning] { color: var(--warning); }
+      &[data-tone=danger] {
+        color: var(--danger);
+        background-image: repeating-linear-gradient(120deg, transparent 0 5px, color-mix(in srgb, currentColor 14%, transparent) 5px 8px);
+      }
+    }
+    & .wt-menu [role=menu] { top: auto; bottom: calc(100% + 6px); min-width: 92px; }
+    @media (max-width: 1210px) {
+      & .subtitle-timeline-tools button span { display: none; }
+      & .subtitle-timeline-toolbar { gap: 4px; }
+    }
+    @media (max-width: 1020px) {
+      & .subtitle-timeline-toolbar { flex-wrap: wrap; }
+    }
+  }
   & .wt-sr {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
@@ -216,7 +265,7 @@
   & .wt-review .wt-retake button[data-urgent=true] { color: var(--danger); background: var(--status-danger-bg); border-radius: 12px; }
   & .wt-script-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--status-info); }
   & .wt-player { display: flex; flex: 1; flex-direction: column; min-width: 0; position: relative; }
-  & .wt-player .subtitle-review-player-fit { padding: 0; overflow: hidden; }
+  & .wt-player .subtitle-review-player-fit { padding: 8px; overflow: hidden; }
   & .wt-video video { cursor: pointer; }
   & .wt-subtitle-drag-handle {
     position: absolute; cursor: grab; touch-action: none; user-select: none;
@@ -238,6 +287,7 @@
     background: transparent; color: inherit;
   }
   & .wt-transport > .wt-slider { flex: 1; }
+  & .wt-transport .wt-expand { display: flex; gap: 4px; width: auto; color: var(--muted); font: var(--type-meta); }
   & .wt-clock, & .wt-transport .wt-button, & .wt-style-slider span, & .wt-colors label {
     font: 500 12px/1.5 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap;
   }
