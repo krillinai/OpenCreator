@@ -4,7 +4,7 @@ import SubtitleTimeline from '../../features/dashboard/SubtitleTimeline.js';
 import type { SubtitleCue } from '../../features/dashboard/VideoTranslationResultWorkspace.js';
 import { sameSubtitleCues, subtitleSeconds, subtitleTimestamp } from '../../features/dashboard/subtitle-editing.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
-import type { CueItem, FittedDubbingSegment } from '../engine/types.js';
+import { isDubbingOverrun, type CueItem, type FittedDubbingSegment } from '../engine/types.js';
 import { useWaveform } from './use-waveform.js';
 import type { TranslationSession } from './translation-session.js';
 
@@ -52,12 +52,12 @@ function dubbingTrack(rows: Map<number, CueItem>, takes: Map<string, FittedDubbi
     const durationMs = take ? Math.round(take.samples.length * 1000 / take.sampleRate) : 0;
     const actualStartMs = take && Math.round((take.actualStartSec + offset) * 1000);
     const actualEndMs = take && Math.round(((take.actualEndSec ?? take.actualStartSec + durationMs / 1000) + offset) * 1000);
-    const speed = take?.status === 'needs_shorten' ? take.naturalDurationMs / Math.max(1, take.borrowedWindowMs) : take?.speedFactor;
+    const speed = take && isDubbingOverrun(take) ? take.naturalDurationMs / Math.max(1, take.borrowedWindowMs) : take?.speedFactor;
     const text = take ? `${speed!.toFixed(2)}× · ${take.spokenText ?? take.text}` : missing;
     result.push({ id: cue.id, cueIndex, startMs, endMs: actualEndMs ?? Math.round(cue.endSec * 1000), text,
       adopted: take && { id: take.unitId ?? cue.id, text, durationMs, actualStartMs, actualEndMs,
         speedFactor: take.speedFactor, naturalDurationMs: take.naturalDurationMs,
-        issueState: take.status === 'needs_shorten' ? 'needs_action_overrun' : 'ok' } });
+        issueState: isDubbingOverrun(take) ? 'needs_action_overrun' : 'ok' } });
   }
   return result;
 }

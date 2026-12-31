@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AudioLines, Mic2, Play, Square, Undo2, Wand2 } from 'lucide-react';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
-import type { CueItem, FittedDubbingSegment } from '../engine/types.js';
+import { isDubbingOverrun, type CueItem, type FittedDubbingSegment } from '../engine/types.js';
 import type { TranslationSession } from './translation-session.js';
 
 // One context for all rows in this editor. No seeking or playback-rate changes.
@@ -76,7 +76,7 @@ export function DubbingReview({ session, cue, index, preview, segment }: {
   const busy = !!session.step;
   const dirty = draft.trim() !== spoken;
   const playing = !!segment && preview.playing === segment;
-  const overrun = segment?.status === 'needs_shorten';
+  const overrun = isDubbingOverrun(segment);
   const failed = session.failedDubbingCueIds.includes(cue.id);
   if (segment?.skipTts) return <small className="wt-silent">{l('静音', 'Silent')}</small>;
   return <div className="wt-review" data-expanded={expanded}>
@@ -89,7 +89,7 @@ export function DubbingReview({ session, cue, index, preview, segment }: {
         <div className="wt-take-info">
           <span className="subtitle-dubbing-ratio" data-tone={overrun ? 'danger' : 'normal'}
             title={overrun ? l(`建议缩字，实际播放 ${segment.speedFactor.toFixed(2)}×`, `Shorten this segment. Plays at ${segment.speedFactor.toFixed(2)}×`) : undefined}>
-            {overrun ? l(`需 ${(segment.naturalDurationMs / segment.borrowedWindowMs).toFixed(2)}×`,
+            {segment.status === 'pending_fit' ? l('待对齐', 'Pending fit') : overrun ? l(`需 ${(segment.naturalDurationMs / segment.borrowedWindowMs).toFixed(2)}×`,
               `Needs ${(segment.naturalDurationMs / segment.borrowedWindowMs).toFixed(2)}×`) : `${segment.speedFactor.toFixed(2)}×`}</span>
           <button className="wt-listen" title={playing ? l('停止', 'Stop') : l('试听本段', 'Play')}
             disabled={busy} aria-pressed={playing} onClick={() => preview.toggle(segment)}>

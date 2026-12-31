@@ -53,7 +53,12 @@ export interface FittedDubbingSegment {
   naturalDurationMs: number;
   borrowedWindowMs: number;
   speedFactor: number;
-  status: 'ok' | 'needs_shorten';
+  status: 'pending_fit' | 'ok' | 'needs_shorten';
+}
+
+export function isDubbingOverrun(take?: FittedDubbingSegment) {
+  return take?.status === 'needs_shorten' && !take.skipTts &&
+    take.naturalDurationMs / take.borrowedWindowMs > 1.10;
 }
 
 export interface TimedTranscript {

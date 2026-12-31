@@ -47,7 +47,7 @@ it('bounds gain to nine dB in both directions and caps peaks', () => {
 it.each([0, 480])('trims sustained silence after isolated edge clicks at sample %i', offset => {
   const samples = new Float32Array(24000).fill(0.3, 2400, 21600);
   samples[offset] = samples[23999 - offset] = 1;
-  expect(detectSpeechBoundsFloat32(samples, 24000)).toEqual({ startSample: 1800, endSample: 22200, trimmed: true });
+  expect(detectSpeechBoundsFloat32(samples, 24000)).toEqual({ startSample: 2160, endSample: 21840, trimmed: true });
 });
 
 it('fades both ends of a 1x take over five milliseconds', async () => {
@@ -73,8 +73,8 @@ it.each([[0x7fffffff, 0.5], [0xffffffff, 0.8], [0, 1]])(
     const result = await fitDubbingSegment({
       cue: { ...cue, endSec: cue.startSec + duration }, text: 'hi', wav: new Blob([bytes, new Uint8Array([7])])
     });
-    expect(result).toMatchObject({ naturalDurationMs: 1910, speedFactor: 1, status: 'needs_shorten' });
-    expect(result.samples).toHaveLength(45840);
+    expect(result).toMatchObject({ naturalDurationMs: 1910, speedFactor: 1.25, status: 'needs_shorten' });
+    expect(result.samples).toHaveLength(45840 / 1.25);
     expect(result.samples.every(Number.isFinite)).toBe(true);
   }
 );
@@ -119,13 +119,13 @@ it('reads padded RIFF chunks and mixes float32 stereo', async () => {
   expect(() => decodeWavMonoFloat32(bytes.buffer.slice(0, 60))).toThrow('truncated_wav');
 });
 
-it.each([24000, 44100, 48000])('trims by milliseconds at %i Hz and keeps 25ms padding', rate => {
+it.each([24000, 44100, 48000])('trims by milliseconds at %i Hz and keeps 10ms padding', rate => {
   const samples = new Float32Array(rate);
   samples.fill(0.2, rate / 10, rate * 0.9);
   const bounds = detectSpeechBoundsFloat32(samples, rate);
   expect(bounds.trimmed).toBe(true);
-  expect(Math.abs(bounds.startSample / rate - 0.075)).toBeLessThan(0.005);
-  expect(Math.abs(bounds.endSample / rate - 0.925)).toBeLessThan(0.005);
+  expect(Math.abs(bounds.startSample / rate - 0.09)).toBeLessThan(0.005);
+  expect(Math.abs(bounds.endSample / rate - 0.91)).toBeLessThan(0.005);
   expect(detectSpeechBoundsFloat32(new Float32Array(rate), rate).trimmed).toBe(false);
 });
 
@@ -145,7 +145,7 @@ it('drains an impulse near the end and clamps extreme speeds', () => {
   const samples = new Float32Array(24000);
   samples.fill(0.8, -250);
   const out = wsola({ samples, sampleRate: 24000, tempo: 5 });
-  expect(out.length).toBe(Math.round(24000 / 1.1));
+  expect(out.length).toBe(Math.round(24000 / 1.25));
   expect(out.at(-150)).toBeGreaterThan(0.75);
   expect(wsola({ samples, sampleRate: 24000, tempo: 1.01 }).length).toBe(Math.round(24000 / 1.01));
 });
@@ -157,15 +157,35 @@ it('deduplicates shared takes and never schedules a tail across the next onset',
   expect(timeline).toHaveLength(2);
   expect(timeline[0]?.actualEndSec).toBe(1.8);
   expect(timeline[0]?.samples).toHaveLength(19200);
-  expect(a.samples).toHaveLength(31200);
+  expect(a.samples).toHaveLength(24960);
+  expect(timeline[0]?.samples.at(-481)).toBeCloseTo(a.samples[19200 - 481]! / 2, 6);
+  expect(Math.abs(timeline[0]!.samples.at(-1)!)).toBe(0);
+  expect(timeline[1]?.samples).toBe(a.samples);
 });
 
-it('nudges once then restores 1x if the worker output still overruns', async () => {
-  const stretch = vi.fn(async () => new Float32Array(25000));
-  const result = await fitDubbingSegment({ cue, text: 'x', wav: wav(1.04), worker: { stretch } as never,
-    plan: { original_start: 1, original_end: 2, new_start: 1, new_end: 2, speed_factor: 1.05 } });
-  expect(stretch).toHaveBeenCalledTimes(2);
-  expect(result).toMatchObject({ status: 'needs_shorten', speedFactor: 1 });
+it.each([1.02, 1.04, 1.10, 1.15, 1.5])('fits %sx by measured duration despite a stale plan', async required => {
+  const result = await fitDubbingSegment({ cue, text: 'x', wav: wav(required),
+    plan: { original_start: 1, original_end: 2, new_start: 1, new_end: 2, speed_factor: 1, issue_state: 'needs_action_overrun' } });
+  expect(result.status).toBe(required > 1.10 ? 'needs_shorten' : 'ok');
+  expect(result.speedFactor).toBeCloseTo(Math.min(required, 1.25));
+  expect(result.actualEndSec).toBeCloseTo(1 + result.samples.length / result.sampleRate, 6);
+  const [first] = speechTimeline([{ ...result, actualEndSec: 2 }, { ...result, actualStartSec: 3 }]);
+  expect(first?.samples).toBe(result.samples);
+  expect(first?.actualEndSec).toBeCloseTo(1 + required / result.speedFactor, 4);
+});
+
+it('keeps an exact 1.10x window green at fractional timestamps', async () => {
+  const take = await fitDubbingSegment({ cue: { ...cue, startSec: 100.2, endSec: 100.8 }, text: 'x', wav: wav(.66) });
+  expect(take).toMatchObject({ status: 'ok', speedFactor: 1.1, borrowedWindowMs: 600 });
+});
+
+it.each([.91, 1.08, 1.25])('phase matches the final overlap at %sx and fades to zero', tempo => {
+  const out = wsola({ samples: tone(24000, 1.287), sampleRate: 24000, tempo });
+  const tail = out.slice(-960);
+  const maxJump = tail.reduce((max, x, i) => Math.max(max, Math.abs(x - (tail[i - 1] ?? x))), 0);
+  expect(maxJump).toBeLessThan(.045);
+  expect(tail.at(-1)).toBe(0);
+  expect(tail.slice(-240, -120).some(x => Math.abs(x) > .4)).toBe(true);
 });
 
 it('transfers only the trimmed independent PCM buffer to the Worker and closes it', async () => {
@@ -177,7 +197,7 @@ it('transfers only the trimmed independent PCM buffer to the Worker and closes i
     onmessage!: (event: { data: Float32Array }) => void;
     postMessage(request: Parameters<typeof wsola>[0], transfer: ArrayBuffer[]) {
       expect(request.samples.byteOffset).toBe(0);
-      expect(request.samples.buffer.byteLength).toBe(25200 * 4);
+      expect(request.samples.buffer.byteLength).toBe(24480 * 4);
       expect(transfer[0]).toBe(request.samples.buffer);
       const clone = structuredClone(request, { transfer });
       expect(request.samples.byteLength).toBe(0);
@@ -185,7 +205,7 @@ it('transfers only the trimmed independent PCM buffer to the Worker and closes i
     }
   });
   const segment = await fitDubbingSegment({ cue, text: 'hi', wav: encodeMonoWav(pcm, 24000),
-    plan: { original_start: 1, original_end: 2, new_start: 1, new_end: 2, speed_factor: 1.05 } });
+    plan: { original_start: 1, original_end: 2, new_start: 1, new_end: 2, speed_factor: 1.02 } });
   expect(segment.samples.length).toBe(24000);
   expect(terminate).toHaveBeenCalledOnce();
 });

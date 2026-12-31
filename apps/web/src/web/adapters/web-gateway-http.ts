@@ -293,6 +293,7 @@ function backoff(attempt: number) {
 
 export interface ModelOptions {
   accountId: string;
+  temperature?: number;
   logicalKey?: string;
   signal?: AbortSignal;
   beforeRetry?: (error: GatewayError) => Promise<void>;
@@ -369,7 +370,7 @@ export async function chatJson(
 ): Promise<unknown> {
   const body = JSON.stringify({
     model: 'deepseek-v4.1-flash', max_tokens: Math.min(4096, Math.max(1, Math.floor(maxTokens) || 4096)), response_format: { type: 'json_object' },
-    temperature: 0.2, reasoning_effort: 'none', stream: true,
+    temperature: options.temperature ?? 0.2, reasoning_effort: 'none', stream: true,
     messages: [{ role: 'system', content: system }, { role: 'user', content: typeof input === 'string' ? input : JSON.stringify(input) }]
   });
   return idempotentCall({

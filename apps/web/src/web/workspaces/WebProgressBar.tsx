@@ -60,19 +60,25 @@ function StageSummary({ progress, now }: { progress: WebStageProgress; now: numb
     finalizing: l('整理字幕', 'Finalizing subtitles'),
     dubbing: l('生成配音', 'Dubbing'), export: l('导出视频与音频', 'Exporting media')
   }[step];
+  const count = `${completedItems ?? 0} / ${totalItems ?? 0}`;
   const detail = sublabel && {
     decoding_audio: l('解码音轨', 'Decoding audio'), encoding_audio: l('编码 AAC', 'Encoding AAC'),
     encoding_wav: l('编码 WAV', 'Encoding WAV'), uploading: l('上传音频', 'Uploading audio'),
     transcribing: l('云端转写中', 'Transcribing in the cloud'),
     aligning: l('对齐时间轴', 'Aligning timestamps'), grouping: l('语义分句', 'Grouping sentences'),
-    translating: l('配对翻译', 'Translating sentence pairs')
+    translating: l('配对翻译', 'Translating sentence pairs'),
+    synthesizing: l(`生成初始配音 ${count} 句`, `Generating initial dubbing · ${count} lines`),
+    adapting: l(`优化超长台词（第 ${progress.round} 轮 · ${count} 段）`, `Optimizing dialogue · Round ${progress.round} · ${count} segments`),
+    evaluating_merges: l(`评估台词合并 ${count} 组`, `Evaluating dialogue merges · ${count} pairs`),
+    merging: l(`合并超长台词 ${count} 段`, `Merging long lines · ${count} segments`),
+    fitting: l(`对齐时间轴与音轨 ${count} 段`, `Aligning audio to timeline · ${count} segments`)
   }[sublabel];
   return <div className="creator-task-progress-bar-summary" role="status">
     <strong>{label}</strong>
     <div>
       {detail && <span>{detail}</span>}
-      {totalItems !== undefined && <span>{l(`已完成 ${completedItems ?? 0} / ${totalItems} 句`, `${completedItems ?? 0} / ${totalItems} lines complete`)}</span>}
-      {chunkTotal && chunkIndex && <span>{step === 'translate' ? l(`第 ${chunkIndex} / ${chunkTotal} 批`, `Batch ${chunkIndex} / ${chunkTotal}`)
+      {totalItems !== undefined && !(step === 'dubbing' && detail) && <span>{l(`已完成 ${count} 句`, `${count} lines complete`)}</span>}
+      {chunkTotal && chunkIndex && <span>{step === 'translate' || step === 'dubbing' ? l(`第 ${chunkIndex} / ${chunkTotal} 批`, `Batch ${chunkIndex} / ${chunkTotal}`)
         : l(`第 ${chunkIndex} / ${chunkTotal} 段`, `Part ${chunkIndex} / ${chunkTotal}`)}</span>}
       <span className="creator-task-progress-bar-timing" aria-live="off">{l(`已运行 ${elapsed}`, `Elapsed ${elapsed}`)}</span>
       {estimatedSeconds && <span>{l(`预计 ${estimatedSeconds} 秒`, `About ${estimatedSeconds}s`)}</span>}

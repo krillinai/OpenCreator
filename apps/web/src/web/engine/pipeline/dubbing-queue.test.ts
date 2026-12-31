@@ -12,6 +12,57 @@ const lines = Array.from({ length: 263 }, (_, i) => ({
   id: `cue-${i + 1}`, startSec: i, endSec: i + 1, sourceText: 'hi', targetText: `line ${i + 1}`
 }));
 const audio = () => encodeMonoWav(new Float32Array(20400), 24000);
+const longLine = 'Please close the book immediately.';
+const speech = (ms: number) => encodeMonoWav(new Float32Array(24 * ms).fill(.25), 24000);
+function rewriteInput(prompt: unknown): { round: number; items: { unit_id: string; current_text: string }[] } {
+  return JSON.parse(String(prompt).split('Input JSON:\n').at(-1)!);
+}
+
+it('tracks pending audio and all four rounds through hard rescue without billing verbatim replies', async () => {
+  const calls = vi.spyOn(gateway, 'idempotentCall').mockResolvedValueOnce(speech(1500)).mockResolvedValue(speech(1000));
+  const chat = vi.spyOn(gateway, 'chatJson').mockImplementation(async (_options, _system, prompt) => {
+    const { round, items } = rewriteInput(prompt);
+    return { items: items.map(({ unit_id, current_text }) => ({ unit_id, target_text: round < 4 ? current_text : 'Close the book.' })) };
+  });
+  const ratios: number[] = [];
+  const onInitial = vi.fn();
+  const [take] = await new DubbingQueue({ ...config, onInitial, onProgress: p => ratios.push(p.ratio) })
+    .run([{ ...lines[0]!, targetText: longLine }]);
+  expect(onInitial).toHaveBeenCalledWith(expect.objectContaining({ status: 'pending_fit' }));
+  expect(chat.mock.calls.map(([opts, , prompt]) => [rewriteInput(prompt).round, opts.temperature]))
+    .toEqual([[1, .2], [2, .35], [3, .35], [4, .35]]);
+  expect(chat.mock.calls[1]![2]).toContain('unchanged');
+  expect(chat.mock.calls[2]![2]).toContain('hard_overrun_blocker');
+  expect(ratios).toEqual([...ratios].sort((a, b) => a - b));
+  expect(ratios).toEqual(expect.arrayContaining([0, .45, .85, .99, 1]));
+  expect(calls).toHaveBeenCalledTimes(2);
+  expect(take).toMatchObject({ status: 'ok', spokenText: 'Close the book.', previousSpokenText: longLine });
+});
+
+it('runs three rewrite batches concurrently, retries only omissions, then starts the shared TTS pool', async () => {
+  const sizes: number[] = [], completedAtSpeech: number[] = [];
+  let active = 0, peak = 0, done = 0;
+  vi.spyOn(gateway, 'idempotentCall').mockImplementation(async options => {
+    if (JSON.parse(options.canonicalPayload).input === longLine) return speech(1400);
+    completedAtSpeech.push(done);
+    return speech(1000);
+  });
+  vi.spyOn(gateway, 'chatJson').mockImplementation(async (_opts, _system, prompt) => {
+    const { items } = rewriteInput(prompt);
+    sizes.push(items.length);
+    const omit = sizes.length === 1;
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setTimeout(resolve, 2));
+    active--;
+    done++;
+    return { items: items.slice(omit ? 1 : 0).map(({ unit_id }) => ({ unit_id, target_text: 'Close the book.' })) };
+  });
+  const result = await new DubbingQueue(config).run(lines.slice(0, 18).map(line => ({ ...line, targetText: longLine })));
+  expect(peak).toBe(3);
+  expect(sizes).toEqual([6, 6, 6, 1]);
+  expect(completedAtSpeech).toEqual(Array(18).fill(4));
+  expect(result.every(t => t.status === 'ok')).toBe(true);
+});
 
 it('synthesizes whole sentences, cleans speech and never bills a silent unit', async () => {
   const call = vi.spyOn(gateway, 'idempotentCall').mockResolvedValue(encodeMonoWav(new Float32Array(48000), 24000));
@@ -52,10 +103,12 @@ it.each([true, false])('honors semantic merge approval %s and redubs the chosen 
     .mockResolvedValue(wav);
   vi.spyOn(gateway, 'chatJson').mockImplementation(async (_opts, _system, prompt) =>
     String(prompt).includes('"merge":true') ? { merge } : { items: [] });
-  const result = await new DubbingQueue(config).run(cues);
+  const onProgress = vi.fn();
+  const result = await new DubbingQueue({ ...config, onProgress }).run(cues);
   expect(result).toHaveLength(merge ? 1 : 2);
   expect(call).toHaveBeenCalledTimes(merge ? 3 : 2);
   if (!merge) return;
+  expect(onProgress).toHaveBeenCalledWith({ sublabel: 'merging', ratio: .85, completedItems: 1, totalItems: 1 });
   const current = new Map(cues.map(c => [c.id, result[0]!]));
   const [take] = await new DubbingQueue({ ...config, manual: 'redub', current }).run(cues, new Set(['cue-2']));
   expect(take).toMatchObject({ cueIds: ['cue-1', 'cue-2'], spokenText: 'please stay', status: 'ok' });

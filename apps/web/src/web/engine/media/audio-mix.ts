@@ -9,15 +9,16 @@ export function mixLevels(dubbed: boolean) {
 
 // Multiple caption rows may reference the same sentence recording.
 export function speechTimeline(segments: FittedDubbingSegment[]) {
-  const ordered = [...new Set(segments)].sort((a, b) => a.actualStartSec - b.actualStartSec);
+  const ordered = [...new Set(segments)].filter(t => !t.skipTts).sort((a, b) => a.actualStartSec - b.actualStartSec);
   return ordered.map((segment, i) => {
-    const actualEndSec = Math.min(segment.actualEndSec ?? Infinity, ordered[i + 1]?.actualStartSec ?? Infinity,
+    const actualEndSec = Math.min(ordered[i + 1]?.actualStartSec ?? Infinity,
       segment.actualStartSec + segment.samples.length / segment.sampleRate);
     const frames = Math.max(0, Math.round((actualEndSec - segment.actualStartSec) * segment.sampleRate));
     if (frames >= segment.samples.length) return { ...segment, actualEndSec };
-    const fade = Math.max(1, Math.round(segment.sampleRate * 0.005));
+    // Preserve a free tail. Only a collision needs a 40 ms fade into the next onset.
+    const fade = Math.max(1, Math.min(frames, Math.round(segment.sampleRate * 0.040)));
     const samples = segment.samples.slice(0, frames);
-    for (let j = 0; j < Math.min(frames, fade); j++) samples[frames - 1 - j]! *= j / fade;
+    for (let j = 0; j < fade; j++) samples[frames - 1 - j]! *= j / fade;
     return { ...segment, actualEndSec, samples };
   }).filter(segment => segment.samples.length > 0);
 }

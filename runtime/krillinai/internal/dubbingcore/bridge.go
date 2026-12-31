@@ -3,6 +3,7 @@ package dubbingcore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"regexp"
 	"strconv"
@@ -20,6 +21,7 @@ type Request struct {
 	Plan          []PlanItem
 	TailLimit     float64
 	Round         int
+	PassMode      string
 	Only          []string
 	ForceCompress bool
 	Response      string
@@ -106,7 +108,17 @@ func (r Request) units() ([]Unit, error) {
 func (r Request) batches() ([]Batch, error) {
 	cfg := DefaultConfig()
 	ceiling := CompressTriggerCeiling(cfg.SpeedMax)
-	indices, modes, _ := AdaptTargets(r.Plan, AdaptPassBidirectional, cfg.SpeedMin, cfg.SpeedMax, ceiling, MaxLLMRounds)
+	pass := AdaptPassBidirectional
+	switch r.PassMode {
+	case "", "bidirectional":
+	case "post_reborrow_compress":
+		pass = AdaptPassPostReborrowCompress
+	case "hard_overrun_rescue":
+		pass = AdaptPassHardOverrunRescue
+	default:
+		return nil, errors.New("unknown_adapt_pass")
+	}
+	indices, modes, initial := AdaptTargets(r.Plan, pass, cfg.SpeedMin, cfg.SpeedMax, ceiling, MaxLLMRounds)
 	allowed := map[string]bool{}
 	for _, id := range r.Only {
 		allowed[id] = true
@@ -129,7 +141,10 @@ func (r Request) batches() ([]Batch, error) {
 		}
 		ref, dur := p.SpokenText, p.ActualDuration
 		fb := r.Feedback[p.UnitID]
-		if fb != nil && fb.MeasuredMS > 0 {
+		if fb == nil {
+			fb = initial[i]
+		}
+		if fb != nil && fb.MeasuredMS > 0 && fb.PreviousCandidate != "" {
 			ref, dur = fb.PreviousCandidate, float64(fb.MeasuredMS)/1000
 		}
 		item := AdaptInput(r.Plan, i, modes[i], ref, dur, r.Round, r.Language, ceiling, cfg.SpeedMin, fb)
@@ -152,6 +167,7 @@ func (r Request) batches() ([]Batch, error) {
 
 type Decision struct {
 	Text     string              `json:"text,omitempty"`
+	Missing  bool                `json:"missing,omitempty"`
 	Adopt    bool                `json:"adopt"`
 	Feedback *BatchAdaptFeedback `json:"feedback,omitempty"`
 }
@@ -159,18 +175,41 @@ type Decision struct {
 var dottedAcronym = regexp.MustCompile(`\b[A-Z]\.\d+\b`)
 
 // Keep the web editor's additional constraints without changing desktop validation.
-func validDialogue(p PlanItem, text string, lang types.StandardLanguageCode) bool {
-	if text == p.SpokenText || silent(text) || utf8.RuneCountInString(text) > 1000 ||
-		ValidateRewriteCandidate(p.SourceText, p.OriginalText, text, lang) != nil ||
-		len(ExtractNormalizedNumbers(text, lang)) != len(ExtractNormalizedNumbers(p.OriginalText, lang)) {
-		return false
+func dialogueRejection(p PlanItem, text string, lang types.StandardLanguageCode) string {
+	switch {
+	case text == "":
+		return "missing_candidate"
+	case text == p.SpokenText:
+		return "unchanged: NEVER repeat current_text verbatim"
+	case silent(text):
+		return "silent_candidate"
+	case utf8.RuneCountInString(text) > 1000:
+		return "candidate_too_long"
+	}
+	if err := ValidateRewriteCandidate(p.SourceText, p.OriginalText, text, lang); err != nil {
+		return err.Error()
+	}
+	if len(ExtractNormalizedNumbers(text, lang)) != len(ExtractNormalizedNumbers(p.OriginalText, lang)) {
+		return "number_count_mismatch"
 	}
 	for _, token := range dottedAcronym.FindAllString(p.OriginalText, -1) {
 		if !strings.Contains(strings.ToUpper(text), token) {
-			return false
+			return "missing_acronym:" + token
 		}
 	}
-	return true
+	return ""
+}
+
+func durationFeedback(reason, mode string, duration, limit float64) string {
+	measuredMS, limitMS := math.Round(duration*1000), math.Round(limit*1000)
+	change := math.Ceil(math.Abs(duration-limit) / math.Max(.001, duration) * 100)
+	if mode == "compress" && duration > limit {
+		return fmt.Sprintf("%s: measured %.0fms still exceeds max_allowed_1x_ms %.0fms (must cut ~%.0f%% more)", reason, measuredMS, limitMS, change)
+	}
+	if mode == "expand" && duration < limit {
+		return fmt.Sprintf("%s: measured %.0fms still below min_target_1x_ms %.0fms (need ~%.0f%% fuller phrasing)", reason, measuredMS, limitMS, change)
+	}
+	return reason
 }
 
 func (r Request) validate() (map[string]Decision, error) {
@@ -192,21 +231,37 @@ func (r Request) validate() (map[string]Decision, error) {
 			continue
 		}
 		text := proposed[id]
-		if !validDialogue(p, text, r.Language) {
-			out[id] = Decision{Feedback: &BatchAdaptFeedback{PreviousCandidate: text, Outcome: "unchanged_or_missing_or_invalid"}}
+		expandWin, borrWin := EffectiveExpandWindow(r.Plan, i, ceiling), BorrowedWindowDuration(p)
+		limit := borrWin * ceiling
+		if mode == "expand" {
+			limit = expandWin * cfg.SpeedMin
+		}
+		rejection := dialogueRejection(p, text, r.Language)
+		if rejection == "" && mode == "compress" && r.PassMode != "" &&
+			utf8.RuneCountInString(text) >= utf8.RuneCountInString(p.SpokenText) &&
+			EstimateSpokenUnits(text, r.Language) >= EstimateSpokenUnits(p.SpokenText, r.Language) {
+			rejection = "not_shorter: reduce spoken length"
+		}
+		if rejection != "" {
+			out[id] = Decision{Missing: text == "", Feedback: &BatchAdaptFeedback{PreviousCandidate: text,
+				Outcome: durationFeedback(rejection, mode, p.ActualDuration, limit)}}
 			continue
 		}
 		d := Decision{Text: text}
 		if measured := r.Durations[id]; measured > 0 {
 			candidate := p
 			candidate.ActualDuration = measured
-			adopt, retry, reason := AssessCandidate(r.Plan, i, candidate, mode, EffectiveExpandWindow(r.Plan, i, ceiling), BorrowedWindowDuration(p), ceiling, cfg.SpeedMin)
+			adopt, retry, reason := AssessCandidate(r.Plan, i, candidate, mode, expandWin, borrWin, ceiling, cfg.SpeedMin)
 			d.Adopt = adopt
 			if retry {
 				if adopt {
 					reason = map[string]string{"compress": "still_too_long", "expand": "still_too_short"}[mode]
 				}
-				d.Feedback = &BatchAdaptFeedback{PreviousCandidate: text, MeasuredMS: int64(math.Round(measured * 1000)), Outcome: reason}
+				outcome := durationFeedback(reason, mode, measured, limit)
+				if r.PassMode == "hard_overrun_rescue" && measured > borrWin*cfg.SpeedMax {
+					outcome = fmt.Sprintf("hard_overrun_blocker: hard limit %.0fms, %s; NEVER repeat current_text", math.Round(borrWin*cfg.SpeedMax*1000), outcome)
+				}
+				d.Feedback = &BatchAdaptFeedback{PreviousCandidate: text, MeasuredMS: int64(math.Round(measured * 1000)), Outcome: outcome}
 			}
 		}
 		out[id] = d

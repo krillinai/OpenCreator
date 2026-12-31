@@ -48,6 +48,7 @@ export interface PlanItem {
   original_end: number;
   spoken_text: string;
   actual_duration: number;
+  rewrite_attempts?: number;
   new_start: number;
   new_end: number;
   lead_borrow?: number;
@@ -57,7 +58,7 @@ export interface PlanItem {
   skipTts?: boolean;
 }
 export interface RewriteBatch { prompt: string; items: { unit_id: string; mode: 'compress' | 'expand' }[] }
-export interface Decision { text?: string; adopt: boolean; feedback?: object }
+export interface Decision { text?: string; missing?: boolean; adopt: boolean; feedback?: object }
 export interface Merge { left: string; right: string; prompt: string; combined: PlanItem }
 interface DubbingMethods {
   planDubbingUnits: PlanItem[];

@@ -37,7 +37,7 @@ func NeedsExpandAdaptation(origWin, actualDur, speedMin float64) bool {
 
 var (
 	digitNumberPattern  = regexp.MustCompile(`\d+(?:\.\d+)?%?`)
-	alphaWordPattern    = regexp.MustCompile(`[\p{L}\p{M}]+`)
+	wordOrDigitPattern  = regexp.MustCompile(`[\p{L}\p{M}]+|\d+`)
 	acronymTokenPattern = regexp.MustCompile(`\b[A-Z][A-Z0-9&/-]{1,}\b`)
 	enNegationPattern   = regexp.MustCompile(`(?i)\b(?:not|no|never|without|cannot|can't|don't|doesn't|didn't|won't|wouldn't|shouldn't|isn't|aren't|wasn't|weren't)\b`)
 	zhNegationPattern   = regexp.MustCompile(`不|没|别|无|非|未|无需|不必|难以`)
@@ -67,6 +67,11 @@ var enNumberWords = map[string]string{
 	"eighty": "80", "ninety": "90", "hundred": "100",
 }
 
+var enOrdinals = map[string]string{
+	"first": "1", "second": "2", "third": "3", "fourth": "4", "fifth": "5",
+	"sixth": "6", "seventh": "7", "eighth": "8", "ninth": "9", "tenth": "10",
+}
+
 var zhNumeralDigits = map[string]string{
 	"一": "1", "二": "2", "三": "3", "四": "4", "五": "5",
 	"六": "6", "七": "7", "八": "8", "九": "9", "十": "10",
@@ -88,9 +93,17 @@ func ExtractNormalizedNumbers(text string, lang types.StandardLanguageCode) []st
 	var tokens []string
 	tokens = append(tokens, digitNumberPattern.FindAllString(text, -1)...)
 	if !isCJKLanguage(lang) {
-		for _, w := range alphaWordPattern.FindAllString(strings.ToLower(text), -1) {
+		english := types.NormalizeLanguage(string(lang)) == types.LanguageNameEnglish
+		words := wordOrDigitPattern.FindAllString(strings.ToLower(text), -1)
+		for i, w := range words {
 			if norm, ok := enNumberWords[w]; ok {
 				tokens = append(tokens, norm)
+			} else if n, ordinal := enOrdinals[w]; ordinal && english {
+				// A time unit in "one second" or "1 second" isn't another number.
+				if w == "second" && i > 0 && (enNumberWords[words[i-1]] != "" || digitNumberPattern.MatchString(words[i-1])) {
+					continue
+				}
+				tokens = append(tokens, n)
 			}
 		}
 	} else {
@@ -784,6 +797,7 @@ Strict rules for EVERY item:
 2. mode=="compress": tighten wording concisely so spoken length drops into [min_target_spoken_units, max_target_spoken_units] naturally while keeping grammatical flow.
 3. mode=="expand": expand smoothly using natural spoken phrasing or explicit wording implied by source_text into [min_target_spoken_units, max_target_spoken_units]. NEVER add hollow filler ("well you know", "actually", "basically") and NEVER repeat consecutive stems (e.g. "model modeling").
 4. previous_text and next_text are read-only context.
+5. NEVER repeat current_text verbatim; if mode=='compress', target_text MUST be strictly shorter.
 %s
 Output ONLY valid JSON on one line with array "items": {"items":[{"unit_id":"...","target_text":"..."}]}`, langName, lang, round, roundNote)
 

@@ -5,10 +5,10 @@ export interface StretchRequest {
 }
 
 function findMatch(
-  samples: Float32Array, reference: number, center: number, radius: number, hop: number
+  samples: Float32Array, reference: number, center: number, radius: number, hop: number, frame = 2 * hop
 ) {
   const min = Math.max(0, center - radius);
-  const max = Math.min(samples.length - 2 * hop, center + radius);
+  const max = Math.min(samples.length - frame, center + radius);
   let best = center;
   let bestScore = -Infinity;
   // Coarse search, then refine to single-sample resolution. Prefer the expected
@@ -35,7 +35,7 @@ function findMatch(
 }
 
 export function wsola({ samples, sampleRate, tempo }: StretchRequest): Float32Array<ArrayBuffer> {
-  tempo = Math.max(0.90, Math.min(1.10, tempo));
+  tempo = Math.max(0.90, Math.min(1.25, tempo));
   if (!samples.length) return samples.slice();
   const synthesisHop = Math.max(1, Math.round(sampleRate * 0.020));
   const frameLen = synthesisHop * 2;
@@ -51,15 +51,19 @@ export function wsola({ samples, sampleRate, tempo }: StretchRequest): Float32Ar
   for (let out = 0, input = 0; out < length; out += synthesisHop, input += analysisHop) {
     const remaining = length - out;
     const center = Math.min(lastStart, input);
-    // Anchor the final partial frame to the true end, including the last consonant.
     const tail = remaining <= frameLen;
-    const start = tail ? Math.max(0, samples.length - remaining) :
-      out === 0 || !lastStart ? 0 :
+    const anchor = Math.max(0, samples.length - remaining);
+    // Phase-match the overlap, then smoothly return to the true last consonant.
+    const start = !out ? 0 : tail ?
+      findMatch(samples, previous + synthesisHop, anchor, Math.round(sampleRate * .004), synthesisHop, remaining) :
       findMatch(samples, previous + synthesisHop, center, searchRadius, synthesisHop);
     const count = Math.min(frameLen, remaining, samples.length - start);
     for (let n = 0; n < count; n++) {
       const weight = window[n] ?? 0;
-      output[out + n] = (output[out + n] ?? 0) + (samples[start + n] ?? 0) * weight;
+      const pos = start + n + (tail ? (anchor - start) * n / Math.max(1, remaining - 1) : 0);
+      const left = Math.floor(pos), frac = pos - left;
+      const value = samples[left]! * (1 - frac) + (samples[left + 1] ?? 0) * frac;
+      output[out + n] = (output[out + n] ?? 0) + value * weight;
       windowSum[out + n] = (windowSum[out + n] ?? 0) + weight;
     }
     previous = start;

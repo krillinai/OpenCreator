@@ -3,7 +3,7 @@ import {
 } from '../../adapters/web-gateway-http.js';
 import { fitDubbingSegment, measureDubbing, StretchWorker } from '../media/audio-fit.js';
 import { encodeMonoWav } from '../media/extract-audio.js';
-import { DubbingCore, type PlanItem } from '../wasm/client.js';
+import { DubbingCore, type Decision, type PlanItem, type RewriteBatch } from '../wasm/client.js';
 import type { CueItem, FittedDubbingSegment, VoiceChoice } from '../types.js';
 
 export function synthesizeSpeech(input: string, voice: VoiceChoice, options: ModelOptions) {
@@ -18,12 +18,23 @@ export function synthesizeSpeech(input: string, voice: VoiceChoice, options: Mod
   });
 }
 
+export interface DubbingProgress {
+  sublabel: 'synthesizing' | 'adapting' | 'evaluating_merges' | 'merging' | 'fitting';
+  completedItems: number;
+  totalItems: number;
+  chunkIndex?: number;
+  chunkTotal?: number;
+  round?: number;
+  ratio: number;
+}
+
 interface QueueOptions {
   signal?: AbortSignal;
   accountId: string;
   voice: VoiceChoice;
   targetLanguage: string;
   onPause?: (error: GatewayError) => void;
+  onProgress?: (progress: DubbingProgress) => void;
   tailLimit?: number;
   current?: ReadonlyMap<string, FittedDubbingSegment>;
   manual?: 'shorten' | 'redub';
@@ -144,57 +155,109 @@ export class DubbingQueue {
   }
 
   private async adapt(core: DubbingCore, signal: AbortSignal, plan: PlanItem[], audio: Map<string, Recording>) {
-    const { manual, tailLimit } = this.options;
-    const chat = (prompt: string) => this.request(signal, options =>
-      chatJson(options, 'Return only the requested JSON object.', prompt, 4096)).then(JSON.stringify);
+    const { manual, tailLimit, onProgress } = this.options;
+    const chat = (prompt: string, round = 1) => this.request(signal, options =>
+      chatJson({ ...options, temperature: round >= 2 ? .35 : .2 },
+        'Return only the requested JSON object.', prompt, 4096)).then(JSON.stringify);
     const allocate = () => core.call('allocateDubbingBorrowing', { plan, tailLimit });
     plan = await allocate();
-    let only = [...audio.keys()];
-    const feedback: Record<string, object> = {};
-    for (let round = 1; round <= 2 && only.length && manual !== 'redub'; round++) {
-      const batches = await core.call('buildBatchRewritePrompts', {
-        plan, only, round, feedback, forceCompress: manual === 'shorten'
-      });
-      only = [];
-      for (const { prompt, items } of batches) {
-        const response = await this.optional(signal, () => chat(prompt));
-        if (!response) continue;
-        const validated = await this.optional(signal, () => core.call('validateBatchRewrite', { plan, items, response }));
-        if (!validated) continue;
+    if (manual === 'redub') return plan;
+    const unavailable = new Set<string>();
+    const eligible = () => [...audio.keys()].filter(id => !unavailable.has(id));
+    const adaptPass = async (passMode: 'bidirectional' | 'post_reborrow_compress' | 'hard_overrun_rescue',
+      bounds: [number, number, number]) => {
+      let only = eligible();
+      let feedback: Record<string, object> = {};
+      for (let pass = 0; pass < 2 && only.length; pass++) {
+        const round = passMode === 'hard_overrun_rescue' ? 3 + pass : passMode === 'post_reborrow_compress' ? 2 : 1 + pass;
+        const input = { plan, only, round, feedback, passMode, forceCompress: manual === 'shorten' && passMode === 'bidirectional' };
+        const batches = await core.call('buildBatchRewritePrompts', input);
+        if (!batches.length) break;
+        const items = batches.flatMap(batch => batch.items);
+        const totalItems = items.length;
+        const start = bounds[pass]!, span = bounds[pass + 1]! - start;
+        const report = (fraction: number, completedItems: number, chunkIndex?: number, chunkTotal?: number) => onProgress?.({
+          sublabel: 'adapting', round, completedItems, totalItems, chunkIndex, chunkTotal, ratio: start + span * fraction
+        });
+        report(0, 0);
+        const proposals: Record<string, Decision> = {};
+        // Only network calls can overlap. The Go worker has one response handler.
+        const collect = async (group: RewriteBatch[], retry: boolean) => {
+          const replies = new Map<RewriteBatch, string>();
+          let done = 0;
+          await parallel(group, signal, async batch => {
+            const response = await this.optional(signal, () => chat(batch.prompt, round));
+            if (response) replies.set(batch, response);
+            else for (const item of batch.items) unavailable.add(item.unit_id);
+            done++;
+            report(retry ? .3 + .1 * done / group.length : .3 * done / group.length, 0, done, group.length);
+          });
+          for (const [{ items }, response] of replies) {
+            const decisions = await this.optional(signal, () => core.call('validateBatchRewrite', { plan, items, response, passMode }));
+            if (decisions) Object.assign(proposals, decisions);
+          }
+        };
+        await collect(batches, false);
+        const missing = items.map(i => i.unit_id).filter(id => !unavailable.has(id) && (!proposals[id] || proposals[id]?.missing));
+        if (missing.length) {
+          const retryFeedback = Object.fromEntries(missing.map(id => [id, { outcome: 'missing_candidate: return this item' }]));
+          await collect(await core.call('buildBatchRewritePrompts', { ...input, only: missing, feedback: retryFeedback }), true);
+        }
         const candidates = new Map<string, Recording>();
         const durations: Record<string, number> = {};
-        await parallel(items, signal, async ({ unit_id: id }) => {
-          const proposal = validated[id];
-          if (!proposal?.text) {
-            if (proposal?.feedback) { feedback[id] = proposal.feedback; only.push(id); }
-            return;
-          }
-          const take = await this.optional(signal, () => this.record(signal, proposal.text!));
+        const texts = items.flatMap(({ unit_id }) => {
+          const target_text = proposals[unit_id]?.text;
+          return target_text ? [{ unit_id, target_text }] : [];
+        });
+        const skipped = totalItems - texts.length;
+        let completed = 0;
+        report(.4, skipped);
+        await parallel(texts, signal, async ({ unit_id: id, target_text }) => {
+          const take = await this.optional(signal, () => this.record(signal, target_text));
           if (take) {
             candidates.set(id, take);
             durations[id] = take.measured.naturalDurationMs / 1000;
-          }
+          } else unavailable.add(id);
+          completed++;
+          report(.4 + .6 * completed / texts.length, skipped + completed);
         });
-        if (!candidates.size) continue;
-        const decisions = await core.call('validateBatchRewrite', { plan, items, response, durations });
+        if (candidates.size) {
+          const decisions = await core.call('validateBatchRewrite', {
+            plan, items: items.filter(item => candidates.has(item.unit_id)), passMode,
+            response: JSON.stringify({ items: texts }), durations
+          });
+          Object.assign(proposals, decisions);
+        }
+        feedback = {};
         for (const p of plan) {
-          const id = p.unit_id, take = candidates.get(id), d = decisions[id];
-          if (!take || !d) continue;
-          if (d.adopt && d.text) {
+          const id = p.unit_id, d = proposals[id], take = candidates.get(id);
+          if (!d) continue;
+          p.rewrite_attempts = (p.rewrite_attempts ?? 0) + 1;
+          if (take && d.adopt && d.text) {
             take.previousSpokenText = audio.get(id)?.previousSpokenText ?? p.spoken_text;
             p.spoken_text = d.text;
             p.actual_duration = durations[id]!;
             audio.set(id, take);
           }
-          if (d.feedback) { feedback[id] = d.feedback; only.push(id); }
+          if (d.feedback && !unavailable.has(id)) feedback[id] = d.feedback;
         }
+        only = Object.keys(feedback);
+        if (!texts.length) report(1, totalItems);
       }
-      if (batches.length) plan = await allocate();
+    };
+    await adaptPass('bidirectional', [.45, .55, .65]);
+    plan = await allocate();
+    if (!manual) {
+      await adaptPass('post_reborrow_compress', [.65, .68, .70]);
+      plan = await allocate();
     }
     if (manual === 'shorten' && ![...audio.values()].some(t => t.previousSpokenText)) throw new Error('no_shorter_line');
     if (manual) return plan;
+    // Rescue uses the proposed timeline. Commit accepted recordings only after the last rewrite pass.
+    const accepted: { left: string; right: string; take: Recording }[] = [];
     const merges = await core.call('planStubbornMerges', { plan });
-    if (Array.isArray(merges)) for (const { left, right, prompt, combined } of merges) {
+    if (Array.isArray(merges)) for (const [i, { left, right, prompt, combined }] of merges.entries()) {
+      onProgress?.({ sublabel: 'evaluating_merges', completedItems: i, totalItems: merges.length, ratio: .70 + .02 * i / merges.length });
       if (!audio.has(left) || !audio.has(right)) continue;
       const index = plan.findIndex(p => p.unit_id === left);
       if (plan[index + 1]?.unit_id !== right || plan[index]!.cue_indexes.length !== 1 || plan[index + 1]!.cue_indexes.length !== 1) continue;
@@ -206,8 +269,14 @@ export class DubbingQueue {
       combined.actual_duration = take.measured.naturalDurationMs / 1000;
       if (combined.actual_duration > (combined.original_end - combined.original_start) * 1.10) continue;
       plan.splice(index, 2, combined);
+      accepted.push({ left, right, take });
+    }
+    plan = await allocate();
+    await adaptPass('hard_overrun_rescue', [.72, .79, .85]);
+    for (const [i, { left, right, take }] of accepted.entries()) {
       audio.set(left, take);
       audio.delete(right);
+      onProgress?.({ sublabel: 'merging', completedItems: i + 1, totalItems: accepted.length, ratio: .85 });
     }
     return allocate();
   }
@@ -243,9 +312,7 @@ export class DubbingQueue {
       const cueIds = p.cue_indexes.map(n => cues[n - 1]!.id);
       const cue = { ...cues[p.cue_indexes[0]! - 1]!, startSec: p.original_start, endSec: p.original_end };
       const fitted = await fitDubbingSegment({ cue, text: p.spoken_text, wav: take.wav, measured: take.measured, skipTts: take.skipTts,
-        plan: worker ? take.skipTts ? { ...p, speed_factor: 1 } : p :
-          { ...p, new_start: cue.startSec, new_end: cue.endSec, speed_factor: 1, issue_state:
-          p.actual_duration > cue.endSec - cue.startSec ? 'needs_action_overrun' : 'ok' }, worker });
+        plan: worker ? p : undefined, pending: !worker, worker });
       return { ...fitted, cueIds, unitId: p.unit_id, skipTts: take.skipTts, previousSpokenText: take.previousSpokenText };
     };
     const cancel = () => controller.abort(this.options.signal?.reason);
@@ -271,6 +338,10 @@ export class DubbingQueue {
         else if (reserved.has(p.unit_id)) p.unit_id = `C${p.cue_indexes[0]}_0`;
       }
       const selected = units.filter(p => !selectedIds || p.cue_indexes.some(n => selectedIds.has(cues[n - 1]!.id)));
+      const progress = (sublabel: 'synthesizing' | 'fitting', completedItems: number, totalItems: number, ratio: number) =>
+        this.options.onProgress?.({ sublabel, completedItems, totalItems, ratio });
+      let initial = 0, aligned = 0;
+      progress('synthesizing', 0, selected.length, 0);
       await parallel(selected, signal, p => isolate(p, async () => {
         const existing = this.options.current?.get(cues[p.cue_indexes[0]! - 1]!.id);
         const { dialogue } = this.options;
@@ -286,6 +357,8 @@ export class DubbingQueue {
         }
         if (manual === 'redub' && existing && !dialogue) take.previousSpokenText = existing.previousSpokenText;
         audio.set(p.unit_id, take);
+        initial++;
+        progress('synthesizing', initial, selected.length, .45 * (initial / selected.length));
       }));
       if (!signal.aborted && audio.size) {
         // Missing and unselected units reserve their full original slots.
@@ -300,6 +373,7 @@ export class DubbingQueue {
           }
           throw error;
         }
+        progress('fitting', 0, audio.size, .85);
         const fitted = await core.call('fitDubbingTimeline', { plan });
         await parallel(fitted, signal, async (p, lane) => {
           const take = audio.get(p.unit_id);
@@ -309,12 +383,15 @@ export class DubbingQueue {
             signal.throwIfAborted();
             await this.options.onSegment?.(result);
             results[p.cue_indexes[0]! - 1] = result;
+            aligned++;
+            progress('fitting', aligned, audio.size, .85 + .14 * (aligned / audio.size));
           });
         });
       }
       this.options.signal?.throwIfAborted();
       if (signal.aborted && signal.reason !== firstError) throw signal.reason;
       if (firstError) throw Object.assign(firstError, { failedCues });
+      progress('fitting', aligned, audio.size, 1);
       return results.filter(Boolean);
     } finally {
       core.dispose();

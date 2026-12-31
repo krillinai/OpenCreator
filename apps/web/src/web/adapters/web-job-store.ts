@@ -52,7 +52,7 @@ export async function makeAudioTake(project: ProjectState, segment: FittedDubbin
   return {
     takeKey: `${fingerprintKey}:${cueId}:${textHash}:${voiceId}`,
     savedAt: Date.now(), voiceModel: project.voiceModel, unitId, cueIds, spokenText, previousSpokenText,
-    actualStartSec, actualEndSec, borrowedWindowMs, status, skipTts,
+    ...(status === 'pending_fit' ? {} : { actualStartSec, actualEndSec, borrowedWindowMs }), status, skipTts,
     fingerprintKey, cueId, textHash, voiceId, wav, naturalDurationMs, speedFactor
   };
 }

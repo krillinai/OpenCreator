@@ -65,7 +65,7 @@ async function decode(wav: Blob) {
 
 export function detectSpeechBoundsFloat32(samples: Float32Array, sampleRate: number) {
   const blockSamples = Math.max(1, Math.round(sampleRate * 0.005));
-  const guardPadSamples = Math.round(sampleRate * 0.025);
+  const guardPadSamples = Math.round(sampleRate * 0.010);
   const threshold = Math.pow(10, -35 / 20);
   const full = { startSample: 0, endSample: samples.length, trimmed: false };
   let first = -1, last = 0, previous = -1;
@@ -163,6 +163,7 @@ export function normalizeSpeechRms(samples: Float32Array, sampleRate: number) {
 }
 
 export interface FitOptions {
+  pending?: boolean;
   skipTts?: boolean;
   worker?: StretchWorker;
   cue: CueItem;
@@ -172,31 +173,25 @@ export interface FitOptions {
   plan?: Pick<PlanItem, 'speed_factor' | 'new_start' | 'new_end' | 'issue_state' | 'original_start' | 'original_end' | 'trail_borrow' | 'lead_borrow'>;
 }
 
-export async function fitDubbingSegment({ cue, text, wav, worker, measured, plan, skipTts }: FitOptions): Promise<FittedDubbingSegment> {
+export async function fitDubbingSegment({ cue, text, wav, worker, measured, plan, skipTts, pending }: FitOptions): Promise<FittedDubbingSegment> {
   const { samples: raw, sampleRate, naturalDurationMs } = measured ?? await measureDubbing(wav);
   const actualStartSec = plan?.new_start ?? cue.startSec;
-  const borrowedWindowMs = 1000 * (plan ? plan.original_end - plan.original_start + (plan.lead_borrow ?? 0) +
-    (plan.trail_borrow ?? 0) : cue.endSec - cue.startSec);
-  let speedFactor = Math.min(1.10, Math.max(0.90, plan?.speed_factor ?? 1));
-  const render = (tempo: number) => tempo === 1 ? fade(raw, sampleRate) :
-    stretch({ samples: raw.slice(), sampleRate, tempo }, worker);
-  let samples = await render(speedFactor);
-  const exceeds = () => samples.length * 1000 / sampleRate > borrowedWindowMs + 2 ||
-    raw.length / samples.length > 1.1001 || raw.length / samples.length < 0.8999;
-  if (exceeds() && plan?.issue_state !== 'needs_action_overrun') {
-    speedFactor = Math.min(1.10, Math.max(0.90, speedFactor * samples.length * 1000 / sampleRate / Math.max(1, borrowedWindowMs - 2)));
-    samples = await render(speedFactor);
-  }
-  const overrun = exceeds() || plan?.issue_state === 'needs_action_overrun';
-  if (overrun) {
-    speedFactor = 1;
-    samples = fade(raw, sampleRate);
-  }
-  const actualEndSec = Math.min(plan?.new_end ?? cue.endSec, actualStartSec + samples.length / sampleRate);
+  const windowSec = plan ? plan.original_end - plan.original_start + (plan.lead_borrow ?? 0) +
+    (plan.trail_borrow ?? 0) : cue.endSec - cue.startSec;
+  // Subtracting large timestamps can put a nominal 1.10x take just over the limit.
+  const borrowedWindowMs = Math.max(1, Math.round(windowSec * 1e6) / 1000);
+  const required = naturalDurationMs / borrowedWindowMs;
+  const overrun = !skipTts && required > 1.10;
+  // A blocked desktop plan uses 1x. Web playback still preserves as much speech as possible.
+  const speedFactor = pending || skipTts ? 1 : overrun ? Math.min(1.25, required) :
+    Math.min(1.10, Math.max(0.90, required, plan?.speed_factor ?? 1));
+  const samples = speedFactor === 1 ? fade(raw, sampleRate) :
+    await stretch({ samples: raw.slice(), sampleRate, tempo: speedFactor }, worker);
+  const actualEndSec = actualStartSec + samples.length / sampleRate;
   return {
     cueId: cue.id, text, spokenText: text, wav, actualStartSec, actualEndSec,
     naturalDurationMs, borrowedWindowMs, speedFactor, sampleRate, skipTts,
     samples: skipTts ? samples : normalizeSpeechRms(samples, sampleRate),
-    status: overrun ? 'needs_shorten' : 'ok'
+    status: pending ? 'pending_fit' : overrun ? 'needs_shorten' : 'ok'
   };
 }

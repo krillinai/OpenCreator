@@ -74,3 +74,41 @@ func TestMergeBoundaries(t *testing.T) {
 		t.Fatal("protected boundary")
 	}
 }
+
+func TestMeasuredRescuePasses(t *testing.T) {
+	for _, text := range []string{"Wait one second", "Wait 1 second"} {
+		if nums := ExtractNormalizedNumbers(text, "en"); len(nums) != 1 || nums[0] != "1" {
+			t.Fatal(text, nums)
+		}
+	}
+	r := Request{Language: "en", Round: 1, Only: []string{"A"}, Plan: []PlanItem{{
+		UnitID: "A", OriginalText: "Step one: close the book.", SpokenText: "Step one: close the book.",
+		OriginalEnd: 1, ActualDuration: 1.5, RewriteAttempts: 1,
+	}}}
+	for _, pass := range []string{"bidirectional", "post_reborrow_compress", "hard_overrun_rescue"} {
+		r.PassMode = pass
+		if pass == "hard_overrun_rescue" {
+			r.Round = 3
+		}
+		b, err := r.batches()
+		if err != nil || len(b) != 1 || !strings.Contains(b[0].Prompt, "MUST be strictly shorter") {
+			t.Fatal(b, err)
+		}
+		r.Items = b[0].Items
+		if pass != "bidirectional" && !strings.Contains(b[0].Prompt, "must cut ~") {
+			t.Fatal(b[0].Prompt)
+		}
+	}
+	r.Response = `{"items":[{"unit_id":"A","target_text":"First, close the book."}]}`
+	r.Durations = map[string]float64{"A": 1.2}
+	d, err := r.validate()
+	if err != nil || !d["A"].Adopt || d["A"].Feedback == nil || !strings.Contains(d["A"].Feedback.Outcome, "hard limit 1100ms") ||
+		!strings.Contains(d["A"].Feedback.Outcome, "measured 1200ms still exceeds max_allowed_1x_ms 1085ms (must cut ~10% more)") {
+		t.Fatal(d, err)
+	}
+	r.Response = `{"items":[{"unit_id":"A","target_text":"Third, close the book."}]}`
+	d, err = r.validate()
+	if err != nil || d["A"].Text != "" || !strings.Contains(d["A"].Feedback.Outcome, "number_mismatch") {
+		t.Fatal(d, err)
+	}
+}

@@ -13,6 +13,7 @@ export function WebExportDialog({ session, close, review }: { session: Translati
   const busy = stageProgress?.step === 'export';
   const finished = started && session.completed === 'export';
   const missing = !segments.size ? l('需先生成 AI 配音', 'Generate AI dubbing first')
+    : [...segments.values()].some(t => t.status === 'pending_fit') ? l('配音尚未对齐，请重新打开草稿', 'Reopen the draft to finish aligning audio')
     : segments.size !== project.cues.length ? l('请先补齐所有配音', 'Finish dubbing all lines first') : undefined;
   const video = !media?.hasVideo ? l('请先加载原视频', 'Attach the original video first') : undefined;
   const unsupported = l('素材编码或浏览器 WebCodecs 不支持此格式', 'Source codec or browser WebCodecs support limits this format');
@@ -58,9 +59,10 @@ export function WebExportDialog({ session, close, review }: { session: Translati
           </label>)}
       </div>
       {warn && <p className="wt-export-warning" role="alert"><CircleAlert size={16} />{l(
-        `有 ${overruns.length} 段配音超出 1.10×，超出窗口的尾音可能会被截断。`,
-        `${overruns.length} ${overruns.length === 1 ? 'segment exceeds' : 'segments exceed'} 1.10×. Audio beyond the available time may be cut off.`
+        `有 ${overruns.length} 段配音超出 1.10×。可自动缩字重配（消耗积分），或提速至最高 1.25×。空隙内保留尾音，与下句相撞时淡出。`,
+        `${overruns.length} ${overruns.length === 1 ? 'segment exceeds' : 'segments exceed'} 1.10×. Shorten and redub for credits or speed up to 1.25×. Tails play through gaps and fade at the next line.`
       )}</p>}
+      {warn && <button onClick={() => review(overruns[0]!)}>{l('去精校缩短', 'Review and shorten')}</button>}
       {(session.source?.size ?? 0) > 300 * 1024 * 1024 && <p>{l('大文件将优先提示直接写入磁盘，减少浏览器内存占用。',
         'Large videos save directly to disk when supported to reduce memory use.')}</p>}
       {started && session.error != null && <p role="alert">{translationError(session.error, l)}</p>}
@@ -71,8 +73,8 @@ export function WebExportDialog({ session, close, review }: { session: Translati
         if (finished) setStarted(false);
         else if (choice) { setStarted(true); void session.export(choice.mode); }
       }}>{finished ? l('再次导出', 'Export again') : warn ? l('仍要导出', 'Export anyway') : l('开始导出', 'Start export')}</button>}
-      {warn && <button className="primary" onClick={() => review(overruns[0]!)}>
-        <Wand2 size={14} />{l('去精校缩短', 'Review and shorten')}</button>}
+      {warn && <button className="primary" onClick={() => { close(); void session.shortenOverruns(); }}>
+        <Wand2 size={14} />{l('自动缩字重配', 'Auto-shorten and redub')}</button>}
     </footer>
   </WorkbenchDialog>;
 }

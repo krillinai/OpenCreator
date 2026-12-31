@@ -1,12 +1,14 @@
 import type { Stage } from '../adapters/web-paywall-bridge.js';
 import type { ProjectState } from '../engine/types.js';
+import type { DubbingProgress } from '../engine/pipeline/dubbing-queue.js';
 
 export type WebStageKey = Stage | 'reading' | 'extract' | 'terminology' | 'finalizing' | 'export' | 'restore';
 export interface WebStageProgress {
   step: WebStageKey;
   startedAtMs: number;
   sublabel?: 'decoding_audio' | 'encoding_audio' | 'encoding_wav' | 'uploading' | 'transcribing' |
-    'aligning' | 'grouping' | 'translating';
+    'aligning' | 'grouping' | 'translating' | DubbingProgress['sublabel'];
+  round?: number;
   ratio?: number;
   chunkIndex?: number;
   chunkTotal?: number;
