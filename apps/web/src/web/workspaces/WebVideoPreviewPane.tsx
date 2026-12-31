@@ -9,22 +9,49 @@ import { WebVideoTransportBar } from './WebVideoTransportBar.js';
 import { WebSubtitleStylePanel } from './WebSubtitleStylePanel.js';
 import type { SettingsTab } from './studio-preferences.js';
 
-function DubbingControls({ session }: { session: TranslationSession }) {
+const voiceName = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
+
+export function DubbingControls({ session }: { session: TranslationSession }) {
   const l = useLocalizedCopy();
-  const { project, segments, estimate } = session;
+  const { project, segments, estimate, fullyDubbed, switchingVoice, selectedVoice } = session;
+  const total = project.cues.length;
+  const credits = Math.ceil(estimate);
+  const busy = !!session.step || session.refitting || !!session.pending.length || !total;
+  const [confirmation, setConfirmation] = useState<typeof project>();
+  const active = voiceName(project.voiceId);
+  const target = voiceName(selectedVoice.voiceId);
+  const otherModel = selectedVoice.voiceModel !== project.voiceModel;
+  const selected = otherModel && active === target ? `${target} (${selectedVoice.voiceModel})` : target;
+  const replacement = selected || l('新音色', 'a new voice');
+  const count = `${segments.size}/${total}`;
+  const confirm = fullyDubbed && !busy && confirmation === project;
+  useEffect(() => { if (!fullyDubbed || busy) setConfirmation(undefined); }, [fullyDubbed, busy]);
   return <>
     <label className="wt-dub-setting">{l('语音模型', 'Speech model')}<SpeechModel session={session} /></label>
     <div className="wt-voice">
       <div className="wt-row wt-voice-header"><strong>{l('音色', 'Voice')}</strong><small>{l('免费试听', 'Free preview')}</small></div>
       <WebVoiceDropdown session={session} />
     </div>
-    <small>{estimate != null ? l(`预计 ${Math.ceil(estimate)} 积分`, `About ${Math.ceil(estimate)} credits`)
-      : l('配音按实际用量消耗积分。', 'Dubbing costs depend on usage.')}</small>
-    <button className="wt-button primary" disabled={!!session.pending.length || segments.size === project.cues.length}
-      onClick={() => {
-        session.change({ dubbing: true });
-        void session.generate();
-      }}><Mic2 size={15} />{l('生成全部配音', 'Generate all dubbing')} {segments.size}/{project.cues.length}</button>
+    {switchingVoice && <p className="wt-dubbing-note" role="status">{l(
+      `当前生效配音为 ${active}（${count}）。使用 ${replacement} 生成后，原配音仍保留在本地。`,
+      `Active dubbing is ${active} (${count}). Generate with ${replacement} to switch. Your ${active} dubbing stays saved locally.`
+    )}</p>}
+    {confirm ? <div className="wt-dubbing-note" role="group" aria-label={l('确认重新生成', 'Confirm regenerate')}>
+      <p>{l(`重新生成全部 ${total} 句？约 ${credits} 积分`, `Regenerate all ${total} lines? About ${credits} credits`)}</p>
+      <div className="wt-row">
+        <button className="wt-button primary" onClick={() => { setConfirmation(undefined); void session.generateSelected(true); }}>
+          {l('确认重新生成', 'Confirm regenerate')}</button>
+        <button className="wt-button" onClick={() => setConfirmation(undefined)}>{l('取消', 'Cancel')}</button>
+      </div>
+    </div> : <>
+      <small>{l(`预计 ${credits} 积分`, `About ${credits} credits`)}</small>
+      <button className="wt-button primary" disabled={busy || (switchingVoice && !target)}
+        onClick={() => fullyDubbed ? setConfirmation(project) : void session.generateSelected()}>
+        <Mic2 size={15} />{fullyDubbed ? l('重新生成全部配音', 'Regenerate all dubbing') :
+          switchingVoice ? selected ? l(`使用 ${selected} 生成配音`, `Generate with ${selected}`) : l('请选择音色', 'Select a voice') :
+            `${l('生成全部配音', 'Generate all dubbing')} ${count}`}
+      </button>
+    </>}
   </>;
 }
 

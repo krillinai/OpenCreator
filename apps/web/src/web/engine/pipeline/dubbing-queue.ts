@@ -11,7 +11,8 @@ export function synthesizeSpeech(input: string, voice: VoiceChoice, options: Mod
     model: voice.model, voice: voice.voiceId, input, response_format: 'wav', speed: 1.0
   });
   return idempotentCall({
-    accountId: options.accountId, signal: options.signal, operation: 'audio/speech', canonicalPayload: body,
+    accountId: options.accountId, signal: options.signal, operation: 'audio/speech',
+    canonicalPayload: options.logicalKey ? `${options.logicalKey}:${body}` : body,
     beforeRetry: options.beforeRetry,
     buildRequest: () => ({ url: '/v1/audio/speech', body, headers: { 'Content-Type': 'application/json' } }),
     parseResponse: res => res.blob()
@@ -37,6 +38,7 @@ interface QueueOptions {
   onProgress?: (progress: DubbingProgress) => void;
   tailLimit?: number;
   current?: ReadonlyMap<string, FittedDubbingSegment>;
+  regenerationId?: string;
   manual?: 'shorten' | 'redub';
   dialogue?: { text: string; wav?: Blob };
   onInitial?: (segment: FittedDubbingSegment) => void | Promise<void>;
@@ -122,7 +124,7 @@ export class DubbingQueue {
     await this.ready(signal);
     for (;;) {
       signal.throwIfAborted();
-      try { return await execute({ accountId: this.options.accountId, signal, beforeRetry }); }
+      try { return await execute({ accountId: this.options.accountId, signal, beforeRetry, logicalKey: this.options.regenerationId }); }
       catch (err) {
         signal.throwIfAborted();
         if (err instanceof GatewayError && [401, 402].includes(err.status)) {

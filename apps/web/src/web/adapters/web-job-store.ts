@@ -260,12 +260,29 @@ export class WebJobStore {
     const json = binaries.find(item => item.artifactId === `${jobId}:draft`);
     const project: (ProjectState & { mixMode?: string }) | undefined = json && JSON.parse(await json.blob.text());
     if (project) {
+      project.voiceModel ||= 'grok-tts';
+      project.voiceId ||= binaries.find(record => record.take?.voiceId)?.take?.voiceId ?? '';
       if (project.targetLanguage === 'zh') project.targetLanguage = 'zh_cn';
       delete project.mixMode;
       project.originalVolume = 0;
       project.style = normalizeSubtitleStyle(project.style);
       project.thumbnail = binaries.find(item => item.artifactId === `${jobId}:cover`)?.blob;
     }
+    // Pin legacy ownership before the draft can be saved with a different active voice.
+    const legacy = binaries.filter(record => record.take && (!record.take.voiceModel || !record.take.voiceId));
+    if (project && legacy.length) await this.transaction('media', async tx => {
+      const blobs = tx.objectStore('blobs');
+      for (const record of legacy) {
+        record.take!.voiceModel ||= project.voiceModel;
+        record.take!.voiceId ||= project.voiceId;
+        const current = await read<Binary | undefined>(blobs.get(record.artifactId));
+        if (current?.take && (!current.take.voiceModel || !current.take.voiceId)) {
+          current.take.voiceModel ||= project.voiceModel;
+          current.take.voiceId ||= project.voiceId;
+          blobs.put(current);
+        }
+      }
+    });
     const audioTakes = binaries.flatMap(record => record.take ? [{ ...record.take, wav: record.blob }] : []);
     await Promise.all(audioTakes.map(take => validateWav(take.wav)));
     return { project, audioTakes, waveform };
@@ -287,8 +304,9 @@ export class WebJobStore {
       if (previous) return (await read<Binary>(blobs.get(previous))).blob;
       // Older single-line projects used the displayed text hash directly.
       if (ids.length !== 1) return;
-      const legacy = await read<Binary | undefined>(blobs.get(
-        `${jobId}:take:${project.fingerprintKey}:${segment.cueId}:${spokenHash}:${project.voiceId}`));
+      const oldKey = `${project.fingerprintKey}:${segment.cueId}:${spokenHash}:${project.voiceId}`;
+      const legacy = await read<Binary | undefined>(blobs.get(`${jobId}:take:${project.voiceModel}:${oldKey}`)) ??
+        await read<Binary | undefined>(blobs.get(`${jobId}:take:${oldKey}`));
       if (legacy?.take && (!legacy.take.voiceModel || legacy.take.voiceModel === project.voiceModel)) return legacy.blob;
     });
     if (wav) await validateWav(wav);
@@ -307,7 +325,7 @@ export class WebJobStore {
       const takeKey = `${fingerprintKey}:${cueId}:${textHash}:${voiceId}`;
       const originalId = previousSpokenText && voiceModel
         ? originalKey(jobId, takeKey, voiceModel, await sha256Hex(previousSpokenText)) : undefined;
-      return { originalId, jobId, artifactId: `${jobId}:take:${takeKey}`, blob: wav,
+      return { originalId, jobId, artifactId: `${jobId}:take:${voiceModel ?? draft.voiceModel}:${takeKey}`, blob: wav,
         take: { takeKey, fingerprintKey, cueId, voiceId, textHash, naturalDurationMs, speedFactor, savedAt, voiceModel,
           unitId, cueIds, spokenText, previousSpokenText, actualStartSec, actualEndSec, borrowedWindowMs, status, skipTts } };
     }));
@@ -358,7 +376,8 @@ export class WebJobStore {
           }
           if (!textOnly) for (const { originalId, artifactId, take } of takes) {
             if (!originalId) continue;
-            const old = await read<Binary | undefined>(blobs.get(artifactId));
+            const old = await read<Binary | undefined>(blobs.get(artifactId)) ??
+              await read<Binary | undefined>(blobs.get(`${jobId}:take:${take.takeKey}`));
             if (old?.take && old.take.spokenText === take.previousSpokenText && old.take.voiceModel === take.voiceModel) {
               sizes[originalId] = old.blob.size;
               blobs.put({ jobId, artifactId: originalId, blob: old.blob });

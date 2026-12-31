@@ -351,6 +351,11 @@
   }
   & .wt-studio fieldset > label { display: grid; align-items: center; grid-template-columns: 7.5em minmax(0, 1fr); gap: 10px; white-space: nowrap; }
   & .subtitle-editor-settings fieldset { gap: 12px; padding: 0; }
+  & .wt-dubbing-note {
+    display: grid; gap: 8px; padding: 10px; border-radius: 7px; background: var(--surface-3);
+    font-size: 12px; line-height: 1.5; overflow-wrap: anywhere;
+  }
+  & .wt-dubbing-note .wt-button { padding-inline: 8px; }
   & .wt-style-slider { display: grid; align-items: center; grid-template-columns: 7.5em minmax(0, 1fr) 46px; gap: 10px; }
   & .wt-style-slider span { text-align: center; background: var(--surface-3); padding: 3px 0; border-radius: 6px; }
   & .wt-colors { display: grid; gap: 7px; }

@@ -19,7 +19,7 @@ function voiceGender(value = '') {
 
 export function SpeechModel({ session }: Props) {
   const l = useLocalizedCopy();
-  return <AppSelect aria-label={l('语音模型', 'Speech model')} disabled={!!session.step} value={session.project.voiceModel}
+  return <AppSelect aria-label={l('语音模型', 'Speech model')} disabled={!!session.step || session.refitting} value={session.selectedVoice.voiceModel}
     onValueChange={value => session.change({ voiceModel: value === 'tts-1' ? 'tts-1' : 'grok-tts', voiceId: '' })}>
     <option value="grok-tts">Grok TTS</option><option value="tts-1">TTS-1</option>
   </AppSelect>;
@@ -50,7 +50,7 @@ function useVoicePreview(session: TranslationSession) {
     };
     try {
       const response = await session.adapters.ttsPreview.previewTtsVoice({
-        provider: 'openai', model: session.project.voiceModel, voiceId: id, language
+        provider: 'openai', model: session.selectedVoice.voiceModel, voiceId: id, language
       }, signal);
       if (!response.ok) throw new Error('voice_preview_failed');
       const blob = await response.blob();
@@ -74,16 +74,18 @@ function useVoicePreview(session: TranslationSession) {
 }
 
 export function WebVoiceDropdown({ session }: Props) {
-  const { voiceModel, targetLanguage } = session.project;
+  const { voiceModel } = session.selectedVoice;
+  const { targetLanguage } = session.project;
   return <VoiceDropdown key={`${voiceModel}:${targetLanguage}`} session={session} />;
 }
 
 function VoiceDropdown({ session }: Props) {
   const l = useLocalizedCopy();
   const { language } = useAppLanguage();
-  const { voiceId, voiceModel, targetLanguage } = session.project;
+  const { voiceId, voiceModel } = session.selectedVoice;
+  const { targetLanguage } = session.project;
   const target = targetLanguage.replace(/^zh_.*/, 'zh');
-  const disabled = !!session.step;
+  const disabled = !!session.step || session.refitting;
   const [voices, setVoices] = useState<CreatorTtsVoice[]>();
   const [retry, setRetry] = useState(0);
   const [open, setOpen] = useState(false);
@@ -110,7 +112,7 @@ function VoiceDropdown({ session }: Props) {
     void session.adapters.ttsPreview.getTtsVoices('openai', voiceModel).then(({ voices }) => {
       if (!active) return;
       setVoices(voices);
-      if (session.step || session.project.voiceId) return;
+      if (session.step || session.selectedVoice.voiceId || session.selectedVoice.voiceModel !== voiceModel) return;
       const voice = voices.find(v => v.previewLanguages?.includes(target)) ?? voices.find(v => v.recommended) ?? voices[0];
       if (voice) session.change({ voiceId: voice.id });
       else if (voiceModel === 'grok-tts') session.change({ voiceModel: 'tts-1' });

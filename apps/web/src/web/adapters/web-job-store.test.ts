@@ -141,6 +141,34 @@ it.each([['ducked', 0.15], ['original', 1]] as const)('normalizes an existing %s
   expect(restored.audioTakes[0]?.takeKey).toBe(take.takeKey);
 });
 
+it('pins ungrouped legacy recordings to their saved voice and keeps identical IDs from different models separate', async () => {
+  const name = crypto.randomUUID();
+  const store = new WebJobStore(name);
+  const { project, take } = await fixture();
+  const jobId = 'old-voice';
+  await store.saveProject(project, [], { jobId });
+  const { wav, voiceId, voiceModel, ...legacy } = take;
+  await new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open(name);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('blobs', 'readwrite');
+      tx.objectStore('blobs').put({ artifactId: `${jobId}:take:${take.takeKey}`, jobId, blob: wav, take: legacy });
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+      db.close();
+    };
+  });
+  expect((await store.loadProject(jobId)).audioTakes[0]).toMatchObject({ voiceModel, voiceId });
+  const other = { ...project, voiceModel: 'tts-1' as const };
+  await store.saveProject(other, [{ ...take, voiceModel: other.voiceModel }], { jobId });
+  await store.saveProject({ ...other, voiceId: 'another' }, [], { jobId });
+  const { audioTakes } = await store.loadProject(jobId);
+  expect(audioTakes.map(t => `${t.voiceModel}:${t.voiceId}`).sort()).toEqual(['grok-tts:voice', 'tts-1:voice']);
+  expect(audioTakes.every(t => t.wav.size === wav.size)).toBe(true);
+});
+
 it('evicts the least recently accessed job and all of its binaries at the total size limit', async () => {
   const name = crypto.randomUUID();
   const store = new WebJobStore(name, 100_000);

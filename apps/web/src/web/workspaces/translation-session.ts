@@ -19,6 +19,23 @@ import { checkpointPercent, progressPercent, resumePercent, resumeStage, type We
 type Engine = Awaited<ReturnType<WebAdapters['loadEngine']>>;
 export type { WebStageKey, WebStageProgress } from './translation-progress.js';
 type Variant = Parameters<typeof serializeSrtVariant>[1];
+type Voice = Pick<ProjectState, 'voiceModel' | 'voiceId'>;
+interface DubbingRequest {
+  one?: CueItem;
+  shorten?: boolean;
+  dialogue?: { text: string; wav?: Blob };
+  retry?: Set<string>;
+  selected?: Voice;
+  regenerationId?: string;
+}
+const voiceKey = ({ voiceModel, voiceId }: Voice) => `${voiceModel}:${voiceId}`;
+function dubbingTrack({ voiceModel, voiceId, cues }: Voice & { cues: CueItem[] }) {
+  return {
+    voiceModel, voiceId, cues, segments: new Map<string, FittedDubbingSegment>(),
+    retiredTakes: new Map<string, FittedDubbingSegment>(), interrupted: new Set<string>(),
+    redubIds: new Set<string>(), failed: [] as string[]
+  };
+}
 const members = (take: FittedDubbingSegment) => take.cueIds ?? [take.cueId];
 function takeSnapshot(take: FittedDubbingSegment, cues: Map<string, CueItem>) {
   return JSON.stringify(members(take).map(id => {
@@ -59,14 +76,26 @@ export class TranslationSession {
   get step() { return this.stageProgress?.step; }
   get progress() { return this.stageProgress?.ratio; }
   error?: unknown;
-  failedDubbingCueIds: string[] = [];
+  private tracks = new Map<string, ReturnType<typeof dubbingTrack>>();
+  private track: ReturnType<typeof dubbingTrack>;
+  // The persisted project always owns the audible track. A picker selection can be provisional.
+  private pendingVoice?: Voice;
+  get selectedVoice(): Voice { return this.pendingVoice ?? this.project; }
+  get switchingVoice() { return !!this.pendingVoice; }
+  get fullyDubbed() {
+    return !this.pendingVoice && this.project.cues.length > 0 && this.segments.size === this.project.cues.length;
+  }
+  get failedDubbingCueIds() { return this.track.failed; }
+  set failedDubbingCueIds(ids: string[]) { this.track.failed = ids; }
   get failedDubbingLines() { return this.failedDubbingCueIds.length; }
   completed?: 'export' | 'dubbing' | 'translate';
   storage?: SaveResult | 'pending';
-  segments = new Map<string, FittedDubbingSegment>();
-  private retiredTakes = new Map<string, FittedDubbingSegment>();
-  private interrupted = new Set<string>();
-  private redubIds = new Set<string>();
+  get segments() { return this.track.segments; }
+  set segments(segments: Map<string, FittedDubbingSegment>) { this.track.segments = segments; }
+  private get retiredTakes() { return this.track.retiredTakes; }
+  private get interrupted() { return this.track.interrupted; }
+  private get redubIds() { return this.track.redubIds; }
+  private set redubIds(ids: Set<string>) { this.track.redubIds = ids; }
   private fitting = new Map<string, AbortController>();
   private fits = new Set<Promise<void>>();
   get refitting() { return this.fitting.size > 0; }
@@ -99,6 +128,7 @@ export class TranslationSession {
 
   constructor(readonly adapters: WebAdapters, readonly render: () => void, language: string, dub = false) {
     this.project = createProject('', language);
+    this.track = dubbingTrack(this.project);
     this.project.dubbing = dub;
   }
 
@@ -128,9 +158,10 @@ export class TranslationSession {
     return effectiveDurationSec(seconds, this.project.clipLimitSec);
   }
   get estimate() {
+    const all = this.fullyDubbed || this.switchingVoice;
     const chars = this.project.cues.reduce((n, cue) =>
-      n + (this.segments.has(cue.id) ? 0 : [...(cue.targetText || cue.sourceText)].length), 0);
-    return estimateSpeech(this.pricing, this.project.voiceModel, chars);
+      n + (!all && this.segments.has(cue.id) ? 0 : [...(cue.targetText || cue.sourceText)].length), 0);
+    return estimateSpeech(this.pricing, this.selectedVoice.voiceModel, chars);
   }
 
   private status(step: WebStageKey, details: Omit<WebStageProgress, 'step' | 'startedAtMs'> = {}) {
@@ -230,8 +261,8 @@ export class TranslationSession {
     this.applyChange(patch);
   }
 
-  private reconcileTakes(cues: CueItem[]) {
-    const before = new Map(this.project.cues.map(c => [c.id, c]));
+  private reconcileTakes(cues: CueItem[], previous = this.project.cues) {
+    const before = new Map(previous.map(c => [c.id, c]));
     const after = new Map(cues.map(c => [c.id, c]));
     const next = new Map(this.segments);
     const changed = new Map<FittedDubbingSegment, boolean>();
@@ -311,16 +342,50 @@ export class TranslationSession {
     } finally { worker?.dispose(); }
   }
 
-  private applyChange(patch: Partial<ProjectState>) {
-    if (patch.voiceModel && patch.voiceModel !== this.project.voiceModel ||
-        patch.voiceId !== undefined && patch.voiceId !== this.project.voiceId) {
-      this.fitting.forEach(controller => controller.abort());
-      this.fitting.clear();
-      this.retiredTakes.clear();
-      this.interrupted.clear();
-      this.redubIds.clear();
-      this.segments = new Map();
-      this.failedDubbingCueIds = [];
+  private activateTrack(next: ReturnType<typeof dubbingTrack>) {
+    const { voiceModel, voiceId, cues } = this.project;
+    if (voiceId && (this.segments.size || this.retiredTakes.size)) {
+      this.tracks.set(voiceKey(this.project), Object.assign(this.track, { voiceModel, voiceId, cues }));
+    }
+    this.tracks.delete(voiceKey(next));
+    this.track = next;
+    this.pendingVoice = undefined;
+    this.project = { ...this.project, voiceModel: next.voiceModel, voiceId: next.voiceId };
+    if (next.cues !== cues) this.reconcileTakes(cues, next.cues);
+  }
+
+  private selectVoice(voiceModel: Voice['voiceModel'], voiceId: string) {
+    if (this.step || this.refitting) return;
+    if (!voiceId && voiceModel !== this.selectedVoice.voiceModel) {
+      voiceId = voiceModel === this.project.voiceModel ? this.project.voiceId :
+        [...this.tracks.values()].reverse().find(t => t.voiceModel === voiceModel)?.voiceId ?? '';
+    }
+    const choice = { voiceModel, voiceId };
+    this.pendingVoice = undefined;
+    if (voiceKey(choice) === voiceKey(this.project)) return;
+    const cached = this.tracks.get(voiceKey(choice));
+    if (cached) {
+      const previous = this.track;
+      this.activateTrack(cached);
+      if (!this.segments.size && previous.segments.size) {
+        this.activateTrack(previous);
+        this.pendingVoice = choice;
+      }
+    } else if (this.segments.size) {
+      this.pendingVoice = choice;
+    } else {
+      this.activateTrack(dubbingTrack({ ...choice, cues: this.project.cues }));
+    }
+  }
+
+  private applyChange({ voiceModel, voiceId, ...patch }: Partial<ProjectState>) {
+    if (voiceModel !== undefined || voiceId !== undefined) {
+      const active = voiceKey(this.project);
+      this.selectVoice(voiceModel ?? this.selectedVoice.voiceModel, voiceId ?? (voiceModel ? '' : this.selectedVoice.voiceId));
+      if (active === voiceKey(this.project) && !Object.keys(patch).length) {
+        this.render();
+        return;
+      }
     }
     if (patch.cues) {
       this.reconcileTakes(patch.cues);
@@ -351,9 +416,9 @@ export class TranslationSession {
       signal.throwIfAborted();
       if (!project) throw new Error('missing_project');
       this.past.length = this.future.length = 0;
-      this.retiredTakes.clear();
-      this.interrupted.clear();
-      this.redubIds.clear();
+      this.tracks.clear();
+      this.pendingVoice = undefined;
+      this.track = dubbingTrack(project);
       this.pausedPercent = 0;
       this.project = project;
       this.waveform = waveform;
@@ -376,18 +441,20 @@ export class TranslationSession {
           signal.throwIfAborted();
         }
       }
-      this.segments = new Map();
-      const takes = audioTakes.filter(take => take.voiceId === project.voiceId && (!take.voiceModel || take.voiceModel === project.voiceModel))
-        .sort((a,b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
+      const takes = audioTakes.sort((a,b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
       if (!takes.length) return;
       const worker = new engine.StretchWorker(signal);
       const corrected: AudioTake[] = [];
       try {
         for (const take of takes) {
           signal.throwIfAborted();
+          const voiceModel = take.voiceModel === 'tts-1' ? 'tts-1' : 'grok-tts';
+          const voice = { voiceModel, voiceId: take.voiceId } as const;
+          const key = voiceKey(voice);
+          const track = key === voiceKey(project) ? this.track : this.tracks.get(key) ?? dubbingTrack({ ...voice, cues: project.cues });
           const ids = take.cueIds ?? [take.cueId];
           const cue = project.cues.find(c => c.id === take.cueId);
-          if (!cue || ids.some(id => this.segments.has(id))) continue;
+          if (!cue || ids.some(id => track.segments.has(id))) continue;
           const display = cue.targetText.trim() || cue.sourceText;
           if (take.textHash !== (take.cueIds ? await captionHash(project, ids) : await sha256Hex(display))) continue;
           try {
@@ -400,10 +467,11 @@ export class TranslationSession {
             const fitted = await engine.fitDubbingSegment({ cue: { ...cue, endSec: last.endSec },
               text: take.spokenText ?? display, wav: take.wav, worker, plan, skipTts: take.skipTts });
             const segment = { ...fitted, cueIds: ids, unitId: take.unitId, previousSpokenText: take.previousSpokenText, skipTts: take.skipTts };
-            for (const id of ids) this.segments.set(id, segment);
+            for (const id of ids) track.segments.set(id, segment);
+            if (track !== this.track) this.tracks.set(key, track);
             if (take.status === 'pending_fit' || (take.status === 'needs_shorten' &&
                 (fitted.status !== take.status || fitted.speedFactor !== take.speedFactor))) {
-              corrected.push(await makeAudioTake(project, segment));
+              corrected.push(await makeAudioTake({ ...project, ...voice }, segment));
             }
           } catch {
             signal.throwIfAborted();
@@ -412,7 +480,13 @@ export class TranslationSession {
         }
       } finally { worker.dispose(); }
       signal.throwIfAborted();
-      if (corrected.length) await this.save(corrected);
+      // Older drafts could persist a new selection even though only the previous voice had audio.
+      const fallback = !this.segments.size && this.tracks.values().next().value;
+      if (fallback) {
+        this.activateTrack(fallback);
+        if (project.voiceId) this.pendingVoice = { voiceModel: project.voiceModel, voiceId: project.voiceId };
+      }
+      if (corrected.length || fallback) await this.save(corrected);
     });
   }
 
@@ -475,6 +549,9 @@ export class TranslationSession {
       this.project.fingerprintKey = fingerprintKey(file);
       if (confirmSameLanguage) this.project.confirmedTarget = this.project.targetLanguage;
       const id = this.id = crypto.randomUUID();
+      this.tracks.clear();
+      this.track = dubbingTrack(this.project);
+      this.pendingVoice = undefined;
       this.adapters.telemetry.trackEvent(id, 'web_file_selected', srt ? 'srt' : this.media?.hasVideo ? 'video' : 'audio');
       const saved = this.save();
       created(id);
@@ -591,10 +668,9 @@ export class TranslationSession {
       project.cues = [];
       project.brief = { terms: [] };
       if (full) project.clipLimitSec = null;
-      this.segments.clear();
-      this.retiredTakes.clear();
-      this.interrupted.clear();
-      this.redubIds.clear();
+      this.track = dubbingTrack(project);
+      this.tracks.clear();
+      this.pendingVoice = undefined;
       telemetry.trackEvent(id, 'web_transcribe_done', model);
       await this.save();
     }
@@ -722,17 +798,26 @@ export class TranslationSession {
   }
 
   generate(cue?: CueItem, shorten = false) {
-    return this.run('preflight', (engine, signal) => this.dub(engine, signal, cue, shorten));
+    return this.run('preflight', (engine, signal) => this.dub(engine, signal, { one: cue, shorten }));
+  }
+
+  generateSelected(regenerate = false) {
+    if (this.step || this.refitting || this.pending.length || !this.project.cues.length || this.fullyDubbed !== regenerate) return;
+    const selected = this.pendingVoice;
+    if (selected && !selected.voiceId) return;
+    this.change({ dubbing: true });
+    return this.run('preflight', (engine, signal) => this.dub(engine, signal,
+      { selected, regenerationId: regenerate ? crypto.randomUUID() : undefined }));
   }
 
   shortenOverruns() {
     const ids = new Set(this.overruns.map(cue => cue.id));
-    if (ids.size) return this.run('preflight', (engine, signal) => this.dub(engine, signal, undefined, true, undefined, ids));
+    if (ids.size) return this.run('preflight', (engine, signal) => this.dub(engine, signal, { shorten: true, retry: ids }));
   }
 
   redubDialogue(cue: CueItem, text: string) {
     if (!text.trim() || !this.segments.has(cue.id)) return;
-    return this.run('preflight', (engine, signal) => this.dub(engine, signal, cue, false, { text: text.trim() }));
+    return this.run('preflight', (engine, signal) => this.dub(engine, signal, { one: cue, dialogue: { text: text.trim() } }));
   }
 
   undoRewrite(cue: CueItem) {
@@ -742,21 +827,22 @@ export class TranslationSession {
     return this.run('preflight', async (engine, signal) => {
       const wav = this.id ? await this.adapters.history.jobStore.originalRecording(this.id, this.project, take, text) : undefined;
       signal.throwIfAborted();
-      await this.dub(engine, signal, cue, false, { text, wav });
+      await this.dub(engine, signal, { one: cue, dialogue: { text, wav } });
     });
   }
 
   retryFailed() {
     const ids = new Set(this.failedDubbingCueIds);
-    if (ids.size) return this.run('preflight', (engine, signal) => this.dub(engine, signal, undefined, false, undefined, ids));
+    if (ids.size) return this.run('preflight', (engine, signal) => this.dub(engine, signal, { retry: ids }));
   }
 
-  private async dub(engine: Engine, signal: AbortSignal, one?: CueItem, shorten = false,
-    dialogue?: { text: string; wav?: Blob }, retry?: Set<string>) {
+  private async dub(engine: Engine, signal: AbortSignal,
+    { one, shorten, dialogue, retry, selected, regenerationId }: DubbingRequest = {}) {
     const { paywall, telemetry, ttsPreview } = this.adapters;
-    const project = this.project;
+    const project = selected ? { ...this.project, ...selected } : this.project;
     const { targetLanguage } = project;
-    const pending = one ? [one] : project.cues.filter(c => retry ? retry.has(c.id) : !this.segments.has(c.id));
+    const all = selected || regenerationId;
+    const pending = one ? [one] : all ? project.cues : project.cues.filter(c => retry ? retry.has(c.id) : !this.segments.has(c.id));
     if (!pending.length) return;
     if (pending.some(c => !c.targetText.trim() && !c.sourceText.trim())) throw new Error('empty_line');
     if (!project.voiceId) {
@@ -784,6 +870,7 @@ export class TranslationSession {
     this.status('dubbing', { ratio: 0, completedItems: 0, totalItems: pending.length });
     if (one) telemetry.trackEvent(this.id!, 'web_segment_redub', shorten ? 'shorten' : voice.model);
     const store = async (take: FittedDubbingSegment, initial = false) => {
+      if (selected && this.pendingVoice === selected) this.activateTrack(dubbingTrack(project));
       const ids = take.cueIds ?? [take.cueId];
       this.segments = new Map(this.segments);
       for (const id of ids) {
@@ -795,7 +882,8 @@ export class TranslationSession {
     };
     const queue = new engine.DubbingQueue({
       accountId: this.owner, voice, targetLanguage, signal,
-      current: this.segments, tailLimit: this.duration, dialogue, manual: shorten ? 'shorten' : one ? 'redub' : undefined,
+      current: all ? undefined : this.segments, regenerationId,
+      tailLimit: this.duration, dialogue, manual: shorten ? 'shorten' : one ? 'redub' : undefined,
       onProgress: progress => this.status('dubbing', progress),
       onPause: error => {
         const unlock = error.status === 401 ? paywall.requireLogin(this.owner, opts.flush) : paywall.showPaywall(opts);
@@ -810,7 +898,7 @@ export class TranslationSession {
     try {
       await queue.run(project.cues, new Set(pending.map(c => c.id)));
     } catch (error) {
-      if (!one && error instanceof Error && 'failedCues' in error && Array.isArray(error.failedCues)) {
+      if (!one && voiceKey(this.project) === voiceKey(project) && error instanceof Error && 'failedCues' in error && Array.isArray(error.failedCues)) {
         this.failedDubbingCueIds = [...new Set([...this.failedDubbingCueIds, ...error.failedCues])];
       }
       // Cancellation may arrive after the paid WAV was saved but before timeline fitting.
