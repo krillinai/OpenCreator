@@ -34,6 +34,7 @@ it('tracks pending audio and all four rounds through hard rescue without billing
     .toEqual([[1, .2], [2, .35], [3, .35], [4, .35]]);
   expect(chat.mock.calls[1]![2]).toContain('unchanged');
   expect(chat.mock.calls[2]![2]).toContain('hard_overrun_blocker');
+  expect(chat.mock.calls[2]![2]).toContain('Avoid internal periods (.), colons (:) and semicolons (;)');
   expect(ratios).toEqual([...ratios].sort((a, b) => a - b));
   expect(ratios).toEqual(expect.arrayContaining([0, .45, .85, .99, 1]));
   expect(calls).toHaveBeenCalledTimes(2);

@@ -148,6 +148,51 @@ export async function measureDubbing(wav: Blob) {
   return { samples: trimmed, sampleRate, naturalDurationMs: trimmed.length / sampleRate * 1000 };
 }
 
+const quietPower = 10 ** (-45 / 10);
+
+function shortenPauses(samples: Float32Array, rate: number, windowMs: number) {
+  const frame = Math.max(1, Math.round(rate * .005));
+  const guard = Math.round(rate * .055);
+  const blend = Math.max(2, Math.round(rate * .010));
+  const pauses: { start: number; removable: number }[] = [];
+  let quietStart = -1, total = 0;
+  for (let pos = 0; pos < samples.length; pos += frame) {
+    const end = Math.min(pos + frame, samples.length);
+    let power = 0;
+    for (let i = pos; i < end; i++) power += samples[i]! ** 2;
+    if (power < quietPower * (end - pos)) {
+      if (quietStart < 0) quietStart = pos;
+      continue;
+    }
+    // Only a pause bounded by speech on both sides can be shortened.
+    if (quietStart > 0 && pos - quietStart > rate * .160) {
+      const removable = pos - quietStart - 2 * guard - blend;
+      pauses.push({ start: quietStart, removable });
+      total += removable;
+    }
+    quietStart = -1;
+  }
+  if (!total) return samples;
+  // Spread only the excess across pauses, retaining the original recording for refits.
+  const remove = Math.min(total, samples.length - Math.round(windowMs * rate / 1000));
+  const output = new Float32Array(samples.length - remove);
+  let source = 0, removed = 0, capacity = 0;
+  for (const { start, removable } of pauses) {
+    capacity += removable;
+    const cut = Math.round(remove * capacity / total) - removed;
+    const join = start + guard + Math.floor((removable - cut) / 2);
+    output.set(samples.subarray(source, join), source - removed);
+    for (let i = 0; i < blend; i++) {
+      const weight = i / (blend - 1);
+      output[join - removed + i] = samples[join + i]! * (1 - weight) + samples[join + cut + i]! * weight;
+    }
+    source = join + cut + blend;
+    removed += cut;
+  }
+  output.set(samples.subarray(source), source - removed);
+  return output;
+}
+
 function fade(samples: Float32Array, rate: number) {
   const n = Math.max(1, Math.round(rate * 0.005));
   return samples.map((x, i) => x * Math.min(1, i / n, (samples.length - 1 - i) / n));
@@ -156,13 +201,12 @@ function fade(samples: Float32Array, rate: number) {
 // Measure 5 ms frames, then apply one constant gain to the entire take.
 export function normalizeSpeechRms(samples: Float32Array, sampleRate: number) {
   const frame = Math.max(1, Math.round(sampleRate * .005));
-  const gate = 10 ** (-45 / 10);
   let energy = 0, active = 0;
   for (let i = 0; i < samples.length; i += frame) {
     const end = Math.min(i + frame, samples.length);
     let power = 0;
     for (let j = i; j < end; j++) power += samples[j]! ** 2;
-    if (power >= gate * (end - i)) {
+    if (power >= quietPower * (end - i)) {
       energy += power;
       active += end - i;
     }
@@ -188,16 +232,20 @@ export interface FitOptions {
 export const speechGapSec = .04;
 
 export async function fitDubbingSegment({ cue, text, wav, worker, measured, plan, skipTts, pending, nextStartSec = Infinity }: FitOptions): Promise<FittedDubbingSegment> {
-  const { samples: raw, sampleRate, naturalDurationMs } = measured ?? await measureDubbing(wav);
+  const recording = measured ?? await measureDubbing(wav);
+  const { samples: original, sampleRate } = recording;
   const actualStartSec = plan?.new_start ?? cue.startSec;
   const windowSec = plan ? plan.original_end - plan.original_start + (plan.lead_borrow ?? 0) +
     (plan.trail_borrow ?? 0) : cue.endSec - cue.startSec;
   // Subtracting large timestamps can put a nominal 1.10x take just over the limit.
   const borrowedWindowMs = Math.max(1, Math.round(windowSec * 1e6) / 1000);
+  const raw = !pending && !skipTts && recording.naturalDurationMs > borrowedWindowMs * 1.05
+    ? shortenPauses(original, sampleRate, borrowedWindowMs) : original;
+  const naturalDurationMs = raw.length / sampleRate * 1000;
   const required = naturalDurationMs / borrowedWindowMs;
   const overrun = !skipTts && required > 1.10;
-  // A blocked desktop plan uses 1x. Web playback still preserves as much speech as possible.
-  const planned = Math.max(0.90, required, plan?.speed_factor ?? 1);
+  // A cached speed may reflect the uncompressed take. Keep placement, not that stale speed.
+  const planned = raw === original ? Math.max(.90, required, plan?.speed_factor ?? 1) : Math.max(1, required);
   // Keep the actual onset and the borrowing budget separate: placement can
   // move a line later. Reserve the gap in the original PCM's single WSOLA pass.
   const available = Math.max(.001, nextStartSec - actualStartSec - speechGapSec);

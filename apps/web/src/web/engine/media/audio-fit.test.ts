@@ -5,7 +5,7 @@ beforeBinaryTest(() => {
   vi.stubGlobal('File', NativeFile);
 });
 import { afterEach, expect, it, vi } from 'vitest';
-import { decodeWavMonoFloat32, detectSpeechBoundsFloat32, fitDubbingSegment, normalizeSpeechRms } from './audio-fit.js';
+import { decodeWavMonoFloat32, detectSpeechBoundsFloat32, fitDubbingSegment, measureDubbing, normalizeSpeechRms, StretchWorker } from './audio-fit.js';
 import { encodeMonoWav } from './extract-audio.js';
 import { wsola } from '../workers/wsola-worker.js';
 import * as gateway from '../../adapters/web-gateway-http.js';
@@ -54,6 +54,67 @@ it.each([.003, .006, .012])('keeps a soft final consonant at %s after a stop clo
   const pcm = new Float32Array(24000).fill(.25, 0, 14400).fill(level, 16320, 19200);
   pcm[23000] = 1;
   expect(detectSpeechBoundsFloat32(pcm, 24000).endSample).toBe(19440);
+});
+
+it('shortens two long pauses without losing quiet consonants or the final word on a fresh or restored take', async () => {
+  const pcm = new Float32Array(4580 * 24).fill(.25).fill(-.25, -2400);
+  for (const ms of [1000, 2800]) {
+    pcm.fill(.003, ms * 24, (ms + 50) * 24);
+    pcm.fill(.001, (ms + 50) * 24, (ms + 250) * 24);
+    pcm.fill(-.001, (ms + 250) * 24, (ms + 450) * 24);
+    pcm.fill(-.003, (ms + 450) * 24, (ms + 500) * 24);
+  }
+  const wav = encodeMonoWav(pcm, 24000);
+  const measured = await measureDubbing(wav);
+  const worker = new StretchWorker();
+  const stretch = vi.spyOn(worker, 'stretch');
+  const options = { cue: { ...cue, endSec: 4.14 }, text: 'False fluency.', wav, worker };
+  const fresh = await fitDubbingSegment({ ...options, measured, nextStartSec: 4.14 });
+  const restored = await fitDubbingSegment({ ...options, plan: {
+    original_start: 0, original_end: 3.14, new_start: 1, new_end: 4.664, speed_factor: 1.25
+  } });
+  expect(measured.naturalDurationMs).toBe(4580);
+  for (const take of [fresh, restored]) {
+    expect(take.naturalDurationMs).toBe(3820);
+    expect(take.speedFactor).toBeLessThan(1.25);
+    expect(take.samples.length).toBeLessThanOrEqual(3140 * 24);
+    const [mixed] = speechTimeline([take, { ...take, actualStartSec: 4.14 }]);
+    expect(mixed!.samples.at(-480)).toBeLessThan(-.08);
+  }
+  expect(stretch).toHaveBeenCalledTimes(2);
+  for (const [{ samples }] of stretch.mock.calls) {
+    for (const ms of [1000, 2420]) {
+      const pause = samples.subarray(ms * 24, (ms + 120) * 24);
+      expect(pause.subarray(0, 50 * 24).every(v => v > .0029)).toBe(true);
+      expect(pause.subarray(-50 * 24).every(v => v < -.0029)).toBe(true);
+      const join = pause.subarray(54 * 24, 66 * 24);
+      expect(join.every((v, i) => !i || Math.abs(v - join[i - 1]!) < .00002)).toBe(true);
+    }
+  }
+});
+
+it.each([1, 1.05])('leaves long internal pauses sample-identical at %sx within a borrowed window', async ratio => {
+  const pcm = new Float32Array(Math.round(96000 * ratio)).fill(.25).fill(0, 24000, 36000);
+  const wav = encodeMonoWav(pcm, 24000);
+  const measured = await measureDubbing(wav);
+  const fitted = await fitDubbingSegment({ cue, text: 'hi', wav, measured, plan: {
+    original_start: 1, original_end: 4.5, trail_borrow: .5, new_start: 1, new_end: 5, speed_factor: ratio
+  } });
+  expect(fitted.naturalDurationMs).toBe(4000 * ratio);
+  const expected = normalizeSpeechRms(ratio > 1 ? wsola({ ...measured, tempo: ratio }) :
+    measured.samples.map((x, i, data) => x * Math.min(1, i / 120, (data.length - 1 - i) / 120)), 24000);
+  expect(fitted.samples).toHaveLength(expected.length);
+  expect(fitted.samples.every((v, i) => v === expected[i])).toBe(true);
+});
+
+it('keeps a 160ms pause and removes only the excess from a longer one', async () => {
+  const pcm = new Float32Array(1100 * 24).fill(.25).fill(0, 2400, 260 * 24).fill(0, 480 * 24, 980 * 24);
+  const fitted = await fitDubbingSegment({ cue, text: 'hi', wav: encodeMonoWav(pcm, 24000) });
+  expect(fitted.naturalDurationMs).toBe(1000);
+  expect(fitted.samples[259 * 24]).toBe(0);
+  expect(fitted.samples[260 * 24]).toBeGreaterThan(.1);
+  expect(fitted.samples[879 * 24]).toBe(0);
+  expect(fitted.samples[880 * 24]).toBeGreaterThan(.1);
 });
 
 it.each([1, 1.03, 1.05, 1.25])('keeps the last syllable and a gap in preview and export at %sx', async ratio => {

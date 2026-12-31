@@ -231,10 +231,12 @@ export class DubbingQueue {
           let done = 0;
           await parallel(group, signal, async batch => {
             const caps = batch.items.flatMap(({ unit_id }) => limits.get(unit_id) ? [{ unit_id, ...limits.get(unit_id) }] : []);
+            const phrasing = passMode === 'hard_overrun_rescue' || batch.items.some(i => i.mode === 'compress' && i.target_window_ms < 4000)
+              ? 'For short slots or hard rescue, use one flowing phrase. Avoid internal periods (.), colons (:) and semicolons (;) that make TTS pause.\n' : '';
             const prompt = caps.length ? `Aim for these short-slot upper limits (including spaces and punctuation), overriding minimums. ` +
               `If necessary, return the shortest faithful wording below current length. Keep facts, numbers and negations: ` +
               `${JSON.stringify(caps)}\n${batch.prompt}` : batch.prompt;
-            const response = await this.optional(signal, () => chat(prompt, round));
+            const response = await this.optional(signal, () => chat(phrasing + prompt, round));
             if (response) replies.set(batch, response);
             else for (const item of batch.items) unavailable.add(item.unit_id);
             done++;
