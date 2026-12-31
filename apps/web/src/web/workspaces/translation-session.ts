@@ -58,12 +58,11 @@ async function sampleFile(engine: Engine, signal: AbortSignal) {
   return engine.sampleVideo(await response.blob());
 }
 
-function download(blob: Blob, filename: string) {
+function download(url: string, filename: string) {
   const link = document.createElement('a');
   link.download = filename;
-  const url = link.href = URL.createObjectURL(blob);
+  link.href = url;
   link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 // One session owns the source, audio buffers and pending writes across route
@@ -427,6 +426,7 @@ export class TranslationSession {
   }
 
   dispose() {
+    this.clearExportDownload();
     this.thumbnailController?.abort();
     this.cancel();
     this.controller = undefined;
@@ -976,7 +976,7 @@ export class TranslationSession {
     const queue = new engine.DubbingQueue({
       accountId: this.owner, voice, targetLanguage, signal,
       current: all ? undefined : this.segments, regenerationId,
-      tailLimit: this.duration, dialogue, manual: shorten ? 'shorten' : one ? 'redub' : undefined,
+      tailLimit: this.duration - (project.firstAudioPtsSec ?? 0), dialogue, manual: shorten ? 'shorten' : one ? 'redub' : undefined,
       onProgress: progress => this.status('dubbing', progress),
       onPause: error => {
         const unlock = error.status === 401 ? paywall.requireLogin(this.owner, opts.flush) : paywall.showPaywall(opts);
@@ -1013,7 +1013,9 @@ export class TranslationSession {
 
   subtitles(variant: Variant) {
     const text = serializeSrtVariant(projectTimeline(this.project), variant);
-    download(new Blob([text], { type: 'application/x-subrip' }), `${this.basename}-${variant}.srt`);
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/x-subrip' }));
+    download(url, `${this.basename}-${variant}.srt`);
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
     this.adapters.telemetry.trackEvent(this.id!, 'web_export_srt', variant);
   }
 
@@ -1021,10 +1023,22 @@ export class TranslationSession {
     return this.engine?.chooseContainer(mode, this.media, this.caps) ?? 'wav';
   }
 
+  exportDownload?: { url: string; name: string; format: string };
+
+  clearExportDownload() {
+    if (this.exportDownload) URL.revokeObjectURL(this.exportDownload.url);
+    this.exportDownload = undefined;
+  }
+
+  downloadExport = () => {
+    if (this.exportDownload) download(this.exportDownload.url, this.exportDownload.name);
+  };
+
   export(mode: ExportMode | 'audio') {
     const { engine, source: file, media, project, id } = this;
     if (!id || !engine || this.step) return;
-    const container = mode === 'audio' ? 'wav' : this.container(mode);
+    this.clearExportDownload();
+    const container = mode === 'audio' || !file || !media ? 'wav' : this.container(mode);
     const name = `${this.basename}-${mode === 'burn-in-dub' ? 'subtitled' : 'dubbed'}.${container}`;
     // File System Access consumes transient activation before any awaits.
     const picker = file && container !== 'wav'
@@ -1041,18 +1055,22 @@ export class TranslationSession {
           sourceAudioOffsetSec: project.firstAudioPtsSec ?? 0, signal
         });
         signal.throwIfAborted();
+        let blob: Blob | undefined;
         if (mode === 'audio' || container === 'wav' || !file || !media) {
-          download(engine.encodePlanarFloat32ToWav(channels, sampleRate), name);
+          blob = engine.encodePlanarFloat32ToWav(channels, sampleRate);
           trackEvent(id, 'web_export_mp4', 'wav_fallback');
         } else {
-          const blob = await engine.exportVideo({
+          blob = await engine.exportVideo({
             file, fileHandle: picked?.handle, mode, container, effectiveDurationSec, estimatedFps: media.estimatedFps,
             cues: projectTimeline(project).map(toRenderCue), style: project.style, channels, aacBitrate: this.caps.aacBitrate
           }, signal, ({ ratio }) => this.status('export', { ratio }));
           signal.throwIfAborted();
-          if (blob) download(blob, name);
           trackEvent(id, 'web_export_mp4', mode === 'burn-in-dub' ? 'burnin_mp4' :
             container === 'mp4' ? 'copy_mp4' : 'copy_webm');
+        }
+        if (blob) {
+          this.exportDownload = { url: URL.createObjectURL(blob), name, format: container.toUpperCase() };
+          this.downloadExport();
         }
         this.completed = 'export';
       } catch (error) {

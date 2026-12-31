@@ -52,6 +52,19 @@ interface Recording {
   skipTts?: boolean;
 }
 
+function shortSlotLimit(item: RewriteBatch['items'][number], round: number, language: string) {
+  const { target_window_ms: window, measured_1x_ms: measured, current_text: text } = item;
+  if (round < 3 || !(window > 0 && window < 4000 && measured > 0)) return;
+  // Leave room for articulation and pauses, tightening again on the last pass.
+  const fraction = round === 3 ? .80 : .72;
+  const english = /^en(?:$|[-_])/i.test(language);
+  const chars = Math.min(item.target_character_budget, Array.from(text).length * window / measured);
+  return {
+    max_characters: Math.max(english ? 15 : 3, Math.floor(chars * fraction)),
+    max_words: english ? Math.max(3, Math.floor(Math.min(window * .0027, text.trim().split(/\s+/).length * window / measured) * fraction)) : undefined
+  };
+}
+
 async function parallel<T>(items: T[], signal: AbortSignal, task: (item: T, lane: number) => Promise<void>) {
   let index = 0;
   async function run(lane: number) {
@@ -183,12 +196,17 @@ export class DubbingQueue {
         });
         report(0, 0);
         const proposals: Record<string, Decision> = {};
+        const limits = new Map(items.map(item => [item.unit_id, shortSlotLimit(item, round, this.options.targetLanguage)]));
         // Only network calls can overlap. The Go worker has one response handler.
         const collect = async (group: RewriteBatch[], retry: boolean) => {
           const replies = new Map<RewriteBatch, string>();
           let done = 0;
           await parallel(group, signal, async batch => {
-            const response = await this.optional(signal, () => chat(batch.prompt, round));
+            const caps = batch.items.flatMap(({ unit_id }) => limits.get(unit_id) ? [{ unit_id, ...limits.get(unit_id) }] : []);
+            const prompt = caps.length ? `Hard short-slot limits for target_text (count spaces and punctuation). ` +
+              `These override softer length targets and minimums. Keep facts, numbers and negations. ` +
+              `Check each limit before returning JSON: ${JSON.stringify(caps)}\n${batch.prompt}` : batch.prompt;
+            const response = await this.optional(signal, () => chat(prompt, round));
             if (response) replies.set(batch, response);
             else for (const item of batch.items) unavailable.add(item.unit_id);
             done++;
@@ -209,6 +227,12 @@ export class DubbingQueue {
         const durations: Record<string, number> = {};
         const texts = items.flatMap(({ unit_id }) => {
           const target_text = proposals[unit_id]?.text;
+          const cap = limits.get(unit_id);
+          if (cap && target_text && (Array.from(target_text).length > cap.max_characters ||
+              (cap.max_words && target_text.trim().split(/\s+/).length > cap.max_words))) {
+            proposals[unit_id] = { adopt: false, feedback: { outcome: `exceeded short-slot limit ${JSON.stringify(cap)}` } };
+            return [];
+          }
           return target_text ? [{ unit_id, target_text }] : [];
         });
         const skipped = totalItems - texts.length;
@@ -312,11 +336,11 @@ export class DubbingQueue {
         if (++consecutiveFailures >= 5) controller.abort(firstError);
       }
     };
-    const segment = async (p: PlanItem, take: Recording, worker?: StretchWorker) => {
+    const segment = async (p: PlanItem, take: Recording, worker?: StretchWorker, nextStartSec?: number) => {
       const cueIds = p.cue_indexes.map(n => cues[n - 1]!.id);
       const cue = { ...cues[p.cue_indexes[0]! - 1]!, startSec: p.original_start, endSec: p.original_end };
       const fitted = await fitDubbingSegment({ cue, text: p.spoken_text, wav: take.wav, measured: take.measured, skipTts: take.skipTts,
-        plan: worker ? p : undefined, pending: !worker, worker });
+        plan: worker ? p : undefined, pending: !worker, worker, nextStartSec });
       return { ...fitted, cueIds, unitId: p.unit_id, skipTts: take.skipTts, previousSpokenText: take.previousSpokenText };
     };
     const cancel = () => controller.abort(this.options.signal?.reason);
@@ -379,11 +403,13 @@ export class DubbingQueue {
         }
         progress('fitting', 0, audio.size, .85);
         const fitted = await core.call('fitDubbingTimeline', { plan });
-        await parallel(fitted, signal, async (p, lane) => {
+        await parallel(fitted.map((p, i) => ({ p, next: fitted[i + 1] })), signal, async ({ p, next }, lane) => {
           const take = audio.get(p.unit_id);
           if (!take) return;
           await isolate(p, async () => {
-            const result = await segment(p, take, workers[lane]);
+            const nextStart = next && !audio.has(next.unit_id)
+              ? current?.get(cues[next.cue_indexes[0]! - 1]!.id)?.actualStartSec : next?.new_start;
+            const result = await segment(p, take, workers[lane], nextStart ?? next?.new_start ?? this.options.tailLimit);
             signal.throwIfAborted();
             await this.options.onSegment?.(result);
             results[p.cue_indexes[0]! - 1] = result;

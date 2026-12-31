@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { AudioLines, Captions, CheckCircle2, CircleAlert, Film, Wand2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AudioLines, Captions, CheckCircle2, CircleAlert, Download, Film, Wand2 } from 'lucide-react';
 import type { CueItem } from '../engine/types.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { WorkbenchDialog } from './AuthPaywallModals.js';
@@ -12,6 +12,8 @@ export function WebExportDialog({ session, close, review }: { session: Translati
   const [started, setStarted] = useState(false);
   const busy = stageProgress?.step === 'export';
   const finished = started && session.completed === 'export';
+  const format = finished && session.exportDownload?.format;
+  useEffect(() => () => session.clearExportDownload(), [session]);
   const missing = !segments.size ? l('需先生成 AI 配音', 'Generate AI dubbing first')
     : [...segments.values()].some(t => t.status === 'pending_fit') ? l('配音尚未对齐，请重新打开草稿', 'Reopen the draft to finish aligning audio')
     : segments.size !== project.cues.length ? l('请先补齐所有配音', 'Finish dubbing all lines first') : undefined;
@@ -69,10 +71,12 @@ export function WebExportDialog({ session, close, review }: { session: Translati
     </>}
     <footer>
       <button onClick={cancel}>{finished ? l('关闭', 'Close') : l('取消', 'Cancel')}</button>
-      {!busy && <button className={warn ? undefined : 'primary'} disabled={!choice || !!choice.reason} onClick={() => {
-        if (finished) setStarted(false);
+      {!busy && <button className={warn || format ? undefined : 'primary'} disabled={!choice || !!choice.reason} onClick={() => {
+        if (finished) { session.clearExportDownload(); setStarted(false); }
         else if (choice) { setStarted(true); void session.export(choice.mode); }
       }}>{finished ? l('再次导出', 'Export again') : warn ? l('仍要导出', 'Export anyway') : l('开始导出', 'Start export')}</button>}
+      {format && <button className="primary" onClick={session.downloadExport}>
+        <Download size={14} />{l(`下载 ${format}`, `Download ${format}`)}</button>}
       {warn && <button className="primary" onClick={() => { close(); void session.shortenOverruns(); }}>
         <Wand2 size={14} />{l('自动缩字重配', 'Auto-shorten and redub')}</button>}
     </footer>

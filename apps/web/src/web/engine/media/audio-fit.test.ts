@@ -11,7 +11,7 @@ import { wsola } from '../workers/wsola-worker.js';
 import * as gateway from '../../adapters/web-gateway-http.js';
 import { DubbingQueue } from '../pipeline/dubbing-queue.js';
 import { installDubbingRuntime } from '../wasm/test-dubbing-runtime.js';
-import { speechTimeline } from './audio-mix.js';
+import { mixDubbedAudioTrack, speechTimeline } from './audio-mix.js';
 beforeBinaryTest(installDubbingRuntime);
 
 afterEach(() => {
@@ -48,6 +48,49 @@ it.each([0, 480])('trims sustained silence after isolated edge clicks at sample 
   const samples = new Float32Array(24000).fill(0.3, 2400, 21600);
   samples[offset] = samples[23999 - offset] = 1;
   expect(detectSpeechBoundsFloat32(samples, 24000)).toEqual({ startSample: 2160, endSample: 21840, trimmed: true });
+});
+
+it.each([.003, .006, .012])('keeps a soft final consonant at %s after a stop closure', level => {
+  const pcm = new Float32Array(24000).fill(.25, 0, 14400).fill(level, 16320, 19200);
+  pcm[23000] = 1;
+  expect(detectSpeechBoundsFloat32(pcm, 24000).endSample).toBe(19440);
+});
+
+it.each([1, 1.03, 1.05, 1.25])('keeps the last syllable and a gap in preview and export at %sx', async ratio => {
+  const rate = 24000;
+  const pcm = new Float32Array(Math.round(rate * ratio)).fill(.25).fill(-.25, -1440);
+  const first = await fitDubbingSegment({ cue, text: 'book', wav: encodeMonoWav(pcm, rate) });
+  const next = await fitDubbingSegment({ cue: { ...cue, id: 'b', startSec: 2, endSec: 3 }, text: 'next', wav: wav(.7) });
+  const output = new Float32Array(3 * rate);
+  vi.stubGlobal('OfflineAudioContext', class {
+    length = output.length;
+    sampleRate = rate;
+    createDynamicsCompressor = () => ({ threshold: {}, knee: {}, ratio: {}, attack: {}, release: {}, connect() {} });
+    createBuffer(_channels: number, length: number) {
+      const data = new Float32Array(length);
+      return { duration: length / rate, getChannelData: () => data };
+    }
+    createBufferSource() {
+      let start = 0;
+      return { buffer: undefined as AudioBuffer | undefined, connect() {},
+        start(at: number) { start = Math.round(at * rate); },
+        stop(end: number) { output.set(this.buffer!.getChannelData(0).subarray(0, Math.round(end * rate) - start), start); } };
+    }
+    startRendering = () => ({ getChannelData: () => output });
+  });
+  for (const delay of [.08, 0]) {
+    output.fill(0);
+    const segments = [{ ...first, actualStartSec: 1 + delay }, next];
+    const [a, b] = speechTimeline(segments);
+    const { channels } = await mixDubbedAudioTrack({ segments, sampleRate: rate, effectiveDurationSec: 3, sourceAudioOffsetSec: 0 });
+    const end = Math.round(a!.actualEndSec * rate);
+    expect(a!.samples.at(-480)).toBeLessThan(-.08);
+    expect(channels[0][end - 480]).toBeLessThan(-.08);
+    expect(b!.actualStartSec - a!.actualEndSec).toBeGreaterThanOrEqual(.025);
+    expect(channels[0].slice(end, end + 600).every(x => !x)).toBe(true);
+    expect(a!.speedFactor).toBeLessThanOrEqual(1.25);
+    expect(b!.actualEndSec).toBeLessThanOrEqual(3);
+  }
 });
 
 it('fades both ends of a 1x take over five milliseconds', async () => {
@@ -177,6 +220,19 @@ it.each([1.02, 1.04, 1.10, 1.15, 1.5])('fits %sx by measured duration despite a 
 it('keeps an exact 1.10x window green at fractional timestamps', async () => {
   const take = await fitDubbingSegment({ cue: { ...cue, startSec: 100.2, endSec: 100.8 }, text: 'x', wav: wav(.66) });
   expect(take).toMatchObject({ status: 'ok', speedFactor: 1.1, borrowedWindowMs: 600 });
+});
+
+it('keeps the onset guard across a draft reload and respects the offset-adjusted media end', async () => {
+  const plan = { original_start: 1, original_end: 2, new_start: 1.08, new_end: 2, speed_factor: 1.05 };
+  const take = await fitDubbingSegment({ cue, wav: wav(1.05), text: 'read', nextStartSec: 2, plan });
+  expect(take.actualEndSec).toBeCloseTo(1.96, 4);
+  const restored = await fitDubbingSegment({ cue, wav: take.wav, text: take.text,
+    plan: { ...plan, speed_factor: take.speedFactor, new_end: take.actualEndSec! } });
+  expect(restored.samples.length).toBe(take.samples.length);
+  const [last] = speechTimeline([restored], 2 - .15);
+  expect(last!.actualEndSec).toBeLessThanOrEqual(1.85);
+  expect(last!.speedFactor).toBeLessThanOrEqual(1.25);
+  expect(last!.samples.slice(-480).some(x => Math.abs(x) > .1)).toBe(true);
 });
 
 it.each([.91, 1.08, 1.25])('phase matches the final overlap at %sx and fades to zero', tempo => {

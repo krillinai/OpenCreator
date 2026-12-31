@@ -57,7 +57,7 @@ export class LiveAudioPlayer {
   }
 
   update(segments: FittedDubbingSegment[], offset: number, effectiveDurationSec: number) {
-    this.segments = speechTimeline(segments);
+    this.segments = speechTimeline(segments, effectiveDurationSec - offset);
     this.offset = offset;
     this.limit = effectiveDurationSec;
     this.updateVolume();

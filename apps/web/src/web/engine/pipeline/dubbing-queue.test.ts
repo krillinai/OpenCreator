@@ -59,6 +59,21 @@ it('rescues only the manually shortened unit after two rounds and rejects a slow
   expect(take).toMatchObject({ status: 'ok', spokenText: 'Close it.', previousSpokenText: longLine });
 });
 
+it('enforces short-slot rescue limits before paying for a 3.14s retake', async () => {
+  const targetText = 'Second read feels familiar; brain thinks you learned it: false fluency.';
+  const calls = vi.spyOn(gateway, 'idempotentCall').mockResolvedValueOnce(speech(4365)).mockResolvedValue(speech(3200));
+  const chat = vi.spyOn(gateway, 'chatJson').mockImplementation(async (_options, _system, prompt) => {
+    const { round, items } = rewriteInput(prompt);
+    return { items: items.map(({ unit_id, current_text }) => ({ unit_id, target_text: round < 3 ? current_text :
+      round === 3 ? 'Second reads make you think you learned it: false fluency.' : 'Second read: false fluency.' })) };
+  });
+  const [take] = await new DubbingQueue(config).run([{ ...lines[0]!, endSec: 3.14, targetText }]);
+  expect(chat.mock.calls[2]![2]).toMatch(/max_characters":(3\d|40),"max_words":[56]/);
+  expect(chat.mock.calls[3]![2]).toContain('exceeded short-slot limit');
+  expect(calls).toHaveBeenCalledTimes(2);
+  expect(take).toMatchObject({ spokenText: 'Second read: false fluency.', status: 'ok' });
+});
+
 it('runs three rewrite batches concurrently, retries only omissions, then starts the shared TTS pool', async () => {
   const sizes: number[] = [], completedAtSpeech: number[] = [];
   let active = 0, peak = 0, done = 0;

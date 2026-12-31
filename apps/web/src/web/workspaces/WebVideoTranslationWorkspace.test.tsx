@@ -945,6 +945,40 @@ it('switches preview tracks without changing the saved dubbing level', async () 
   expect(save).not.toHaveBeenCalled();
 });
 
+it.each(['en-US', 'zh-CN'] as const)('reuses the completed MP4 and releases it on close in %s', async locale => {
+  const zh = locale === 'zh-CN';
+  await seed();
+  const downloads: string[][] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function(this: HTMLAnchorElement) {
+    downloads.push([this.href, this.download]);
+  });
+  const encode = vi.fn().mockResolvedValue(new Blob(['encoded']));
+  adapters.loadEngine = async () => ({ ...engine, pickOutput: () => undefined, chooseContainer: () => 'mp4',
+    exportVideo: encode, mixDubbedAudioTrack: async () => ({
+      channels: [new Float32Array(1), new Float32Array(1)], sampleRate: 48000, numberOfFrames: 1
+    }) });
+  const refresh = vi.fn();
+  const session = new TranslationSession(adapters, refresh, 'en');
+  await session.restore('local');
+  session.source = original;
+  session.media = { ...await inspect(), hasVideo: true };
+  const content = () => <LanguageProvider initialPreference={locale}><TranslationResult session={session} /></LanguageProvider>;
+  const view = render(content());
+  refresh.mockImplementation(() => view.rerender(content()));
+  fireEvent.click(screen.getByText(zh ? '导出视频' : 'Export video'));
+  fireEvent.click(screen.getByText(zh ? '开始导出' : 'Start export'));
+  await screen.findByText(zh ? '导出完成' : 'Export complete');
+  const dialog = within(screen.getByRole('dialog'));
+  fireEvent.click(dialog.getByText(zh ? '下载 MP4' : 'Download MP4'));
+  expect(encode).toHaveBeenCalledOnce();
+  expect(downloads).toEqual([['blob:local', expect.stringMatching(/\.mp4$/)], downloads[0]]);
+  expect(URL.createObjectURL).toHaveBeenCalledOnce();
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByText(zh ? '关闭' : 'Close'));
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:local');
+  session.dispose();
+});
+
 it('only passes original audio to subtitle exports without any dubbing', async () => {
   await seed();
   const mix = vi.fn<typeof engine.mixDubbedAudioTrack>().mockResolvedValue({

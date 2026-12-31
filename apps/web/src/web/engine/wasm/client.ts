@@ -57,7 +57,17 @@ export interface PlanItem {
   issue_state?: string;
   skipTts?: boolean;
 }
-export interface RewriteBatch { prompt: string; items: { unit_id: string; mode: 'compress' | 'expand' }[] }
+export interface RewriteBatch {
+  prompt: string;
+  items: {
+    unit_id: string;
+    mode: 'compress' | 'expand';
+    target_window_ms: number;
+    measured_1x_ms: number;
+    current_text: string;
+    target_character_budget: number;
+  }[];
+}
 export interface Decision { text?: string; missing?: boolean; adopt: boolean; feedback?: object }
 export interface Merge { left: string; right: string; prompt: string; combined: PlanItem }
 interface DubbingMethods {

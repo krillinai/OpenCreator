@@ -67,12 +67,15 @@ export function detectSpeechBoundsFloat32(samples: Float32Array, sampleRate: num
   const blockSamples = Math.max(1, Math.round(sampleRate * 0.005));
   const guardPadSamples = Math.round(sampleRate * 0.010);
   const threshold = Math.pow(10, -35 / 20);
+  const softPower = 10 ** (-55 / 10);
+  const active: boolean[] = [];
   const full = { startSample: 0, endSample: samples.length, trimmed: false };
   let first = -1, last = 0, previous = -1;
   for (let pos = 0; pos < samples.length; pos += blockSamples) {
     const end = Math.min(samples.length, pos + blockSamples);
     let power = 0;
     for (let i = pos; i < end; i++) power += (samples[i] ?? 0) ** 2;
+    active.push(power > softPower * (end - pos));
     if (power <= threshold ** 2 * (end - pos)) continue;
     // Two active frames separated by less than 50 ms confirm a speech region.
     // A lone click beyond continuous silence cannot move either boundary.
@@ -83,6 +86,14 @@ export function detectSpeechBoundsFloat32(samples: Float32Array, sampleRate: num
     previous = pos;
   }
   if (first < 0 || last <= first) return full;
+  // Extend only from confirmed speech. Allow a stop closure before a quiet
+  // consonant, but don't follow an isolated click or a distant noise burst.
+  for (let i = Math.ceil(last / blockSamples); i < active.length && i * blockSamples - last <= .12 * sampleRate; i++) {
+    if (active[i] && active[i + 1]) last = Math.min(samples.length, (i + 2) * blockSamples);
+  }
+  for (let i = first / blockSamples - 1; i > 0 && first - (i + 1) * blockSamples <= .12 * sampleRate; i--) {
+    if (active[i] && active[i - 1]) first = (i - 1) * blockSamples;
+  }
   const startSample = first >= 10 * blockSamples ? first - guardPadSamples : 0;
   const endSample = samples.length - last >= 10 * blockSamples ? last + guardPadSamples : samples.length;
   if (endSample - startSample < sampleRate * 0.05) return full;
@@ -163,6 +174,7 @@ export function normalizeSpeechRms(samples: Float32Array, sampleRate: number) {
 }
 
 export interface FitOptions {
+  nextStartSec?: number;
   pending?: boolean;
   skipTts?: boolean;
   worker?: StretchWorker;
@@ -173,7 +185,9 @@ export interface FitOptions {
   plan?: Pick<PlanItem, 'speed_factor' | 'new_start' | 'new_end' | 'issue_state' | 'original_start' | 'original_end' | 'trail_borrow' | 'lead_borrow'>;
 }
 
-export async function fitDubbingSegment({ cue, text, wav, worker, measured, plan, skipTts, pending }: FitOptions): Promise<FittedDubbingSegment> {
+export const speechGapSec = .04;
+
+export async function fitDubbingSegment({ cue, text, wav, worker, measured, plan, skipTts, pending, nextStartSec = Infinity }: FitOptions): Promise<FittedDubbingSegment> {
   const { samples: raw, sampleRate, naturalDurationMs } = measured ?? await measureDubbing(wav);
   const actualStartSec = plan?.new_start ?? cue.startSec;
   const windowSec = plan ? plan.original_end - plan.original_start + (plan.lead_borrow ?? 0) +
@@ -183,8 +197,11 @@ export async function fitDubbingSegment({ cue, text, wav, worker, measured, plan
   const required = naturalDurationMs / borrowedWindowMs;
   const overrun = !skipTts && required > 1.10;
   // A blocked desktop plan uses 1x. Web playback still preserves as much speech as possible.
-  const speedFactor = pending || skipTts ? 1 : overrun ? Math.min(1.25, required) :
-    Math.min(1.10, Math.max(0.90, required, plan?.speed_factor ?? 1));
+  const planned = Math.max(0.90, required, plan?.speed_factor ?? 1);
+  // Keep the actual onset and the borrowing budget separate: placement can
+  // move a line later. Reserve the gap in the original PCM's single WSOLA pass.
+  const available = Math.max(.001, nextStartSec - actualStartSec - speechGapSec);
+  const speedFactor = pending || skipTts ? 1 : Math.min(1.25, Math.max(planned, naturalDurationMs / 1000 / available));
   const samples = speedFactor === 1 ? fade(raw, sampleRate) :
     await stretch({ samples: raw.slice(), sampleRate, tempo: speedFactor }, worker);
   const actualEndSec = actualStartSec + samples.length / sampleRate;

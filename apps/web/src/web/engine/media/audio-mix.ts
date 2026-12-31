@@ -1,5 +1,7 @@
 import { ALL_FORMATS, AudioSampleSink, BlobSource, Input } from 'mediabunny';
 import type { FittedDubbingSegment } from '../types.js';
+import { wsola } from '../workers/wsola-worker.js';
+import { speechGapSec } from './audio-fit.js';
 
 export type Stereo = [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>];
 
@@ -7,19 +9,56 @@ export function mixLevels(dubbed: boolean) {
   return dubbed ? { original: 0, speech: 1 } : { original: 1, speech: 0 };
 }
 
-// Multiple caption rows may reference the same sentence recording.
-export function speechTimeline(segments: FittedDubbingSegment[]) {
+// Normally the queue fits once in a worker. Reuse a boundary correction for
+// restored takes and edits whose neighbours have changed since that fit.
+const corrections = new WeakMap<Float32Array, { frames: number; samples: Float32Array }>();
+function fitBoundary(segment: FittedDubbingSegment, frames: number) {
+  const { samples, sampleRate } = segment;
+  if (frames >= samples.length) return samples;
+  const cached = corrections.get(samples);
+  if (cached?.frames === frames) return cached.samples;
+  const fitted = wsola({ samples, sampleRate, tempo: samples.length / frames });
+  corrections.set(samples, { frames, samples: fitted });
+  return fitted;
+}
+
+export function speechTimeline(segments: FittedDubbingSegment[], limit = Infinity) {
   const ordered = [...new Set(segments)].filter(t => !t.skipTts).sort((a, b) => a.actualStartSec - b.actualStartSec);
+  const protectedTake = (t: FittedDubbingSegment) => t.naturalDurationMs <= 1.25 * t.borrowedWindowMs;
+  const minimum = ordered.map(t => Math.ceil(t.samples.length * Math.max(1, t.speedFactor) / 1.25));
+  // Work back from the media end so a capped take can borrow earlier slack.
+  // In fully packed material reduce the gap before sacrificing speech.
+  const speech = ordered.reduce((sum, t, i) => sum + (protectedTake(t) ? minimum[i]! / t.sampleRate : 0), 0);
+  const gap = Math.max(0, Math.min(speechGapSec, (limit - speech) / Math.max(1, ordered.length - 1)));
+  const latest: number[] = [];
+  let deadline = limit;
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const t = ordered[i]!;
+    latest[i] = deadline - (protectedTake(t) ? minimum[i]! / t.sampleRate : 0);
+    deadline = latest[i]! - gap;
+  }
+  let cursor = 0;
   return ordered.map((segment, i) => {
-    const actualEndSec = Math.min(ordered[i + 1]?.actualStartSec ?? Infinity,
-      segment.actualStartSec + segment.samples.length / segment.sampleRate);
-    const frames = Math.max(0, Math.round((actualEndSec - segment.actualStartSec) * segment.sampleRate));
-    if (frames >= segment.samples.length) return { ...segment, actualEndSec };
-    // Preserve a free tail. Only a collision needs a 40 ms fade into the next onset.
+    const next = ordered[i + 1];
+    const boundary = next ? Math.min(next.actualStartSec, latest[i + 1]!) : limit;
+    const actualStartSec = Math.max(cursor, Math.min(segment.actualStartSec, latest[i]!));
+    if (protectedTake(segment)) {
+      const available = boundary - actualStartSec - (next ? gap : 0);
+      const samples = fitBoundary(segment, Math.max(minimum[i]!, Math.round(available * segment.sampleRate)));
+      const actualEndSec = actualStartSec + samples.length / segment.sampleRate;
+      cursor = actualEndSec + gap;
+      const speedFactor = Math.min(1.25, segment.speedFactor * segment.samples.length / samples.length);
+      return { ...segment, actualStartSec, actualEndSec, samples, speedFactor };
+    }
+    // Only unresolved >1.25x overruns may fade at a collision.
+    const actualEndSec = Math.max(actualStartSec, Math.min(boundary, actualStartSec + segment.samples.length / segment.sampleRate));
+    const frames = Math.round((actualEndSec - actualStartSec) * segment.sampleRate);
+    cursor = actualEndSec;
+    if (frames >= segment.samples.length) return { ...segment, actualStartSec, actualEndSec };
     const fade = Math.max(1, Math.min(frames, Math.round(segment.sampleRate * 0.040)));
     const samples = segment.samples.slice(0, frames);
     for (let j = 0; j < fade; j++) samples[frames - 1 - j]! *= j / fade;
-    return { ...segment, actualEndSec, samples };
+    return { ...segment, actualStartSec, actualEndSec, samples };
   }).filter(segment => segment.samples.length > 0);
 }
 
@@ -105,7 +144,7 @@ export async function mixDubbedAudioTrack(opts: MixInput) {
   const context = new OfflineAudioContext(2, numberOfFrames, sampleRate);
   const output = limiter(context);
   if (file && !segments.length) await addOriginal(context, file, opts, output);
-  for (const segment of speechTimeline(segments)) {
+  for (const segment of speechTimeline(segments, effectiveDurationSec - sourceAudioOffsetSec)) {
     const start = segment.actualStartSec + sourceAudioOffsetSec;
     if (start < effectiveDurationSec) schedule(context, speechBuffer(context, segment), start, output,
       segment.actualEndSec + sourceAudioOffsetSec);
