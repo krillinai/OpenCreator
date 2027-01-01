@@ -44,6 +44,9 @@ export function createGatewayAccountService(input: {
     accountId?: string;
     confirmedNoOrders?: true;
   } = { state: 'unknown', observedAt: new Date().toISOString() };
+  let rechargeWork: Promise<void> | undefined;
+  let rechargeUpdatedAt = 0;
+  let rechargeAttemptedAt = 0;
   let mutation = Promise.resolve();
   let selectedModels: Record<string, string> = {};
   let manualModels: Record<string, string> = {};
@@ -73,7 +76,8 @@ export function createGatewayAccountService(input: {
   let activationRetryAt = 0;
   const saveConfiguration = () => store.writeConfiguration({ source: state.source, bindingVersion: state.bindingVersion, selectedModels, taskModelsByAccount, region,
     ...(Object.keys(translationTargets).length ? { translationTargets } : {}),
-    ...(preferencesInitialized ? { modelPreferencesVersion: 1 as const, manualModels } : {}) });
+    ...(preferencesInitialized ? { modelPreferencesVersion: 1 as const, manualModels } : {}),
+    ...(rechargeSnapshot.accountId && rechargeSnapshot.state !== 'unknown' ? { telemetryRecharge: rechargeSnapshot } : {}) });
   function resolveGatewayBootstrap(bootstrap: GatewayBootstrap): GatewayBootstrap {
     if (bootstrap.transport !== 'gateway') return bootstrap;
     if (!preferencesInitialized) {
@@ -250,6 +254,9 @@ export function createGatewayAccountService(input: {
       state.source = credentials ? 'gateway' : 'manual';
       await saveConfiguration();
       if (!credentials) return;
+      if (config.telemetryRecharge && config.telemetryRecharge.accountId === credentials.account?.id) {
+        rechargeSnapshot = config.telemetryRecharge;
+      }
       state.supplier = credentials.supplier;
       state.transport = credentials.transport;
       state.account = credentials.account ?? null; state.authState = 'signed_in'; state.models = credentials.models ?? [];
@@ -340,6 +347,9 @@ export function createGatewayAccountService(input: {
       // Only a confirmed gateway binding can replace obsolete direct-key coordination.
       if (migration && (bootstrap.transport !== 'gateway' || bootstrap.keyRotation !== false)) { stage = 'usage'; throw migration; }
       state.account = bootstrap.account;
+      if (input.automaticPolling !== false && !closing && !accessPaused && generation === expected && state.authState === 'signed_in') {
+        void refreshTelemetryRechargeStateFor(original.accessToken, bootstrap.account.id, expected);
+      }
       state.supplier = bootstrap.supplier ?? 'openrouter'; supplierMigrating = false;
       state.transport = bootstrap.transport;
       state.catalogVersion=bootstrap.catalogVersion; state.catalogUpdatedAt=bootstrap.catalogUpdatedAt; state.catalogRefreshState=bootstrap.catalogRefreshState;
@@ -471,6 +481,10 @@ export function createGatewayAccountService(input: {
       }
       await readCatalog();
       await refreshVisibleCatalog();
+      if (input.automaticPolling !== false && state.authState === 'signed_in' && state.account?.id
+        && (rechargeSnapshot.accountId !== state.account.id || rechargeSnapshot.state === 'unknown')) {
+        void refreshTelemetryRechargeState();
+      }
       if (needsAccessibleRuntime()) await serialize(synchronizeAccessibleRuntime);
       scheduleModelAccess();
     })().finally(() => { stateRefreshWork = undefined; });
@@ -753,20 +767,63 @@ export function createGatewayAccountService(input: {
       await store.deleteCredentials(); state.source = 'manual'; state.bindingVersion = null; await saveConfiguration();
       credentials = undefined; pendingGatewayCatalog = undefined; balance = null; profileUpdatedAt = 0; catalogUpdatedAt = 0; accessUpdatedAt = 0; modelAuthRecoveryAt = 0; accessBlocked = false; supplierMigrating = false;
       rechargeSnapshot = { state: 'unknown', observedAt: new Date().toISOString() };
+      rechargeUpdatedAt = 0; rechargeAttemptedAt = 0;
+      await saveConfiguration();
       state = { ...state, authState: 'signed_out', activationState: 'inactive', account: null, models: [], bindingVersion: null, activationError: null, supplier: undefined };
     }).finally(() => { accessPaused = false; });
+  }
+  function updateRechargeSnapshotFromOrders(path: string, accountId: string, response: unknown): boolean {
+    const rechargeState = rechargeStateFromOrderResponse(response);
+    if (rechargeState === undefined) return false;
+    if (rechargeSnapshot.accountId === accountId && rechargeSnapshot.state === 'recharged' && rechargeState !== 'recharged') {
+      return false;
+    }
+    const orders = (response as { items?: unknown })?.items;
+    const confirmedNoOrders = path === '/api/v1/billing/orders' && Array.isArray(orders) && rechargeState === 'not_recharged';
+    rechargeSnapshot = {
+      state: rechargeState,
+      observedAt: new Date().toISOString(),
+      accountId,
+      ...(confirmedNoOrders ? { confirmedNoOrders: true as const } : {})
+    };
+    rechargeUpdatedAt = Date.now();
+    return true;
+  }
+  function refreshTelemetryRechargeStateFor(accessToken: string, accountId: string, expectedGeneration: number, force = false): Promise<void> {
+    if (closing || accessPaused || generation !== expectedGeneration || state.authState !== 'signed_in') return Promise.resolve();
+    if (rechargeWork) return rechargeWork;
+    const ttlMs = rechargeSnapshot.state === 'recharged' ? 30 * 60_000 : 5 * 60_000;
+    if (!force && rechargeSnapshot.accountId === accountId && rechargeSnapshot.state !== 'unknown'
+      && Date.now() - rechargeUpdatedAt < ttlMs) return Promise.resolve();
+    if (!force && Date.now() - rechargeAttemptedAt < 30_000) return Promise.resolve();
+    rechargeAttemptedAt = Date.now();
+    rechargeWork = (async () => {
+      try {
+        const response = await input.client.request('/api/v1/billing/orders', accessToken);
+        if (closing || accessPaused || generation !== expectedGeneration || state.authState !== 'signed_in') return;
+        if (updateRechargeSnapshotFromOrders('/api/v1/billing/orders', accountId, response)) {
+          await saveConfiguration().catch(() => undefined);
+        }
+      } catch {
+        // Leave rechargeSnapshot untouched when billing orders cannot be read.
+      }
+    })().finally(() => { rechargeWork = undefined; });
+    return rechargeWork;
+  }
+  async function refreshTelemetryRechargeState(force = false): Promise<void> {
+    await initialize();
+    if (closing || accessPaused || !credentials || state.authState !== 'signed_in' || !credentials.account?.id) return;
+    try { await refresh(); } catch { return; }
+    if (closing || accessPaused || !credentials || state.authState !== 'signed_in' || !credentials.account?.id) return;
+    await refreshTelemetryRechargeStateFor(credentials.accessToken, credentials.account.id, generation, force);
   }
   async function billing(path: string, body?: unknown) {
     await initialize();
     await refresh();
     const current = assertSignedIn();
     const response = await withAccountAccess(() => input.client.request(path, current.accessToken, body));
-    const rechargeState = rechargeStateFromOrderResponse(response);
-    if (rechargeState !== undefined && current.account?.id
-      && (rechargeSnapshot.accountId !== current.account.id || rechargeSnapshot.state !== 'recharged' || rechargeState === 'recharged')) {
-      const orders = (response as { items?: unknown })?.items;
-      rechargeSnapshot = { state: rechargeState, observedAt: new Date().toISOString(), accountId: current.account.id,
-        ...(path === '/api/v1/billing/orders' && Array.isArray(orders) && orders.length === 0 ? { confirmedNoOrders: true } : {}) };
+    if (current.account?.id && updateRechargeSnapshotFromOrders(path, current.account.id, response)) {
+      void saveConfiguration().catch(() => undefined);
     }
     return response;
   }
@@ -796,6 +853,7 @@ export function createGatewayAccountService(input: {
     initialize, startBackgroundRestore,
     peekState: snapshotState,
     peekTelemetryRechargeState: () => rechargeSnapshot,
+    refreshTelemetryRechargeState,
     startAuthorization, cancelAuthorization, pollAuthorization, checkAuthorization, refresh, logout, modelCredentials, beginModelUse, recoverModelCredentials, validateModel, probeModel, readBalance, billing, reportModelFailure, reportModelSuccess,
     async setRegion(next: SupplierRegion) {
       await initialize();
@@ -909,7 +967,7 @@ export function createGatewayAccountService(input: {
       clearTimeout(pollTimer); clearInterval(usageTimer); usageTimer = undefined;
       await initialization; await startupRestoreWork; await stateRefreshWork?.catch(() => undefined);
       await maintenanceWork; await bindingSyncWork?.catch(() => undefined);
-      await accessWork; await profileWork; await catalogWork; await mutation; await refreshWork?.catch(() => undefined);
+      await accessWork; await profileWork; await catalogWork; await rechargeWork?.catch(() => undefined); await mutation; await refreshWork?.catch(() => undefined);
       await runtimeCloseWork;
       await input.closeRuntime();
       if (!restoring && state.activationState === 'ready') await reportUsage(true).catch(() => undefined);

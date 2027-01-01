@@ -133,6 +133,52 @@ it('reports an authoritative empty order list as not recharged', async () => {
   } finally { await f.service.close(); }
 });
 
+it('preloads and persists coarse recharge state on activation without fabricating state on failure', async () => {
+  const f = await setup(vi.fn(async () => undefined), vi.fn(async () => undefined), () => false, () => false, undefined, false, true);
+  vi.spyOn(f.client, 'request').mockImplementation(async (path?: string) => {
+    if (path === '/api/v1/billing/orders') return { items: [{ id: 'ord-1', status: 'completed', creditStatus: 'ready' }] };
+    return {};
+  });
+  try {
+    const grant = await f.service.startAuthorization();
+    await f.service.pollAuthorization(grant.attemptId);
+    await vi.waitFor(() => expect(f.service.peekTelemetryRechargeState()).toMatchObject({ state: 'recharged', accountId: '1' }));
+    // Persisted coarse snapshot survives restart even before network refresh completes.
+    const restarted = module.createGatewayAccountService({
+      dataDir: f.root,
+      client: { ...f.client, request: vi.fn(async () => { throw new Error('offline'); }) },
+      activateRuntime: async () => undefined,
+      closeRuntime: async () => undefined,
+      hasActiveTasks: () => false,
+      automaticPolling: false
+    });
+    try {
+      await restarted.initialize();
+      expect(restarted.peekTelemetryRechargeState()).toMatchObject({ state: 'recharged', accountId: '1' });
+    } finally {
+      await restarted.close();
+    }
+    // Logout clears persisted recharge snapshot.
+    await f.service.logout();
+    expect(f.service.peekTelemetryRechargeState().state).toBe('unknown');
+    expect(f.service.peekTelemetryRechargeState().accountId).toBeUndefined();
+  } finally { await f.service.close(); }
+});
+
+it('treats a full order list containing only failed or canceled orders as confirmed not_recharged', async () => {
+  const f = await setup();
+  await seedSavedAccount(f);
+  vi.spyOn(f.client, 'request').mockResolvedValue({ items: [{ status: 'canceled' }, { status: 'failed' }] });
+  try {
+    await f.service.refreshTelemetryRechargeState(true);
+    expect(f.service.peekTelemetryRechargeState()).toMatchObject({
+      state: 'not_recharged',
+      confirmedNoOrders: true,
+      accountId: f.service.peekState().account?.id
+    });
+  } finally { await f.service.close(); }
+});
+
 it('saves a compatible model choice without invoking the paid probe', async () => {
   const f = await setupCachedAccount({ models: [{ id: 'first', modality: 'text', capabilities: ['responses'] }, { id: 'second', modality: 'text', capabilities: ['responses'] }], defaults: { text: 'first' } });
   try {

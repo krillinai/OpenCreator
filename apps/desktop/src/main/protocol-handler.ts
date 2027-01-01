@@ -40,6 +40,7 @@ export async function installProtocolHandler(input: {
   bootstrapRoot: string;
   getConnection(): DaemonConnection | undefined;
   onTransportFailure?(connection: DaemonConnection): void;
+  onRuntimeResponse?(pathname: string, status: number): void;
   logger: DesktopLogger;
 }): Promise<ProtocolHandlerController> {
   let runtimeSuspended = false;
@@ -60,7 +61,8 @@ export async function installProtocolHandler(input: {
         AbortSignal.any([request.signal, controller.signal]),
         () => activeRequests.delete(controller),
         () => controller.abort(),
-        input.onTransportFailure
+        input.onTransportFailure,
+        input.onRuntimeResponse
       );
     }
     if (url.hostname === 'app') {
@@ -91,7 +93,8 @@ async function proxyRuntimeRequest(
   signal: AbortSignal,
   onComplete: () => void,
   abortUpstream: () => void,
-  onTransportFailure?: (connection: DaemonConnection) => void
+  onTransportFailure?: (connection: DaemonConnection) => void,
+  onRuntimeResponse?: (pathname: string, status: number) => void
 ): Promise<Response> {
   if (connection === undefined) {
     onComplete();
@@ -127,6 +130,7 @@ async function proxyRuntimeRequest(
     phase = 'fetch';
     signal.throwIfAborted();
     const upstream = await fetchDesktopRequest(target.toString(), upstreamRequest);
+    onRuntimeResponse?.(target.pathname, upstream.status);
     return relayRuntimeResponse(upstream, logger, signal, onComplete, {
       method: request.method,
       path: url.pathname,

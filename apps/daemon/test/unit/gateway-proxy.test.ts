@@ -143,8 +143,7 @@ it.each([400, 422, 429])('records a definitive gateway %s rejection despite a tr
     const callId = new Headers(fetcher.mock.calls[0]?.[1]?.headers).get('x-oc-call-id');
     expect(callId).toMatch(/^[0-9a-f-]{36}$/);
     expect(trace.mock.calls.map(([event]) => event)).toEqual([
-      expect.objectContaining({ event_type: 'request_started', call_id: callId, task_id: job.id, attempt_id: stage.id }),
-      expect.objectContaining({ event_type: 'request_finished', call_id: callId, http_status: status })
+      expect.objectContaining({ event_type: 'request_finished', outcome: 'failed', call_id: callId, task_id: job.id, attempt_id: stage.id, http_status: status })
     ]);
     expect(ledger.requestsForStage(stage.id)).toEqual([expect.objectContaining({ status: 'failed', remoteTaskId: null })]);
   } finally {

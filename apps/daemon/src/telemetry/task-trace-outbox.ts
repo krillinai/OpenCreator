@@ -2,7 +2,7 @@ import { Worker } from 'node:worker_threads';
 import type { CreatorTaskTrace } from './task-trace.js';
 
 export type TaskTraceCommand = { type: 'enqueue'; events: CreatorTaskTrace[] }
-  | { type: 'list' } | { type: 'ack'; ids: string[] } | { type: 'clear' };
+  | { type: 'list'; limit?: number } | { type: 'ack'; ids: string[] } | { type: 'clear' } | { type: 'close' };
 
 export function createTaskTraceOutbox(path: string, isOpen: () => boolean) {
   let worker: Worker | undefined;
@@ -66,9 +66,9 @@ export function createTaskTraceOutbox(path: string, isOpen: () => boolean) {
       if (needsClear && !await clearTrace()) return;
       await request({ type: 'enqueue', events }, false);
     },
-    async listTrace(): Promise<CreatorTaskTrace[]> {
+    async listTrace(limit?: number): Promise<CreatorTaskTrace[]> {
       if (needsClear && !await clearTrace()) return [];
-      return request<CreatorTaskTrace[]>({ type: 'list' }, []);
+      return request<CreatorTaskTrace[]>({ type: 'list', ...(limit === undefined ? {} : { limit }) }, []);
     },
     async ackTrace(ids: string[]): Promise<number> {
       if (needsClear) return 0;
@@ -78,6 +78,9 @@ export function createTaskTraceOutbox(path: string, isOpen: () => boolean) {
     async closeTrace(): Promise<void> {
       const current = worker;
       if (!current) return;
+      if (isOpen()) {
+        await request({ type: 'close' }, false).catch(() => undefined);
+      }
       release(current);
       await current.terminate().catch(() => undefined);
     }

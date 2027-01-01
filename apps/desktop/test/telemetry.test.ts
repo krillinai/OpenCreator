@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { gunzipSync } from 'node:zlib';
 import type { DesktopLogger } from '../src/main/logger.js';
 import type { SettingsStore } from '../src/main/settings-store.js';
 import {
@@ -10,6 +11,18 @@ import {
   type TelemetryPersistence
 } from '../src/main/telemetry.js';
 import type { DesktopSettings } from '../src/shared/types.js';
+
+function decodeRequestJson(init?: RequestInit): Record<string, unknown> {
+  const headers = new Headers(init?.headers);
+  const body = init?.body;
+  if (headers.get('content-encoding') === 'gzip') {
+    const buffer = body instanceof Uint8Array
+      ? Buffer.from(body.buffer, body.byteOffset, body.byteLength)
+      : Buffer.from(String(body));
+    return JSON.parse(gunzipSync(buffer).toString('utf8')) as Record<string, unknown>;
+  }
+  return JSON.parse(String(body)) as Record<string, unknown>;
+}
 
 function memoryPersistence(initial = '') {
   let contents = initial;
@@ -317,7 +330,6 @@ describe('desktop telemetry', () => {
 
     expect(reportedDates).toEqual([
       '2026-09-06',
-      '2026-09-07',
       '2026-09-07'
     ]);
     expect(JSON.parse(telemetryMemory.read())).toEqual({
@@ -451,7 +463,7 @@ describe('desktop telemetry', () => {
         const target = String(url);
         requests.push({
           url: target,
-          ...(init?.body === undefined ? {} : { body: JSON.parse(String(init.body)) as Record<string, unknown> })
+          ...(init?.body === undefined ? {} : { body: decodeRequestJson(init) })
         });
         if (target.includes('/telemetry/events?')) {
           return Response.json({ events: pending ? [daemonEvent()] : [] });
@@ -513,7 +525,7 @@ describe('desktop telemetry', () => {
           return Response.json({ acknowledged: 1 });
         }
         if (target.endsWith('/desktop-usage/events')) {
-          posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          posted.push(decodeRequestJson(init));
           return Response.json({}, { status: posted.length === 1 ? 400 : 200 });
         }
         return Response.json({});
@@ -605,7 +617,7 @@ describe('desktop telemetry', () => {
       isWindowActive: () => false, eventReportIntervalMs: 10, persistence: memoryPersistence().persistence,
       fetchImpl: async (url, request) => {
         const target = String(url);
-        if (target === 'http://127.0.0.1:31234/telemetry/task-events') {
+        if (target.startsWith('http://127.0.0.1:31234/telemetry/task-events?')) {
           return Response.json({ events: [deliveredID, pendingID].map(event_id => ({ event_id })) });
         }
         if (target.endsWith('/telemetry/task-events/ack')) {
@@ -614,7 +626,7 @@ describe('desktop telemetry', () => {
         }
         if (target.endsWith('/desktop-usage/task-events')) {
           expect(new Headers(request?.headers).has('Authorization')).toBe(false);
-          sent.push(JSON.parse(String(request?.body)).events.map((event: { event_id: string }) => event.event_id));
+          sent.push((decodeRequestJson(request).events as Array<{ event_id: string }>).map(event => event.event_id));
           if (sent.length === 1) return Response.json({}, { status: 503 });
           if (!accepted) {
             const signal = request?.signal;
@@ -656,12 +668,12 @@ describe('desktop telemetry', () => {
       isWindowActive: () => false, eventReportIntervalMs: 10, persistence: memoryPersistence().persistence,
       fetchImpl: async (url, request) => {
         const target = String(url);
-        if (target.endsWith('/telemetry/task-events')) return Response.json({ events: acknowledgments.length ? [] : [event] });
+        if (target.includes('/telemetry/task-events?')) return Response.json({ events: acknowledgments.length ? [] : [event] });
         if (target.endsWith('/telemetry/task-events/ack')) acknowledgments.push(JSON.parse(String(request?.body)).event_ids);
         if (target.endsWith('/desktop-usage/task-events')) {
-          const events = JSON.parse(String(request?.body)).events;
+          const events = decodeRequestJson(request).events as Array<Record<string, unknown>>;
           payloads.push(events);
-          if (Object.hasOwn(events[0], 'translation_source')) return Response.json({}, { status: 400 });
+          if (Object.hasOwn(events[0]!, 'translation_source')) return Response.json({}, { status: 400 });
           return Response.json({ error: 0, data: { acknowledged_event_ids: [eventId] } });
         }
         return Response.json({});
@@ -706,19 +718,26 @@ describe('desktop telemetry', () => {
         response.writeHead(200, { 'Content-Type': 'application/json' });
         if (request.url?.startsWith('/telemetry/events?')) {
           response.end(JSON.stringify({ events: pending ? [daemonEvent()] : [] }));
-        } else {
+        } else if (request.url === '/telemetry/events/ack') {
           acknowledged = (JSON.parse(body) as { event_ids: string[] }).event_ids.length;
           pending = false;
           response.end(JSON.stringify({ acknowledged }));
+        } else if (request.url?.startsWith('/telemetry/task-events')) {
+          response.end(JSON.stringify({ events: [] }));
+        } else {
+          response.end('{}');
         }
       });
     });
     const admin = createServer((request, response) => {
-      let body = '';
-      request.setEncoding('utf8');
-      request.on('data', chunk => { body += chunk; });
+      const chunks: Buffer[] = [];
+      request.on('data', chunk => { chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); });
       request.on('end', () => {
-        if (request.url?.endsWith('/events')) delivered.push(JSON.parse(body) as Record<string, unknown>);
+        const raw = Buffer.concat(chunks);
+        const decoded = request.headers['content-encoding'] === 'gzip'
+          ? gunzipSync(raw).toString('utf8')
+          : raw.toString('utf8');
+        if (request.url?.endsWith('/events')) delivered.push(JSON.parse(decoded) as Record<string, unknown>);
         response.writeHead(200, { 'Content-Type': 'application/json' });
         response.end('{}');
       });
@@ -790,7 +809,7 @@ describe('desktop telemetry', () => {
           return Response.json({ events: out });
         }
         if (target.endsWith('/desktop-usage/events')) {
-          eventBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          eventBodies.push(decodeRequestJson(init));
           return Response.json({ error: 0 });
         }
         if (target.endsWith('/telemetry/events/ack')) {
@@ -813,4 +832,306 @@ describe('desktop telemetry', () => {
     expect(events.find(item => item.event_id === oldEvent.event_id)?.app_version).toBe('3.3.8');
     expect(events.find(item => item.event_id === missingVersionEvent.event_id)?.app_version).toBe('3.3.10');
   });
+
+  it('reports dirty daily usage only on changes, supports inactive flush, and flushes dirty state within 2s on quit', async () => {
+    const usagePosts: Array<Record<string, unknown>> = [];
+    let currentTime = new Date('2026-12-31T02:00:00.000Z');
+    let focused = false;
+    const server = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on('data', chunk => { chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); });
+      request.on('end', () => {
+        if (request.url === '/api/v1/public/desktop-usage') {
+          usagePosts.push(JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>);
+        }
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end('{"error":0}');
+      });
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const port = (server.address() as AddressInfo).port;
+    const memory = memoryPersistence();
+    const controller = startDesktopTelemetry({
+      path: '/virtual/telemetry.json',
+      settings: memorySettings(),
+      logger: logger(),
+      appVersion: '3.3.11',
+      isOfficialBuild: false,
+      endpointOverride: `http://127.0.0.1:${port}/api/v1/public/desktop-usage`,
+      isWindowActive: () => focused,
+      getSystemIdleTimeSeconds: () => 0,
+      now: () => currentTime,
+      activeIntervalMs: 30,
+      reportIntervalMs: 60_000,
+      inactiveFlushDebounceMs: 40,
+      persistence: memory.persistence
+    });
+    try {
+      // Initial launch produces 1 report.
+      await controller.reportNow();
+      expect(usagePosts).toHaveLength(1);
+      expect(usagePosts[0]).toMatchObject({ usage_date: '2026-12-31', launch_count: 1, active_minutes: 0 });
+
+      // Calling reportNow() again with zero changes sends 0 requests.
+      await controller.reportNow();
+      expect(usagePosts).toHaveLength(1);
+
+      // Become active for one tick, then trigger debounced hide/blur flush -> 1 dirty report.
+      focused = true;
+      await vi.waitFor(() => {
+        expect(JSON.parse(memory.read()).days[0].activeMinutes).toBeGreaterThanOrEqual(1);
+      });
+      focused = false;
+      const beforeHide = usagePosts.length;
+      controller.scheduleInactiveFlush();
+      await vi.waitFor(() => expect(usagePosts.length).toBe(beforeHide + 1));
+      expect(usagePosts.at(-1)?.active_minutes).toBeGreaterThanOrEqual(1);
+
+      // One more active tick, then flushBeforeQuit() flushes the final change within <= 2s.
+      const prevMinutes = Number(usagePosts.at(-1)?.active_minutes ?? 0);
+      focused = true;
+      await vi.waitFor(() => {
+        expect(JSON.parse(memory.read()).days[0].activeMinutes).toBeGreaterThan(prevMinutes);
+      });
+      focused = false;
+      const quitStart = Date.now();
+      await controller.flushBeforeQuit(1_800);
+      const quitElapsed = Date.now() - quitStart;
+      expect(quitElapsed).toBeLessThanOrEqual(2_000);
+      expect(Number(usagePosts.at(-1)?.active_minutes)).toBeGreaterThan(prevMinutes);
+    } finally {
+      controller.dispose();
+      await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
+    }
+  });
+
+  it('bounds flushBeforeQuit by hard timeout and aborts hung in-flight requests without stalling quit', async () => {
+    let aborted = false;
+    const controller = startDesktopTelemetry({
+      path: '/virtual/telemetry.json',
+      settings: memorySettings(),
+      logger: logger(),
+      appVersion: '3.3.11',
+      isOfficialBuild: false,
+      endpointOverride: 'http://127.0.0.1:8790/api/v1/public/desktop-usage',
+      isWindowActive: () => false,
+      fetchImpl: async (_url, init) => await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          aborted = true;
+          reject(new DOMException('Aborted', 'AbortError'));
+        }, { once: true });
+      }),
+      persistence: memoryPersistence().persistence
+    });
+    const started = Date.now();
+    await controller.flushBeforeQuit(250);
+    const elapsed = Date.now() - started;
+    expect(elapsed).toBeLessThan(1_500);
+    expect(aborted).toBe(true);
+  });
+
+  it('ignores idle >= 120s, counts background has_running_stage, handles cross-midnight DAU, and uploads auth immediately on daemon connect / login change', async () => {
+    let currentTime = new Date('2026-12-31T15:58:00.000Z'); // 23:58 UTC+8 (2026-12-31)
+    let focused = true;
+    let idleSeconds = 180; // >= 120s -> must NOT count foreground active minute
+    let daemonAuthState: 'signed_in' | 'signed_out' = 'signed_out';
+    let hasRunningStage = false;
+    const usagePosts: Array<Record<string, unknown>> = [];
+
+    const daemon = createServer((request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      if (request.url === '/telemetry/activity-auth') {
+        response.end(JSON.stringify({ auth_state: daemonAuthState, has_running_stage: hasRunningStage }));
+      } else if (request.url?.startsWith('/telemetry/events') || request.url?.startsWith('/telemetry/task-events')) {
+        response.end(JSON.stringify({ events: [] }));
+      } else {
+        response.end('{}');
+      }
+    });
+    const admin = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on('data', chunk => { chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); });
+      request.on('end', () => {
+        if (request.url === '/api/v1/public/desktop-usage') {
+          usagePosts.push(JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>);
+        }
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end('{"error":0}');
+      });
+    });
+    await Promise.all([daemon, admin].map(server => new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    })));
+    const daemonPort = (daemon.address() as AddressInfo).port;
+    const adminPort = (admin.address() as AddressInfo).port;
+    const memory = memoryPersistence();
+    const controller = startDesktopTelemetry({
+      path: '/virtual/telemetry.json',
+      settings: memorySettings(),
+      logger: logger(),
+      appVersion: '3.3.11',
+      isOfficialBuild: false,
+      endpointOverride: `http://127.0.0.1:${adminPort}/api/v1/public/desktop-usage`,
+      getDaemonConnection: () => ({ address: `http://127.0.0.1:${daemonPort}`, token: 'local-token' }),
+      isWindowActive: () => focused,
+      getSystemIdleTimeSeconds: () => idleSeconds,
+      now: () => currentTime,
+      activeIntervalMs: 35,
+      reportIntervalMs: 60_000,
+      authChangeDebounceMs: 20,
+      dirtyReportDebounceMs: 20,
+      persistence: memory.persistence
+    });
+
+    try {
+      await controller.reportNow();
+      // Wait a couple ticks while idle >= 120s and no running stage -> activeMinutes must stay 0.
+      await new Promise(resolve => setTimeout(resolve, 110));
+      expect(JSON.parse(memory.read()).days[0].activeMinutes).toBe(0);
+
+      // Daemon connects while signed_in -> immediately observes and reports seen_signed_in = true.
+      daemonAuthState = 'signed_in';
+      await controller.onDaemonConnected();
+      await vi.waitFor(() => {
+        expect(usagePosts.some(post => post.usage_date === '2026-12-31' && post.seen_signed_in === true)).toBe(true);
+      });
+
+      // Cross midnight to 2027-01-01 (00:05 UTC+8), window hidden/unfocused, background stage running.
+      currentTime = new Date('2026-12-31T16:05:00.000Z');
+      focused = false;
+      idleSeconds = 300;
+      hasRunningStage = true;
+
+      await vi.waitFor(() => {
+        const stored = JSON.parse(memory.read()) as { days: Array<{ date: string; launchCount: number; activeMinutes: number; seenSignedIn?: boolean }> };
+        const nextDay = stored.days.find(day => day.date === '2027-01-01');
+        expect(nextDay).toBeDefined();
+        expect(nextDay!.launchCount).toBe(0);
+        expect(nextDay!.activeMinutes).toBeGreaterThanOrEqual(1);
+        expect(nextDay!.seenSignedIn).toBe(true);
+      });
+
+      await controller.reportNow();
+      expect(usagePosts).toContainEqual(expect.objectContaining({
+        usage_date: '2027-01-01',
+        launch_count: 0,
+        seen_signed_in: true
+      }));
+    } finally {
+      controller.dispose();
+      await Promise.all([daemon, admin].map(server => new Promise<void>((resolve, reject) => {
+        server.close(err => err ? reject(err) : resolve());
+      })));
+    }
+  });
+
+  it('drains 60 task events in 20-event gzip batches over real HTTP even with an 8s remote latency per batch', async () => {
+    const queue = Array.from({ length: 60 }, (_, index) => ({
+      event_id: `821526e6-e9a7-4c91-8ec4-${String(index + 1).padStart(12, '0')}`,
+      event_type: 'stage_finished',
+      occurred_at: '2026-12-31T02:00:00.000Z',
+      task_id: `creator_job_${Math.floor(index / 3) + 1}`,
+      stage_id: 'subtitle',
+      attempt_id: `stage_run_${index + 1}`,
+      feature: 'video-translation',
+      execution_mode: 'official_gateway',
+      outcome: 'succeeded',
+      duration_ms: 1200
+    }));
+    const remaining = new Map(queue.map(event => [event.event_id, event]));
+    const receivedBatches: Array<{ size: number; gzipped: boolean; ids: string[] }> = [];
+    const seenEventIds = new Set<string>();
+    let duplicateCount = 0;
+
+    const daemon = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on('data', chunk => { chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); });
+      request.on('end', () => {
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        if (request.url?.startsWith('/telemetry/task-events?')) {
+          const url = new URL(request.url, 'http://127.0.0.1');
+          const limit = Number(url.searchParams.get('limit') ?? '50');
+          response.end(JSON.stringify({ events: [...remaining.values()].slice(0, limit) }));
+        } else if (request.url === '/telemetry/task-events/ack') {
+          const { event_ids } = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { event_ids: string[] };
+          let count = 0;
+          for (const id of event_ids) {
+            if (remaining.delete(id)) count += 1;
+          }
+          response.end(JSON.stringify({ acknowledged: count }));
+        } else if (request.url?.startsWith('/telemetry/events?')) {
+          response.end(JSON.stringify({ events: [] }));
+        } else {
+          response.end('{}');
+        }
+      });
+    });
+
+    const admin = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on('data', chunk => { chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); });
+      request.on('end', () => {
+        if (request.url === '/api/v1/public/desktop-usage/task-events') {
+          const raw = Buffer.concat(chunks);
+          const gzipped = request.headers['content-encoding'] === 'gzip';
+          const decoded = gzipped ? gunzipSync(raw).toString('utf8') : raw.toString('utf8');
+          const payload = JSON.parse(decoded) as { events: Array<{ event_id: string }> };
+          const ids = payload.events.map(event => event.event_id);
+          for (const id of ids) {
+            if (seenEventIds.has(id)) duplicateCount += 1;
+            seenEventIds.add(id);
+          }
+          receivedBatches.push({ size: ids.length, gzipped, ids });
+          // Simulate 8s public network latency per batch (> old 5s timeout deadlock).
+          setTimeout(() => {
+            response.writeHead(200, { 'Content-Type': 'application/json' });
+            response.end(JSON.stringify({ error: 0, data: { acknowledged_event_ids: ids } }));
+          }, 8_000);
+          return;
+        }
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end('{"error":0}');
+      });
+    });
+
+    await Promise.all([daemon, admin].map(server => new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    })));
+    const daemonPort = (daemon.address() as AddressInfo).port;
+    const adminPort = (admin.address() as AddressInfo).port;
+
+    const controller = startDesktopTelemetry({
+      path: '/virtual/telemetry.json',
+      settings: memorySettings(),
+      logger: logger(),
+      appVersion: '3.3.11',
+      isOfficialBuild: false,
+      endpointOverride: `http://127.0.0.1:${adminPort}/api/v1/public/desktop-usage`,
+      getDaemonConnection: () => ({ address: `http://127.0.0.1:${daemonPort}`, token: 'local-token' }),
+      isWindowActive: () => false,
+      eventReportIntervalMs: 60_000,
+      reportIntervalMs: 60_000,
+      persistence: memoryPersistence().persistence
+    });
+
+    try {
+      await controller.reportNow();
+      expect(remaining.size).toBe(0);
+      expect(receivedBatches).toHaveLength(3);
+      expect(receivedBatches.map(batch => batch.size)).toEqual([20, 20, 20]);
+      expect(receivedBatches.every(batch => batch.gzipped)).toBe(true);
+      expect(seenEventIds.size).toBe(60);
+      expect(duplicateCount).toBe(0);
+    } finally {
+      controller.dispose();
+      await Promise.all([daemon, admin].map(server => new Promise<void>((resolve, reject) => {
+        server.close(err => err ? reject(err) : resolve());
+      })));
+    }
+  }, 40_000);
 });

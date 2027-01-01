@@ -76,6 +76,7 @@ export class WindowManager {
     appEntryAt: number;
     workspaceReadyTimeoutMs?: number;
     requestQuit(): void;
+    onWindowInactive?(): void;
   }) {
     this.startupMetrics = {
       appEntryAt: input.appEntryAt
@@ -165,7 +166,13 @@ export class WindowManager {
     };
     window.on('resize', scheduleWindowStateWrite);
     window.on('move', scheduleWindowStateWrite);
-    window.on('hide', () => this.windowStateWriter?.flush());
+    window.on('hide', () => {
+      this.windowStateWriter?.flush();
+      this.input.onWindowInactive?.();
+    });
+    window.on('blur', () => {
+      this.input.onWindowInactive?.();
+    });
     return window;
   }
 

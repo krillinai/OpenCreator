@@ -1243,6 +1243,7 @@ export function createCreatorService(input: {
             providerRequestLedger.cancelScope(ledgerId);
             const stage = current.stages.find(item => item.id === ledger.stageRunId);
             if (stage !== undefined && !['succeeded', 'failed', 'canceled', 'interrupted'].includes(stage.status)) {
+              const wasStarted = stage.status === 'running' || stage.startedAt !== null;
               repository.updateStageRun({
                 id: stage.id,
                 status: 'canceled',
@@ -1250,7 +1251,7 @@ export function createCreatorService(input: {
                 errorMessage: 'Provider request scope was canceled by the user'
               });
               const canceled = repository.getStageRun(stage.id);
-              if (canceled !== undefined) {
+              if (canceled !== undefined && wasStarted) {
                 input.telemetry?.stageFinished(current, canceled, template.id, 'canceled');
               }
             }

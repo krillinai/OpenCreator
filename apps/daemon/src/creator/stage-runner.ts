@@ -107,6 +107,7 @@ export function createCreatorStageRunner(input: {
   async function execute(stageRunId: string): Promise<CreatorStageRun> {
     await acquire();
     let stageRun = input.repository.getStageRun(stageRunId);
+    let stageStartedEmitted = false;
     const jobId = stageRun?.jobId ?? '';
     const stageId = stageRun?.stageId ?? '';
     try {
@@ -119,7 +120,6 @@ export function createCreatorStageRunner(input: {
       }
       const job = requireJob(input.repository, jobId);
       input.telemetry?.taskStarted(job);
-      input.telemetry?.traceStageStarted(job, stageRun);
       const template = findTemplate(input.templates, job.templateId, job.templateVersion);
       if (template === undefined) {
         throw new CreatorExecutorError('creator_template_unsupported', `Unsupported creator template: ${job.templateId}@${job.templateVersion}`);
@@ -181,7 +181,15 @@ export function createCreatorStageRunner(input: {
             });
           }
         });
-        emitStageFinished(stageRun.id);
+        const updatedJob = input.repository.getJob(jobId);
+        if (updatedJob !== undefined) {
+          input.telemetry?.taskState(updatedJob);
+          input.telemetry?.preflightRejected(
+            updatedJob,
+            stageId,
+            new CreatorExecutorError('creator_stage_input_missing', `Missing completed inputs: ${resolved.missing.join(', ')}`)
+          );
+        }
         return input.repository.listStageRuns(jobId).find(candidate => candidate.id === stageRun!.id)!;
       }
       await input.beforeRun?.(input.repository.getJob(jobId)!, stageId);
@@ -215,11 +223,14 @@ export function createCreatorStageRunner(input: {
       const startedJob = requireJob(input.repository, jobId);
       updateJob(input.repository, startedJob, stage.jobCompletionPolicy === 'preserve' ? startedJob.status : 'running',
         isBackgroundSourceDownload(stageRun) ? {} : { currentStage: stageId }, input.onJobChanged);
+      const runningStage = input.repository.getStageRun(stageRun.id) ?? stageRun;
+      input.telemetry?.traceStageStarted(startedJob, runningStage);
       input.telemetry?.stageStarted(
         startedJob,
-        input.repository.getStageRun(stageRun.id) ?? stageRun,
+        runningStage,
         template.id
       );
+      stageStartedEmitted = true;
       const result = await executor.run({
         stageRun: input.repository.listStageRuns(jobId).find(candidate => candidate.id === stageRun!.id)!,
         job: input.repository.getJob(jobId)!,
@@ -537,7 +548,17 @@ export function createCreatorStageRunner(input: {
             failureFacts = stageFailureFacts(error, failureCode);
           }
         } catch { /* Failure reporting must not change the stage result. */ }
-        emitStageFinished(stageRun.id, diagnostic, failureFacts);
+        if (stageStartedEmitted) {
+          emitStageFinished(stageRun.id, diagnostic, failureFacts);
+        } else {
+          const latestJob = input.repository.getJob(jobId);
+          if (latestJob !== undefined) {
+            input.telemetry?.taskState(latestJob);
+            if (!canceled) {
+              input.telemetry?.preflightRejected(latestJob, stageId, error);
+            }
+          }
+        }
       }
       if (stageRun === undefined) throw error;
     } finally {
@@ -652,6 +673,9 @@ export function createCreatorStageRunner(input: {
   return {
     run,
     runStageRun,
+    hasRunningStage(): boolean {
+      return [...active.keys()].some(id => !processControls.get(id)?.isPaused);
+    },
     pauseDownload(stageRunId: string): CreatorStageRun | undefined {
       const stage = input.repository.getStageRun(stageRunId);
       const control = processControls.get(stageRunId);

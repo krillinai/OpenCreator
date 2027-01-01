@@ -383,14 +383,22 @@ export function createGatewayCreatorSource(input: {
             clearInterval(heartbeat); reply.raw.removeListener('close', disconnected);
             inFlight.delete(controller); void releaseUse?.(); releaseUse = undefined; complete();
           };
+          type StreamErrorMeta = { upstreamMessage?: string; param?: string; requestId?: string };
           const sendStreamError = (error: unknown, transportCode?: string) => {
+            clearInterval(heartbeat);
+            heartbeat = undefined;
+            const meta = error instanceof GatewayError ? (error as GatewayError & StreamErrorMeta) : undefined;
             if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.end(`data: ${JSON.stringify({ error: {
               code: error instanceof GatewayError ? error.code : 'gateway_unavailable',
+              status: error instanceof GatewayError ? error.status : 503,
               ...(transportCode ? { upstreamCode: transportCode, transportCode } : {}),
+              ...(meta?.param ? { param: meta.param } : {}),
+              ...(meta?.requestId ? { request_id: meta.requestId } : {}),
               type: 'upstream_error',
-              message: transportCode
-                ? `Official service request could not be completed (${transportCode})`
-                : 'Official service request could not be completed'
+              message: meta?.upstreamMessage
+                ?? (transportCode
+                  ? `Official service request could not be completed (${transportCode})`
+                  : 'Official service request could not be completed')
             } })}\n\n`);
           };
           let receipt: CreatorProviderRequest | undefined;
@@ -518,9 +526,8 @@ export function createGatewayCreatorSource(input: {
                       if (feature && supportsCreatorTaskTrace(feature)
                         && /^(?:result_read|status_lookup|audio\/(?:speech|transcriptions)|chat\/completions|responses|images\/(?:generations|edits)|video\/(?:jobs|quotes|assets))$/.test(operation)) {
                         const stageId = input.readStageRun?.(original.stageRunId)?.stageId;
-                        trace = { event_type: 'request_started', feature, task_id: original.jobId, attempt_id: original.stageRunId,
+                        trace = { event_type: 'request_finished', feature, task_id: original.jobId, attempt_id: original.stageRunId,
                           ...(stageId ? { stage_id: stageId } : {}), operation, call_id: randomUUID() };
-                        telemetry.gatewayCall(trace);
                       }
                     }
                   } catch { trace = undefined; }
@@ -529,10 +536,11 @@ export function createGatewayCreatorSource(input: {
                   const started = performance.now();
                   const finish = (response?: Response, error?: unknown) => {
                     try {
+                      if (response?.ok) return;
                       const id = response?.headers.get('x-request-id') ?? (target.startsWith('requests/') ? target.split('/')[1] : undefined);
                       const transportCode = response ? undefined : sanitizeTransportCauseCode(error);
                       telemetry?.gatewayCall({ ...facts, event_type: 'request_finished',
-                        outcome: response?.ok ? 'succeeded' : 'failed', duration_ms: Math.round(performance.now() - started),
+                        outcome: 'failed', duration_ms: Math.round(performance.now() - started),
                         ...(response ? { http_status: response.status } : { code: requestSignal.aborted ? 'request_aborted' : transportCode ?? 'transport_error' }),
                         ...(id && /^ocreq_[0-9a-f]{48}$/.test(id) ? { gateway_request_id: id } : {}) });
                     } catch { /* Telemetry is best effort. */ }
@@ -739,9 +747,78 @@ export function createGatewayCreatorSource(input: {
               }
               return value;
             }
-            if (chatStream && (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream'))) {
-              await response.body?.cancel();
-              throw new GatewayError(response.ok ? 'invalid_gateway_response' : 'official_service_unavailable', response.ok ? 503 : response.status);
+            if (chatStream && !response.ok) {
+              let upstreamError: { code?: unknown; message?: unknown; param?: unknown } | undefined;
+              try {
+                const text = (await response.text()).slice(0, 64 * 1024);
+                const parsed = JSON.parse(text) as { error?: { code?: unknown; message?: unknown; param?: unknown } };
+                if (parsed?.error && typeof parsed.error === 'object') upstreamError = parsed.error;
+              } catch { /* Preserve HTTP status for non-JSON error responses. */ }
+              const code = typeof upstreamError?.code === 'string' && upstreamError.code.trim()
+                ? upstreamError.code.trim()
+                : response.status === 402 ? 'credits_insufficient' : 'official_service_unavailable';
+              const gatewayError = Object.assign(new GatewayError(code, response.status), {
+                ...(typeof upstreamError?.message === 'string' && upstreamError.message.trim()
+                  ? { upstreamMessage: upstreamError.message.trim().slice(0, 1_000) } : {}),
+                ...(typeof upstreamError?.param === 'string' && upstreamError.param.trim()
+                  ? { param: upstreamError.param.trim() } : {}),
+                ...(id ? { requestId: id } : {})
+              });
+              throw gatewayError;
+            }
+            if (chatStream && !response.headers.get('content-type')?.includes('text/event-stream')) {
+              const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+              if (contentType.includes('application/json') || contentType.includes('+json')) {
+                const payload = await response.json().catch(() => null) as {
+                  id?: unknown;
+                  created?: unknown;
+                  model?: unknown;
+                  error?: { code?: unknown; message?: unknown; param?: unknown; status?: unknown };
+                  choices?: Array<{ message?: { content?: unknown }; finish_reason?: unknown }>;
+                  usage?: unknown;
+                } | null;
+                if (payload?.error && typeof payload.error === 'object') {
+                  const status = typeof payload.error.status === 'number' ? payload.error.status : 502;
+                  const code = typeof payload.error.code === 'string' && payload.error.code.trim()
+                    ? payload.error.code.trim() : 'official_service_unavailable';
+                  throw Object.assign(new GatewayError(code, status), {
+                    ...(typeof payload.error.message === 'string' && payload.error.message.trim()
+                      ? { upstreamMessage: payload.error.message.trim().slice(0, 1_000) } : {}),
+                    ...(typeof payload.error.param === 'string' && payload.error.param.trim()
+                      ? { param: payload.error.param.trim() } : {}),
+                    ...(id ? { requestId: id } : {})
+                  });
+                }
+                const firstChoice = Array.isArray(payload?.choices) ? payload.choices[0] : undefined;
+                const rawContent = firstChoice?.message?.content;
+                const content = typeof rawContent === 'string'
+                  ? rawContent
+                  : Array.isArray(rawContent)
+                    ? rawContent.map(part => (typeof (part as { text?: unknown })?.text === 'string' ? (part as { text: string }).text : '')).join('')
+                    : undefined;
+                if (content !== undefined) {
+                  clearInterval(heartbeat);
+                  heartbeat = undefined;
+                  const chunkId = typeof payload?.id === 'string' && payload.id ? payload.id : `chatcmpl-${randomUUID()}`;
+                  const created = typeof payload?.created === 'number' ? payload.created : Math.floor(Date.now() / 1000);
+                  const model = typeof payload?.model === 'string' && payload.model
+                    ? payload.model : ((request.body as { model?: string })?.model ?? '');
+                  const finishReason = typeof firstChoice?.finish_reason === 'string' && firstChoice.finish_reason
+                    ? firstChoice.finish_reason : 'stop';
+                  if (!reply.raw.destroyed && !reply.raw.writableEnded) {
+                    reply.raw.write(`data: ${JSON.stringify({ id: chunkId, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] })}\n\n`);
+                    if (content) reply.raw.write(`data: ${JSON.stringify({ id: chunkId, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta: { content }, finish_reason: null }] })}\n\n`);
+                    reply.raw.write(`data: ${JSON.stringify({ id: chunkId, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta: {}, finish_reason: finishReason }] })}\n\n`);
+                    if (payload?.usage !== undefined) reply.raw.write(`data: ${JSON.stringify({ id: chunkId, object: 'chat.completion.chunk', created, model, choices: [], usage: payload.usage })}\n\n`);
+                    reply.raw.end('data: [DONE]\n\n');
+                  }
+                  await reconcile();
+                  return reply;
+                }
+              } else {
+                await response.body?.cancel();
+              }
+              throw new GatewayError('invalid_gateway_response', 503);
             }
             if (!response.body) return reply.send();
             const stream = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream);
@@ -751,6 +828,8 @@ export function createGatewayCreatorSource(input: {
             signal.addEventListener('abort', abort, { once: true });
             stream.once('close', () => signal.removeEventListener('abort', abort));
             if (chatStream) {
+              clearInterval(heartbeat);
+              heartbeat = undefined;
               stream.once('error', sendStreamError);
               stream.pipe(reply.raw);
               return reply;

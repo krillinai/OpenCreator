@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CreatorServicesConfigStore } from '../../creator-services/config-store.js';
+import { resolveTextModelNames } from '../../creator-services/chat-completion.js';
 import {
   fetchCreatorService
 } from '../../creator-services/upstream-fetch.js';
@@ -80,6 +81,7 @@ export function createCoverAnalysisExecutor(input: {
         baseUrl: config.llm.baseUrl,
         apiKey: config.llm.apiKey,
         model: config.llm.model,
+        modelNames: resolveTextModelNames(config),
         proxy: llmProxy,
         metadata,
         userPrompt: typeof stage.job.state.prompt === 'string'

@@ -97,12 +97,27 @@ export function createKrillinCodexLlmGateway(input: {
             'x-accel-buffering': 'no'
           });
           reply.raw.write(': connected\n\n');
-          const heartbeat = setInterval(() => reply.raw.write(': keep-alive\n\n'), SSE_HEARTBEAT_MS);
+          const heartbeat = setInterval(() => {
+            if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.write(': keep-alive\n\n');
+          }, SSE_HEARTBEAT_MS);
           heartbeat.unref();
           try {
-            writeSseCompletion(reply, await completeRequest(), record(body.stream_options)?.include_usage === true);
+            const completion = await completeRequest();
+            clearInterval(heartbeat);
+            writeSseCompletion(reply, completion, record(body.stream_options)?.include_usage === true);
           } catch (error) {
-            reply.raw.destroy(toError(error));
+            clearInterval(heartbeat);
+            if (!reply.raw.destroyed && !reply.raw.writableEnded) {
+              writeSse(reply, {
+                error: {
+                  message: toError(error).message,
+                  type: 'upstream_error',
+                  code: error instanceof LocalApiCompletionError ? error.code : 'codex_completion_failed',
+                  status: error instanceof LocalApiCompletionError ? error.status : 502
+                }
+              });
+              reply.raw.end();
+            }
           } finally {
             clearInterval(heartbeat);
             finish();
@@ -291,6 +306,7 @@ function chatCompletion(id: string, content: string): TextChatCompletion {
 }
 
 function writeSseCompletion(reply: FastifyReply, completion: TextChatCompletion, includeUsage: boolean): void {
+  if (reply.raw.destroyed || reply.raw.writableEnded) return;
   const { id, created, model } = completion;
   const choice = completion.choices[0]!;
   const chunk = (delta: Record<string, string>, finishReason: string | null) => ({

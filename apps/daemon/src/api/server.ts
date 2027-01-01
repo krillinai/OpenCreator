@@ -414,7 +414,8 @@ export async function buildServer(input: BuildServerInput) {
   );
   const db = input.db ?? openRuntimeDatabase(databasePath);
   const ownsDb = input.db === undefined;
-  const creatorTelemetryOutbox = createCreatorTelemetryOutbox(db);
+  const appVersion = process.env.OPENCREATOR_APP_VERSION?.trim() || undefined;
+  const creatorTelemetryOutbox = createCreatorTelemetryOutbox(db, { ...(appVersion ? { appVersion } : {}) });
   const runRepository = createRunRepository(db);
   const threadRepository = createThreadRepository(db);
   const scheduleRepository = new ScheduleRepository(db);
@@ -625,18 +626,36 @@ export async function buildServer(input: BuildServerInput) {
   const creatorTelemetry = createCreatorTelemetrySink({
     outbox: creatorTelemetryOutbox,
     enabled: process.env.OPENCREATOR_TELEMETRY_ENABLED !== '0',
-    appVersion: process.env.OPENCREATOR_APP_VERSION?.trim() || undefined,
+    appVersion,
     readStartAccount() {
       const authState = telemetryAuthState();
       const accountId = authState === 'signed_in' ? gatewayAccount.peekState().account?.id : undefined;
       const recharge = gatewayAccount.peekTelemetryRechargeState();
       const paymentState = accountId && recharge.accountId === accountId
-        ? recharge.confirmedNoOrders ? 'not_recharged' : recharge.state === 'recharged' || recharge.state === 'pending' ? recharge.state : undefined
+        ? recharge.state === 'recharged' || recharge.state === 'pending'
+          ? recharge.state
+          : recharge.state === 'not_recharged' && recharge.confirmedNoOrders
+            ? 'not_recharged'
+            : undefined
         : undefined;
       return { ...(authState ? { auth_state: authState } : {}), ...(accountId ? { account_id: accountId } : {}),
         ...(paymentState ? { payment_state: paymentState } : {}) };
     },
-    readExecutionMode(job) { return creatorRepository.getServiceBinding(job.id).source === 'manual' ? 'local' : undefined; },
+    readExecutionMode(job, stage) {
+      if (job.templateId === 'video-download') return 'local';
+      if (job.templateId === 'video-generation') {
+        const videoSource = stage?.progress.videoServiceSource ?? job.state.videoServiceSource;
+        if (videoSource === 'gateway') return 'official_gateway';
+        if (videoSource === 'manual') return 'byok';
+      }
+      const binding = creatorRepository.getServiceBinding(job.id);
+      if (binding.source === 'gateway') return 'official_gateway';
+      if (job.templateId === 'transcription') {
+        const provider = typeof job.state.transcribeProvider === 'string' ? job.state.transcribeProvider : undefined;
+        if (provider === 'whispercpp' || provider === 'fasterwhisper') return 'local';
+      }
+      return 'byok';
+    },
     readAccount(job) {
       const account = gatewayAccount.peekState();
       const recharge = gatewayAccount.peekTelemetryRechargeState();
@@ -1508,7 +1527,8 @@ export async function buildServer(input: BuildServerInput) {
       capture(() => creatorStageRunner?.close())
     ]);
     await capture(() => agentCapabilityTokens.close());
-    void creatorTelemetryOutbox.closeTrace();
+    await capture(() => creatorTelemetry.flushPending(1_000));
+    await capture(() => creatorTelemetryOutbox.closeTrace());
     if (ownsDb) {
       await capture(() => {
         if (db.open) db.close();
@@ -1705,7 +1725,13 @@ export async function buildServer(input: BuildServerInput) {
     maxSizeBytes: input.attachmentMaxSizeBytes
   });
   await registerApprovalRoutes(server, approvalManager);
-  await registerTelemetryRoutes(server, creatorTelemetryOutbox, creatorTelemetry, telemetryAuthState);
+  await registerTelemetryRoutes(
+    server,
+    creatorTelemetryOutbox,
+    creatorTelemetry,
+    telemetryAuthState,
+    () => creatorStageRunner?.hasRunningStage() === true
+  );
   await registerNotificationRoutes(server, notificationService);
   await registerTaskRoutes(server, taskService);
   await registerMemoryRoutes(server, memoryService, {
