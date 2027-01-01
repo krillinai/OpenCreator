@@ -30,14 +30,14 @@ export function readPendingDashboardGenerationMode(): DashboardGenerationMode | 
   }
 }
 
-function readDashboardGenerationMode(): DashboardGenerationMode {
+function readDashboardGenerationMode(fallback: DashboardGenerationMode): DashboardGenerationMode {
   const value = readPendingDashboardGenerationMode();
   try {
     window.sessionStorage.removeItem(MODE_STORAGE_KEY);
   } catch {
-    // Use the default image workspace when storage is unavailable.
+    // Use the surface default when storage is unavailable.
   }
-  return value ?? 'image';
+  return value ?? fallback;
 }
 
 export function dashboardGenerationWorkspace(mode: DashboardGenerationMode): DashboardGenerationWorkspace {
@@ -79,22 +79,25 @@ export default function DashboardGenerationComposer(props: {
   ): ReactNode;
 }) {
   const l = useLocalizedCopy();
-  const { allowedWorkspaces } = useAppCapabilities();
+  const { allowedWorkspaces, defaultComposerWorkspace } = useAppCapabilities();
   const allowed = (workspace: DashboardGenerationWorkspace) => allowedWorkspaces?.includes(workspace) ?? true;
+  const translationFirst = defaultComposerWorkspace === 'video-translation';
+  const fallback = translationFirst ? 'translation' : defaultComposerWorkspace === 'video-generation' ? 'video' : 'image';
   const [selectedMode, setMode] = useState<DashboardGenerationMode>(() => {
-    const storedMode = readDashboardGenerationMode();
+    const storedMode = readDashboardGenerationMode(fallback);
     return props.initialMode ?? storedMode;
   });
   const mode = allowed(dashboardGenerationWorkspace(selectedMode))
-    ? selectedMode : modes.find(candidate => allowed(dashboardGenerationWorkspace(candidate)));
+    ? selectedMode : allowed(dashboardGenerationWorkspace(fallback)) ? fallback
+      : modes.find(candidate => allowed(dashboardGenerationWorkspace(candidate)));
   useEffect(() => {
     if (mode) props.onModeChange?.(mode);
   }, [mode, props.onModeChange]);
   useEffect(() => {
-    const update = () => setMode(readDashboardGenerationMode());
+    const update = () => setMode(readDashboardGenerationMode(fallback));
     window.addEventListener(MODE_EVENT, update);
     return () => window.removeEventListener(MODE_EVENT, update);
-  }, []);
+  }, [fallback]);
   useEffect(() => {
     if (props.initialMode !== undefined) setMode(props.initialMode);
   }, [props.initialMode]);
@@ -104,8 +107,22 @@ export default function DashboardGenerationComposer(props: {
   const showVideoModes = props.modeGroup === undefined || props.modeGroup === 'video';
   const showAudioModes = props.modeGroup === 'audio';
   const showTextModes = props.modeGroup === 'text';
+  const translationTab = showVideoModes && allowed('video-translation') ? (
+    <button
+      id="dashboard-generation-translation-tab"
+      type="button"
+      role="tab"
+      aria-selected={mode === 'translation' || mode === 'translation-subtitles' || mode === 'voiceover'}
+      aria-controls="dashboard-translation-video-url"
+      onClick={() => setMode('translation')}
+    >
+      <Languages size={17} strokeWidth={1.8} aria-hidden="true" />
+      {l('视频翻译', 'Video Translation')}
+    </button>
+  ) : null;
   const tabs = (
     <div className="dashboard-generation-tabs" role="tablist" aria-label={l('生成类型', 'Generation type')}>
+      {translationFirst && translationTab}
       {showImageModes && allowed('image-generation') ? (
         <button
           id="dashboard-generation-image-tab"
@@ -132,19 +149,7 @@ export default function DashboardGenerationComposer(props: {
           {l('封面生成', 'Cover Generator')}
         </button>
       ) : null}
-      {showVideoModes && allowed('video-translation') ? (
-        <button
-          id="dashboard-generation-translation-tab"
-          type="button"
-          role="tab"
-          aria-selected={mode === 'translation' || mode === 'translation-subtitles' || mode === 'voiceover'}
-          aria-controls="dashboard-translation-video-url"
-          onClick={() => setMode('translation')}
-        >
-          <Languages size={17} strokeWidth={1.8} aria-hidden="true" />
-          {props.showExtendedModes ? l('视频翻译', 'Video Translation') : l('视频翻译', 'Video Translation')}
-        </button>
-      ) : null}
+      {!translationFirst && translationTab}
       {props.showExtendedModes && showVideoModes && allowed('video-generation') ? (
         <>
           <button

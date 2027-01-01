@@ -37,6 +37,7 @@ export interface VoiceChoice {
 
 export type ExportMode = 'stream-copy-dub' | 'burn-in-dub';
 export const budgetClipLimitSec = 180;
+export const webFullLengthLimitSec = 1800;
 
 export interface FittedDubbingSegment {
   unitId?: string;

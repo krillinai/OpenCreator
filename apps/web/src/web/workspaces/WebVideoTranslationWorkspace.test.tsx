@@ -191,6 +191,71 @@ it('opens the same local picker from the empty primary action and prompt without
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it.each([[1024, true], [512, false]] as const)('blocks files over %s MiB before login, even for clips', async (mb, picker) => {
+  vi.stubGlobal('showSaveFilePicker', picker ? vi.fn() : undefined);
+  const start = vi.spyOn(TranslationSession.prototype, 'start').mockResolvedValue(undefined);
+  show();
+  const file = new File(['large'], 'large.mp4');
+  Object.defineProperty(file, 'size', { value: mb * 1024 * 1024 + 1 });
+  fireEvent.change(screen.getByLabelText('Choose local file'), { target: { files: [file] } });
+  expect(screen.getByRole('alert')).toHaveTextContent(mb === 512 ? '512 MiB' : '1 GiB');
+  const link = within(screen.getByRole('alert')).getByRole('link');
+  expect(link).toHaveAttribute('href', '/#download');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  fireEvent.click(screen.getByLabelText('Translation range'));
+  fireEvent.click(screen.getByRole('option', { name: 'First 180 seconds' }));
+  expect(screen.getByText('Start translation')).toBeDisabled();
+  expect(start).not.toHaveBeenCalled();
+  expect(inspect).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('only unlocks a long file for a decodable 180-second clip (decodable %s)', async canDecode => {
+  const start = vi.spyOn(TranslationSession.prototype, 'start').mockResolvedValue(undefined);
+  adapters.loadEngine = async () => ({ ...engine, languageProbeInput: async () => undefined,
+    inspectMediaFile: async () => ({ ...await inspect(), durationSec: 1801, canDecode }) });
+  show();
+  const file = new File(['audio'], 'long.wav');
+  fireEvent.change(screen.getByLabelText('Choose local file'), { target: { files: [file] } });
+  expect(await screen.findByRole('alert')).toHaveTextContent('30 minutes');
+  expect(screen.getByText('Start translation')).toBeDisabled();
+  fireEvent.click(screen.getByLabelText('Translation range'));
+  fireEvent.click(screen.getByRole('option', { name: 'First 180 seconds' }));
+  expect(screen.getByText('Start translation')).toHaveProperty('disabled', !canDecode);
+  await act(async () => { fireEvent.click(screen.getByText('Start translation')); });
+  expect(start).toHaveBeenCalledTimes(canDecode ? 1 : 0);
+});
+
+it.each(['zh-CN', 'en-US'] as const)('requires fresh MP4 export consent before submitting video in %s', async language => {
+  const zh = language === 'zh-CN';
+  const start = vi.spyOn(TranslationSession.prototype, 'start').mockResolvedValue(undefined);
+  const caps = vi.fn(async () => ({ avc: true, aac: false, opus: true }));
+  const media = { ...await inspect(), hasVideo: true, durationSec: 1800 };
+  adapters.loadEngine = async () => ({ ...engine, languageProbeInput: async () => undefined,
+    inspectMediaFile: async () => media, probeWebCodecsSupport: caps });
+  const { container } = show(undefined, language);
+  const file = new File(['video'], 'clip.mp4');
+  Object.defineProperty(file, 'size', { value: 512 * 1024 * 1024 });
+  const input = container.querySelector('input[type=file]')!;
+  fireEvent.change(input, { target: { files: [file] } });
+  const submit = screen.getByText(zh ? '开始翻译' : 'Start translation');
+  expect(submit).toBeDisabled();
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(zh ? '带字幕的 MP4' : 'subtitled MP4');
+  expect(within(alert).getByRole('link')).toHaveAttribute('href', zh ? '/?lang=zh#download' : '/#download');
+  expect(caps).toHaveBeenCalledWith(media.target.width, media.target.height);
+  fireEvent.submit(submit.closest('form')!);
+  expect(start).not.toHaveBeenCalled();
+  fireEvent.click(within(alert).getByRole('checkbox'));
+  expect(submit).toBeEnabled();
+  fireEvent.click(submit);
+  await waitFor(() => expect(start).toHaveBeenCalledOnce());
+  fireEvent.change(input, { target: { files: [new File(['second'], 'other.mp4')] } });
+  expect(submit).toBeDisabled();
+  expect(within(await screen.findByRole('alert')).getByRole('checkbox')).not.toBeChecked();
+});
+
 it('supports dropping, replacing and removing a local file in the compact composer', async () => {
   const { container } = show();
   const drop = container.querySelector('.wt-upload')!;

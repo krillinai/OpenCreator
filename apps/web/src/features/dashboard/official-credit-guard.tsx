@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { GatewayAccountSettingsService } from '../../services/gateway-account-service.js';
-import { formatGatewayCredits } from '../account/billing-display.js';
+import { formatGatewayCreditAmount, formatGatewayCredits } from '../account/billing-display.js';
 import { IssueNotice } from '../issues/IssuePresenter.js';
 
 const CREDIT_UNIT_SCALE = 1_000_000;
@@ -388,7 +388,7 @@ export function OfficialCreditGuardBanner(props: {
   if (!guard.preflightBlocked) return null;
   const available = formatGatewayCredits(guard.preflightBlocked.availableUnits.toString());
   const required = guard.preflightBlocked.requiredUnits !== undefined
-    ? formatGatewayCredits(guard.preflightBlocked.requiredUnits.toString())
+    ? formatGatewayCreditAmount(Number(guard.preflightBlocked.requiredUnits) / 1_000_000)
     : undefined;
   const description = required !== undefined
     ? l(

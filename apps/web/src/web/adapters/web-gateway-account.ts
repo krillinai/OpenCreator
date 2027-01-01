@@ -45,6 +45,12 @@ export function createWebGatewayAccount(): WebGatewayAccountService {
     if (!refresh && catalog) return Promise.resolve(catalog);
     loading = apiJson<Catalog>('/api/v1/models/catalog?sizeLabels=1').then(value => {
       if (!Array.isArray(value.models)) throw new Error('invalid_catalog');
+      // The shared reference reconciler checks the capability even for catalogs that only specify slots.
+      for (const model of value.models) {
+        if (model.modality === 'video' && (model.videoOptions?.maxImages ?? 0) > 0 && !model.capabilities.includes('image_to_video')) {
+          model.capabilities = [...model.capabilities, 'image_to_video'];
+        }
+      }
       return catalog = value;
     }).finally(() => { loading = undefined; });
     return loading;

@@ -25,7 +25,7 @@ it('shows speech token tariffs alongside character rates without implying a fixe
   const change = vi.fn();
   render(<OfficialModelSelect label="语音合成模型" models={models} value="grok-tts" onChange={change} />);
   await userEvent.setup().click(screen.getByRole('combobox', { name: '语音合成模型' }));
-  expect(screen.getByRole('option', { name: 'grok-tts' })).toHaveTextContent('约 5 积分/1000字符');
+  expect(screen.getByRole('option', { name: 'grok-tts' })).toHaveTextContent('约 4.8 积分/1000字符');
   const flash = screen.getByRole('option', { name: 'gemini-2.5-flash-tts' });
   expect(flash).toHaveTextContent('文本输入 157 / 音频输出 3138 积分/百万 token');
   expect(flash.title).toContain('按实际文本输入及音频输出用量结算');
@@ -404,9 +404,9 @@ it('notifies when the model list opens once per opening', async () => {
 });
 
 it.each([
-  { language: 'zh-CN' as const, price: '约 21 积分/张', quality: '按 low 质量档位估算' },
-  { language: 'en-US' as const, price: 'About 21 credits / image', quality: 'Estimated for the low quality setting' },
-  { language: 'sv-SE' as const, price: 'Cirka 21 krediter/bild', quality: 'Beräknat för kvalitetsnivån low' }
+  { language: 'zh-CN' as const, price: '约 21.5 积分/张', quality: '按 low 质量档位估算' },
+  { language: 'en-US' as const, price: 'About 21.5 credits / image', quality: 'Estimated for the low quality setting' },
+  { language: 'sv-SE' as const, price: 'Cirka 21.5 krediter/bild', quality: 'Beräknat för kvalitetsnivån low' }
 ])('shows the gateway image estimate per image in $language without generation parameters', async ({ language, price, quality }) => {
   const model: GatewayModel = { id: 'gpt-image-2', name: 'gpt-image-2', modality: 'image', capabilities: ['generate'],
     imageOptions: { aspectRatios: ['1:1', '16:9'], resolutions: ['1K', '2K'], qualities: ['low', 'high'], maxImages: 1, maxReferences: 0 },

@@ -98,6 +98,7 @@ const samplePromptSv = 'En ljus modern kreativ studio i gryningen, naturligt lju
 export default function ImageGenerationWorkspace(props: {
   onBack(): void;
   promptHint?: string;
+  requireReference?: boolean;
   embedded?: boolean;
   embeddedTabs?: ReactNode;
   forceComposer?: boolean;
@@ -297,9 +298,12 @@ export default function ImageGenerationWorkspace(props: {
     session?.state.referenceImageArtifactId,
     'reference_image'
   );
-  const missingReference = (imagePromptRequiresReference(prompt) || official.model?.capabilities.includes('reference_required'))
+  const missingReference = (props.requireReference || imagePromptRequiresReference(prompt) || official.model?.capabilities.includes('reference_required'))
     && referenceFile === null && activeReferenceArtifact === undefined;
-  const referenceValidationMessage = missingReference ? l(
+  const referenceValidationMessage = props.requireReference
+    ? supportsReferenceImage ? l('图生图需要上传参考图。', 'Upload a reference for image to image.')
+      : l('请选择支持参考图的模型。', 'Select a model that supports reference images.')
+    : missingReference ? l(
     '当前提示词需要基于已有图片生成，请先上传参考图；如需纯文字生图，请移除对上传图片或原图的要求。',
     'This prompt requires an existing image. Upload a reference, or remove the uploaded/original image requirements for text-only generation.'
   ) : '';
@@ -851,7 +855,7 @@ export default function ImageGenerationWorkspace(props: {
             <div className="image-generation-editor">
               <div className="image-generation-composer-heading">
                 {props.embeddedTabs ?? <h2 id="image-prompt-title"><ImageIcon size={17} strokeWidth={1.7} aria-hidden="true" />{l('图像', 'Image', 'Bild')}</h2>}
-                {!props.embedded ? <span>{gatewayOnly && currentReferenceName ? l('图生图', 'Image to image')
+                {!props.embedded ? <span>{gatewayOnly && (currentReferenceName || props.requireReference) ? l('图生图', 'Image to image')
                   : l('文字生成图像', 'Text to image', 'Text till bild')}</span> : null}
               </div>
               {supportsReferenceImage ? (
@@ -872,7 +876,7 @@ export default function ImageGenerationWorkspace(props: {
                     </span>
                     {!currentReferenceName ? <span className="image-generation-reference-copy">
                       <span><strong>{l('参考图', 'Reference', 'Referens')}</strong>
-                        <small>{l('选填', 'Optional')}</small></span>
+                        <small>{props.requireReference ? l('必填', 'Required') : l('选填', 'Optional')}</small></span>
                       <small>{gatewayOnly ? l('JPG、PNG、WebP，最大 10 MiB', 'JPG, PNG, WebP, up to 10 MiB')
                         : l('JPG、PNG、WebP，最大 20 MB', 'JPG, PNG, WebP, up to 20 MB', 'JPG, PNG, WebP, högst 20 MB')}</small>
                     </span> : null}

@@ -149,6 +149,61 @@ it('does not report the last video tab while returning from history to the defau
   expect(opens.map(([, init]) => JSON.parse(String(init?.body)).target)).toEqual(['translation', 'video', 'translation']);
 });
 
+it.each([
+  ['vendor/VEO-3.1-FAST', 'Veo'],
+  ['grok-imagine-video', 'Grok'],
+  ['gemini-omni-flash-1.1', 'Omni'],
+  ['cheapest', 'Lowest price'],
+  ['text', 'Gateway default']
+] as const)('defaults Web video to the ready reference model or catalog default %s', async (id, name) => {
+  window.history.replaceState(null, '', '/app#/workbench?tool=video-generation');
+  const model = (id: string, name: string, rate: number, reference = true) => ({
+    id, name, modality: 'video', capabilities: ['generate'], sizes: ['720p@16:9'], durations: [5],
+    videoOptions: { maxImages: reference ? 1 : 0 }, price: { videoUnitsPerSecond: { '720p': rate } }
+  });
+  const options = [model('vendor/VEO-3.1-FAST', 'Veo', 10), model('grok-imagine-video', 'Grok', 7),
+    model('gemini-omni-flash-1.1', 'Omni', 6), model('cheapest', 'Lowest price', 3)];
+  const models = [model('doubao-seedance-2.5', 'Seedance 2.5', 20, id !== 'text'),
+    model('text', 'Gateway default', 1, false), ...options.map((option, index) => ({
+      ...option, status: id === 'text' || index < options.findIndex(item => item.id === id) ? 'temporarily_unavailable' : 'ready'
+    }))];
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/v1/me'
+    ? new Response(null, { status: 401 }) : Response.json({ models, defaults: { video: 'text' } })));
+  adapters = createWebAdapters();
+  render(<WebApp adapters={adapters} />);
+  await vi.waitFor(() => expect(document.querySelector('.official-model-control input')).toHaveValue(name));
+  if (id !== 'text') expect(document.querySelector('.video-generation-reference input')).toBeEnabled();
+});
+
+it.each([['Video', 'Image to Video', 'Image to video'], ['Image', 'Image to Image', 'Image to image']] as const)(
+  'requires a reference only for the Web %s image-based shortcut', async (menu, item, heading) => {
+    window.history.replaceState(null, '', '/app');
+    localStorage.setItem(languagePreferenceStorageKey, 'en-US');
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url === '/api/v1/me'
+      ? new Response(null, { status: 401 }) : Response.json({ models: [
+        { id: 'video', modality: 'video', capabilities: ['image_to_video'], sizes: ['720p@16:9'], durations: [5] },
+        { id: 'image', modality: 'image', capabilities: ['edit'] }
+      ] })));
+    adapters = createWebAdapters();
+    render(<WebApp adapters={adapters} />);
+    fireEvent.mouseEnter(screen.getByRole('button', { name: menu }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+    expect(await screen.findByText(heading)).toBeVisible();
+    expect(await screen.findByText('Required')).toBeVisible();
+  });
+
+it('passes Web sidebar voiceover and subtitle modes to translation', async () => {
+  window.history.replaceState(null, '', '/app');
+  localStorage.setItem(languagePreferenceStorageKey, 'en-US');
+  renderApp();
+  for (const [name, mode] of [['Voiceover', 'Bilingual subtitles + AI dubbing'], ['Subtitle Translation', 'Bilingual subtitles']]) {
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Video' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name }));
+    await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Output mode' })).toHaveTextContent(mode!));
+    expect(!!document.querySelector('.wt-voice-grid')).toBe(name === 'Voiceover');
+  }
+});
+
 it.each([['zh-CN', '360.8 积分'], ['en-US', '360.8 credits']] as const)('rounds the live video quote up in %s', async (language, text) => {
   window.history.replaceState(null, '', '/app#/workbench?tool=video-generation');
   localStorage.setItem(languagePreferenceStorageKey, language);

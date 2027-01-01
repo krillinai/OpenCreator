@@ -22,6 +22,7 @@ import {
   type VideoGenerationSize
 } from '@opencreator/protocol';
 import { useGenerationAccess } from './DashboardGenerationAccess.js';
+import { fiveSecondVideoPrice } from '../../components/forms/official-model-pricing.js';
 import { formatWebCreditQuoteCeil } from '../../web/credit-display.js';
 import { useAppCapabilities } from '../../app/app-capabilities.js';
 import {
@@ -106,6 +107,7 @@ export default function VideoGenerationWorkspace(props: {
   quoteVideo?(settings: { model: string; size: string; duration: number; generate_audio?: boolean }, signal: AbortSignal): Promise<number>;
   onBack(): void;
   promptHint?: string;
+  requireReference?: boolean;
   embedded?: boolean;
   embeddedTabs?: ReactNode;
   forceComposer?: boolean;
@@ -119,8 +121,10 @@ export default function VideoGenerationWorkspace(props: {
   const { gatewayOnly, videoPreviewUrl } = useAppCapabilities();
   const session = useOptionalCreatorSession();
   const gatewayAccount = useContext(OfficialServicesContext);
-  const official = useOfficialServices('video', true, models => session?.job.stages.length === 0 && session.job.artifacts.length === 0
-    ? preferredSeedanceVideoModel(models) : undefined);
+  const official = useOfficialServices('video', true, models => {
+    if (gatewayOnly) return preferredWebVideoModel(models, gatewayAccount?.recommendedModels?.video);
+    if (session?.job.stages.length === 0 && session.job.artifacts.length === 0) return preferredSeedanceVideoModel(models);
+  });
   const mediaPreviewContextRef = useRef({ session, localize: l });
   mediaPreviewContextRef.current = { session, localize: l };
   const mediaPreviewJobId = session?.job.id;
@@ -144,7 +148,7 @@ export default function VideoGenerationWorkspace(props: {
     initialProvider
   ));
   const [selectedSource, setSelectedSource] = useState<'manual' | 'gateway'>(() => (
-    session?.state.videoServiceSource === 'manual' || session?.state.videoServiceSource === 'gateway'
+    gatewayOnly ? 'gateway' : session?.state.videoServiceSource === 'manual' || session?.state.videoServiceSource === 'gateway'
       ? session.state.videoServiceSource
       : session?.state.officialModels || official.hasRememberedModel
         || (official.ready && official.model?.id === preferredSeedanceVideoModel(official.models)?.id)
@@ -154,7 +158,7 @@ export default function VideoGenerationWorkspace(props: {
   const localConfigured = videoConfig !== null && localVideoProviderReady(videoConfig, configuredCredentials, provider);
   const defaultOfficialModel = official.ready ? official.model
     : [...official.models].filter(gatewayModelReady).sort(compareGatewayModelsByName)[0];
-  const shouldDefaultOfficial = session?.job.stages.length === 0 && session.job.artifacts.length === 0
+  const shouldDefaultOfficial = !gatewayOnly && session?.job.stages.length === 0 && session.job.artifacts.length === 0
     && !session.state.videoServiceSource && !session.state.pendingVideoModelId && official.selectable
     && (official.hasRememberedModel || official.model?.id === preferredSeedanceVideoModel(official.models)?.id
       || (videoConfig !== null && !localConfigured && defaultOfficialModel !== undefined));
@@ -226,7 +230,8 @@ export default function VideoGenerationWorkspace(props: {
   const resolutionSizes = availableSizes.filter(item => item.ratio === selectedSize.ratio);
   const referenceDuration = official.model?.videoOptions?.referenceDuration;
   const hasReferenceImage = !!referenceImageFile || (session?.job.artifacts ?? []).some(artifact => artifact.id === session?.state.referenceImageArtifactId && artifact.kind === 'reference_image') || videoImageReferences.length > 0;
-  const referenceSupported = !usingOfficial || official.model?.capabilities.includes('image_to_video') === true;
+  const referenceSupported = !usingOfficial || !!official.model && (gatewayOnly
+    ? supportsWebReference(official.model) : official.model.capabilities.includes('image_to_video'));
   const durations = usingOfficial ? (official.model?.durations ?? []).filter(value => !referenceDuration || !hasReferenceImage || value === referenceDuration) : providerDurations[provider];
   const serviceReady = (usingOfficial
     ? official.ready && availableSizes.length > 0 && durations.length > 0 : localConfigured);
@@ -802,7 +807,7 @@ export default function VideoGenerationWorkspace(props: {
       setError(l('请重新上传参考图后使用本地视频服务', 'Upload the reference image again to use a local video service'));
       return;
     }
-    if (usingOfficial && hasReferenceImage && !referenceSupported) {
+    if (usingOfficial && (hasReferenceImage || props.requireReference) && !referenceSupported) {
       setError(l('当前模型不支持参考图', 'The selected model does not support reference images'));
       return;
     }
@@ -817,6 +822,10 @@ export default function VideoGenerationWorkspace(props: {
       generateAudio: persistedGenerateAudio,
       preserveLegacyLocalVeoSquare: false
     });
+    if (props.requireReference && !reconciled.videoReferences.length && (reconciled.clearReferenceImage || !hasReferenceImage)) {
+      setError(l('图生视频需要上传参考图。', 'Upload a reference for image to video.'));
+      return;
+    }
     const referenceIssue = usingOfficial
       ? videoReferenceIssue(official.model, reconciled.videoReferences, !reconciled.clearReferenceImage && !!(referenceImageFile || activeReferenceArtifact))
       : undefined;
@@ -1139,7 +1148,7 @@ export default function VideoGenerationWorkspace(props: {
             <div className="video-generation-editor">
               <div className="video-generation-composer-heading">
                 {props.embeddedTabs ?? <h2 id="video-prompt-title"><Clapperboard size={18} strokeWidth={1.7} aria-hidden="true" />{l('视频', 'Video')}</h2>}
-                {!props.embedded ? <span>{l('文字或参考图生成视频', 'Text or image to video')}</span> : null}
+                {!props.embedded ? <span>{props.requireReference ? l('图生视频', 'Image to video') : l('文字或参考图生成视频', 'Text or image to video')}</span> : null}
               </div>
               {multipleImageModel ? (
                 <OfficialVideoReferences
@@ -1169,7 +1178,7 @@ export default function VideoGenerationWorkspace(props: {
                     </span>
                     {!currentReferenceName ? <span className="video-generation-reference-copy">
                       <span><strong>{l('参考图', 'Reference', 'Referens')}</strong>
-                        <small>{l('选填', 'Optional')}</small></span>
+                        <small>{props.requireReference ? l('必填', 'Required') : l('选填', 'Optional')}</small></span>
                       <small>{l('支持 JPG、PNG、WebP，最大 5MB', 'JPG, PNG, or WebP, up to 5 MB')}</small>
                     </span> : savedVideoImage && !referenceImageUrl ? <span className="video-generation-reference-copy">
                       <strong title={savedVideoImage.fileName}>{savedVideoImage.fileName}</strong>
@@ -1483,6 +1492,20 @@ function localVideoProviderReady(
   return provider === 'kling'
     ? credentials.includes('video.kling.accessKey') && credentials.includes('video.kling.secretKey')
     : credentials.includes(`video.${provider}.apiKey` as CreatorServicesCredentialField);
+}
+
+function supportsWebReference(model: GatewayModel) {
+  return model.capabilities.includes('image_to_video') || (model.videoOptions?.maxImages ?? 0) > 0;
+}
+
+function preferredWebVideoModel(ready: readonly GatewayModel[], recommended?: string) {
+  const references = ready.filter(supportsWebReference);
+  for (const id of ['veo-3.1-fast', 'grok-imagine-video', 'gemini-omni-flash-1.1']) {
+    const match = references.find(model => model.id.trim().toLowerCase().split(/[/:]/).at(-1) === id);
+    if (match) return match;
+  }
+  return references.sort((a, b) => fiveSecondVideoPrice(a) - fiveSecondVideoPrice(b))[0]
+    ?? ready.find(model => gatewayModelIdMatches(model.id, recommended)) ?? ready[0];
 }
 
 function preferredSeedanceVideoModel(models: readonly GatewayModel[]): GatewayModel | undefined {

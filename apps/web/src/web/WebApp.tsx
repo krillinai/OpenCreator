@@ -11,7 +11,7 @@ import type { ExternalNavigation } from '../host/bridge.js';
 import DashboardGenerationHistory from '../features/dashboard/DashboardGenerationHistory.js';
 import DashboardPage from '../features/dashboard/DashboardPage.js';
 import { creatorWorkspaceForTemplate, type CreatorWorkspace } from '../features/dashboard/creator-workspace.js';
-import { dashboardGenerationWorkspace, selectDashboardGenerationMode, type DashboardGenerationMode } from '../features/dashboard/DashboardGenerationComposer.js';
+import { dashboardGenerationWorkspace, type DashboardGenerationMode } from '../features/dashboard/DashboardGenerationComposer.js';
 import { OpenCreatorSidebar } from '../features/shell/OpenCreatorSidebar.js';
 import { useLocalizedCopy } from '../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from './adapters/web-adapters.js';
@@ -94,9 +94,9 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
     };
   }, [account]);
 
-  function go(destination: AppRoute, replace = false) {
+  function go(destination: AppRoute, replace = false, shortcut?: DashboardGenerationMode) {
     setMobileOpen(false);
-    navigate(formatRoute(destination).slice(1), { replace });
+    navigate(formatRoute(destination).slice(1), { replace, state: { shortcut } });
   }
   const dashboard = () => go({ view: 'dashboard' });
   const openHistory = () => go({ view: 'projects' });
@@ -112,6 +112,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
   if (location.pathname.startsWith('/settings')) return <Navigate to="/dashboard" replace />;
 
   let main: ReactNode;
+  const shortcut: DashboardGenerationMode | undefined = workspace && !jobId ? location.state?.shortcut : undefined;
   switch (route.view) {
     case 'subscription':
     case 'account':
@@ -141,6 +142,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
     default:
       if (workspace === 'image-generation' || workspace === 'video-generation') {
         main = <WebGenerationWorkspace key={`${workspace}:${jobId}`} adapters={adapters}
+          requireReference={shortcut === 'image-edit' || shortcut === 'image-to-video'}
           tool={workspace} state={accountState} onStateChange={setAccountState} jobId={jobId} onBack={dashboard}
           onGenerated={id => openWorkspace(workspace, id, { replace: true })} />;
         break;
@@ -160,7 +162,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
               adapters={adapters}
               embeddedTabs={tabs}
               jobId={workspace === tool ? jobId : undefined}
-              initialDubbing={activeMode === 'voiceover' ? true : activeMode === 'translation-subtitles' ? false : undefined}
+              initialDubbing={(shortcut ?? activeMode) === 'voiceover' ? true : (shortcut ?? activeMode) === 'translation-subtitles' ? false : undefined}
               onBack={dashboard}
               onJobCreated={id => {
                 inlineJob.current = { id, workspace: composerWorkspace };
@@ -188,7 +190,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
       projects={[]} conversations={[]} tasks={[]}
       collapsed={collapsed}
       activeWorkspace={workspace}
-      activeGenerationMode={mode}
+      activeGenerationMode={shortcut ?? mode}
       activeView={route.view === 'projects' || route.view === 'account' || route.view === 'subscription'
         ? route.view : 'dashboard'}
       gatewayAccountState={accountState}
@@ -202,9 +204,9 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
       onOpenWorkspace={(tool, nextMode) => {
         const next = nextMode ?? (tool === 'video-translation' ? 'translation'
           : tool === 'video-generation' ? 'video' : 'image');
-        selectDashboardGenerationMode(next);
         setMode(next);
-        openWorkspace(tool);
+        if (webCapabilities.allowedWorkspaces?.includes(tool)) go({ view: 'workbench', tool }, false, next);
+        else dashboard();
       }}
     />}
   />;

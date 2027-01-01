@@ -5,7 +5,7 @@ import {
 import { computeTargetDimensions } from '../subtitle/video-geometry.js';
 import type { SubtitleStyle } from '../subtitle/subtitle-renderer.js';
 import type { SubtitleCue } from '../subtitle/srt.js';
-import type { ExportMode } from '../types.js';
+import { webFullLengthLimitSec, type ExportMode } from '../types.js';
 import type { Stereo } from './audio-mix.js';
 
 export async function sampleVideo(source: Blob) {
@@ -39,6 +39,9 @@ export async function inspectMediaFile(file: File) {
     const transfer = String(color?.transfer ?? config?.colorSpace?.transfer ?? '').toLowerCase();
     return {
       durationSec, hasAudio: !!audio, hasVideo: !!video, firstAudioPtsSec: firstAudioPtsSec ?? 0,
+      ...(durationSec > webFullLengthLimitSec ? {
+        canDecode: !!audio && await audio.canDecode().catch(() => false) && (!video || await video.canDecode().catch(() => false))
+      } : {}),
       videoCodec, decoderCodec: config?.codec,
       hdr: ['pq', 'hlg', 'smpte2084', 'arib-std-b67'].includes(transfer) ||
         (/\.mov$/i.test(file.name) && videoCodec === 'hevc'),

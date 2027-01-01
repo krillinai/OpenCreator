@@ -4,14 +4,15 @@ import type { GatewayBillingAvailability, GatewayRechargeOrder } from '../../ser
 export function formatGatewayCredits(units: string) {
   if (!/^\d+$/.test(units)) return '?';
   const value = BigInt(units);
-  if (value > 0n && value < 1_000_000n) return '<1';
-  return `${(value + 500_000n) / 1_000_000n}`;
+  if (value > 0n && value < 100_000n) return '<0.1';
+  const tenths = value / 100_000n;
+  return tenths % 10n ? `${tenths / 10n}.${tenths % 10n}` : String(tenths / 10n);
 }
 
 export function formatGatewayCreditAmount(amount: number | undefined) {
   if (amount === undefined || !Number.isFinite(amount)) return '?';
-  if (amount > 0 && amount < 1) return '<1';
-  return `${Math.round(amount)}`;
+  if (amount > 0 && amount < 0.1) return '0.1';
+  return String(Math.ceil(Math.round(amount * 1_000_000) / 100_000) / 10);
 }
 
 export function billingUnavailableMessage(reason: GatewayBillingAvailability['billingUnavailableReason'], l: LocalizeCopy) {

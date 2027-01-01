@@ -22,7 +22,9 @@ beforeEach(() => {
   adapters = createWebAdapters();
   probe.mockReset();
   adapters.loadEngine = async () => ({ ...engine, languageProbeInput: probe,
-    inspectMediaFile: async () => { throw new Error('no metadata'); } });
+    inspectMediaFile: async () => ({ hasAudio: true, hasVideo: true, firstAudioPtsSec: 0, durationSec: 6,
+      target: engine.computeTargetDimensions({}), videoCodec: undefined, decoderCodec: undefined, hdr: false, estimatedFps: 30 }),
+    probeWebCodecsSupport: async () => ({ avc: true, aac: true, opus: true }) });
   vi.spyOn(TranslationSession.prototype, 'start').mockResolvedValue(undefined);
   render(<LanguageProvider initialPreference="en-US">
     <WebVideoTranslationWorkspace adapters={adapters} onJobCreated={vi.fn()} onBack={vi.fn()} />
@@ -38,10 +40,10 @@ afterEach(() => {
 });
 
 it.each(['Simplified Chinese', 'Traditional Chinese', 'English', 'Japanese'])(
-  'requires confirmation before submitting %s to itself', language => {
+  'requires confirmation before submitting %s to itself', async language => {
     select('Target language', language);
     select('Source language', language);
-    choose();
+    await act(async () => { choose(); });
     expect(screen.queryByRole('alert')).toBeNull();
     start();
     expect(screen.getByRole('alert')).toHaveTextContent('Source and target languages are the same');
@@ -95,10 +97,12 @@ it('uses a completed probe synchronously, only on submit, and reuses it when the
 });
 
 it('waits for a pending match and passes explicit approval to the session', async () => {
-  probe.mockResolvedValue('zh');
-  choose();
+  let resolve!: (language: string) => void;
+  probe.mockReturnValue(new Promise<string>(done => { resolve = done; }));
+  await act(async () => { choose(); });
   start();
   expect(screen.getByText('Checking...')).toBeDisabled();
+  await act(async () => { resolve('zh'); });
   fireEvent.click(await screen.findByText('Continue anyway'));
   expect(TranslationSession.prototype.start).toHaveBeenCalledWith(file, expect.any(Function), { confirmSameLanguage: true });
 });

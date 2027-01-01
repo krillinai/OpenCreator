@@ -61,6 +61,27 @@
 }
 .wt-drop > svg { color: var(--accent); }
 :root[data-surface="web"] .wt > .image-generation-studio { width: 100%; }
+:root[data-surface="web"] .wt-desktop-hint {
+  color: var(--muted); font-size: 12px;
+  @media (min-width: 801px) and (pointer: fine) {
+    &[data-limited=false] { display: none; }
+  }
+}
+:root[data-surface="web"] :is(.wt-desktop-hint, .wt-preflight) a:not(.wt-button) {
+  color: var(--text); text-underline-offset: 3px;
+}
+:root[data-surface="web"] .wt-checking { padding: 4px 16px; }
+:root[data-surface="web"] .wt-preflight {
+  margin: 0 16px 10px; padding: 12px; display: flex; align-items: flex-start; gap: 10px;
+  flex-wrap: wrap; background: color-mix(in srgb, #ffc328 12%, var(--surface));
+  border: 1px solid #e6ad3280; border-radius: 8px; font-size: 13px;
+  & > div { flex: 1 1 360px; }
+  & svg, & strong { color: #ffcf54; }
+  & label { margin-top: 8px; cursor: pointer; font-weight: 500; }
+  & input { margin: 0; }
+  & .wt-button { text-decoration: none; }
+}
+:root[data-surface="web"][data-theme="light"] .wt-preflight :is(svg, strong) { color: #774700; }
 :root[data-surface="web"] .wt-composer {
   height: auto;
   max-height: none;

@@ -15,6 +15,7 @@ export default function WebGenerationWorkspace(props: {
   onStateChange(state: GatewayAccountState): void;
   jobId?: string;
   tabs?: ReactNode;
+  requireReference?: boolean;
   onBack(): void;
   onGenerated(id: string): void;
 }) {
@@ -36,6 +37,7 @@ export default function WebGenerationWorkspace(props: {
     <button type="button" onClick={props.onBack}>{l('返回', 'Back')}</button></p>;
   if (!job) return <p role="status">{l('加载中…', 'Loading…')}</p>;
   const common = {
+    requireReference: props.requireReference,
     onBack: props.onBack, gatewayAccountService: account, embedded: !!props.tabs, embeddedTabs: props.tabs,
     onGenerated() { if (current.current && current.current !== jobId) props.onGenerated(current.current); }
   };

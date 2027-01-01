@@ -637,7 +637,8 @@ describe('VideoGenerationWorkspace', () => {
       account: { id: 'a', email: 'a@test', verified: true }, bindingVersion: '1', selectedModels: { video: 'SD2.0' },
       models: [
         { id: 'SD2.0', name: 'SD 2.0', modality: 'video', capabilities: [], sizes: ['480p@16:9'], durations: [5], price: { version: 'v1', videoUnitsPerSecond: { '480p': 59_800_000 } } },
-        { id: 'seedance-2.5官方版', name: 'Seedance 2.5', modality: 'video', capabilities: [], sizes: ['720p@16:9'], durations: [5] }
+        { id: 'veo-3.1-fast', name: 'Veo', modality: 'video', capabilities: ['image_to_video'], sizes: ['720p@16:9'], durations: [5] },
+        { id: 'doubao-seedance-2.5', name: 'Seedance 2.5', modality: 'video', capabilities: [], sizes: ['720p@16:9'], durations: [5] }
       ], activationError: null };
     renderWorkspace(creatorJob({ state: { prompt: 'A city' } }), {
       gatewayState,
@@ -1631,7 +1632,7 @@ describe('VideoGenerationWorkspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '生成' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('当前可用 50 积分');
-    expect(alert).toHaveTextContent('103 积分');
+    expect(alert).toHaveTextContent('102.9 积分');
     expect(applyAction.mock.calls.some(([, req]) => req.action === 'run-stage')).toBe(false);
 
     fireEvent.click(within(alert).getByRole('button', { name: '充值积分（$5 / ¥39）' }));

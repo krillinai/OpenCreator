@@ -15,6 +15,7 @@ import { SpeechModel, WebVoiceDropdown } from './WebVoiceDropdown.js';
 import { TranslationResult } from './TranslationResult.js';
 import { mediaTypes, TranslationSession } from './translation-session.js';
 import { useLanguageProbe } from './use-language-probe.js';
+import { useTranslationPreflight } from './translation-preflight.js';
 import './web-translation.css';
 
 export type WebVideoTranslationWorkspaceProps = {
@@ -162,16 +163,30 @@ function DetectedLanguageNotice({ session }: { session: TranslationSession }) {
   </div>;
 }
 
+function DesktopDownload({ primary = false }: { primary?: boolean }) {
+  const l = useLocalizedCopy();
+  return <a href={l('/?lang=zh#download', '/#download')} target="_blank" rel="noopener noreferrer"
+    className={primary ? 'wt-button primary' : undefined}>{l('下载 OpenCreator 桌面端', 'Download OpenCreator for desktop')}</a>;
+}
+
 function Start({ session, created, tabs }: { session: TranslationSession; created(id: string): void; tabs?: ReactNode }) {
   const l = useLocalizedCopy();
   const { options, label } = useLanguageOptions();
   const targetLabel = useRef<HTMLLabelElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File>();
-  const [duration, setDuration] = useState<number>();
   const [confirm, setConfirm] = useState<'file' | 'sample'>();
   const { project, step } = session;
-  const { checking, check } = useLanguageProbe(project.sourceLanguage || step ? undefined : file, session.adapters);
+  const preflight = useTranslationPreflight(file, project.clipLimitSec, session.adapters);
+  const { duration, limit, long, canDecode, failed, noMp4, blocked } = preflight;
+  const { checking, check } = useLanguageProbe(project.sourceLanguage || step || preflight.restricted ? undefined : file, session.adapters);
+  const reason = limit ? l(`文件超过当前浏览器的 ${limit} 上限，请使用桌面端翻译。`,
+    `This file exceeds the ${limit} limit for this browser. Use the desktop app to translate it.`)
+    : failed ? l('无法读取媒体信息，请检查文件或使用桌面端。', 'Unable to read media details. Check the file or use the desktop app.')
+    : long ? canDecode ? l('网页版仅支持 30 分钟以内的全片翻译。可选择体验前 180 秒，或用桌面端翻译全片。',
+      'This file exceeds 30 minutes. Select First 180 seconds or use the desktop app for the full file.')
+      : l('文件超过 30 分钟，当前浏览器无法解码片段，请用桌面端翻译。',
+        'This file exceeds 30 minutes and this browser cannot decode a clip. Use the desktop app.') : undefined;
   const detected = project.targetLanguage.startsWith('zh') ? l('中文', 'Chinese') : label(project.targetLanguage);
   function start(kind: 'file' | 'sample') {
     const submit = (language?: string) => {
@@ -182,26 +197,20 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
     if (kind === 'file' && !project.sourceLanguage) check(submit);
     else submit(project.sourceLanguage);
   }
-  useEffect(() => { setConfirm(undefined); }, [file, project.sourceLanguage, project.targetLanguage]);
-  useEffect(() => {
-    setDuration(undefined);
-    if (!file || /\.srt$/i.test(file.name)) return;
-    let active = true;
-    void session.adapters.loadEngine().then(engine => engine.inspectMediaFile(file)).then(media => {
-      if (active) setDuration(media.durationSec);
-    }).catch(() => { /* Starting the task reports a localized media error. */ });
-    return () => { active = false; };
-  }, [file, session]);
+  useEffect(() => { setConfirm(undefined); }, [file, project.sourceLanguage, project.targetLanguage, project.clipLimitSec]);
   const seconds = Math.min(duration ?? 10, project.clipLimitSec ?? Infinity);
   const estimated = Math.ceil(estimateTranslation(undefined, seconds).total);
   const cost = !file ? l(`示例约 ${estimated} 积分`, `Sample ≈ ${estimated} credits`)
     : duration ? l(`约 ${estimated} 积分`, `≈ ${estimated} credits`) : l('按量计费', 'Usage-based');
   const costHint = l('转写与翻译预估费用，配音另计。', 'Estimated transcription and translation cost. Dubbing costs extra.');
   return <>
+    <p className="wt-desktop-hint" data-limited={typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined' || !!noMp4}>
+      {l('长视频合成和完整功能推荐使用 macOS 或 Windows 桌面端。', 'For long videos and all export options, use the macOS or Windows app.')} <DesktopDownload />
+    </p>
     <div className="creator-tool-stack image-generation-studio">
       <form className="image-generation-composer wt-composer" onSubmit={event => {
         event.preventDefault();
-        if (step || checking) return;
+        if (step || checking || blocked) return;
         if (file) start('file');
         else input.current?.click();
       }}>
@@ -211,6 +220,22 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
             <button type="button" className="wt-sample" disabled={!!step || checking} onClick={() => start('sample')}>
               <PlayCircle size={16} />{l('体验 10 秒示例', 'Try a 10-second sample')}</button>
           </FileDrop>
+          {preflight.pending && <small className="wt-checking" role="status">{l('正在检查文件与导出能力…', 'Checking file and export support…')}</small>}
+          {(reason || noMp4) && <div className="wt-preflight" role="alert">
+            <TriangleAlert size={18} aria-hidden />
+            <div>
+              {reason && <strong>{reason}</strong>}
+              {noMp4 && <>
+                <p><strong>{l('当前浏览器无法直接导出带字幕的 MP4 视频。', 'This browser can’t export a subtitled MP4.')}</strong>{' '}
+                  {l('仅支持在线预览、双语 SRT 字幕与配音 WAV。导出 MP4 请使用桌面版 Chrome、Edge 或 OpenCreator 桌面端。',
+                    'You can preview online and download bilingual SRT subtitles and dubbed WAV audio. For MP4, use desktop Chrome, Edge or OpenCreator for desktop.')}</p>
+                <label><input type="checkbox" checked={preflight.confirmed} disabled={!!step || checking}
+                  onChange={event => preflight.confirm(event.target.checked)} />
+                  {l('我了解导出限制，仍要使用积分翻译', 'I understand the export limits and agree to spend credits on translation.')}</label>
+              </>}
+            </div>
+            <DesktopDownload primary={!!reason} />
+          </div>}
           <div className="image-generation-action-bar wt-controls">
             <div className="image-generation-settings-trigger wt-languages">
               <AppSelect aria-label={l('视频原语言', 'Source language')} value={project.sourceLanguage ?? ''} disabled={!!step}
@@ -231,7 +256,7 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
                 <option value="subtitles">{l('双语字幕', 'Bilingual subtitles')}</option>
                 <option value="dub">{l('双语字幕 + AI 配音', 'Bilingual subtitles + AI dubbing')}</option>
               </AppSelect>
-              {!file?.name.toLowerCase().endsWith('.srt') && <AppSelect aria-label={l('翻译范围', 'Translation range')} disabled={!!step}
+              {!file?.name.toLowerCase().endsWith('.srt') && <AppSelect aria-label={l('翻译范围', 'Translation range')} disabled={!!step || checking}
                 renderOptionIcon={() => <Clock3 size={15} />}
                 value={project.clipLimitSec ?? ''} onValueChange={value => session.change({ clipLimitSec: value ? budgetClipLimitSec : null })}>
                 <option value="">{l('全片', 'Full length')}</option><option value={budgetClipLimitSec}>{l('体验前 180 秒', 'First 180 seconds')}</option>
@@ -239,7 +264,7 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
             </div>
             <div className="image-generation-submit-row">
               <small title={costHint}>{cost}{project.dubbing && l('，配音另计', ' + dubbing')}</small>
-              <button type="submit" className="creator-tool-primary" disabled={!!step || checking}>
+              <button type="submit" className="creator-tool-primary" disabled={!!step || checking || blocked}>
                 <Sparkles size={16} />{checking ? l('检测中…', 'Checking...') : l('开始翻译', 'Start translation')}</button>
             </div>
           </div>
@@ -257,7 +282,7 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
         setConfirm(undefined);
         targetLabel.current?.control?.click();
       }}>{l('修改目标语言', 'Change target language')}</button>
-      <button className="wt-button" disabled={!!step} onClick={() => {
+      <button className="wt-button" disabled={!!step || (confirm === 'file' && blocked)} onClick={() => {
         setConfirm(undefined);
         void session.start(confirm === 'file' ? file : undefined, created, { confirmSameLanguage: true });
       }}>{l('仍要继续', 'Continue anyway')}</button>

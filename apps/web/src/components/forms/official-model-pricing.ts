@@ -3,6 +3,11 @@ import type { LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
 import { formatGatewayCreditAmount } from '../../features/account/billing-display.js';
 
 const million = 1_000_000;
+function millionRate(amount?: number) {
+  if (amount === undefined || !Number.isFinite(amount)) return '?';
+  return amount > 0 && amount < 1 ? '<1' : String(Math.round(amount));
+}
+
 const positive = (value: number | undefined): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
 function hasAudioTokenRates(model: GatewayModel) {
@@ -22,6 +27,14 @@ function videoRate(model: GatewayModel) {
   return rates.find(rate => rate.resolution === '720p') ?? rates[0];
 }
 
+export function fiveSecondVideoPrice(model: GatewayModel) {
+  const clip = model.price?.estimates?.clip;
+  const units = Number(clip?.creditUnits);
+  if (clip?.seconds === 5 && Number.isSafeInteger(units) && units > 0) return units / million;
+  const rate = videoRate(model);
+  return rate ? rate.credits * 5 : Infinity;
+}
+
 function videoClipEstimate(model: GatewayModel) {
   const clip = model.price?.estimates?.clip;
   const units = Number(clip?.creditUnits);
@@ -35,7 +48,7 @@ function videoClipEstimate(model: GatewayModel) {
 }
 
 function videoPriceDescription(model: GatewayModel, l: LocalizeCopy) {
-  const rule = l('费用 = 每秒积分 × 视频秒数；清晰度不同，单价不同。显示单价取整，扣费保留内部精度。', 'Cost = credits per second × video duration; rates vary by resolution. Displayed rates are rounded; settlement retains internal precision.');
+  const rule = l('费用 = 每秒积分 × 视频秒数，清晰度不同，单价不同。单价向上取至一位小数，按精确费率结算。', 'Cost = credits per second × video duration. Rates vary by resolution and are rounded up to one decimal for display. Billing uses the exact rate.');
   const clip = videoClipEstimate(model);
   if (!clip) return rule;
   const cost = formatGatewayCreditAmount(clip.credits);
@@ -87,7 +100,7 @@ export function officialModelPrice(model: GatewayModel, l: LocalizeCopy): string
   const p = model.price;
   if (model.modality === 'text') {
     if (!positive(p.inputPerMillion) || !positive(p.outputPerMillion)) return l('价格暂不可用', 'Price unavailable');
-    return l(`输入 ${formatGatewayCreditAmount(p.inputPerMillion)} / 输出 ${formatGatewayCreditAmount(p.outputPerMillion)} 积分/百万 token`, `Input ${formatGatewayCreditAmount(p.inputPerMillion)} / output ${formatGatewayCreditAmount(p.outputPerMillion)} credits/M tokens`);
+    return l(`输入 ${millionRate(p.inputPerMillion)} / 输出 ${millionRate(p.outputPerMillion)} 积分/百万 token`, `Input ${millionRate(p.inputPerMillion)} / output ${millionRate(p.outputPerMillion)} credits/M tokens`);
   }
   if (model.modality === 'video') {
     const rate = videoRate(model);
@@ -114,8 +127,8 @@ export function officialModelPriceDescription(model: GatewayModel, l: LocalizeCo
 function officialModelTariff(model: GatewayModel, l: LocalizeCopy): string {
   const p = model.price;
   if (!p) return '';
-  const amount = formatGatewayCreditAmount;
-  if (model.modality === 'video') return videoRates(model).map(rate => l(`${rate.resolution}：每秒约 ${amount(rate.credits)} 积分`, `${rate.resolution}: about ${amount(rate.credits)} credits per second`)).join('\n');
+  const amount = millionRate;
+  if (model.modality === 'video') return videoRates(model).map(rate => l(`${rate.resolution}：每秒约 ${formatGatewayCreditAmount(rate.credits)} 积分`, `${rate.resolution}: about ${formatGatewayCreditAmount(rate.credits)} credits per second`)).join('\n');
   const components: string[] = [];
   if (model.modality === 'speech' || model.modality === 'transcription') {
     const rates = [p.inputPerMillion, p.outputPerMillion, p.perMinute, p.perMillionCharacters, p.perRequest];
@@ -128,12 +141,12 @@ function officialModelTariff(model: GatewayModel, l: LocalizeCopy): string {
       if (p.inputPerMillion !== undefined) components.push(model.modality === 'speech' ? l(`文本输入 ${amount(p.inputPerMillion)} 积分/百万 token`, `Text input ${amount(p.inputPerMillion)} credits/M tokens`) : l(`音频输入 ${amount(p.inputPerMillion)} 积分/百万 token`, `Audio input ${amount(p.inputPerMillion)} credits/M tokens`));
       if (p.outputPerMillion !== undefined) components.push(model.modality === 'speech' ? l(`音频输出 ${amount(p.outputPerMillion)} 积分/百万 token`, `Audio output ${amount(p.outputPerMillion)} credits/M tokens`) : l(`文本输出 ${amount(p.outputPerMillion)} 积分/百万 token`, `Text output ${amount(p.outputPerMillion)} credits/M tokens`));
     }
-    if (positive(p.perMinute)) components.push(l(`${amount(p.perMinute)} 积分/分钟`, `${amount(p.perMinute)} credits/min`));
+    if (positive(p.perMinute)) components.push(l(`${formatGatewayCreditAmount(p.perMinute)} 积分/分钟`, `${formatGatewayCreditAmount(p.perMinute)} credits/min`));
     if (positive(p.perMillionCharacters)) components.push(l(`${amount(p.perMillionCharacters)} 积分/百万字符`, `${amount(p.perMillionCharacters)} credits/M characters`));
-    if (positive(p.perRequest)) components.push(l(`${amount(p.perRequest)} 积分/次`, `${amount(p.perRequest)} credits/request`));
+    if (positive(p.perRequest)) components.push(l(`${formatGatewayCreditAmount(p.perRequest)} 积分/次`, `${formatGatewayCreditAmount(p.perRequest)} credits/request`));
     return components.join(' + ');
   }
-  if (positive(p.perRequest)) return l(`${amount(p.perRequest)} 积分/次`, `${amount(p.perRequest)} credits/request`);
+  if (positive(p.perRequest)) return l(`${formatGatewayCreditAmount(p.perRequest)} 积分/次`, `${formatGatewayCreditAmount(p.perRequest)} credits/request`);
   if (model.modality === 'image' && p.billing === 'usage') return l(`文本输入 ${amount(p.inputPerMillion)} / 图片输入 ${amount(p.imageInputPerMillion)} / 输出 ${amount(p.outputPerMillion)} 积分/百万 token`, `Text ${amount(p.inputPerMillion)} / image ${amount(p.imageInputPerMillion)} in / output ${amount(p.outputPerMillion)} credits/M tokens`);
   if (p.inputPerMillion !== undefined && p.outputPerMillion !== undefined) components.push(l(`输入 ${amount(p.inputPerMillion)} / 输出 ${amount(p.outputPerMillion)} 积分/百万 token`, `${amount(p.inputPerMillion)} in / ${amount(p.outputPerMillion)} out credits/M tokens`));
   if (p.cachedInputPerMillion !== undefined) components.push(l(`缓存输入 ${amount(p.cachedInputPerMillion)}`, `${amount(p.cachedInputPerMillion)} cached input`));

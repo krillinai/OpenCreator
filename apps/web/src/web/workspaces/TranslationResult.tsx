@@ -4,7 +4,8 @@ import { beginPaneResize, paneInlineDirection } from '../../components/layout/pa
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { LiveAudioPlayer } from '../engine/media/live-audio-player.js';
 import { projectTimeline } from '../engine/subtitle/srt.js';
-import type { CueItem } from '../engine/types.js';
+import { webFullLengthLimitSec, type CueItem } from '../engine/types.js';
+import { fileSizeLimit } from './translation-preflight.js';
 import type { TranslationSession } from './translation-session.js';
 import { WebExportDialog } from './WebExportDialog.js';
 import { WebSubtitleEditorPane } from './WebSubtitleEditorPane.js';
@@ -111,7 +112,8 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
         <small role="status" data-storage={storage}>{storage === 'pending' ? l('正在保存', 'Saving') : storage === 'saved' ? l('已保存到本机', 'Saved locally') : ''}</small>
         {completed && completed !== 'export' && <small className="wt-sr" role="status">{completed === 'translate'
           ? l('双语字幕已就绪', 'Bilingual subtitles ready') : l('配音已就绪', 'Dubbing ready')}</small>}
-        {project.clipLimitSec && session.source && !session.languageConflict && <button className="wt-button" disabled={!!step} onClick={() => {
+        {project.clipLimitSec && session.source && !session.languageConflict && !fileSizeLimit(session.source)
+          && (project.durationSec ?? Infinity) <= webFullLengthLimitSec && <button className="wt-button" disabled={!!step} onClick={() => {
           if (window.confirm(l('全片转写会使用积分并替换体验片段的字幕与配音。继续吗？',
             'Full transcription costs credits and replaces preview subtitles and audio. Continue?'))) void session.resume(true);
         }}>{l('翻译全片', 'Translate full file')}</button>}
