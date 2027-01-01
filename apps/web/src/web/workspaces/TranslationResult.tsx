@@ -34,8 +34,8 @@ function paneLimits(viewport: number, docked: boolean) {
   return [340, 360, Math.min(440, viewport - 280 - 7 - 440)] as const;
 }
 
-export function TranslationResult({ session, recovery, onBack, notices }: {
-  session: TranslationSession; recovery?: ReactNode; onBack?(): void; notices?: ReactNode;
+export function TranslationResult({ session, recovery, onBack, notices, preferences }: {
+  session: TranslationSession; recovery?: ReactNode; onBack?(): void; notices?: ReactNode; preferences?: ReactNode;
 }) {
   const l = useLocalizedCopy();
   const { engine, url, project, segments, step, previewDubbed, storage, completed } = session;
@@ -137,7 +137,7 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
       </div>
       <WebWorkflowSteps session={session} />
       <div className="wt-output">
-        <WebLanguageToggle />
+        {preferences ?? <WebLanguageToggle />}
         {!!project.cues.length && !(session.isSample && step && !completed) && <StudioMenu label={l('下载字幕', 'Download subtitles')}
           options={[['bilingual', l('双语字幕 (.srt)', 'Bilingual subtitles (.srt)')], ['target', l('仅译文字幕 (.srt)', 'Translation only (.srt)')],
             ['source', l('仅原文字幕 (.srt)', 'Source only (.srt)')]] as const} onSelect={variant => session.subtitles(variant)} />}

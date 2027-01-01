@@ -92,7 +92,7 @@ export default function WebDashboardHome(props: {
         </div>
         <div hidden={tab !== 'translation'}>
           <WebVideoTranslationWorkspace adapters={props.adapters} embeddedTabs={<></>} jobId={props.jobId}
-            sampleSlot={sampleSlot}
+            sampleSlot={sampleSlot} preferences={props.preferences}
             initialDubbing={props.shortcut === 'voiceover' ? true : props.shortcut === 'translation-subtitles' ? false : undefined}
             onBack={props.onBack} onJobCreated={props.onJobCreated} />
         </div>

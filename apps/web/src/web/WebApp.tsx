@@ -14,7 +14,7 @@ import DashboardGenerationHistory from '../features/dashboard/DashboardGeneratio
 import '../features/dashboard/dashboard.css';
 import WebDashboardHome from './WebDashboardHome.js';
 import { WebLanguageToggle } from './WebLanguageToggle.js';
-import { applyColorMode, readColorModePreference, writeColorModePreference } from '../styles/color-mode.js';
+import { readWebTheme, selectWebTheme } from './web-theme.js';
 import { creatorWorkspaceForTemplate, type CreatorWorkspace } from '../features/dashboard/creator-workspace.js';
 import { dashboardGenerationWorkspace, type DashboardGenerationMode } from '../features/dashboard/DashboardGenerationComposer.js';
 import { OpenCreatorSidebar } from '../features/shell/OpenCreatorSidebar.js';
@@ -55,15 +55,14 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
   const jobId = route.view === 'workbench' && workspace ? route.jobId : undefined;
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [theme, setTheme] = useState(readColorModePreference);
+  const [theme, setTheme] = useState(readWebTheme);
   const dark = theme === 'dark';
   const themeLabel = dark ? l('切换到暖陶石', 'Switch to Stone') : l('切换到暖曜黑', 'Switch to Obsidian');
   const preferences = <div className="web-preferences">
     <WebLanguageToggle />
     <button type="button" aria-label={themeLabel} title={themeLabel} onClick={() => {
       const next = dark ? 'light' : 'dark';
-      applyColorMode(next);
-      writeColorModePreference(next);
+      selectWebTheme(next);
       setTheme(next);
     }}>
       {dark ? <Sun size={17} /> : <Moon size={17} />}

@@ -24,6 +24,7 @@ export type WebVideoTranslationWorkspaceProps = {
   adapters: WebAdapters;
   jobId?: string;
   embeddedTabs?: ReactNode;
+  preferences?: ReactNode;
   initialDubbing?: boolean;
   sampleSlot?: HTMLDivElement | null;
   onBack(): void;
@@ -314,7 +315,7 @@ export default function WebVideoTranslationWorkspace(props: WebVideoTranslationW
     {!studio && !jobId && <Start session={session} created={props.onJobCreated} tabs={props.embeddedTabs}
       sampleSlot={props.sampleSlot} />}
     {jobId && !id && !step && <button className="wt-button" onClick={props.onBack}>{l('返回首页', 'Back home')}</button>}
-    {studio && <TranslationResult key={id} session={session} onBack={leave} notices={notices}
+    {studio && <TranslationResult key={id} session={session} onBack={leave} notices={notices} preferences={props.preferences}
       recovery={restore && step === 'restore' ? <small role="status">{l('正在恢复本地视频…', 'Restoring local video…')}</small>
         : restore ? <FileDrop session={session} select={file => void session.reattach(file, l)} /> : undefined} />}
     {dialog && <AuthPaywallModals dialog={dialog} />}

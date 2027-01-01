@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest';
 import { createWebAdapters } from './adapters/web-adapters.js';
 import { WebApp } from './WebApp.js';
-import { readColorModePreference } from '../styles/color-mode.js';
+import { initializeWebTheme, readWebTheme } from './web-theme.js';
+import * as handoff from './workspaces/web-handoff-consumer.js';
 import { TranslationSession } from './workspaces/translation-session.js';
 
 let adapters: ReturnType<typeof createWebAdapters>;
@@ -17,6 +18,7 @@ afterEach(() => {
   cleanup();
   adapters.dispose();
   localStorage.clear();
+  window.history.replaceState(null, '', '/');
   delete document.documentElement.dataset.surface;
   delete document.documentElement.dataset.theme;
   vi.restoreAllMocks();
@@ -62,10 +64,55 @@ it('moves focus and the sample together when navigating the tools with a keyboar
   }
 });
 
+function openSintel() {
+  window.history.replaceState(null, '', '/app#/workbench?tool=video-translation&sample=sintel');
+  document.documentElement.dataset.surface = 'web';
+  initializeWebTheme();
+  vi.spyOn(handoff, 'consumeHandoffIntent').mockReturnValueOnce({
+    tool: 'video-translation', autoStart: true, sample: 'sintel'
+  });
+  vi.spyOn(TranslationSession.prototype, 'start').mockImplementation(function (this: TranslationSession) {
+    this.isSample = true;
+    this.render();
+    return undefined;
+  });
+  const { container } = mount();
+  return within(container.querySelector<HTMLElement>('.wt-heading')!);
+}
+
+it.each([false, true])('cold starts Sintel in Obsidian on a light system (legacy light key: %s)', legacy => {
+  localStorage.clear();
+  if (legacy) localStorage.setItem('opencreator.preferences.colorMode', 'light');
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(prefers-color-scheme: light)', addEventListener: vi.fn(), removeEventListener: vi.fn()
+  }));
+  const studio = openSintel();
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  expect(studio.getByRole('button', { name: 'Switch to Stone' })).toBeVisible();
+  expect(localStorage.getItem('opencreator.web.colorMode')).toBeNull();
+});
+
+it('restores an explicit Stone choice on reload into Sintel and switches back from the studio', () => {
+  document.documentElement.dataset.surface = 'web';
+  initializeWebTheme();
+  const home = mount();
+  fireEvent.click(within(home.container.querySelector<HTMLElement>('.web-home-heading')!)
+    .getByRole('button', { name: 'Switch to Stone' }));
+  home.unmount();
+  adapters.dispose();
+  document.documentElement.dataset.theme = 'dark';
+  const studio = openSintel();
+  expect(document.documentElement.dataset.theme).toBe('light');
+  fireEvent.click(studio.getByRole('button', { name: 'Switch to Obsidian' }));
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  expect(readWebTheme()).toBe('dark');
+  expect(localStorage.getItem('opencreator.preferences.colorMode')).toBeNull();
+});
+
 it('switches themes from either location, persists the choice and keeps the current draft', () => {
   document.documentElement.dataset.surface = 'web';
-  expect(readColorModePreference()).toBe('dark');
-  expect(localStorage.getItem('opencreator.preferences.colorMode')).toBeNull();
+  expect(readWebTheme()).toBe('dark');
+  expect(localStorage.getItem('opencreator.web.colorMode')).toBeNull();
   document.documentElement.dataset.theme = 'dark';
   const { container } = mount();
   const header = within(container.querySelector<HTMLElement>('.web-home-heading')!);
@@ -73,11 +120,11 @@ it('switches themes from either location, persists the choice and keeps the curr
   fireEvent.change(screen.getByLabelText('Choose local file'), { target: { files: [new File(['data'], 'clip.srt')] } });
   fireEvent.click(header.getByRole('button', { name: 'Switch to Stone' }));
   expect(document.documentElement.dataset.theme).toBe('light');
-  expect(localStorage.getItem('opencreator.preferences.colorMode')).toBe('light');
-  expect(readColorModePreference()).toBe('light');
+  expect(localStorage.getItem('opencreator.web.colorMode')).toBe('light');
+  expect(readWebTheme()).toBe('light');
   fireEvent.click(sidebar.getByRole('button', { name: 'Switch to Obsidian' }));
   expect(document.documentElement.dataset.theme).toBe('dark');
-  expect(localStorage.getItem('opencreator.preferences.colorMode')).toBe('dark');
+  expect(localStorage.getItem('opencreator.web.colorMode')).toBe('dark');
   expect(screen.getByText('clip.srt')).toBeVisible();
 });
 

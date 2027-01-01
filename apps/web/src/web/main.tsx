@@ -1,11 +1,9 @@
-document.documentElement.dataset.surface = 'web';
-
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createWebAdapters, finishAuthPopup } from './adapters/web-adapters.js';
 import { claimHandoffOnce } from './workspaces/web-handoff-consumer.js';
 import { applyAccentColor, readAccentColorPreference, readCustomAccentColorPreference } from '../styles/accent-color.js';
-import { applyColorMode, readColorModePreference } from '../styles/color-mode.js';
+import { initializeWebTheme } from './web-theme.js';
 import { installAutoHidingScrollbars } from '../styles/scrollbar-visibility.js';
 import { installWindowResizeStability } from '../styles/window-resize-stability.js';
 import '../styles/app.css';
@@ -14,8 +12,8 @@ import './styles/web-fonts.css';
 import './styles/web-studio-tokens.css';
 import './styles/web-pages.css';
 
+initializeWebTheme();
 if (!finishAuthPopup()) {
-  applyColorMode(readColorModePreference());
   applyAccentColor(readAccentColorPreference(), readCustomAccentColorPreference());
   installAutoHidingScrollbars();
   installWindowResizeStability();

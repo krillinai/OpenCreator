@@ -91,6 +91,21 @@
   --shadow-drawer: -12px 0 36px rgba(15, 23, 32, 0.12);
 }
 
+/* The shared immersive editor sets its own light surfaces directly on the page. */
+html[data-surface="web"][data-theme="light"] .video-translation-page[data-subtitle-immersive="true"] {
+  --surface: var(--oc-surface);
+  --surface-2: var(--oc-well);
+  --surface-3: var(--oc-stage);
+  --border: var(--oc-line);
+  --border-strong: inherit;
+}
+html[data-surface="web"] .wt-result {
+  --subtitle-preview-surface: var(--oc-darkroom);
+  & .video-result-output-column { background: var(--oc-surface); }
+}
+html[data-surface="web"] .video-translation-switch span { background: var(--oc-film-ink); }
+html[data-surface="web"] .video-translation-switch[aria-checked=true] span { background: var(--on-accent); }
+
 :root[data-surface="web"], :root[data-surface="web"] body {
   background: var(--oc-bg);
   color: var(--oc-ink);

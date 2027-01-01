@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookmarkPlus, Check, Palette, Pencil, RotateCcw, X } from 'lucide-react';
+import { BookmarkPlus, Check, Circle, Palette, Pencil, RotateCcw, X } from 'lucide-react';
 import AppSelect from '../../components/forms/Select.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { applySubtitlePreset, defaultPosition, normalizeSubtitleStyle, subtitlePresets, subtitleSizes,
@@ -15,8 +15,8 @@ function Swatches({ label, value, change }: { label: string; value: string; chan
   return <div className="wt-colors" role="group" aria-label={label}>
     <span>{label}</span>
     <div>{colors.map(color => <button key={color} title={color} aria-label={color}
-      aria-pressed={value.toLowerCase() === color} style={{ backgroundColor: color }}
-      onClick={() => { change(color); setOpen(false); }} />)}
+      aria-pressed={value.toLowerCase() === color}
+      onClick={() => { change(color); setOpen(false); }}><Circle size={21} fill={color} stroke="none" /></button>)}
       <button aria-label={l('自定义颜色', 'Custom color')} title={l('自定义颜色', 'Custom color')}
         aria-expanded={open} aria-pressed={!colors.includes(value.toLowerCase())}
         onClick={() => setOpen(!open)}><Palette size={16} /></button>

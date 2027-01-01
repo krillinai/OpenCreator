@@ -335,7 +335,7 @@
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
   & .wt-heading {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); align-items: center;
     gap: 10px; padding: 0 12px; flex: 0 0 48px; box-sizing: border-box;
     border-bottom: 1px solid var(--border); background: var(--surface); white-space: nowrap;
   }
@@ -352,6 +352,7 @@
   }
   & .wt-project small[data-storage=saved]:not(:empty)::before { background: var(--success); }
   & .wt-output { grid-column: 3; justify-content: end; }
+  & .wt-output .web-preferences { gap: 8px; }
   & .wt-heading .subtitle-workflow-steps {
     flex-wrap: nowrap; padding: 5px 10px; gap: 6px; border: 1px solid var(--border-hairline);
     background: var(--surface-input); border-radius: 20px; font-size: 11px;
