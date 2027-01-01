@@ -59,13 +59,20 @@ func DownloadFile(urlStr, filepath, proxyAddr string) error {
 		return fmt.Errorf("download %s returned HTTP %d", urlStr, resp.StatusCode)
 	}
 
-	out, err := os.Create(filepath)
+	// Download to a temporary file in the same directory and rename it into
+	// place only once complete. Writing straight to filepath would leave a
+	// partial file behind if the process dies mid-download, and the
+	// dependency checks treat any existing file as fully downloaded.
+	tmpPath := filepath + ".tmp"
+	out, err := os.Create(tmpPath)
 	if err != nil {
 		return err
 	}
 
+	var written int64
+
 	if os.Getenv("OPENCREATOR_KRILLINAI_CLI") == "1" {
-		_, err = io.Copy(out, resp.Body)
+		written, err = io.Copy(out, resp.Body)
 	} else {
 		size := resp.ContentLength
 		log.GetLogger().Debug("开始读取下载文件", zap.Float64("sizeMB", float64(size)/1024/1024))
@@ -76,16 +83,28 @@ func DownloadFile(urlStr, filepath, proxyAddr string) error {
 		}
 		reader := io.TeeReader(resp.Body, progress)
 
-		_, err = io.Copy(out, reader)
+		written, err = io.Copy(out, reader)
 	}
 	closeErr := out.Close()
 	if err == nil {
 		err = closeErr
 	}
+	if err == nil && resp.ContentLength > 0 && written != resp.ContentLength {
+		err = fmt.Errorf("download %s incomplete: got %d of %d bytes", urlStr, written, resp.ContentLength)
+	}
 	if err != nil {
 		// 不留下半截文件，否则后续 os.Stat 检查会误以为已下载；须先 Close 再 Remove 以兼容 Windows 文件锁
-		_ = os.Remove(filepath)
+		_ = os.Remove(tmpPath)
 		return err
+	}
+
+	if err := os.Rename(tmpPath, filepath); err != nil {
+		// Windows cannot rename over an existing file; remove and retry.
+		_ = os.Remove(filepath)
+		if err := os.Rename(tmpPath, filepath); err != nil {
+			_ = os.Remove(tmpPath)
+			return err
+		}
 	}
 
 	log.GetLogger().Info("文件下载完成", zap.String("路径", filepath))
