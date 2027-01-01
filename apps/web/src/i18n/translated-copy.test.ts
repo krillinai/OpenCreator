@@ -117,6 +117,13 @@ describe('additional language catalogs', () => {
     expect(translateEnglishCopy(language, 'toString')).toBe('toString');
   });
 
+  it('keeps the meaning of ambiguous English words in Arabic', () => {
+    expect(translateEnglishCopy('ar-SA', 'Resume')).toBe('استئناف');
+    expect(translateEnglishCopy('ar-SA', 'Saved')).toBe('تم الحفظ');
+    expect(translateEnglishCopy('ar-SA', 'Left')).toBe('يسار');
+    expect(translateEnglishCopy('ar-SA', 'Auto Clips')).toBe('مقاطع تلقائية');
+  });
+
   it('preserves all interpolation tokens and covers the same messages in every locale', () => {
     const keys = Object.keys(additionalLanguageCatalogs['ja-JP']!).sort();
     for (const [language, catalog] of Object.entries(additionalLanguageCatalogs)) {
