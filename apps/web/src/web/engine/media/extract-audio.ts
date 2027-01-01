@@ -34,7 +34,7 @@ const profiles = [
   { sampleRate: 16000, bitrate: 32000 },
   { sampleRate: 16000, bitrate: 0 }
 ];
-const maxBytes = 20 * 1024 * 1024;
+const maxBytes = 14 * 1024 * 1024;
 
 function energy(samples: Float32Array, start: number, end: number) {
   let sum = 0;
@@ -227,7 +227,7 @@ export async function extractAudio({ file, maxDurationSec, onProgress, signal }:
         }).catch(() => null);
         if (!supported?.supported) continue;
       }
-      const limit = (bitrate ? 1200 : 600) * sampleRate;
+      const limit = (bitrate ? 1200 : 420) * sampleRate;
       const total = Math.floor(duration * sampleRate + 1e-6);
       while (Math.round(startSec * sampleRate) < total) {
         signal?.throwIfAborted();

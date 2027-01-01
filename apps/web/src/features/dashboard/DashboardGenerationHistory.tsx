@@ -1,4 +1,4 @@
-import type { CreatorArtifact, CreatorJob } from '@opencreator/protocol';
+import { readCreatorResultSnapshots, type CreatorArtifact, type CreatorJob } from '@opencreator/protocol';
 import { ArrowLeft, ArrowUpRight, CircleAlert, Clock3, Download, FileText, Image as ImageIcon, LoaderCircle, Music2, PackageOpen, Play, Trash2, Video, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -143,7 +143,7 @@ export default function DashboardGenerationHistory(props: {
 
   const outputs = useMemo(() => jobs
     .flatMap(job => historyArtifacts(job).map(artifact => ({
-      artifact, job, name: artifactName(artifact, l), title: resultTitle(job, l), type: workflowLabel(job.templateId, l), kind: artifactKind(artifact.kind)
+      artifact, job, name: artifactName(artifact, l), title: resultTitle(job, l, artifact), type: workflowLabel(job.templateId, l), kind: artifactKind(artifact.kind)
     })))
     .filter(output => type === 'all'
       || generationHistoryTypeForWorkspace(creatorWorkspaceForTemplate(output.job.templateId)) === type)
@@ -212,7 +212,7 @@ export default function DashboardGenerationHistory(props: {
   async function downloadJob(job: CreatorJob) {
     const artifact = downloadableArtifact(job);
     if (!artifact) return;
-    await download({ artifact, job, name: artifactName(artifact, l), title: resultTitle(job, l), type: workflowLabel(job.templateId, l), kind: artifactKind(artifact.kind) });
+    await download({ artifact, job, name: artifactName(artifact, l), title: resultTitle(job, l, artifact), type: workflowLabel(job.templateId, l), kind: artifactKind(artifact.kind) });
   }
 
   function requestDeletion(job: CreatorJob) {
@@ -507,12 +507,14 @@ function GenerationArtifactMedia(props: {
     };
   }, [loadMedia, stream, output.artifact.id, output.job.id, output.kind, props.service]);
 
+  const video = output.kind === 'video' && !failed && (stream || url);
   return <div className="dashboard-generation-result-media" data-kind={output.kind}>
-    {output.kind === 'video' && (stream || url) ? <video src={stream || url} preload="metadata" aria-label={output.name} /> : null}
+    {video ? <video src={video.includes('#') ? video : `${video}#t=0.1`} preload="metadata" muted playsInline
+      onError={() => setFailed(true)} aria-label={output.name} /> : null}
     {output.kind === 'image' && url ? <img src={url} alt={output.name} /> : null}
     {showProjectCover ? <ProjectCoverImage job={output.job} youtubeCovers={projectPreviewUrls(output.job)} fallback={projectCover(output.job.templateId)} service={props.service.openProjectCover ? props.service as Pick<CreatorWebService, 'openProjectCover'> : undefined} /> : null}
     {!showProjectCover && (!loadMedia || failed) ? <span>{artifactIcon(output.kind, 30)}</span> : null}
-    {output.kind === 'video' && isPreviewableOutput(output) ? <span className="dashboard-generation-result-play"><Play size={24} fill="currentColor" /></span> : null}
+    {!failed && output.kind === 'video' && isPreviewableOutput(output) ? <span className="dashboard-generation-result-play"><Play size={24} fill="currentColor" /></span> : null}
     {loadMedia && !stream && !url && !failed ? <span className="dashboard-generation-result-loading"><LoaderCircle size={22} className="smart-dubbing-spinner" /></span> : null}
     <HistoryMediaBadges job={output.job} output={output} />
   </div>;
@@ -789,7 +791,16 @@ function artifactIcon(kind: HistoryOutput['kind'], size: number) {
   return <FileText size={size} />;
 }
 
-function resultTitle(job: CreatorJob, l: LocalizeCopy): string {
+function resultTitle(job: CreatorJob, l: LocalizeCopy, artifact?: CreatorArtifact): string {
+  if (artifact?.kind === 'generated_image' || artifact?.kind === 'generated_video') {
+    const settings = artifact.metadata.settingsSnapshot;
+    const version = artifact.metadata.resultVersion ?? artifact.version;
+    const prompt = readString(artifact.metadata.prompt)
+      || (settings && typeof settings === 'object' && !Array.isArray(settings) && readString(settings.prompt))
+      || readString(readCreatorResultSnapshots(job.state.resultSnapshots).find(snapshot => snapshot.version === version)?.state.prompt)
+      || readString(job.state.prompt);
+    if (prompt) return shorten(prompt, 72);
+  }
   const probeTitle = job.artifacts.find(artifact => artifact.kind === 'download_probe')?.metadata.title;
   if (typeof probeTitle === 'string' && probeTitle.trim()) return shorten(probeTitle, 72);
   for (const key of ['projectName', 'title', 'topic', 'sourceFileName', 'prompt']) {

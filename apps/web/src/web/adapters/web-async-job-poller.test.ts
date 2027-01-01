@@ -19,9 +19,10 @@ it.each(['succeeded', 'failed', 'canceled'] as const)('resumes a queued video af
     errorCode: state === 'failed' ? 'video_generation_failed' : '' });
   const download = vi.spyOn(generationGateway, 'download').mockResolvedValue(new Response('movie'));
   const first = createWebCreatorService(store, account);
-  const job = await first.createJob('video-generation', { prompt: 'lake', officialModels: { video: 'movie' } });
+  const job = await first.createJob('video-generation', { prompt: ' lake ', officialModels: { video: 'movie' } });
   const pending = await first.applyAction(job.id, { action: 'run-stage', expectedRevision: 1, input: { stageId: 'generate' } });
   expect(pending.job.stages[0]?.status).toBe('queued');
+  await first.applyAction(job.id, { action: 'update-settings', expectedRevision: pending.job.revision, input: { patch: { prompt: 'next draft' } } });
   first.dispose();
   const next = createWebCreatorService(store, account);
   try {
@@ -34,6 +35,7 @@ it.each(['succeeded', 'failed', 'canceled'] as const)('resumes a queued video af
     if (state === 'succeeded') {
       const [artifact] = (await store.readJob(job.id)).artifacts;
       expect(artifact?.metadata.requestId).toBe(requestId);
+      expect(artifact?.metadata.prompt).toBe('lake');
       await next.openArtifact(job.id, artifact!.id);
       expect(download).toHaveBeenCalledExactlyOnceWith(requestId);
     }

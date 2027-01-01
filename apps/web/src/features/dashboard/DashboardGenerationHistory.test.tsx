@@ -1006,6 +1006,33 @@ describe('DashboardGenerationHistory', () => {
     expect(onOpenJob).toHaveBeenCalledWith(translation);
   });
 
+  it('uses each generated artifact prompt, settings or version snapshot before the current draft', async () => {
+    const art = [1, 2, 3, 4].map(version => ({
+      ...artifact('project', `art-${version}`, 'generated_image', `image-${version}.png`, '2026-11-11T06:19:25.489Z'),
+      version: version + 10, metadata: { resultVersion: version, prompt: version === 1 ? ' Original ' : ' ',
+        settingsSnapshot: { prompt: version <= 2 ? 'Settings' : '' } }
+    }));
+    const project = job('project', 'image-generation', art);
+    project.state.prompt = 'Latest';
+    project.state.resultSnapshots = [1, 2, 3].map(version => ({ version, createdAt: project.createdAt,
+      stageId: 'generate', action: 'run-stage', description: '', artifactRefs: {}, changedArtifactIds: [],
+      staleArtifactIds: [], state: { prompt: `Snapshot ${version}` } }));
+    render(<DashboardGenerationHistory projectId="project_1" onBackCreation={vi.fn()} onOpenJob={vi.fn()}
+      service={{ listJobs: async () => ({ jobs: [project] }), openArtifact: async () => new Response('image') }} />);
+    await screen.findByText(/image-1.png/);
+    for (const title of ['Original', 'Settings', 'Snapshot 3', 'Latest']) expect(screen.getByText(title)).toBeVisible();
+  });
+
+  it('falls back to a video icon when a thumbnail expires', async () => {
+    render(<DashboardGenerationHistory projectId="project_1" onBackCreation={vi.fn()} onOpenJob={vi.fn()}
+      service={{ listJobs: async () => ({ jobs: [generationJobs()[1]!] }), openArtifact: async () => new Response('video') }} />);
+    const thumb = await screen.findByLabelText('city.mp4');
+    const media = thumb.parentElement!;
+    fireEvent.error(thumb);
+    expect(media.querySelector('video, .dashboard-generation-result-play')).toBeNull();
+    expect(media.querySelector('svg')).toBeInTheDocument();
+  });
+
   it('previews a generated video instead of opening its workbench', async () => {
     const onOpenJob = vi.fn();
     const videoJob = job('job_moon', 'video-generation', [artifact('job_moon', 'artifact_moon', 'generated_video', 'moon.mp4', '2026-11-11T06:19:25.489Z')]);
@@ -1019,9 +1046,13 @@ describe('DashboardGenerationHistory', () => {
 
     const card = await screen.findByRole('button', { name: '预览 Moon video' });
     card.focus();
-    fireEvent.click(await screen.findByLabelText('moon.mp4'));
+    const thumb = await screen.findByLabelText('moon.mp4') as HTMLVideoElement;
+    expect(thumb.src).toBe('blob:generation-preview#t=0.1');
+    expect(thumb.muted && thumb.playsInline).toBe(true);
+    fireEvent.click(thumb);
     const dialog = await screen.findByRole('dialog', { name: '预览 Moon video' });
     expect(within(dialog).getByLabelText('moon.mp4')).toHaveAttribute('controls');
+    expect(within(dialog).getByLabelText('moon.mp4')).toHaveAttribute('src', 'blob:generation-preview');
     expect(onOpenJob).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: '预览 Moon video' })).not.toBeInTheDocument();

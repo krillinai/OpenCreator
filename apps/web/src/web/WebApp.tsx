@@ -11,7 +11,7 @@ import type { ExternalNavigation } from '../host/bridge.js';
 import DashboardGenerationHistory from '../features/dashboard/DashboardGenerationHistory.js';
 import DashboardPage from '../features/dashboard/DashboardPage.js';
 import { creatorWorkspaceForTemplate, type CreatorWorkspace } from '../features/dashboard/creator-workspace.js';
-import { selectDashboardGenerationMode, type DashboardGenerationMode } from '../features/dashboard/DashboardGenerationComposer.js';
+import { dashboardGenerationWorkspace, selectDashboardGenerationMode, type DashboardGenerationMode } from '../features/dashboard/DashboardGenerationComposer.js';
 import { OpenCreatorSidebar } from '../features/shell/OpenCreatorSidebar.js';
 import { useLocalizedCopy } from '../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from './adapters/web-adapters.js';
@@ -65,8 +65,11 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
     if (inlineJob.current?.id !== jobId) inlineJob.current = undefined;
   }, [jobId]);
 
-  const visibleWorkspace = workspace ?? (route.view === 'dashboard' && mode === 'image' ? 'image-generation'
-    : route.view === 'dashboard' && mode === 'video' ? 'video-generation' : undefined);
+  const dashboardVisible = route.view === 'dashboard' || (route.view === 'workbench' && !route.tool);
+  const visibleWorkspace = workspace ?? (dashboardVisible && mode ? dashboardGenerationWorkspace(mode) : undefined);
+  useEffect(() => {
+    if (!dashboardVisible && !workspace) setMode(undefined);
+  }, [dashboardVisible, workspace]);
   useEffect(() => {
     if (lastWorkspace.current === visibleWorkspace) return;
     lastWorkspace.current = visibleWorkspace;
@@ -138,7 +141,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
     default:
       if (workspace === 'image-generation' || workspace === 'video-generation') {
         main = <WebGenerationWorkspace key={`${workspace}:${jobId}`} adapters={adapters}
-          tool={workspace} state={accountState} jobId={jobId} onBack={dashboard}
+          tool={workspace} state={accountState} onStateChange={setAccountState} jobId={jobId} onBack={dashboard}
           onGenerated={id => openWorkspace(workspace, id, { replace: true })} />;
         break;
       }
@@ -166,7 +169,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
             />
           : tool === 'image-generation' || tool === 'video-generation'
             ? <WebGenerationWorkspace key={tool} adapters={adapters} tool={tool} tabs={tabs}
-                state={accountState} onBack={dashboard} onGenerated={id => openWorkspace(tool, id)} />
+                state={accountState} onStateChange={setAccountState} onBack={dashboard} onGenerated={id => openWorkspace(tool, id)} />
             : null}
       />;
   }

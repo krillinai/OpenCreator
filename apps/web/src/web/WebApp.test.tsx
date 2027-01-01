@@ -20,6 +20,7 @@ afterEach(() => {
   adapters?.dispose();
   window.history.replaceState(null, '', '/');
   sessionStorage.clear();
+  localStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -124,6 +125,44 @@ it('keeps image links in the browser workspace', async () => {
   ]);
 });
 
+it.each(['/app', '/app#/dashboard'])('tracks each real workspace switch once at %s', async path => {
+  window.history.replaceState(null, '', path);
+  localStorage.setItem(languagePreferenceStorageKey, 'en-US');
+  renderApp();
+  for (const name of ['Image Generation', 'Image Generation', 'Video Generation', 'Video Translation']) {
+    fireEvent.click(screen.getByRole('tab', { name }));
+  }
+  const opens = vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/v1/site-events');
+  expect(opens.map(([, init]) => JSON.parse(String(init?.body)).target)).toEqual(['translation', 'image', 'video', 'translation']);
+});
+
+it('does not report the last video tab while returning from history to the default composer', async () => {
+  window.history.replaceState(null, '', '/app');
+  localStorage.setItem(languagePreferenceStorageKey, 'zh-CN');
+  renderApp();
+  fireEvent.click(screen.getByRole('tab', { name: '视频生成' }));
+  fireEvent.click(screen.getByRole('button', { name: '生成记录' }));
+  await screen.findByRole('tab', { name: '生成记录' });
+  fireEvent.click(screen.getByRole('button', { name: '工作台' }));
+  await screen.findByRole('tab', { name: '视频翻译', selected: true });
+  const opens = vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/v1/site-events');
+  expect(opens.map(([, init]) => JSON.parse(String(init?.body)).target)).toEqual(['translation', 'video', 'translation']);
+});
+
+it.each([['zh-CN', '360.8 积分'], ['en-US', '360.8 credits']] as const)('rounds the live video quote up in %s', async (language, text) => {
+  window.history.replaceState(null, '', '/app#/workbench?tool=video-generation');
+  localStorage.setItem(languagePreferenceStorageKey, language);
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/v1/me') return Response.json({ account: { id: 'owner' } });
+    return Response.json({ models: [{ id: 'movie', modality: 'video', name: 'Movie', capabilities: ['generate'],
+      sizes: ['720p@16:9'], durations: [5] }] });
+  }));
+  adapters = createWebAdapters();
+  vi.spyOn(adapters.creator, 'videoQuote').mockResolvedValue(360.714285);
+  render(<WebApp adapters={adapters} />);
+  await vi.waitFor(() => expect(document.querySelector('.video-generation-submit-row small')?.textContent).toBe(text));
+});
+
 it('allows signed-out visitors to select public image and video models without local providers', async () => {
   window.history.replaceState(null, '', '/app#/dashboard');
   localStorage.setItem(languagePreferenceStorageKey, 'en-US');
@@ -153,7 +192,11 @@ it('allows signed-out visitors to select public image and video models without l
   }
   const events = vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/v1/site-events');
   expect(events.map(([, init]) => [init?.credentials, JSON.parse(String(init?.body)).target]))
-    .toEqual([['omit', 'image'], ['omit', 'video']]);
+    .toEqual([['omit', 'translation'], ['omit', 'image'], ['omit', 'video']]);
+  fireEvent.click(screen.getByRole('tab', { name: 'Image Generation' }));
+  expect(await screen.findByDisplayValue('Test image 2')).toBeVisible();
+  fireEvent.click(screen.getByRole('tab', { name: 'Video Generation' }));
+  expect(await screen.findByDisplayValue('Test video 2')).toBeVisible();
 });
 
 it.each(['settings', 'settings?tab=ai-services', 'settings?tab=account', 'settings?tab=subscription', 'settings/about'])(

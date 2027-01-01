@@ -68,7 +68,9 @@ export function createCheckout(input: CheckoutInput) {
 
 export function checkout(planId: string, operationId: string, options?: { currency?: string; locale?: 'zh' | 'en' }) {
   return apiJson<{ url: string; orderId: string }>('/api/v1/billing/checkout', {
-    planId, operationId, ...options, billingReturnUrl: billingReturnUrl()
+    planId, operationId,
+    ...(options?.currency ? { currency: options.currency } : {}),
+    ...(options?.locale ? { locale: options.locale } : {})
   });
 }
 

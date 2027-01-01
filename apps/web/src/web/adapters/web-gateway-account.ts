@@ -1,7 +1,7 @@
 import type { GatewayAccountState, GatewayModelCatalog, GatewayModelPurpose } from '@opencreator/protocol';
 import type { GatewayAccountSettingsService, GatewayBillingSummary } from '../../services/gateway-account-service.js';
 import { apiJson, apiResponse, clearCsrfToken, GatewayError } from './web-gateway-http.js';
-import { authPopupUrl, billingReturnUrl, checkout, validCheckoutURL } from './web-billing.js';
+import { authPopupUrl, checkout, validCheckoutURL } from './web-billing.js';
 
 type Catalog = GatewayModelCatalog & { defaults?: Partial<Record<GatewayModelPurpose, string>> };
 type State = GatewayAccountState;
@@ -10,6 +10,18 @@ export type WebGatewayAccountService = GatewayAccountSettingsService & {
   subscribe(listener: Listener): () => void;
   dispose(): void;
 };
+
+const taskModelKey = (accountId: string) => `opencreator:web-task-models:${accountId}`;
+
+function loadTaskModels(accountId: string): State['taskModels'] {
+  try {
+    const models = JSON.parse(localStorage.getItem(taskModelKey(accountId)) ?? 'null');
+    if (models && typeof models === 'object' && !Array.isArray(models)
+      && Object.values(models).every(item => item && typeof item === 'object' && !Array.isArray(item)
+        && Object.values(item).every(id => typeof id === 'string'))) return models;
+  } catch { /* Invalid or unavailable storage. */ }
+  return undefined;
+}
 
 export function createWebGatewayAccount(): WebGatewayAccountService {
   let cached: { state: State; time: number } | undefined;
@@ -67,7 +79,9 @@ export function createWebGatewayAccount(): WebGatewayAccountService {
         if (expected !== generation) return getState();
         if (account) popup = null;
         const defaults = data?.defaults ?? {};
-        const prefs = preferences.get(account?.id ?? '');
+        const key = account?.id ?? '';
+        const prefs = preferences.get(key) ?? { taskModels: loadTaskModels(key) };
+        preferences.set(key, prefs);
         const state: State = {
           source: 'gateway', transport: 'gateway', account, bindingVersion: null,
           authState: account ? 'signed_in' : popup && !popup.closed ? 'authorizing' : 'signed_out',
@@ -109,8 +123,13 @@ export function createWebGatewayAccount(): WebGatewayAccountService {
   async function remember(update: (state: State) => Pick<State, 'selectedModels' | 'taskModels' | 'translationTargetLanguage'>) {
     const state = await getState();
     const key = state.account?.id ?? '';
-    const prefs = { ...preferences.get(key), ...update(state) };
+    const changes = update(state);
+    const prefs = { ...preferences.get(key), ...changes };
     preferences.set(key, prefs);
+    if (changes.taskModels) {
+      try { localStorage.setItem(taskModelKey(key), JSON.stringify(changes.taskModels)); }
+      catch { /* Keep the in-memory selection when storage is blocked. */ }
+    }
     const next = { ...state, ...prefs };
     if (cached?.state === state) cached.state = next;
     return next;
@@ -178,6 +197,6 @@ export function createWebGatewayAccount(): WebGatewayAccountService {
       invalidate();
       return result;
     },
-    portal: () => apiJson('/api/v1/billing/portal', { billingReturnUrl: billingReturnUrl() })
+    portal: () => apiJson('/api/v1/billing/portal', {})
   };
 }

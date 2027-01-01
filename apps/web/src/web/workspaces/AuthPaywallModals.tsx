@@ -4,6 +4,7 @@ import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { creditPacks, type AccessDialog } from '../adapters/web-paywall-bridge.js';
 import type { CheckoutInput } from '../adapters/web-billing.js';
+import { formatWebCreditBalanceFloor } from '../credit-display.js';
 
 export function WorkbenchDialog({ title, children, close }: { title: string; children: ReactNode; close(): void }) {
   const l = useLocalizedCopy();
@@ -60,8 +61,8 @@ export function AuthPaywallModals({ dialog }: { dialog: AccessDialog }) {
   };
   return <WorkbenchDialog title={l('积分不足', 'Insufficient credits')} close={dialog.cancel}>
     <p>{dialog.estimate != null && dialog.credits != null
-      ? l(`预计消耗 ${Math.ceil(dialog.estimate)} 积分，当前可用 ${dialog.credits.toFixed(1)} 积分。`,
-        `Estimated ${Math.ceil(dialog.estimate)} credits. Available ${dialog.credits.toFixed(1)}.`)
+      ? l(`预计消耗 ${Math.ceil(dialog.estimate)} 积分，当前可用 ${formatWebCreditBalanceFloor(dialog.credits)} 积分。`,
+        `Estimated ${Math.ceil(dialog.estimate)} credits. Available ${formatWebCreditBalanceFloor(dialog.credits)}.`)
       : l('充值到账后会自动继续当前任务。', 'Your task resumes when payment is confirmed.')}</p>
     {dialog.allowClip && !pending && <div className="web-clip">
       <button onClick={dialog.clip}>{l('免费截取前 3 分钟完整体验', 'Try the first 3 minutes')}</button>

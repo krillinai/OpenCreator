@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CreatorJob, GatewayAccountState } from '@opencreator/protocol';
 import { CreatorSessionProvider } from '../../features/dashboard/creator-session-store.js';
-import { OfficialServicesContext } from '../../features/dashboard/official-services.js';
+import { OfficialModelMemoryContext, OfficialServicesContext } from '../../features/dashboard/official-services.js';
 import ImageGenerationWorkspace from '../../features/dashboard/ImageGenerationWorkspace.js';
 import VideoGenerationWorkspace from '../../features/dashboard/VideoGenerationWorkspace.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
@@ -12,6 +12,7 @@ export default function WebGenerationWorkspace(props: {
   adapters: WebAdapters;
   tool: 'image-generation' | 'video-generation';
   state?: GatewayAccountState;
+  onStateChange(state: GatewayAccountState): void;
   jobId?: string;
   tabs?: ReactNode;
   onBack(): void;
@@ -43,9 +44,14 @@ export default function WebGenerationWorkspace(props: {
     current.current = created.id;
     return created;
   }}>
-    <OfficialServicesContext.Provider value={props.state}>
-      {tool === 'image-generation' ? <ImageGenerationWorkspace {...common} />
-        : <VideoGenerationWorkspace {...common} quoteVideo={creator.videoQuote} />}
-    </OfficialServicesContext.Provider>
+    <OfficialModelMemoryContext.Provider value={account.rememberTaskModel ? {
+      service: { getState: account.getState, rememberTaskModel: account.rememberTaskModel },
+      onStateChange: props.onStateChange
+    } : null}>
+      <OfficialServicesContext.Provider value={props.state}>
+        {tool === 'image-generation' ? <ImageGenerationWorkspace {...common} />
+          : <VideoGenerationWorkspace {...common} quoteVideo={creator.videoQuote} />}
+      </OfficialServicesContext.Provider>
+    </OfficialModelMemoryContext.Provider>
   </CreatorSessionProvider>;
 }

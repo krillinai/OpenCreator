@@ -19,6 +19,8 @@ export function WebExportDialog({ session, close, review }: { session: Translati
     : segments.size !== project.cues.length ? l('请先补齐所有配音', 'Finish dubbing all lines first') : undefined;
   const video = !media?.hasVideo ? l('请先加载原视频', 'Attach the original video first') : undefined;
   const unsupported = l('素材编码或浏览器 WebCodecs 不支持此格式', 'Source codec or browser WebCodecs support limits this format');
+  const copyContainer = session.container('stream-copy-dub');
+  const copyFormat = copyContainer === 'webm' ? 'WebM' : 'MP4';
   const choices = [
     {
       mode: 'burn-in-dub', icon: Captions, label: l('带字幕成片（MP4）', 'Subtitled video (MP4)'),
@@ -29,9 +31,9 @@ export function WebExportDialog({ session, close, review }: { session: Translati
         : segments.size ? missing : undefined)
     },
     {
-      mode: 'stream-copy-dub', icon: Film, label: l('纯配音无字幕视频（MP4）', 'Dubbed video without subtitles (MP4)'),
+      mode: 'stream-copy-dub', icon: Film, label: l(`纯配音无字幕视频（${copyFormat}）`, `Dubbed video without subtitles (${copyFormat})`),
       note: l('快速封装，保留原始画质，仅使用配音轨', 'Fast export with original picture quality and dubbed audio only'),
-      reason: missing ?? video ?? (session.container('stream-copy-dub') !== 'mp4' ? unsupported : undefined)
+      reason: missing ?? video ?? (!['mp4', 'webm'].includes(copyContainer) ? unsupported : undefined)
     },
     {
       mode: 'audio', icon: AudioLines, label: l('仅导出配音音频（WAV）', 'Dubbed audio only (WAV)'),

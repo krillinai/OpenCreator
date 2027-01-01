@@ -7,6 +7,16 @@ import { WebJobStore } from './web-job-store.js';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); clearCsrfToken(); });
 const requestId = `ocreq_${'1'.repeat(48)}`;
+it('forwards cached translation covers to the history service', async () => {
+  const account = createWebGatewayAccount();
+  const store = new WebJobStore(crypto.randomUUID());
+  const cover = vi.spyOn(store, 'openProjectCover').mockResolvedValue(new Response('thumbnail'));
+  const service = createWebCreatorService(store, account);
+  try {
+    expect(await (await service.openProjectCover('translation')).text()).toBe('thumbnail');
+    expect(cover).toHaveBeenCalledWith('translation');
+  } finally { service.dispose(); account.dispose(); }
+});
 it('resumes a video submission after verified payment without changing the reservation key', async () => {
   const account = createWebGatewayAccount();
   const service = createWebCreatorService(new WebJobStore(crypto.randomUUID()), account);
@@ -58,7 +68,7 @@ it('resumes a 401 request with its original key, saves the result and cascades d
     return keys.length === 1 ? new Response(null, { status: 401 }) : Response.json({ data: [{ b64_json: 'YWJj' }] });
   });
   try {
-    const job = await service.createJob('image-generation', { prompt: 'lake', officialModels: { image: 'test' } });
+    const job = await service.createJob('image-generation', { prompt: ' lake ', officialModels: { image: 'test' } });
     await service.applyAction(job.id, { action: 'run-stage', expectedRevision: 1, input: { stageId: 'generate' } });
     await vi.waitFor(() => expect(service.access.getSnapshot()?.kind).toBe('auth'));
     const auth = service.access.getSnapshot();
@@ -70,6 +80,7 @@ it('resumes a 401 request with its original key, saves the result and cascades d
     expect(keys).toEqual([expect.any(String), keys[0]]);
     const saved = await reopened.readJob(job.id);
     const result = saved.artifacts.at(-1)!;
+    expect(result.metadata.prompt).toBe('lake');
     expect(await (await reopened.openArtifact(job.id, result.id)).text()).toBe('abc');
     const file = new File(['png'], 'lake.png', { type: 'image/png' });
     const ref = await service.uploadReferenceImage(job.id, { file, expectedRevision: saved.revision });

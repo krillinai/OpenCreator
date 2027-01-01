@@ -9,6 +9,8 @@ import { fingerprintKey, makeAudioTake, WebJobStore } from '../adapters/web-job-
 import * as engine from '../engine/index.js';
 import { installDubbingRuntime } from '../engine/wasm/test-dubbing-runtime.js';
 import WebVideoTranslationWorkspace from './WebVideoTranslationWorkspace.js';
+import { WebExportDialog } from './WebExportDialog.js';
+import { AuthPaywallModals } from './AuthPaywallModals.js';
 import { WebProgressBar, WebWorkflowSteps } from './WebProgressBar.js';
 import { TranslationResult } from './TranslationResult.js';
 import { TranslationSession, type WebStageProgress } from './translation-session.js';
@@ -1058,6 +1060,30 @@ it('only passes original audio to subtitle exports without any dubbing', async (
   }
   session.dispose();
 });
+
+it.each(['zh-CN', 'en-US'] as const)('enables WebM stream copy and labels its container in %s', async language => {
+  await seed();
+  const session = new TranslationSession(adapters, vi.fn(), 'en');
+  await session.restore('local');
+  session.media = { ...await inspect(), hasVideo: true };
+  for (const cue of session.project.cues) session.segments.set(cue.id, await engine.fitDubbingSegment({
+    cue, text: cue.targetText, wav: engine.encodeMonoWav(new Float32Array(48000), 24000)
+  }));
+  vi.spyOn(session, 'container').mockReturnValue('webm');
+  render(<LanguageProvider initialPreference={language}><WebExportDialog session={session} close={vi.fn()} review={vi.fn()} /></LanguageProvider>);
+  expect(screen.getByRole('radio', { name: language === 'zh-CN' ? /纯配音无字幕视频（WebM）/ : /Dubbed video without subtitles \(WebM\)/ })).toBeEnabled();
+  expect(screen.getByRole('radio', { name: /MP4/ })).toBeDisabled();
+  session.dispose();
+});
+
+it.each([['zh-CN', 3.96, '当前可用 3.9 积分'], ['en-US', 0.09, 'Available <0.1.']] as const)(
+  'does not overstate the paywall balance in %s', (language, credits, text) => {
+    render(<LanguageProvider initialPreference={language}><AuthPaywallModals dialog={{
+      kind: 'payment', stage: 'preflight', estimate: 4, credits, status: 'ready', plans: [],
+      checkout: vi.fn(), reload: vi.fn(), cancel: vi.fn(), clip: vi.fn()
+    }} /></LanguageProvider>);
+    expect(screen.getByRole('dialog')).toHaveTextContent(text);
+  });
 
 it('shows three export choices and explains unavailable audio without a dub', async () => {
   await seed();

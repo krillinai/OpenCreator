@@ -86,17 +86,17 @@ it.each([-0.02, 0.25])('respects a 180s clip when the first PTS is %f', async pt
 it('splits a real 601s source at a quiet valley without gaps or oversized WAV chunks', async () => {
   vi.stubGlobal('AudioEncoder', undefined);
   const pcm = new Float32Array(8000 * 601).fill(0.15);
-  pcm.fill(0, 8000 * 598, 8000 * 599);
+  pcm.fill(0, 8000 * 418, 8000 * 419);
   const file = new File([encodeMonoWav(pcm, 8000)], 'long.wav');
   const { chunks } = await extractAudio({ file });
   expect(chunks).toHaveLength(2);
-  expect(chunks[1]?.startSec).toBeGreaterThanOrEqual(598);
-  expect(chunks[1]?.startSec).toBeLessThan(599);
+  expect(chunks[1]?.startSec).toBeGreaterThanOrEqual(418);
+  expect(chunks[1]?.startSec).toBeLessThan(419);
   expect(chunks[1]?.startSec).toBe(chunks[0]?.durationSec);
   if (!chunks[1]) throw new Error('missing_chunk');
   expect(chunks[1].startSec + chunks[1].durationSec).toBeCloseTo(601);
   for (const chunk of chunks) {
-    expect(chunk.durationSec).toBeLessThanOrEqual(600);
-    expect(chunk.blob.size).toBeLessThanOrEqual(20 * 1024 * 1024);
+    expect(chunk.durationSec).toBeLessThanOrEqual(420);
+    expect(chunk.blob.size).toBeLessThanOrEqual(14 * 1024 * 1024);
   }
 });

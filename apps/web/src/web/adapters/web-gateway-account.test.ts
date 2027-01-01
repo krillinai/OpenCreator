@@ -4,6 +4,7 @@ import { createWebGatewayAccount } from './web-gateway-account.js';
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  localStorage.clear();
 });
 
 function setup() {
@@ -23,6 +24,7 @@ function setup() {
       return new Response(null, { status: 204 });
     }
     if (path === '/api/v1/billing/checkout') return Response.json({ orderId: 'order', url: 'https://checkout.stripe.com/pay' });
+    if (path === '/api/v1/billing/portal') return Response.json({ url: 'https://billing.stripe.com/session' });
     if (path === '/api/v1/models/catalog?sizeLabels=1') return Response.json({
       models: [{ id: 'public', modality: 'image', capabilities: [] }], defaults: { image: 'public' }
     });
@@ -72,9 +74,7 @@ it('refreshes on login, checkout, verified billing notifications and logout', as
   expect(notify).toHaveBeenCalledWith(expect.objectContaining({ authState: 'signed_in' }), 'auth');
   await service.checkout('starter', 'operation', { currency: 'usd' });
   const init = fetch.mock.calls.find(([path]) => path.endsWith('/checkout'))?.[1];
-  expect(JSON.parse(String(init?.body))).toMatchObject({
-    operationId: 'operation', billingReturnUrl: `${location.origin}/app#/account?billing=return`
-  });
+  expect(JSON.parse(String(init?.body))).toEqual({ planId: 'starter', operationId: 'operation', currency: 'usd' });
   await service.getState();
   expect(requests()).toBe(3);
   broadcast('billing', 'order_completed');
@@ -82,5 +82,35 @@ it('refreshes on login, checkout, verified billing notifications and logout', as
   expect(requests()).toBe(4);
   expect((await service.logout()).authState).toBe('signed_out');
   expect(requests()).toBe(5);
+  service.dispose();
+});
+
+it('sends only the gateway fields for the billing portal and account checkout', async () => {
+  const { service, fetch } = setup();
+  await service.portal();
+  await service.checkout('starter', 'key', { locale: 'en', ...{ billingReturnUrl: 'ignored' } });
+  const bodies = fetch.mock.calls.filter(([url]) => url.startsWith('/api/v1/billing/')).map(([, init]) => JSON.parse(String(init.body)));
+  expect(bodies).toEqual([{}, { planId: 'starter', operationId: 'key', locale: 'en' }]);
+  service.dispose();
+});
+
+it('restores task models by account after reload without sharing guest preferences', async () => {
+  const { service, login } = setup();
+  await service.rememberTaskModel!('image-generation', 'image', 'guest');
+  login();
+  expect((await service.getState({ checkAuthorization: true })).taskModels?.['image-generation']).toBeUndefined();
+  await service.rememberTaskModel!('video-generation', 'video', 'owner');
+  service.dispose();
+  const next = createWebGatewayAccount();
+  expect((await next.getState()).taskModels).toEqual({ 'video-generation': { video: 'owner' } });
+  expect((await next.logout()).taskModels).toEqual({ 'image-generation': { image: 'guest' } });
+  next.dispose();
+});
+
+it('keeps task model choices in memory when private storage throws', async () => {
+  vi.stubGlobal('localStorage', { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } });
+  const { service } = setup();
+  await service.rememberTaskModel!('image-generation', 'image', 'private');
+  expect((await service.getState({ refreshModels: true })).taskModels?.['image-generation']?.image).toBe('private');
   service.dispose();
 });

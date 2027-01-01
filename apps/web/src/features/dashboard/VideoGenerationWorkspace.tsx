@@ -22,6 +22,7 @@ import {
   type VideoGenerationSize
 } from '@opencreator/protocol';
 import { useGenerationAccess } from './DashboardGenerationAccess.js';
+import { formatWebCreditQuoteCeil } from '../../web/credit-display.js';
 import { useAppCapabilities } from '../../app/app-capabilities.js';
 import {
   Clapperboard,
@@ -589,7 +590,7 @@ export default function VideoGenerationWorkspace(props: {
     };
   }, [canOpenMediaPreview, mediaPreviewJobId, selectedResultArtifactId, streamUrl]);
 
-  const [quote, setQuote] = useState<number>();
+  const [quote, setQuote] = useState<string>();
   useEffect(() => {
     setQuote(undefined);
     const request = props.quoteVideo;
@@ -599,7 +600,7 @@ export default function VideoGenerationWorkspace(props: {
       void request({ model: activeModel, size, duration,
         ...(typeof persistedGenerateAudio === 'boolean' ? { generate_audio: persistedGenerateAudio } : {}) },
       controller.signal).then(value => {
-        if (!controller.signal.aborted) setQuote(value);
+        if (!controller.signal.aborted) setQuote(formatWebCreditQuoteCeil(value));
       }).catch(() => undefined);
     }, 300);
     return () => { window.clearTimeout(timer); controller.abort(); };

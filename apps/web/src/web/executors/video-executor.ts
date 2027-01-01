@@ -48,6 +48,9 @@ export function applyVideoReceipt(job: CreatorJob, receipt: VideoReceipt) {
     throw new Error('invalid_request');
   }
   const state = receipt.state;
+  // Polling may resume after the user has already edited the next draft.
+  const submitted = stage.progress.submittedPrompt ?? job.state.prompt;
+  const prompt = typeof submitted === 'string' ? submitted.trim() : '';
   stage.progress = { videoGenerationResultId: id, phase: receipt.phase ?? receipt.status ?? 'generating',
     percent: receipt.progress ?? 0 };
   if (state === 'succeeded') {
@@ -61,12 +64,13 @@ export function applyVideoReceipt(job: CreatorJob, receipt: VideoReceipt) {
       id: crypto.randomUUID(), jobId: job.id, version, kind: 'generated_video', status: 'completed', path,
       scopeKey: null, inputFingerprint: null, sha256: null, sourceArtifactIds: [], createdAt: new Date().toISOString(),
       metadata: { requestId: id, fileName: path, resultVersion: version, model: job.state.model ?? '',
-        duration: job.state.duration ?? 0, videoSize: job.state.size ?? '' }
+        duration: job.state.duration ?? 0, videoSize: job.state.size ?? '', ...(prompt ? { prompt } : {}) }
     });
   } else if (state === 'failed' || state === 'canceled') {
     job.status = stage.status = state;
     stage.errorCode = receipt.errorCode || null;
   } else {
+    stage.progress.submittedPrompt = prompt;
     stage.status = receipt.status === 'queued' ? 'queued' : 'running';
     return;
   }

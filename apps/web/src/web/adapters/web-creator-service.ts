@@ -29,11 +29,12 @@ export function pendingGeneration(templateId: Tool): CreatorJob {
 
 function imageArtifact(job: CreatorJob, blob: Blob, fileName: string, candidate?: number): CreatorArtifact {
   const version = candidate ? job.stages.length : job.artifacts.length + 1;
+  const prompt = typeof job.state.prompt === 'string' ? job.state.prompt.trim() : '';
   return {
     id: crypto.randomUUID(), jobId: job.id, kind: candidate ? 'generated_image' : 'reference_image',
     version, status: 'completed', path: fileName, scopeKey: null, inputFingerprint: null, sha256: null,
     sourceArtifactIds: [], createdAt: now(), metadata: { fileName, mimeType: blob.type, bytes: blob.size,
-      ...(candidate ? { candidate, resultVersion: version } : {}) }
+      ...(candidate ? { candidate, resultVersion: version } : {}), ...(candidate && prompt ? { prompt } : {}) }
   };
 }
 
@@ -199,6 +200,7 @@ export function createWebCreatorService(store: WebJobStore, account: WebGatewayA
       return store.openArtifact(id, artifactId);
     },
     listJobs: store.listJobs.bind(store), deleteJob: store.deleteJob.bind(store),
+    openProjectCover: store.openProjectCover.bind(store),
     async runAgentTurn(): Promise<never> { throw new Error('agent_unavailable'); }
   };
 }

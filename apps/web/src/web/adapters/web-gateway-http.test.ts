@@ -341,8 +341,7 @@ it.each([true, false])('reuses a checkout operation for 55 minutes with storage 
   clearCheckoutOperation(input);
   await createCheckout(input);
   const bodies = requests.map(r => JSON.parse(String(r.body)));
-  expect(bodies[1]).toEqual({ planId: 'starter', currency: 'usd', locale: 'zh', operationId: bodies[0].operationId,
-    billingReturnUrl: `${location.origin}/app#/account?billing=return` });
+  expect(bodies[1]).toEqual({ planId: 'starter', currency: 'usd', locale: 'zh', operationId: bodies[0].operationId });
   expect(new Set(bodies.map(b => b.operationId)).size).toBe(3);
 });
 
