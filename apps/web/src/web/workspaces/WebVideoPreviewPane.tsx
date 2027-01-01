@@ -26,6 +26,14 @@ export function DubbingControls({ session }: { session: TranslationSession }) {
   const count = `${segments.size}/${total}`;
   const confirm = fullyDubbed && !busy && confirmation === project;
   useEffect(() => { if (!fullyDubbed || busy) setConfirmation(undefined); }, [fullyDubbed, busy]);
+  if (session.isSample) return <>
+    <p className="wt-dubbing-note">{l('免费示例配音目前预录为中文。', 'The free sample has prerecorded Chinese dubbing only.')}</p>
+    <button className="wt-button" onClick={() => session.showSampleNotice()}>{l('更换音色', 'Change voice')}</button>
+    <button className="wt-button primary" disabled={busy} onClick={() => void session.generateSelected()}>
+      <Mic2 size={15} />{fullyDubbed ? l('重新生成全部配音', 'Regenerate all dubbing') :
+        `${l('生成全部配音', 'Generate all dubbing')} ${count}`}
+    </button>
+  </>;
   return <>
     <label className="wt-dub-setting">{l('语音模型', 'Speech model')}<SpeechModel session={session} /></label>
     <div className="wt-voice">

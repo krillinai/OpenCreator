@@ -108,7 +108,10 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
     <header className="wt-heading">
       <div className="wt-project">
         <button className="wt-button" title={l('返回首页', 'Back home')} onClick={onBack}><ArrowLeft size={16} /></button>
-        <strong title={session.title}>{session.title}</strong>
+        {session.isSample ? <>
+          <strong className="wt-sample-label">{l('免费示例 · 0 积分', 'Free sample · 0 credits')}</strong>
+          <button type="button" className="wt-button" onClick={onBack}>{l('上传我的视频', 'Translate your video')}</button>
+        </> : <strong title={session.title}>{session.title}</strong>}
         <small role="status" data-storage={storage}>{storage === 'pending' ? l('正在保存', 'Saving') : storage === 'saved' ? l('已保存到本机', 'Saved locally') : ''}</small>
         {completed && completed !== 'export' && <small className="wt-sr" role="status">{completed === 'translate'
           ? l('双语字幕已就绪', 'Bilingual subtitles ready') : l('配音已就绪', 'Dubbing ready')}</small>}
@@ -120,7 +123,7 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
       </div>
       <WebWorkflowSteps session={session} />
       <div className="wt-output">
-        {!!project.cues.length && <StudioMenu label={l('下载字幕', 'Download subtitles')}
+        {!!project.cues.length && !(session.isSample && step && !completed) && <StudioMenu label={l('下载字幕', 'Download subtitles')}
           options={[['bilingual', l('双语字幕 (.srt)', 'Bilingual subtitles (.srt)')], ['target', l('仅译文字幕 (.srt)', 'Translation only (.srt)')],
             ['source', l('仅原文字幕 (.srt)', 'Source only (.srt)')]] as const} onSelect={variant => session.subtitles(variant)} />}
         <button className="wt-button primary" disabled={!!step || session.refitting || !project.cues.length} onClick={() => setExporting(true)}>
@@ -128,7 +131,12 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
       </div>
     </header>
     {notices}
-    {session.needsRedub && <div className="wt-redub-notice" role="status">
+    {session.isSample && (session.sampleNotice || session.needsRedub || (project.dubbing && !session.sampleHasVoice)) &&
+      <div className="wt-redub-notice" role="status">
+        {!session.sampleHasVoice && l('免费示例配音目前预录为中文。', 'The free sample has prerecorded Chinese dubbing only. ')}
+        {l('免费示例全程 0 积分，上传你自己的视频即可解锁全部 34 种音色与逐句重配。', 'This sample costs 0 credits. Upload your video to unlock all 34 voices and redub individual lines.')}
+      </div>}
+    {!session.isSample && session.needsRedub && <div className="wt-redub-notice" role="status">
       {l('受影响片段需重新配音，撤销可恢复原配音。', 'Affected clips need redubbing. Undo to restore the original audio.')}
     </div>}
     <section className="video-result-workspace" data-immersive="true" data-workbench="true">

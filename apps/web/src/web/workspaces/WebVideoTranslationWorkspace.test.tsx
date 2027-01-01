@@ -287,7 +287,7 @@ it('supports dropping, replacing and removing a local file in the compact compos
   fireEvent.change(input, { target: { files: [new File(['text'], 'captions.srt')] } });
   fireEvent.click(screen.getByLabelText('Clear file'));
   expect(screen.getByLabelText('Choose local file')).toBeInTheDocument();
-  expect(screen.getByText('Try a 10-second sample')).toBeEnabled();
+  expect(screen.getByText('Try a 10-second sample (Free)')).toBeEnabled();
   expect(container.querySelector('select')).toBeNull();
 });
 
@@ -336,6 +336,8 @@ it('shows the bilingual modes and the compact voice dropdown in Chinese', async 
   show(undefined, 'zh-CN');
   expect(screen.getByText('上传')).toBeVisible();
   expect(screen.getByText('本地文件')).toBeVisible();
+  expect(screen.getByText('免费体验 10 秒示例')).toBeEnabled();
+  expect(screen.getByText('免费示例 · 0 积分')).toBeVisible();
   const settings = screen.getByRole('button', { name: '翻译设置' });
   expect(settings).toHaveTextContent('自动检测 → 英语双语 · 译文在上仅字幕全片');
   fireEvent.click(settings);

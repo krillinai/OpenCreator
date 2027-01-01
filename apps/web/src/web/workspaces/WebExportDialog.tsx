@@ -62,7 +62,9 @@ export function WebExportDialog({ session, close, review }: { session: Translati
             <input type="radio" name="export-format" checked={mode === selected} disabled={!!reason} onChange={() => setSelected(mode)} />
           </label>)}
       </div>
-      {warn && <p className="wt-export-warning" role="alert"><CircleAlert size={16} />{l(
+      {warn && <p className="wt-export-warning" role="alert"><CircleAlert size={16} />{session.isSample
+        ? l('预录配音超出字幕时长，请调整时间轴或继续导出。', 'The prerecorded audio exceeds the subtitle duration. Adjust the timing or export anyway.')
+        : l(
         `有 ${overruns.length} 段配音超出 1.10×。可自动缩字重配（消耗积分），或提速至最高 1.25×。空隙内保留尾音，与下句相撞时淡出。`,
         `${overruns.length} ${overruns.length === 1 ? 'segment exceeds' : 'segments exceed'} 1.10×. Shorten and redub for credits or speed up to 1.25×. Tails play through gaps and fade at the next line.`
       )}</p>}

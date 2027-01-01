@@ -286,7 +286,8 @@ it('groups the translation controls and history action in the Web composer', asy
   expect(card.querySelector(':scope > .dashboard-generation-history-trigger')).toHaveTextContent('Generation history');
   const composer = card.querySelector('.creator-tool-embedded .image-generation-composer')!;
   expect(composer.querySelector('.image-generation-composer-heading')).toContainElement(screen.getByRole('tab', { name: 'Video Translation' }));
-  expect(composer.querySelector('.image-generation-editor')).toContainElement(screen.getByText('Try a 10-second sample'));
+  expect(composer.querySelector('.image-generation-editor')).toContainElement(screen.getByText('Try a 10-second sample (Free)'));
+  expect(composer).toHaveTextContent('Free sample · 0 credits');
   const bar = composer.querySelector('.image-generation-action-bar')!;
   const settings = screen.getByRole('button', { name: 'Translation settings' });
   expect(bar).toContainElement(settings);
@@ -294,7 +295,7 @@ it('groups the translation controls and history action in the Web composer', asy
   expect(bar.querySelectorAll('.image-generation-settings-trigger')).toHaveLength(1);
   expect(bar.querySelector('[role=combobox]')).toBeNull();
   expect(bar.querySelector('.creator-tool-primary')).toBeEnabled();
-  expect(composer.querySelector('.image-generation-prompt-tools')).toContainElement(screen.getByText('Try a 10-second sample'));
+  expect(composer.querySelector('.image-generation-prompt-tools')).toContainElement(screen.getByText('Try a 10-second sample (Free)'));
   expect(composer.querySelector('select, input[type=url]')).toBeNull();
   fireEvent.click(settings);
   const panel = screen.getByRole('dialog', { name: 'Translation settings' });

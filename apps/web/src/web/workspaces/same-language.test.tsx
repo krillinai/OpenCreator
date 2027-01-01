@@ -62,10 +62,11 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English', 'Japanese'])(
     expect(TranslationSession.prototype.start).toHaveBeenCalledWith(file, expect.any(Function), { confirmSameLanguage: true });
   });
 
-it('opens the target picker and allows explicit Chinese script conversions in either direction', () => {
+it('opens the target picker and allows explicit Chinese script conversions in either direction', async () => {
   select('Target language', 'Simplified Chinese');
   select('Source language', 'Simplified Chinese');
-  fireEvent.click(screen.getByText('Try a 10-second sample'));
+  await act(async () => { choose(); });
+  start();
   expect(TranslationSession.prototype.start).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Change target language'));
   expect(screen.getByRole('dialog')).toBeVisible();
@@ -76,7 +77,7 @@ it('opens the target picker and allows explicit Chinese script conversions in ei
   select('Source language', 'Traditional Chinese');
   select('Target language', 'Simplified Chinese');
   expect(screen.queryByRole('alert')).toBeNull();
-  fireEvent.click(screen.getByText('Try a 10-second sample'));
+  start();
   expect(TranslationSession.prototype.start).toHaveBeenCalledTimes(1);
 });
 
@@ -113,7 +114,7 @@ it('uses a completed probe synchronously, only on submit, and reuses it when the
 
 it('starts the English sample without a same-language warning even with an explicit English source', () => {
   select('Source language', 'English');
-  fireEvent.click(screen.getByText('Try a 10-second sample'));
+  fireEvent.click(screen.getByText('Try a 10-second sample (Free)'));
   expect(screen.queryByRole('alert')).toBeNull();
   expect(TranslationSession.prototype.start).toHaveBeenCalledWith(undefined, expect.any(Function));
 });

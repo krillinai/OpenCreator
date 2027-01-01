@@ -18,7 +18,7 @@ export function WebWorkflowSteps({ session }: { session: TranslationSession }) {
   const current = session.completed === 'export' ? 4 : !hasText && !project.transcript ? 1
     : !translated ? 2 : project.dubbing && !dubbed ? 3 : 4;
   const labels = [l('媒体', 'Media'), l('转录', 'Transcribe'), l('翻译', 'Translate'), l('配音', 'Dubbing'), l('导出', 'Export')];
-  const done = [!!session.id, hasText || !!project.transcript, translated, dubbed, session.completed === 'export'];
+  const done = [!!session.id || !!session.source, hasText || !!project.transcript, translated, dubbed, session.completed === 'export'];
   return <ol className="subtitle-workflow-steps" aria-label={l('翻译流程', 'Translation workflow')}>
     {labels.map((label, i) => <li key={label} data-state={done[i] ? 'completed' : 'pending'}
       aria-current={i === current && !done[i] ? 'step' : undefined}>
@@ -33,7 +33,8 @@ function TaskStages({ progress, plan }: { progress: WebStageProgress; plan: Tran
   const l = useLocalizedCopy();
   const { stages, index } = workflowStages(progress, plan);
   const labels = {
-    prepare: l('准备', 'Prepare'), extract: l('提取音频', 'Extract audio'), transcribe: l('云端转录', 'Transcribe'),
+    prepare: plan.sample ? l('媒体', 'Media') : l('准备', 'Prepare'), extract: l('提取音频', 'Extract audio'),
+    transcribe: plan.sample ? l('转录', 'Transcribe') : l('云端转录', 'Transcribe'),
     aligning: l('词级对齐', 'Align words'), terminology: l('术语提取', 'Terminology'), grouping: l('语义分句', 'Group sentences'),
     translate: l('翻译', 'Translate'), dubbing: l('生成 AI 配音', 'AI dubbing'), ready: l('就绪', 'Ready'),
     export: l('导出', 'Export'), restore: l('恢复', 'Restore'), reading: l('读取素材', 'Read media')
@@ -89,7 +90,7 @@ function StageSummary({ progress, now }: { progress: WebStageProgress; now: numb
   </div>;
 }
 
-export function WebProgressBar({ session }: { session: TranslationSession }) {
+export function WebProgressBar({ session, onStop = session.cancel }: { session: TranslationSession; onStop?(): void }) {
   const l = useLocalizedCopy();
   const { stageProgress, error, project, id, completed } = session;
   const [now, setNow] = useState(Date.now);
@@ -128,7 +129,7 @@ export function WebProgressBar({ session }: { session: TranslationSession }) {
       {stageProgress && <TaskStages progress={stageProgress} plan={session.workflow} />}
       {percent !== undefined && <div className="creator-task-progress-bar-percent">{Math.floor(percent)}<span>%</span></div>}
       {!succeeded && <div className="creator-task-progress-bar-actions">
-        {stageProgress && <button onClick={session.cancel}><Square size={12} />{l('停止', 'Stop')}</button>}
+        {stageProgress && <button onClick={onStop}><Square size={12} />{l('停止', 'Stop')}</button>}
         {retryDubbing && <button onClick={() => void session.generate()}>
           <Play size={13} />{l('继续补配', 'Resume dubbing')}</button>}
         {resume && <button disabled={!project.cues.length && !session.source && !project.transcript} onClick={() => void session.resume()}>

@@ -69,6 +69,13 @@ function download(url: string, filename: string) {
 // updates and access dialogs. Never put those objects into a project draft.
 export class TranslationSession {
   project: ProjectState;
+  isSample = false;
+  sampleNotice = false;
+  get sampleHasVoice() { return /^zh_(cn|tw)$/.test(this.project.targetLanguage); }
+  showSampleNotice() {
+    this.sampleNotice = true;
+    this.render();
+  }
   id?: string;
   source?: File;
   waveform?: CachedWaveform;
@@ -139,9 +146,6 @@ export class TranslationSession {
   }
 
   get title() { return this.project.fingerprintKey.replace(/:\d+:\d+$/, ''); }
-  get sampleTargetLanguage() {
-    return this.project.targetLanguage === 'en' ? 'zh_cn' : this.project.targetLanguage;
-  }
   get isSrt() { return /\.srt$/i.test(this.title); }
   get pending() {
     const captions = this.project.voiceCaptions?.[voiceKey(this.project)];
@@ -190,15 +194,17 @@ export class TranslationSession {
   private async run(step: WebStageKey, work: (engine: Engine, signal: AbortSignal) => Promise<void>,
     workflow: 'start' | 'resume' | 'standalone' = 'standalone', srt = this.isSrt) {
     if (this.controller) return;
+    // Every paid studio action (including retries and one-line edits) enters through preflight.
+    if (this.isSample && step === 'preflight') return this.showSampleNotice();
     const controller = this.controller = new AbortController();
     const { signal } = controller;
     this.error = this.completed = undefined;
     if (workflow === 'start' || step === 'restore') this.failedDubbingCueIds = [];
-    const autoDub = workflow !== 'standalone' && !!this.project.dubbing;
+    const autoDub = workflow !== 'standalone' && !!this.project.dubbing && (!this.isSample || this.sampleHasVoice);
     const minimum = workflow === 'resume'
       ? Math.max(this.pausedPercent, resumePercent(this.project) * (autoDub ? 0.72 : 1)) : 0;
     const source = workflow === 'standalone' ? 'standalone' : srt ? 'srt' : 'media';
-    this.workflow = { source, paired: source === 'media' && (workflow !== 'resume' || !this.project.cues.length),
+    this.workflow = { source, sample: this.isSample, paired: !this.isSample && source === 'media' && (workflow !== 'resume' || !this.project.cues.length),
       resumeAt: workflow === 'resume' ? resumeStage(this.project) : undefined };
     if (workflow === 'start') this.pausedPercent = 0;
     this.status(step, { autoDub, minimum });
@@ -230,7 +236,7 @@ export class TranslationSession {
 
   cancel = () => {
     this.controller?.abort();
-    this.adapters.paywall.getSnapshot()?.cancel();
+    if (!this.isSample) this.adapters.paywall.getSnapshot()?.cancel();
   };
 
   private save(takes: (AudioTake | Promise<AudioTake>)[] = []) {
@@ -272,6 +278,7 @@ export class TranslationSession {
 
   change(patch: Partial<Pick<ProjectState, 'voiceModel' | 'voiceId' | 'dubbing' | 'targetLanguage' | 'sourceLanguage' |
     'style' | 'clipLimitSec' | 'cues'>>) {
+    if (this.isSample && (patch.voiceId !== undefined || patch.voiceModel !== undefined)) return this.showSampleNotice();
     if (patch.voiceId !== undefined || patch.voiceModel !== undefined) this.automaticVoice = false;
     if (this.automaticVoice && patch.targetLanguage && patch.targetLanguage !== this.project.targetLanguage) {
       patch = { ...patch, voiceId: '' };
@@ -572,6 +579,7 @@ export class TranslationSession {
   }
 
   reattach(file: File, l: LocalizeCopy) {
+    if (this.isSample) return;
     if (this.project.fingerprintKey !== fingerprintKey(file) &&
         !window.confirm(l('文件指纹不匹配，字幕和配音可能不同步。仍使用这个文件？',
           'File fingerprint mismatch. Subtitles and audio may be out of sync. Use this file anyway?'))) return;
@@ -582,11 +590,54 @@ export class TranslationSession {
     });
   }
 
-  start(file: File | undefined, created: (id: string) => void, { confirmSameLanguage = false } = {}) {
-    const srt = /\.srt$/i.test(file?.name ?? '');
-    const original = file;
+  private startSample() {
+    this.isSample = true;
+    const project = this.project;
+    project.sourceLanguage = 'en';
+    if (project.targetLanguage === 'en') project.targetLanguage = 'zh_cn';
+    project.clipLimitSec = null;
+    project.voiceId = '';
     return this.run('reading', async (engine, signal) => {
-      file ??= await sampleFile(engine, signal);
+      const demo = await import('./sample-demo-data.js');
+      signal.throwIfAborted();
+      const media = await demo.sampleMedia(signal);
+      await this.attach(media, engine, signal);
+      // The supplied SRT is already on the video timeline, including AAC priming.
+      project.firstAudioPtsSec = 0;
+      project.fingerprintKey = fingerprintKey(media);
+      const dub = !!project.dubbing && this.sampleHasVoice;
+      this.status('reading', { ratio: 0 });
+      await demo.streamSample(project.targetLanguage, dub, signal, (cues, progress) => {
+        project.cues = cues;
+        this.status(progress.step, progress);
+      });
+      if (dub) await this.dubSample(engine, signal);
+      else this.completed = 'translate';
+    }, 'start');
+  }
+
+  private async dubSample(engine: Engine, signal: AbortSignal) {
+    const demo = await import('./sample-demo-data.js');
+    signal.throwIfAborted();
+    const { cues } = this.project;
+    const original = demo.sampleCues(this.project.targetLanguage);
+    if (!this.sampleHasVoice || this.segments.size || cues.length !== original.length ||
+        cues.some((c, i) => c.targetText !== original[i]!.targetText)) return this.showSampleNotice();
+    this.project.dubbing = true;
+    this.status('dubbing', { ratio: 0, totalItems: cues.length, completedItems: 0 });
+    await demo.sampleDubbing(cues, engine.fitDubbingSegment, signal, (take, done) => {
+      this.segments = new Map(this.segments).set(take.cueId, take);
+      this.status('dubbing', { ratio: done / cues.length, totalItems: cues.length, completedItems: done });
+    });
+    this.completed = 'dubbing';
+  }
+
+  start(file: File | undefined, created: (id: string) => void, { confirmSameLanguage = false } = {}) {
+    if (this.isSample || this.step) return;
+    if (!file && this.id) return;
+    if (!file) return this.startSample();
+    const srt = /\.srt$/i.test(file.name);
+    return this.run('reading', async (engine, signal) => {
       if (srt) {
         const cues = parseSrt(await file.text());
         if (!cues.length) throw new Error('invalid_srt');
@@ -594,11 +645,6 @@ export class TranslationSession {
           ({ id, startSec, endSec, sourceText: secondary || primary, targetText: secondary ? primary : '' }));
       } else await this.attach(file, engine, signal);
       signal.throwIfAborted();
-      // Only the built-in English clip gets this override, never uploads or restored drafts.
-      if (!original && this.project.targetLanguage !== this.sampleTargetLanguage) {
-        this.project.targetLanguage = this.sampleTargetLanguage;
-        if (this.automaticVoice) this.project.voiceId = '';
-      }
       if (srt || (this.media?.durationSec ?? 0) <= budgetClipLimitSec) this.project.clipLimitSec = null;
       this.project.fingerprintKey = fingerprintKey(file);
       if (confirmSameLanguage) this.project.confirmedTarget = this.project.targetLanguage;
@@ -613,8 +659,8 @@ export class TranslationSession {
       await saved;
       signal.throwIfAborted();
       if (!srt) this.cacheThumbnail();
-      if (original && !srt && this.storage !== 'unavailable') {
-        void this.adapters.history.jobStore.media.cacheProjectMedia(id, original);
+      if (!srt && this.storage !== 'unavailable') {
+        void this.adapters.history.jobStore.media.cacheProjectMedia(id, file);
       }
       await this.translate(engine, signal);
     }, 'start', srt);
@@ -862,6 +908,10 @@ export class TranslationSession {
   }
 
   generateSelected(regenerate = false) {
+    if (this.isSample) {
+      if (regenerate || this.segments.size || !this.sampleHasVoice) return this.showSampleNotice();
+      return this.run('dubbing', (engine, signal) => this.dubSample(engine, signal));
+    }
     if (this.step || this.refitting || this.pending.length || !this.project.cues.length || this.fullyDubbed !== regenerate) return;
     const selected = this.pendingVoice;
     if (selected && !selected.voiceId) return;
@@ -1071,7 +1121,7 @@ export class TranslationSession {
     const url = URL.createObjectURL(new Blob([text], { type: 'application/x-subrip' }));
     download(url, `${this.basename}-${variant}.srt`);
     window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-    this.adapters.telemetry.trackEvent(this.id!, 'web_export_srt', variant);
+    if (this.id) this.adapters.telemetry.trackEvent(this.id, 'web_export_srt', variant);
   }
 
   container(mode: ExportMode): Container {
@@ -1091,7 +1141,7 @@ export class TranslationSession {
 
   export(mode: ExportMode | 'audio') {
     const { engine, source: file, media, project, id } = this;
-    if (!id || !engine || this.step) return;
+    if ((!id && !this.isSample) || !engine || this.step) return;
     this.clearExportDownload();
     const container = mode === 'audio' || !file || !media ? 'wav' : this.container(mode);
     const name = `${this.basename}-${mode === 'burn-in-dub' ? 'subtitled' : 'dubbed'}.${container}`;
@@ -1113,14 +1163,14 @@ export class TranslationSession {
         let blob: Blob | undefined;
         if (mode === 'audio' || container === 'wav' || !file || !media) {
           blob = engine.encodePlanarFloat32ToWav(channels, sampleRate);
-          trackEvent(id, 'web_export_mp4', 'wav_fallback');
+          if (id) trackEvent(id, 'web_export_mp4', 'wav_fallback');
         } else {
           blob = await engine.exportVideo({
             file, fileHandle: picked?.handle, mode, container, effectiveDurationSec, estimatedFps: media.estimatedFps,
             cues: projectTimeline(project).map(toRenderCue), style: project.style, channels, aacBitrate: this.caps.aacBitrate
           }, signal, ({ ratio }) => this.status('export', { ratio }));
           signal.throwIfAborted();
-          trackEvent(id, 'web_export_mp4', mode === 'burn-in-dub' ? 'burnin_mp4' :
+          if (id) trackEvent(id, 'web_export_mp4', mode === 'burn-in-dub' ? 'burnin_mp4' :
             container === 'mp4' ? 'copy_mp4' : 'copy_webm');
         }
         if (blob) {
@@ -1129,7 +1179,7 @@ export class TranslationSession {
         }
         this.completed = 'export';
       } catch (error) {
-        if (!signal.aborted && (error as Error)?.name !== 'AbortError') trackEvent(id, 'web_export_mp4', 'failed');
+        if (id && !signal.aborted && (error as Error)?.name !== 'AbortError') trackEvent(id, 'web_export_mp4', 'failed');
         throw error;
       }
     });

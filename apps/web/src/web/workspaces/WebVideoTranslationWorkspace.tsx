@@ -149,7 +149,7 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
   const [settings, setSettings] = useState<SettingsView>();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File>();
-  const [confirm, setConfirm] = useState<'file' | 'sample'>();
+  const [confirm, setConfirm] = useState(false);
   const { project, step } = session;
   const preflight = useTranslationPreflight(file, project.clipLimitSec, session.adapters);
   const { duration, limit, long, canDecode, failed, noMp4, blocked } = preflight;
@@ -162,21 +162,20 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
       : l('文件超过 30 分钟，当前浏览器无法解码片段，请用桌面端翻译。',
         'This file exceeds 30 minutes and this browser cannot decode a clip. Use the desktop app.') : undefined;
   const detected = project.targetLanguage.startsWith('zh') ? l('中文', 'Chinese') : label(project.targetLanguage);
-  function start(kind: 'file' | 'sample') {
+  function start(file: File) {
     setSettings(undefined);
     const submit = (language?: string) => {
       if (session.project.targetLanguage !== project.targetLanguage) return;
-      const target = kind === 'sample' ? session.sampleTargetLanguage : project.targetLanguage;
-      if (sameLanguage(language, target, !project.sourceLanguage)) setConfirm(kind);
-      else void session.start(kind === 'file' ? file : undefined, created);
+      if (sameLanguage(language, project.targetLanguage, !project.sourceLanguage)) setConfirm(true);
+      else void session.start(file, created);
     };
-    if (kind === 'file' && !project.sourceLanguage) check(submit);
+    if (!project.sourceLanguage) check(submit);
     else submit(project.sourceLanguage);
   }
-  useEffect(() => { setConfirm(undefined); }, [file, project.sourceLanguage, project.targetLanguage, project.clipLimitSec]);
+  useEffect(() => { setConfirm(false); }, [file, project.sourceLanguage, project.targetLanguage, project.clipLimitSec]);
   const seconds = Math.min(duration ?? 10, project.clipLimitSec ?? Infinity);
   const estimated = Math.ceil(estimateTranslation(undefined, seconds).total);
-  const cost = !file ? l(`示例约 ${estimated} 积分`, `Sample ≈ ${estimated} credits`)
+  const cost = !file ? l('免费示例 · 0 积分', 'Free sample · 0 credits')
     : duration ? l(`约 ${estimated} 积分`, `≈ ${estimated} credits`) : l('按量计费', 'Usage-based');
   const costHint = l('转写与翻译预估费用，配音另计。', 'Estimated transcription and translation cost. Dubbing costs extra.');
   return <>
@@ -187,14 +186,14 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
       <form className="image-generation-composer wt-composer" onSubmit={event => {
         event.preventDefault();
         if (step || checking || blocked) return;
-        if (file) start('file');
+        if (file) start(file);
         else input.current?.click();
       }}>
         <fieldset className="image-generation-fields">
           <FileDrop session={session} select={setFile} file={file} duration={duration} inputRef={input} onClear={() => setFile(undefined)}
             heading={tabs ?? <h2><FileVideo size={17} />{l('视频翻译', 'Video Translation')}</h2>}>
-            <button type="button" className="wt-sample" disabled={!!step || checking} onClick={() => start('sample')}>
-              <PlayCircle size={16} />{l('体验 10 秒示例', 'Try a 10-second sample')}</button>
+            <button type="button" className="wt-sample" disabled={!!step || checking} onClick={() => void session.start(undefined, created)}>
+              <PlayCircle size={16} />{l('免费体验 10 秒示例', 'Try a 10-second sample (Free)')}</button>
           </FileDrop>
           {preflight.pending && <small className="wt-checking" role="status">{l('正在检查文件与导出能力…', 'Checking file and export support…')}</small>}
           {(reason || noMp4) && <div className="wt-preflight" role="alert">
@@ -216,7 +215,7 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
             <WebTranslationSettingsPopover session={session} srt={/\.srt$/i.test(file?.name ?? '')}
               view={settings} setView={setSettings} checking={checking} />
             <div className="image-generation-submit-row">
-              <small title={costHint}>{cost}{project.dubbing && l('，配音另计', ' + dubbing')}</small>
+              <small title={file ? costHint : undefined}>{cost}{file && project.dubbing && l('，配音另计', ' + dubbing')}</small>
               <button type="submit" className="creator-tool-primary" disabled={!!step || checking || blocked}>
                 <Sparkles size={16} />{checking ? l('检测中…', 'Checking...') : l('开始翻译', 'Start translation')}</button>
             </div>
@@ -224,7 +223,7 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
         </fieldset>
       </form>
     </div>
-    {confirm && <div className="wt-row wt-language-notice">
+    {confirm && file && <div className="wt-row wt-language-notice">
       <TriangleAlert size={17} aria-hidden />
       <strong role="alert">{project.sourceLanguage
         ? l('源语言与目标语言相同，请确认是否选错了目标语言。',
@@ -232,12 +231,12 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
         : l(`检测到源语言为${detected}，与目标语言相同。请确认目标语言。`,
           `Detected ${detected}, the same as your target language. Double-check your target.`)}</strong>
       <button className="wt-button primary" disabled={!!step} onClick={() => {
-        setConfirm(undefined);
+        setConfirm(false);
         setSettings('target');
       }}>{l('修改目标语言', 'Change target language')}</button>
-      <button className="wt-button" disabled={!!step || (confirm === 'file' && blocked)} onClick={() => {
-        setConfirm(undefined);
-        void session.start(confirm === 'file' ? file : undefined, created, { confirmSameLanguage: true });
+      <button className="wt-button" disabled={!!step || blocked} onClick={() => {
+        setConfirm(false);
+        void session.start(file, created, { confirmSameLanguage: true });
       }}>{l('仍要继续', 'Continue anyway')}</button>
     </div>}
   </>;
@@ -266,19 +265,22 @@ export default function WebVideoTranslationWorkspace(props: WebVideoTranslationW
       session.dispose();
     };
   }, [session]);
-  const { storage, step, id } = session;
+  const { storage, step, id, isSample } = session;
+  const studio = !!id || isSample;
+  const leave = isSample ? () => setSession(new TranslationSession(adapters, render, undefined, initialDubbing)) : props.onBack;
   const restore = id && !session.isSrt && !session.source;
   const notices = <>
     {storage === 'text-only' && <p role="alert">{l('空间不足或配音不可用，仅保留字幕。请及时导出。', 'Only subtitles are available locally. Export now to keep your audio.')}</p>}
     {storage === 'unavailable' && <p role="alert">{l('本地存储不可用，刷新前请先导出。', 'Local storage unavailable. Export before refreshing.')}</p>}
-    {!step && session.languageConflict ? <DetectedLanguageNotice session={session} /> : <WebProgressBar session={session} />}
+    {!step && session.languageConflict ? <DetectedLanguageNotice session={session} /> :
+      <WebProgressBar session={session} onStop={isSample && step !== 'export' ? leave : session.cancel} />}
   </>;
-  return <section className={id ? 'wt wt-result video-translation-page' : 'creator-tool-embedded wt'}
-    data-subtitle-immersive={!!id} aria-label={l('视频翻译', 'Video Translation')}>
-    {!id && notices}
-    {!id && !jobId && <Start session={session} created={props.onJobCreated} tabs={props.embeddedTabs} />}
+  return <section className={studio ? 'wt wt-result video-translation-page' : 'creator-tool-embedded wt'}
+    data-subtitle-immersive={studio} aria-label={l('视频翻译', 'Video Translation')}>
+    {!studio && notices}
+    {!studio && !jobId && <Start session={session} created={props.onJobCreated} tabs={props.embeddedTabs} />}
     {jobId && !id && !step && <button className="wt-button" onClick={props.onBack}>{l('返回首页', 'Back home')}</button>}
-    {id && <TranslationResult key={id} session={session} onBack={props.onBack} notices={notices}
+    {studio && <TranslationResult key={id} session={session} onBack={leave} notices={notices}
       recovery={restore && step === 'restore' ? <small role="status">{l('正在恢复本地视频…', 'Restoring local video…')}</small>
         : restore ? <FileDrop session={session} select={file => void session.reattach(file, l)} /> : undefined} />}
     {dialog && <AuthPaywallModals dialog={dialog} />}

@@ -115,6 +115,7 @@ function webResourcesPlugin(): Plugin {
     ...[
       'video-translation-example.png', 'image-generation-cover.png', 'animated-story.jpg',
       'digital-presenter.jpg', 'seedance-2.5-demo.mp4', 'video-translation-demo.mp4',
+      'sample-321-10s.mp4', 'sample-321-dub-zh.wav',
       'image-generation-project-cover.png', 'video-translation-project-cover.png', 'video-download-project-cover.png',
       'seedream-showcase.webp', 'retrofuturism.webp', 'nb21-mountain-hut.webp', 'nb21-wheat-field.webp',
       'image-generation/gpt-image.webp', 'image-generation/seedream-local.webp', 'image-generation/nano-local.webp',

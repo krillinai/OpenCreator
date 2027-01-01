@@ -37,6 +37,7 @@ export function resumeStage(project: ProjectState): WorkflowStage {
 
 export interface WorkflowPlan {
   source: 'media' | 'srt' | 'standalone';
+  sample?: boolean;
   paired: boolean;
   resumeAt?: WorkflowStage;
 }
@@ -54,9 +55,10 @@ export function workflowStages(p: WebStageProgress, plan: WorkflowPlan) {
     }
   } else {
     stages.push('prepare');
-    if (plan.source === 'media') stages.push('extract', 'transcribe');
+    if (plan.sample) stages.push('transcribe');
+    else if (plan.source === 'media') stages.push('extract', 'transcribe');
     if (plan.paired) stages.push('aligning');
-    stages.push('terminology');
+    if (!plan.sample) stages.push('terminology');
     if (plan.paired) stages.push('grouping');
     stages.push('translate');
     if (p.autoDub) stages.push('dubbing');
