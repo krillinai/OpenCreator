@@ -20,8 +20,7 @@ import { WebLanguageToggle } from '../WebLanguageToggle.js';
 function SampleLabel({ target }: { target: string }) {
   const l = useLocalizedCopy();
   const label = useLanguageLabel();
-  const direction = `${label('en')} → ${label(target)}`;
-  const text = l(`免费示例 · ${direction} · 0 积分`, `Free sample · ${direction} · 0 credits`);
+  const text = l(`免费示例，英语译为${label(target)}，0 积分`, `Free sample, English to ${label(target)}, 0 credits`);
   return <strong className="wt-sample-label" title={text}>{text}</strong>;
 }
 

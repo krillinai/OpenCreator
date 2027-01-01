@@ -112,12 +112,12 @@ it.each([
   expect(filters[2]).toHaveAttribute('aria-pressed', 'true');
 });
 
-it('starts the free sample once from its dashboard card', async () => {
+it('starts the free sample once from the specimen rail', async () => {
   window.history.replaceState(null, '', '/app');
   const start = vi.spyOn(TranslationSession.prototype, 'start').mockResolvedValue(undefined);
   renderApp();
   expect(screen.getByRole('tab', { name: '视频翻译' })).toHaveAttribute('aria-selected', 'true');
-  fireEvent.click(screen.getByRole('button', { name: /^视频翻译/ }));
+  fireEvent.click(screen.getByRole('button', { name: '体验 10 秒示例' }));
   expect(start).toHaveBeenCalledOnce();
   expect(start).toHaveBeenCalledWith(undefined, expect.any(Function), { sampleLocale: 'zh-CN' });
   expect(screen.getByText('选择文件')).toBeVisible();
@@ -314,20 +314,20 @@ it('keeps the personal center accessible without settings actions', async () => 
   expect(document.querySelector('a[href^="#/settings"]')).toBeNull();
 });
 
-it('groups the translation controls and history action in the Web composer', async () => {
+it('keeps history in the header and free sample actions outside the Web composer', async () => {
   localStorage.setItem(languagePreferenceStorageKey, 'en-US');
   window.history.replaceState(null, '', '/app#/dashboard');
   renderApp();
   const card = document.querySelector('.web-home-composer')!;
-  expect(card.querySelector('.web-home-toolbar > button')).toHaveTextContent('History');
+  expect(document.querySelector('.web-home-heading')).toContainElement(screen.getByRole('button', { name: 'History' }));
   const composer = card.querySelector('.creator-tool-embedded .image-generation-composer')!;
   expect(card.querySelector('.web-home-toolbar')).toContainElement(screen.getByRole('tab', { name: 'Video Translation' }));
-  expect(composer.querySelector('.wt-dropzone')).toContainElement(screen.getByText('Try 10s sample'));
-  expect(composer).toHaveTextContent('Free · 0 credits');
+  expect(document.querySelector('.web-specimen')).toContainElement(screen.getByText('Try 10-second sample'));
+  expect(composer).not.toHaveTextContent('Free, no sign-in');
   const bar = composer.querySelector('.image-generation-action-bar')!;
   const settings = screen.getByRole('button', { name: 'Translation settings' });
   expect(bar).toContainElement(settings);
-  expect(settings).toHaveTextContent('Auto-detect → EnglishBilingual · TopSubtitles onlyFull length');
+  expect(settings).toHaveTextContent('Auto-detect to EnglishBilingual, aboveSubtitles onlyFull length');
   expect(bar.querySelectorAll('.image-generation-settings-trigger')).toHaveLength(1);
   expect(bar.querySelector('[role=combobox]')).toBeNull();
   expect(bar.querySelector('.wt-choose')).toBeEnabled();

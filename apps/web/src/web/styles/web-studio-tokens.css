@@ -1,20 +1,27 @@
 :root[data-surface="web"],
 :root[data-surface="web"][data-theme="dark"] {
   color-scheme: dark;
-  --surface-page: #0f1214;
-  --surface-sidebar: #13171a;
-  --surface: #171c20;
-  --surface-2: #1e2429;
-  --surface-3: #262e35;
-  --surface-active: #222930;
-  --surface-stage: #0a0c0e;
-  --surface-input: #14191d;
-  --surface-popover: #1d2328;
-  --border-hairline: rgba(235, 242, 248, 0.07);
-  --border: rgba(235, 242, 248, 0.12);
+  --oc-paper: #0a0b0d;
+  --oc-tray: #131519;
+  --oc-ink: #f2f3f5;
+  --oc-muted: #959ca6;
+  --oc-rule: #22252b;
+  --oc-mark: #f4d914;
+  --oc-film: #0d0f12;
+  --surface-page: var(--oc-paper);
+  --surface-sidebar: var(--oc-paper);
+  --surface: var(--oc-tray);
+  --surface-2: #191b20;
+  --surface-3: #23262c;
+  --surface-active: #202329;
+  --surface-stage: var(--oc-film);
+  --surface-input: var(--oc-paper);
+  --surface-popover: #191b20;
+  --border-hairline: var(--oc-rule);
+  --border: var(--oc-rule);
   --border-strong: rgba(235, 242, 248, 0.24);
-  --text: #f1f4f6;
-  --muted: #9aa5ae;
+  --text: var(--oc-ink);
+  --muted: var(--oc-muted);
   --subtle: #6b7680;
   --accent: #f4d914;
   --accent-hover: #fae342;
@@ -45,7 +52,7 @@
   --control-h-sm: 28px;
   --control-h-md: 34px;
   --control-h-lg: 40px;
-  --font: "Inter Variable", Inter, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font: "Instrument Sans", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   --type-h1: 600 24px/1.25 var(--font);
   --type-h2: 600 16px/1.35 var(--font);
@@ -59,20 +66,19 @@
 
 :root[data-surface="web"][data-theme="light"] {
   color-scheme: light;
-  --surface-page: #f5f7f8;
-  --surface-sidebar: #edf0f2;
+  --oc-paper: #f7f7f5;
+  --oc-tray: #eeeeea;
+  --oc-ink: #121316;
+  --oc-muted: #5a606a;
+  --oc-rule: #dddfe3;
+  --oc-mark: #e5c700;
   --surface: #fff;
-  --surface-2: #f1f4f6;
-  --surface-3: #e5eaee;
-  --surface-active: #e8eef3;
-  --surface-stage: #14181b;
+  --surface-2: var(--oc-tray);
+  --surface-3: #e6e6e1;
+  --surface-active: #e6e6e1;
   --surface-input: #fff;
   --surface-popover: #fff;
-  --border-hairline: rgba(15, 23, 32, 0.07);
-  --border: rgba(15, 23, 32, 0.13);
   --border-strong: rgba(15, 23, 32, 0.26);
-  --text: #14181b;
-  --muted: #52606b;
   --subtle: #7c8b96;
   --accent: #14181b;
   --accent-hover: #2b333a;
@@ -93,7 +99,6 @@
 
 :root[data-surface="web"] body {
   font: var(--type-body);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   font-variant-numeric: tabular-nums;
 }
 :root[data-surface="web"] :is(.creator-tools-page-header, .personal-center__heading) h1 { font: var(--type-h1); }
@@ -104,7 +109,8 @@
 :root[data-surface="web"] .wt .subtitle-editor-column-labels { font: var(--type-meta); }
 :root[data-surface="web"] :is(.video-subtitle-cue-time, .subtitle-dubbing-ratio, .wt-range,
   .creator-task-progress-bar-percent, .creator-task-progress-bar-timing, .account-credits__value, .account-credits__breakdown dd) {
-  font-family: var(--font-mono);
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
   font-weight: 500;
 }
 :root[data-surface="web"] .wt .video-subtitle-cue-time small { font-size: 12px; }
@@ -159,7 +165,7 @@
   opacity: 1;
 }
 
-:root[data-surface="web"] :is(.opencreator-sidebar-pane [aria-current="page"], .dashboard-app-badge,
+:root[data-surface="web"] :is(.dashboard-app-badge,
   .dashboard-generation-history-types button[aria-pressed="true"], .dashboard-generation-view-tabs [aria-selected="true"],
   .creator-tool-segmented button[aria-pressed="true"], .subtitle-editor-settings-tabs button[aria-selected="true"],
   .subtitle-editor-find button[aria-pressed="true"], .subtitle-editor-find mark, .app-select-option[aria-selected="true"],
@@ -170,8 +176,7 @@
   border-color: var(--border-strong);
   color: var(--text);
 }
-:root[data-surface="web"] .wt .video-subtitle-cue[data-focused="true"],
-:root[data-surface="web"] .opencreator-sidebar-pane [aria-current="page"] {
+:root[data-surface="web"] .wt .video-subtitle-cue[data-focused="true"] {
   background: var(--surface-active);
   box-shadow: inset 2px 0 var(--accent) !important;
 }

@@ -134,10 +134,10 @@ export function WebTranslationSettingsPopover({ session, srt, view, setView, che
       onClick={() => setView(open ? undefined : 'settings')}>
       <span className="image-generation-settings-summary">
         <span aria-hidden><SlidersHorizontal size={14} strokeWidth={1.7} /></span>
-        <span>{sourceLanguage ? label(sourceLanguage) : auto} → {label(targetLanguage)}</span>
+        <span>{sourceLanguage ? label(sourceLanguage) : auto}{l('译为', ' to ')}{label(targetLanguage)}</span>
         <span>{single ? l('单语字幕', 'Single language') : !bilingual ? l('仅译文', 'Target only')
-          : below ? l('双语 · 译文在下', 'Bilingual · Bottom') : l('双语 · 译文在上', 'Bilingual · Top')}</span>
-        <span>{dubbing ? `${l('AI 配音', 'AI dubbing')} · ${voice.name || l('自动', 'Auto')}` : l('仅字幕', 'Subtitles only')}</span>
+          : below ? l('双语，译文在下', 'Bilingual, below') : l('双语，译文在上', 'Bilingual, above')}</span>
+        <span>{dubbing ? `${l('AI 配音', 'AI dubbing')} (${voice.name || l('自动', 'Auto')})` : l('仅字幕', 'Subtitles only')}</span>
         {!srt && <span>{clipLimitSec ? l('前 180 秒', 'First 180s') : l('全片', 'Full length')}</span>}
       </span>
       <ChevronUp size={14} className={open ? 'is-open' : undefined} aria-hidden />

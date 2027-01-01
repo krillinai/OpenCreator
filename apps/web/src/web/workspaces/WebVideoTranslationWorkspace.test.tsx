@@ -186,7 +186,7 @@ it.each(['', 'ja'])('keeps transferred media local until submit with source "%s"
   });
   show();
   await screen.findByText(/00:06/);
-  expect(screen.getByRole('button', { name: 'Translation settings' })).toHaveTextContent('FrenchBilingual · BottomSubtitles onlyFirst 180s');
+  expect(screen.getByRole('button', { name: 'Translation settings' })).toHaveTextContent('FrenchBilingual, belowSubtitles onlyFirst 180s');
   expect(probe).not.toHaveBeenCalled();
   expect(start).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Start translation'));
@@ -206,8 +206,8 @@ it('restores safe settings and waits for a new file after a failed transfer', ()
 });
 
 it.each([
-  ['en-US', 'es', 'Free sample · English → Spanish · 0 credits'],
-  ['zh-CN', 'zh', '免费示例 · 英语 → 简体中文 · 0 积分']
+  ['en-US', 'es', 'Free sample, English to Spanish, 0 credits'],
+  ['zh-CN', 'zh', '免费示例，英语译为简体中文，0 积分']
 ] as const)('dubs the %s demo on demand without a persistent banner or voice catalog request', async (locale, stem, title) => {
   vi.useFakeTimers();
   const zh = locale === 'zh-CN';
@@ -219,7 +219,7 @@ it.each([
   adapters.loadEngine = async () => ({ ...engine, inspectMediaFile: inspect,
     probeWebCodecsSupport: async () => ({ aac: true, avc: true, opus: true }) });
   const { container } = show(undefined, locale);
-  const sample = zh ? '体验 10 秒示例' : 'Try 10s sample';
+  const sample = zh ? '体验 10 秒示例' : 'Try 10-second sample';
   const track = vi.spyOn(adapters.telemetry, 'trackSampleRun').mockImplementation(() => undefined);
   const finish = () => act(async () => {
     await vi.dynamicImportSettled();
@@ -251,7 +251,7 @@ it('opens the same local picker from the empty primary action and prompt without
   const picker = vi.spyOn(input, 'click');
   const submit = screen.getByRole('button', { name: 'Choose file' });
   expect(submit).toBeEnabled();
-  expect(container.querySelector('.wt-formats')).toHaveTextContent('MP4MOVWebMMP3M4AWAVSRT');
+  expect(container.querySelector('.wt-formats')).toHaveTextContent('MP4, MOV, WebM, MP3, M4A, WAV or SRT');
   vi.mocked(fetch).mockClear();
   fireEvent.click(submit);
   expect(picker).toHaveBeenCalledOnce();
@@ -357,7 +357,7 @@ it('supports dropping, replacing and removing a local file in the compact compos
   fireEvent.change(input, { target: { files: [new File(['text'], 'captions.srt')] } });
   fireEvent.click(screen.getByLabelText('Clear file'));
   expect(screen.getByLabelText('Choose local file')).toBeInTheDocument();
-  expect(screen.getByText('Try 10s sample')).toBeEnabled();
+  expect(screen.getByText('Try 10-second sample')).toBeEnabled();
   expect(container.querySelector('select')).toBeNull();
 });
 
@@ -373,7 +373,7 @@ it('keeps the settings portal open while searching languages and closes one laye
   const english = screen.getByRole('option', { name: 'English' });
   fireEvent.pointerDown(english);
   fireEvent.click(english);
-  expect(settings).toHaveTextContent('English → English');
+  expect(settings).toHaveTextContent('English to English');
   fireEvent.click(source);
   fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
   expect(source).toHaveFocus();
@@ -388,7 +388,7 @@ it('keeps translation position through caption toggles and saves it to the studi
   const settings = screen.getByRole('button', { name: 'Translation settings' });
   fireEvent.click(settings);
   fireEvent.click(screen.getByRole('button', { name: 'Below' }));
-  expect(settings).toHaveTextContent('Bilingual · Bottom');
+  expect(settings).toHaveTextContent('Bilingual, below');
   const toggle = screen.getByRole('switch', { name: 'Bilingual subtitles' });
   fireEvent.click(toggle);
   expect(settings).toHaveTextContent('Target only');
@@ -406,9 +406,9 @@ it('shows the bilingual modes and the compact voice dropdown in Chinese', async 
   show(undefined, 'zh-CN');
   expect(screen.getByText('选择文件')).toBeVisible();
   expect(screen.getByText('体验 10 秒示例')).toBeEnabled();
-  expect(screen.getByText('免费 · 0 积分')).toBeVisible();
+  expect(screen.getByText('免费，无需登录')).toBeVisible();
   const settings = screen.getByRole('button', { name: '翻译设置' });
-  expect(settings).toHaveTextContent('自动检测 → 英语双语 · 译文在上仅字幕全片');
+  expect(settings).toHaveTextContent('自动检测译为英语双语，译文在上仅字幕全片');
   fireEvent.click(settings);
   fireEvent.click(screen.getByRole('button', { name: '体验前 180 秒' }));
   expect(settings).toHaveTextContent('前 180 秒');
@@ -426,7 +426,7 @@ it('shows the bilingual modes and the compact voice dropdown in Chinese', async 
   expect(screen.getByRole('searchbox', { name: '搜索音色' })).toHaveFocus();
   expect(screen.getByLabelText('试听语言')).toBeVisible();
   expect(screen.getByRole('dialog', { name: '翻译设置' })).toBeVisible();
-  expect(settings).toHaveTextContent('AI 配音 · Eve');
+  expect(settings).toHaveTextContent('AI 配音 (Eve)');
   expect(adapters.ttsPreview.getTtsVoices).toHaveBeenCalledWith('openai', 'grok-tts');
 });
 
@@ -478,7 +478,7 @@ it('searches, filters and selects voices, returning focus without opening the de
   expect(within(menu).getByRole('button', { name: /Eve Female/ })).toHaveFocus();
   fireEvent.keyDown(search, { key: 'Enter' });
   expect(trigger).toHaveTextContent('Eve');
-  expect(screen.getByRole('button', { name: 'Translation settings' })).toHaveTextContent('AI dubbing · Eve');
+  expect(screen.getByRole('button', { name: 'Translation settings' })).toHaveTextContent('AI dubbing (Eve)');
   expect(trigger).toHaveFocus();
   expect(menu).not.toBeInTheDocument();
   fireEvent.click(trigger);

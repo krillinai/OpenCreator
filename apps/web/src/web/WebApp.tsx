@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Moon, Sun } from 'lucide-react';
 import type { GatewayAccountState } from '@opencreator/protocol';
 import { AppProviders } from '../app/AppProviders.js';
 import { AppCapabilitiesContext } from '../app/app-capabilities.js';
@@ -13,6 +14,8 @@ import DashboardGenerationHistory from '../features/dashboard/DashboardGeneratio
 import '../features/dashboard/dashboard.css';
 import WebDashboardHome from './WebDashboardHome.js';
 import { WebLanguageToggle } from './WebLanguageToggle.js';
+import { initialWebTheme } from './web-theme.js';
+import { applyColorMode, writeColorModePreference } from '../styles/color-mode.js';
 import { creatorWorkspaceForTemplate, type CreatorWorkspace } from '../features/dashboard/creator-workspace.js';
 import { dashboardGenerationWorkspace, type DashboardGenerationMode } from '../features/dashboard/DashboardGenerationComposer.js';
 import { OpenCreatorSidebar } from '../features/shell/OpenCreatorSidebar.js';
@@ -53,6 +56,21 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
   const jobId = route.view === 'workbench' && workspace ? route.jobId : undefined;
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [theme, setTheme] = useState(initialWebTheme);
+  const dark = theme === 'dark';
+  const themeLabel = dark ? l('切换到浅色模式', 'Switch to light mode') : l('切换到深色模式', 'Switch to dark mode');
+  const preferences = <div className="web-preferences">
+    <WebLanguageToggle />
+    <button type="button" aria-label={themeLabel} title={themeLabel} onClick={() => {
+      const next = dark ? 'light' : 'dark';
+      applyColorMode(next);
+      writeColorModePreference(next);
+      setTheme(next);
+    }}>
+      {dark ? <Sun size={17} /> : <Moon size={17} />}
+      <span>{dark ? l('浅色', 'Light') : l('深色', 'Dark')}</span>
+    </button>
+  </div>;
   const [mode, setMode] = useState<DashboardGenerationMode>();
   const [accountState, setAccountState] = useState<GatewayAccountState>();
   const { account, history, telemetry, creator } = adapters;
@@ -152,6 +170,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
       }
       main = <WebDashboardHome
         key={composerWorkspace ?? 'home'}
+        preferences={preferences}
         adapters={adapters} account={accountState} jobId={jobId} shortcut={shortcut}
         onStateChange={setAccountState} onHistory={openHistory} onModeChange={setMode} onBack={dashboard}
         onGenerated={openWorkspace}
@@ -195,6 +214,6 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
         else dashboard();
       }}
     />
-    <WebLanguageToggle /></>}
+    {preferences}</>}
   />;
 }

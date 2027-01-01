@@ -4,23 +4,33 @@
       grid-template-columns: 224px minmax(0, 1fr);
       &.sidebar-collapsed { grid-template-columns: 64px minmax(0, 1fr); }
     }
-    & .opencreator-sidebar-pane { border: 0; }
-    & .opencreator-sidebar { border-inline-end: 1px solid var(--border-hairline); }
     & .opencreator-sidebar[data-collapsed="false"] {
       padding-inline: 10px;
       gap: 12px;
       & .sidebar-brand { align-items: center; padding-inline: 10px 4px; }
-      & .sidebar-logo-word { font-size: 16px; }
       & :is(.sidebar-primary, .sidebar-creation-nav) { gap: 4px; }
-      & .sidebar-row { min-height: 36px; border-radius: var(--radius-md); }
-      & .sidebar-account {
-        padding: 10px;
-        border: 1px solid var(--border-hairline);
-        border-radius: var(--radius-md);
-        background: var(--surface);
-      }
-      & .sidebar-account:is(:hover, [aria-current=page]) { background: var(--surface-active); }
+      & .sidebar-row { min-height: 36px; }
+      & .sidebar-account { padding: 10px; }
     }
+  }
+  & .opencreator-sidebar-pane {
+    display: flex; flex-direction: column; background: var(--oc-paper);
+    border-inline-end: 1px solid var(--oc-rule);
+    & .opencreator-sidebar { flex: 1; border: 0; }
+    & .sidebar-brand { border-bottom: 1px solid var(--oc-rule); padding-bottom: 14px; }
+    & .sidebar-logo-word { font: 680 19px/1.2 var(--font); letter-spacing: normal; }
+    & .sidebar-primary { grid-template-columns: minmax(0, 1fr); }
+    & :is(.sidebar-row, .sidebar-account) {
+      border: 0; border-radius: 0; background: none; color: var(--oc-muted);
+      font: 470 15px/1.4 var(--font);
+      &:hover { color: var(--oc-ink); background: var(--oc-tray); }
+      &[aria-current=page] {
+        color: var(--oc-ink); font-weight: 620; background: transparent;
+        box-shadow: inset 3px 0 var(--oc-mark) !important;
+      }
+    }
+    & .sidebar-row-label, & .sidebar-nav-icon { font: inherit; color: inherit; }
+    & .sidebar-bottom { border-top: 1px solid var(--oc-rule); }
   }
 
   & .creator-tools-page-inner:not(:has(.wt-result)) { max-width: 1080px; margin-inline: auto; }

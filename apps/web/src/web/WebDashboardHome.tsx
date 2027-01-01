@@ -1,11 +1,9 @@
-import { ArrowUpRight, Clapperboard, Download, History, Image, Languages } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GatewayAccountState } from '@opencreator/protocol';
 import { publicAssetUrl } from '../app/public-asset-url.js';
 import type { DashboardGenerationMode } from '../features/dashboard/DashboardGenerationComposer.js';
 import { useLocalizedCopy } from '../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from './adapters/web-adapters.js';
-import { WebLanguageToggle } from './WebLanguageToggle.js';
 import WebGenerationWorkspace from './workspaces/WebGenerationWorkspace.js';
 import WebVideoTranslationWorkspace from './workspaces/WebVideoTranslationWorkspace.js';
 import './styles/WebDashboardHome.css';
@@ -15,6 +13,7 @@ type Generation = Exclude<Tab, 'translation'>;
 export default function WebDashboardHome(props: {
   adapters: WebAdapters;
   account?: GatewayAccountState;
+  preferences: ReactNode;
   jobId?: string;
   shortcut?: DashboardGenerationMode;
   onStateChange(state: GatewayAccountState): void;
@@ -27,7 +26,7 @@ export default function WebDashboardHome(props: {
   const l = useLocalizedCopy();
   const [tab, setTab] = useState<Tab>('translation');
   const [drafts, setDrafts] = useState<Partial<Record<Generation, { prompt?: string; revision: number }>>>({});
-  const [sample, setSample] = useState(false);
+  const [sampleSlot, setSampleSlot] = useState<HTMLDivElement | null>(null);
   const composer = useRef<HTMLElement>(null);
   const name = props.account?.authState === 'signed_in' && props.account.account?.email.split('@')[0];
   useEffect(() => {
@@ -35,18 +34,24 @@ export default function WebDashboardHome(props: {
   }, [props.shortcut]);
   useEffect(() => { props.onModeChange(tab); }, [tab, props.onModeChange]);
   const items = [
-    { key: 'translation', Icon: Languages, label: l('视频翻译', 'Video Translation'),
-      title: l('视频翻译与配音', 'Video translation & dubbing'),
-      detail: l('19 种语言 · Grok TTS 配音 · 硬字幕导出', '19 languages · Grok TTS · Burned-in subtitles') },
-    { key: 'image', Icon: Image, label: l('图像生成', 'Image Generation'),
-      title: l('图像生成', 'Image generation'), detail: 'GPT Images · Seedream · Nano Banana',
+    { key: 'translation', label: l('视频翻译', 'Video Translation'),
+      alt: l('学习法双语字幕片段', 'Bilingual study method clip'),
+      caption: l('翻译字幕并为视频配音', 'Translate and dub a clip'),
+      detail: l('19 种语言、Grok 配音与硬字幕导出', '19 languages, Grok voices, burned-in subtitles') },
+    { key: 'image', label: l('图像生成', 'Image Generation'),
+      alt: l('太空城的全景插画', 'Illustrated panorama of a space colony'),
+      caption: l('用文字或参考图创作', 'Start with text or a reference'),
+      detail: 'GPT Image, Seedream, Nano Banana',
       prompt: l('复古未来主义插画，一家人站在观景窗前，望向环形太空城里向上弯曲的山谷、河流和小镇。温暖的午后阳光，细腻胶片颗粒，宽银幕构图。',
         'A retrofuturist illustration of a family at a panoramic window overlooking the valley, river and towns curving into the sky inside a rotating space colony. Warm afternoon light, fine film grain, widescreen composition.') },
-    { key: 'video', Icon: Clapperboard, label: l('视频生成', 'Video Generation'),
-      title: l('视频生成', 'Video generation'), detail: 'Veo 3.1 · Grok · Seedance',
+    { key: 'video', label: l('视频生成', 'Video Generation'),
+      alt: l('穿过城市街道的轮滑者', 'A skater on a city street'),
+      caption: l('将文字或首帧图变成短片', 'Animate a prompt or a still'),
+      detail: 'Veo 3.1, Grok, Seedance',
       prompt: l('低机位跟拍一名轮滑者穿过清晨的城市街道，在出租车与公交车之间灵活转弯，阳光掠过玻璃幕墙，电影感长镜头。',
         'A low tracking shot follows a roller skater carving between taxis and buses on a city street at sunrise. Sunlight sweeps across glass towers in one continuous cinematic take.') }
   ] as const;
+  const active = items.find(item => item.key === tab)!;
   function select(key: Tab, prompt?: string) {
     if (key !== 'translation') {
       const panel = composer.current?.querySelector(`[data-tool="${key}"]`);
@@ -56,27 +61,35 @@ export default function WebDashboardHome(props: {
     }
     setTab(key);
   }
+  function focusTab(key: Tab) {
+    select(key);
+    composer.current?.querySelector<HTMLButtonElement>(`[data-tab="${key}"]`)?.focus();
+  }
   return <div className="web-home">
-    <div className="web-home-inner">
+    <div className="web-home-inner ts-directory">
       <header className="web-home-heading">
-        <h1>{name ? l(`欢迎回来，${name}`, `Welcome back, ${name}`) : 'OpenCreator Web Studio'}</h1>
+        <h1 className="ts-title">{name ? l(`欢迎回来，${name}`, `Welcome back, ${name}`) : 'OpenCreator Web Studio'}</h1>
         <div className="web-home-actions">
-          <WebLanguageToggle />
+          <button type="button" onClick={props.onHistory}>{l('生成记录', 'History')}</button>
           <a href={l('/zh/#download', '/#download')} target="_blank" rel="noopener noreferrer"
-            onClick={props.adapters.telemetry.trackDesktopDownload}><Download size={15} />{l('下载桌面端', 'Download desktop app')}</a>
+            onClick={props.adapters.telemetry.trackDesktopDownload}>{l('下载桌面端', 'Download desktop app')}</a>
+          {props.preferences}
         </div>
       </header>
       <section ref={composer} className="web-home-composer" aria-label={l('快速生成', 'Quick generation')}>
-        <div className="web-home-toolbar">
-          <div role="tablist" aria-label={l('创作工具', 'Creation tools')}>
-            {items.map(({ key, Icon, label }) => <button key={key} role="tab" type="button" aria-selected={tab === key}
-              onClick={() => select(key)}><Icon size={17} />{label}</button>)}
-          </div>
-          <button type="button" onClick={props.onHistory}><History size={15} />{l('生成记录', 'History')}</button>
+        <div className="web-home-toolbar" role="tablist" aria-label={l('创作工具', 'Creation tools')}>
+          {items.map(({ key, label }, i) => <button key={key} role="tab" type="button" data-tab={key}
+            aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} onClick={() => select(key)}
+            onKeyDown={event => {
+              const next = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: items.length - 1 }[event.key];
+              if (next === undefined) return;
+              event.preventDefault();
+              focusTab(items[(next + items.length) % items.length]!.key);
+            }}>{label}</button>)}
         </div>
         <div hidden={tab !== 'translation'}>
           <WebVideoTranslationWorkspace adapters={props.adapters} embeddedTabs={<></>} jobId={props.jobId}
-            sampleRequest={sample} onSampleHandled={() => setSample(false)}
+            sampleSlot={sampleSlot}
             initialDubbing={props.shortcut === 'voiceover' ? true : props.shortcut === 'translation-subtitles' ? false : undefined}
             onBack={props.onBack} onJobCreated={props.onJobCreated} />
         </div>
@@ -91,17 +104,29 @@ export default function WebDashboardHome(props: {
           </div>;
         })}
       </section>
-      <section className="web-home-examples" aria-label={l('快速开始', 'Quick start')}>
-        <h2>{l('快速开始', 'Quick start')}</h2>
-        {items.map(item => <button type="button" key={item.key} onClick={() => {
-          if (item.key === 'translation') { select('translation'); setSample(true); }
-          else select(item.key, item.prompt);
-          composer.current?.scrollIntoView?.({ block: 'nearest' });
-        }}>
-          <img alt="" src={publicAssetUrl(`/dashboard/templates/web-card-${item.key}-v1.webp`)} />
-          <strong>{item.title}<ArrowUpRight size={16} /></strong><span>{item.detail}</span>
-        </button>)}
-      </section>
+      <aside className="web-specimen" aria-label={l('样片', 'Sample')}>
+        <h2>{l('样片', 'Sample')}</h2>
+        <figure>
+          <div className="web-film">
+            <img key={tab} alt={active.alt} src={publicAssetUrl(`/dashboard/templates/web-card-${tab}-v1.webp`)} />
+            {tab === 'translation' && <div className="web-caption">
+              <strong>{l('你埋头苦学了三个小时，', 'Estudias tres horas.')}</strong>
+              <span lang="en">You study for three hours.</span>
+            </div>}
+          </div>
+          <figcaption>{active.detail}</figcaption>
+        </figure>
+        {active.key === 'translation' ? <div className="web-specimen-actions" ref={setSampleSlot} /> :
+          <div className="web-specimen-actions">
+            <button type="button" onClick={() => select(active.key, active.prompt)}>{l('载入示例提示词', 'Load sample prompt')}</button>
+          </div>}
+        <div className="web-tool-index">
+          {items.filter(item => item.key !== tab).map(item => <button type="button" key={item.key}
+            onClick={() => focusTab(item.key)}>
+            <strong>{item.label}</strong><span>{item.caption}</span>
+          </button>)}
+        </div>
+      </aside>
     </div>
   </div>;
 }

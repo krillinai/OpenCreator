@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
-import { Captions, FileAudio, FileVideo, Play, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
-import { publicAssetUrl } from '../../app/public-asset-url.js';
+import { createPortal } from 'react-dom';
+import { Captions, FileAudio, FileVideo, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
 import type { CreatorArtifact } from '@opencreator/protocol';
 import AppSelect from '../../components/forms/Select.js';
 import { useAppLanguage } from '../../i18n/LanguageProvider.js';
@@ -25,8 +25,7 @@ export type WebVideoTranslationWorkspaceProps = {
   jobId?: string;
   embeddedTabs?: ReactNode;
   initialDubbing?: boolean;
-  sampleRequest?: boolean;
-  onSampleHandled?(): void;
+  sampleSlot?: HTMLDivElement | null;
   onBack(): void;
   onJobCreated(jobId: string): void;
 };
@@ -54,9 +53,9 @@ function FilePreview({ file }: { file: File }) {
   return <video ref={video} muted playsInline preload="metadata" aria-hidden onError={() => setFailed(file)} />;
 }
 
-function FileDrop({ session, select, file, duration, inputRef, heading, onClear, children }: {
+function FileDrop({ session, select, file, duration, inputRef, heading, onClear }: {
   session: TranslationSession; select(file: File): void; file?: File; duration?: number;
-  inputRef?: RefObject<HTMLInputElement>; heading?: ReactNode; onClear?(): void; children?: ReactNode;
+  inputRef?: RefObject<HTMLInputElement>; heading?: ReactNode; onClear?(): void;
 }) {
   const l = useLocalizedCopy();
   const restoreInput = useRef<HTMLInputElement>(null);
@@ -104,15 +103,15 @@ function FileDrop({ session, select, file, duration, inputRef, heading, onClear,
         {file ? <span className="wt-file-info">
           <strong title={file.name}>{file.name}</strong>
           <small><span>{file.name.split('.').pop()?.toUpperCase()}</span>
-            {!!duration && `${formatCompactTime(duration).split('.')[0]} · `}
+            {!!duration && <time>{formatCompactTime(duration).split('.')[0]}</time>}
             {file.size < 1048576 ? `${Math.ceil(file.size / 1024)} KB` : `${(file.size / 1048576).toFixed(2)} MB`}</small>
         </span> : <>
-          <Upload size={22} strokeWidth={1.7} />
-          <strong>{l('拖入视频、音频或字幕文件，或点击选择', 'Drop a video, audio or subtitle file here, or click to browse')}</strong>
-          <span className="wt-formats">{['MP4', 'MOV', 'WebM', 'MP3', 'M4A', 'WAV', 'SRT'].map(format => <span key={format}>{format}</span>)}</span>
+          <Upload size={30} strokeWidth={1.5} />
+          <strong>{l('拖入视频、音频或字幕文件', 'Drop a video, audio or subtitle file here')}</strong>
+          <span className="wt-formats">{l('MP4、MOV、WebM、MP3、M4A、WAV 或 SRT', 'MP4, MOV, WebM, MP3, M4A, WAV or SRT')}</span>
         </>}
       </button>
-        {!file ? children : <button type="button" className="wt-button" title={l('清空文件', 'Clear file')} aria-label={l('清空文件', 'Clear file')}
+        {file && <button type="button" className="wt-button" title={l('清空文件', 'Clear file')} aria-label={l('清空文件', 'Clear file')}
           disabled={!!session.step} onClick={onClear}><Trash2 size={16} /></button>}
       </div>
     </>}
@@ -148,8 +147,8 @@ function DesktopDownload({ primary = false }: { primary?: boolean }) {
     className={primary ? 'wt-button primary' : undefined}>{l('下载 OpenCreator 桌面端', 'Download OpenCreator for desktop')}</a>;
 }
 
-function Start({ session, created, tabs, sampleRequest, onSampleHandled }: {
-  session: TranslationSession; created(id: string): void; tabs?: ReactNode; sampleRequest?: boolean; onSampleHandled?(): void;
+function Start({ session, created, tabs, sampleSlot }: {
+  session: TranslationSession; created(id: string): void; tabs?: ReactNode; sampleSlot?: HTMLDivElement | null;
 }) {
   const l = useLocalizedCopy();
   const { language } = useAppLanguage();
@@ -175,11 +174,8 @@ function Start({ session, created, tabs, sampleRequest, onSampleHandled }: {
   const { checking, check } = useLanguageProbe(project.sourceLanguage || step || preflight.restricted ? undefined : file, session.adapters,
     { deferUntilSubmit: !!handoff && !handoff.autoStart && !!file && file === handoff.file });
   useEffect(() => {
-    if (!handoff?.autoStart && !sampleRequest) return;
-    if (sampleRequest) onSampleHandled?.();
-    if (!file && !step) void session.start(undefined, created, { sampleLocale: language });
-    else if (file) input.current?.focus();
-  }, [sampleRequest, onSampleHandled, handoff, session, file, step, language, created]);
+    if (handoff?.autoStart && !file && !step) void session.start(undefined, created, { sampleLocale: language });
+  }, [handoff, session, file, step, language, created]);
   const reason = limit ? l(`文件超过当前浏览器的 ${limit} 上限，请使用桌面端翻译。`,
     `This file exceeds the ${limit} limit for this browser. Use the desktop app to translate it.`)
     : failed ? l('无法读取媒体信息，请检查文件或使用桌面端。', 'Unable to read media details. Check the file or use the desktop app.')
@@ -203,7 +199,14 @@ function Start({ session, created, tabs, sampleRequest, onSampleHandled }: {
   const estimated = Math.ceil(estimateTranslation(undefined, seconds).total);
   const cost = duration ? l(`约 ${estimated} 积分`, `≈ ${estimated} credits`) : l('按量计费', 'Usage-based');
   const costHint = l('转写与翻译预估费用，配音另计。', 'Estimated transcription and translation cost. Dubbing costs extra.');
+  const sample = <>
+    <button type="button" disabled={!!file || !!step || checking}
+      onClick={() => void session.start(undefined, created, { sampleLocale: language })}>
+      {l('体验 10 秒示例', 'Try 10-second sample')}</button>
+    <span>{file ? l('移除文件后可体验示例', 'Remove your file to try the sample') : l('免费，无需登录', 'Free, no sign-in')}</span>
+  </>;
   return <>
+    {sampleSlot ? createPortal(sample, sampleSlot) : sampleSlot === undefined && <div className="web-specimen-actions">{sample}</div>}
     <p className="wt-desktop-hint" data-limited={typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined' || !!noMp4}>
       {l('长视频合成和完整功能推荐使用 macOS 或 Windows 桌面端。', 'For long videos and all export options, use the macOS or Windows app.')} <DesktopDownload />
     </p>
@@ -217,13 +220,7 @@ function Start({ session, created, tabs, sampleRequest, onSampleHandled }: {
         <fieldset className="image-generation-fields">
           <FileDrop session={session} select={selected => { setHandoff(undefined); setFile(selected); }}
             file={file} duration={duration} inputRef={input} onClear={() => { setHandoff(undefined); setFile(undefined); }}
-            heading={tabs ?? <h2><FileVideo size={17} />{l('视频翻译', 'Video Translation')}</h2>}>
-            <button type="button" className="wt-sample" disabled={!!step || checking}
-              onClick={() => void session.start(undefined, created, { sampleLocale: language })}>
-              <img src={publicAssetUrl('/dashboard/templates/sample-321-thumb-v1.webp')} width="56" height="32" alt="" />
-              <Play size={13} fill="currentColor" />{l('体验 10 秒示例', 'Try 10s sample')}
-              <span>{l('免费 · 0 积分', 'Free · 0 credits')}</span></button>
-          </FileDrop>
+            heading={tabs ?? <h2><FileVideo size={17} />{l('视频翻译', 'Video Translation')}</h2>} />
           {handoff && !handoff.autoStart && handoff.reselect && <small className="wt-checking" role="status">
             {l('未能带入本地文件，请重新选择文件。', 'Your file could not be transferred. Please choose it again.')}</small>}
           {preflight.pending && <small className="wt-checking" role="status">{l('正在检查文件与导出能力…', 'Checking file and export support…')}</small>}
@@ -248,8 +245,7 @@ function Start({ session, created, tabs, sampleRequest, onSampleHandled }: {
             <div className="image-generation-submit-row">
               {file && <small title={costHint}>{cost}{project.dubbing && l('，配音另计', ' + dubbing')}</small>}
               <button type="submit" className={file ? 'creator-tool-primary' : 'wt-button wt-choose'} disabled={!!step || checking || blocked}>
-                {file ? <><Sparkles size={16} />{checking ? l('检测中…', 'Checking...') : l('开始翻译', 'Start translation')}</>
-                  : <><Upload size={15} />{l('选择文件', 'Choose file')}</>}</button>
+                {file ? checking ? l('检测中…', 'Checking...') : l('开始翻译', 'Start translation') : l('选择文件', 'Choose file')}</button>
             </div>
           </div>
         </fieldset>
@@ -311,7 +307,7 @@ export default function WebVideoTranslationWorkspace(props: WebVideoTranslationW
     data-subtitle-immersive={studio} aria-label={l('视频翻译', 'Video Translation')}>
     {!studio && notices}
     {!studio && !jobId && <Start session={session} created={props.onJobCreated} tabs={props.embeddedTabs}
-      sampleRequest={props.sampleRequest} onSampleHandled={props.onSampleHandled} />}
+      sampleSlot={props.sampleSlot} />}
     {jobId && !id && !step && <button className="wt-button" onClick={props.onBack}>{l('返回首页', 'Back home')}</button>}
     {studio && <TranslationResult key={id} session={session} onBack={leave} notices={notices}
       recovery={restore && step === 'restore' ? <small role="status">{l('正在恢复本地视频…', 'Restoring local video…')}</small>
