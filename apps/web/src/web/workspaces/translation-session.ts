@@ -71,7 +71,7 @@ export class TranslationSession {
   project: ProjectState;
   isSample = false;
   sampleNotice = false;
-  get sampleHasVoice() { return /^zh_(cn|tw)$/.test(this.project.targetLanguage); }
+  private sampleTrack?: ReturnType<typeof import('./sample-demo-data.js').sampleTrack>;
   showSampleNotice() {
     this.sampleNotice = true;
     this.render();
@@ -200,7 +200,7 @@ export class TranslationSession {
     const { signal } = controller;
     this.error = this.completed = undefined;
     if (workflow === 'start' || step === 'restore') this.failedDubbingCueIds = [];
-    const autoDub = workflow !== 'standalone' && !!this.project.dubbing && (!this.isSample || this.sampleHasVoice);
+    const autoDub = workflow !== 'standalone' && !!this.project.dubbing;
     const minimum = workflow === 'resume'
       ? Math.max(this.pausedPercent, resumePercent(this.project) * (autoDub ? 0.72 : 1)) : 0;
     const source = workflow === 'standalone' ? 'standalone' : srt ? 'srt' : 'media';
@@ -590,23 +590,27 @@ export class TranslationSession {
     });
   }
 
-  private startSample() {
+  private startSample(locale: string) {
     this.isSample = true;
     const project = this.project;
     project.sourceLanguage = 'en';
-    if (project.targetLanguage === 'en') project.targetLanguage = 'zh_cn';
+    if (project.targetLanguage === 'en') project.targetLanguage = /^zh(?:-|$)/i.test(locale) ? 'zh_cn' : 'es';
     project.clipLimitSec = null;
     project.voiceId = '';
+    this.pendingVoice = undefined;
     return this.run('reading', async (engine, signal) => {
       const demo = await import('./sample-demo-data.js');
       signal.throwIfAborted();
+      const track = this.sampleTrack = demo.sampleTrack(project.targetLanguage);
+      if (track && 'voice' in track) Object.assign(project, track.voice);
+      this.track = dubbingTrack(project);
+      const dub = !!project.dubbing && !!track;
+      this.status('reading', { ratio: 0, autoDub: dub });
       const media = await demo.sampleMedia(signal);
       await this.attach(media, engine, signal);
       // The supplied SRT is already on the video timeline, including AAC priming.
       project.firstAudioPtsSec = 0;
       project.fingerprintKey = fingerprintKey(media);
-      const dub = !!project.dubbing && this.sampleHasVoice;
-      this.status('reading', { ratio: 0 });
       await demo.streamSample(project.targetLanguage, dub, signal, (cues, progress) => {
         project.cues = cues;
         this.status(progress.step, progress);
@@ -621,21 +625,22 @@ export class TranslationSession {
     signal.throwIfAborted();
     const { cues } = this.project;
     const original = demo.sampleCues(this.project.targetLanguage);
-    if (!this.sampleHasVoice || this.segments.size || cues.length !== original.length ||
+    if (!this.sampleTrack || this.segments.size || cues.length !== original.length ||
         cues.some((c, i) => c.targetText !== original[i]!.targetText)) return this.showSampleNotice();
+    this.sampleNotice = false;
     this.project.dubbing = true;
     this.status('dubbing', { ratio: 0, totalItems: cues.length, completedItems: 0 });
-    await demo.sampleDubbing(cues, engine.fitDubbingSegment, signal, (take, done) => {
+    await demo.sampleDubbing(this.sampleTrack, cues, engine.fitDubbingSegment, signal, (take, done) => {
       this.segments = new Map(this.segments).set(take.cueId, take);
       this.status('dubbing', { ratio: done / cues.length, totalItems: cues.length, completedItems: done });
     });
     this.completed = 'dubbing';
   }
 
-  start(file: File | undefined, created: (id: string) => void, { confirmSameLanguage = false } = {}) {
+  start(file: File | undefined, created: (id: string) => void, { confirmSameLanguage = false, sampleLocale = 'en' } = {}) {
     if (this.isSample || this.step) return;
     if (!file && this.id) return;
-    if (!file) return this.startSample();
+    if (!file) return this.startSample(sampleLocale);
     const srt = /\.srt$/i.test(file.name);
     return this.run('reading', async (engine, signal) => {
       if (srt) {
@@ -909,7 +914,7 @@ export class TranslationSession {
 
   generateSelected(regenerate = false) {
     if (this.isSample) {
-      if (regenerate || this.segments.size || !this.sampleHasVoice) return this.showSampleNotice();
+      if (regenerate || this.segments.size || !this.sampleTrack) return this.showSampleNotice();
       return this.run('dubbing', (engine, signal) => this.dubSample(engine, signal));
     }
     if (this.step || this.refitting || this.pending.length || !this.project.cues.length || this.fullyDubbed !== regenerate) return;

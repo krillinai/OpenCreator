@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type Rea
 import { Captions, FileAudio, FileVideo, PlayCircle, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
 import type { CreatorArtifact } from '@opencreator/protocol';
 import AppSelect from '../../components/forms/Select.js';
+import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from '../adapters/web-adapters.js';
 import { formatCompactTime } from '../engine/subtitle/srt.js';
@@ -9,7 +10,7 @@ import { sameLanguage } from '../engine/wasm/translation.js';
 import { estimateTranslation } from '../engine/ui/budget-gate.js';
 import { AuthPaywallModals } from './AuthPaywallModals.js';
 import { WebProgressBar } from './WebProgressBar.js';
-import { WebTranslationSettingsPopover, useLanguageOptions, type SettingsView } from './WebTranslationSettingsPopover.js';
+import { WebTranslationSettingsPopover, useLanguageLabel, useLanguageOptions, type SettingsView } from './WebTranslationSettingsPopover.js';
 import { TranslationResult } from './TranslationResult.js';
 import { mediaTypes, TranslationSession } from './translation-session.js';
 import { useLanguageProbe } from './use-language-probe.js';
@@ -145,7 +146,8 @@ function DesktopDownload({ primary = false }: { primary?: boolean }) {
 
 function Start({ session, created, tabs }: { session: TranslationSession; created(id: string): void; tabs?: ReactNode }) {
   const l = useLocalizedCopy();
-  const { label } = useLanguageOptions();
+  const { language } = useAppLanguage();
+  const label = useLanguageLabel();
   const [settings, setSettings] = useState<SettingsView>();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File>();
@@ -192,7 +194,8 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
         <fieldset className="image-generation-fields">
           <FileDrop session={session} select={setFile} file={file} duration={duration} inputRef={input} onClear={() => setFile(undefined)}
             heading={tabs ?? <h2><FileVideo size={17} />{l('视频翻译', 'Video Translation')}</h2>}>
-            <button type="button" className="wt-sample" disabled={!!step || checking} onClick={() => void session.start(undefined, created)}>
+            <button type="button" className="wt-sample" disabled={!!step || checking}
+              onClick={() => void session.start(undefined, created, { sampleLocale: language })}>
               <PlayCircle size={16} />{l('免费体验 10 秒示例', 'Try a 10-second sample (Free)')}</button>
           </FileDrop>
           {preflight.pending && <small className="wt-checking" role="status">{l('正在检查文件与导出能力…', 'Checking file and export support…')}</small>}

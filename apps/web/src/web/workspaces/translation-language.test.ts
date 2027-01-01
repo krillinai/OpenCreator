@@ -60,7 +60,7 @@ it('keeps the free demo outside the paid pipeline and history', async () => {
   await session.start(undefined, created);
   expect(session.error).toBeUndefined();
   for (const spy of [created, account, save, events, transcribe]) expect.soft(spy).not.toHaveBeenCalled();
-  expect(session.project.targetLanguage).toBe('zh_cn');
+  expect(session.project.targetLanguage).toBe('es');
   expect(session.project.cues).toHaveLength(6);
   expect(session.completed).toBe('translate');
 }, 8000);

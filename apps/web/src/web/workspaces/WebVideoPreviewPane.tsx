@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { Maximize, Mic2, Minimize, Plus, Settings2, X } from 'lucide-react';
+import { ChevronDown, Maximize, Mic2, Minimize, Plus, Settings2, X } from 'lucide-react';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import { CanvasSubtitleOverlay } from '../engine/subtitle/CanvasSubtitleOverlay.js';
 import type { CueItem } from '../engine/types.js';
@@ -13,9 +13,9 @@ const voiceName = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
 
 export function DubbingControls({ session }: { session: TranslationSession }) {
   const l = useLocalizedCopy();
-  const { project, segments, estimate, fullyDubbed, switchingVoice, selectedVoice } = session;
+  const { project, segments, isSample, fullyDubbed, switchingVoice, selectedVoice } = session;
   const total = project.cues.length;
-  const credits = Math.ceil(estimate);
+  const credits = isSample ? 0 : Math.ceil(session.estimate);
   const busy = !!session.step || session.refitting || !!session.pending.length || !total;
   const [confirmation, setConfirmation] = useState<typeof project>();
   const active = voiceName(project.voiceId);
@@ -26,19 +26,16 @@ export function DubbingControls({ session }: { session: TranslationSession }) {
   const count = `${segments.size}/${total}`;
   const confirm = fullyDubbed && !busy && confirmation === project;
   useEffect(() => { if (!fullyDubbed || busy) setConfirmation(undefined); }, [fullyDubbed, busy]);
-  if (session.isSample) return <>
-    <p className="wt-dubbing-note">{l('免费示例配音目前预录为中文。', 'The free sample has prerecorded Chinese dubbing only.')}</p>
-    <button className="wt-button" onClick={() => session.showSampleNotice()}>{l('更换音色', 'Change voice')}</button>
-    <button className="wt-button primary" disabled={busy} onClick={() => void session.generateSelected()}>
-      <Mic2 size={15} />{fullyDubbed ? l('重新生成全部配音', 'Regenerate all dubbing') :
-        `${l('生成全部配音', 'Generate all dubbing')} ${count}`}
-    </button>
-  </>;
   return <>
     <label className="wt-dub-setting">{l('语音模型', 'Speech model')}<SpeechModel session={session} /></label>
     <div className="wt-voice">
-      <div className="wt-row wt-voice-header"><strong>{l('音色', 'Voice')}</strong><small>{l('免费试听', 'Free preview')}</small></div>
-      <WebVoiceDropdown session={session} />
+      <div className="wt-row wt-voice-header"><strong>{l('音色', 'Voice')}</strong>{!isSample && <small>{l('免费试听', 'Free preview')}</small>}</div>
+      {isSample ? <div className="wt-voice-field">
+        <button type="button" className="wt-voice-trigger" disabled={busy}
+          aria-label={l('更换音色', 'Change voice')} onClick={() => session.showSampleNotice()}>
+          <strong>{active || l('默认音色', 'Default voice')}</strong><ChevronDown size={15} />
+        </button>
+      </div> : <WebVoiceDropdown session={session} />}
     </div>
     {switchingVoice && <p className="wt-dubbing-note" role="status">{l(
       `当前生效配音为 ${active}（${count}）。使用 ${replacement} 生成后，原配音仍保留在本地。`,
@@ -52,10 +49,10 @@ export function DubbingControls({ session }: { session: TranslationSession }) {
         <button className="wt-button" onClick={() => setConfirmation(undefined)}>{l('取消', 'Cancel')}</button>
       </div>
     </div> : <>
-      <small>{l(`预计 ${credits} 积分`, `About ${credits} credits`)}</small>
+      <small>{isSample ? l('0 积分', '0 credits') : l(`预计 ${credits} 积分`, `About ${credits} credits`)}</small>
       <button className="wt-button primary" disabled={busy || (switchingVoice && !target)}
-        onClick={() => fullyDubbed ? setConfirmation(project) : void session.generateSelected()}>
-        <Mic2 size={15} />{fullyDubbed ? l('重新生成全部配音', 'Regenerate all dubbing') :
+        onClick={() => fullyDubbed && !isSample ? setConfirmation(project) : void session.generateSelected(fullyDubbed)}>
+        <Mic2 size={15} />{fullyDubbed ? l('重新生成全部配音', 'Regenerate all dubbing') + (isSample ? ` ${count}` : '') :
           switchingVoice ? selected ? l(`使用 ${selected} 生成配音`, `Generate with ${selected}`) : l('请选择音色', 'Select a voice') :
             `${l('生成全部配音', 'Generate all dubbing')} ${count}`}
       </button>

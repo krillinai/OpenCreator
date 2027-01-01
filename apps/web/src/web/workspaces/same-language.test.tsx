@@ -116,7 +116,7 @@ it('starts the English sample without a same-language warning even with an expli
   select('Source language', 'English');
   fireEvent.click(screen.getByText('Try a 10-second sample (Free)'));
   expect(screen.queryByRole('alert')).toBeNull();
-  expect(TranslationSession.prototype.start).toHaveBeenCalledWith(undefined, expect.any(Function));
+  expect(TranslationSession.prototype.start).toHaveBeenCalledWith(undefined, expect.any(Function), { sampleLocale: 'en-US' });
 });
 
 it('keeps English and requires confirmation for a dropped English video with the sample filename', async () => {

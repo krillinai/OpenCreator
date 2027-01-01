@@ -9,12 +9,16 @@ import { languages, sameLanguage } from '../engine/wasm/translation.js';
 import type { TranslationSession } from './translation-session.js';
 import { SpeechModel, useVoicePicker } from './WebVoiceDropdown.js';
 
-export function useLanguageOptions() {
+export function useLanguageLabel() {
   const l = useLocalizedCopy();
   const { language } = useAppLanguage();
   const names = new Intl.DisplayNames([language], { type: 'language' });
-  const label = (code: string) => code === 'zh_cn' ? l('简体中文', 'Simplified Chinese') :
+  return (code: string) => code === 'zh_cn' ? l('简体中文', 'Simplified Chinese') :
     code === 'zh_tw' ? l('繁體中文', 'Traditional Chinese') : names.of(code);
+}
+
+export function useLanguageOptions() {
+  const label = useLanguageLabel();
   return { label, options: languages.map(code => <option key={code} value={code}>{label(code)}</option>) };
 }
 

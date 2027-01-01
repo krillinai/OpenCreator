@@ -341,7 +341,10 @@
   }
   & :is(.wt-project, .wt-output) { display: flex; min-width: 0; align-items: center; gap: 8px; }
   & .wt-project strong { overflow: hidden; text-overflow: ellipsis; font: var(--type-h3); }
-  & .wt-project .wt-sample-label { color: var(--success); font: var(--type-sub); }
+  & .wt-project .wt-sample-label {
+    color: var(--success); font: var(--type-sub); border-radius: 20px; padding: 4px 9px;
+    background: color-mix(in srgb, var(--success) 9%, transparent);
+  }
   & .wt-sample-label + button { border: 1px solid var(--border); background: var(--surface-input); }
   & .wt-project small[data-storage]:not(:empty)::before {
     content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 6px 1px 2px;

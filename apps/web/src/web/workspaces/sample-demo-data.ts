@@ -9,11 +9,11 @@ const lines: Record<string, Lines> = {
     'You remember almost nothing.', 'This is not a talent gap.', 'It is a technique gap.'],
   zh_cn: ['你埋头苦学了三个小时，', '你的朋友只学了四十分钟。', '第二天，他几乎全记得，', '你却忘得一干二净。', '这根本不是天赋差距，', '而是方法差距。'],
   zh_tw: ['你埋頭苦讀了三個小時，', '你的朋友只讀了四十分鐘。', '隔天，他幾乎全都記得，', '你卻忘得一乾二淨。', '差別根本不在天分，', '而在方法。'],
-  ja: ['君は3時間勉強した。', '友達はたった40分。', '翌日、友達は全部覚えている。', '君はほぼ忘れた。', '才能の差じゃない。', 'やり方の差だ。'],
+  ja: ['3時間勉強。', '友達はたった40分。', '翌日彼は全部覚えてる。', '君はほぼゼロ。', '才能の差じゃない。', 'やり方の差だ。'],
   ko: ['넌 세 시간 공부했어.', '친구는 딱 40분 했지.', '다음 날 친구는 다 기억해.', '넌 거의 다 잊었고.', '재능 차이가 아니야.', '방법 차이야.'],
   fr: ['Tu étudies trois heures.', 'Ton ami, quarante minutes.', 'Le lendemain, il a tout retenu.', 'Toi, presque rien.', 'La différence, ce n’est pas le talent.', 'C’est la méthode.'],
   de: ['Du lernst drei Stunden.', 'Dein Freund nur 40 Minuten.', 'Am nächsten Tag weiß er noch alles.', 'Du fast nichts.', 'Das liegt nicht am Talent.', 'Es liegt an der Methode.'],
-  es: ['Estudias tres horas.', 'Tu amigo, solo 40 minutos.', 'Al día siguiente, él lo recuerda todo.', 'Tú, casi nada.', 'La diferencia no es el talento.', 'Es el método.'],
+  es: ['Estudias tres horas.', 'Tu amigo cuarenta minutos.', 'Al otro día recuerda todo.', 'Tú, casi nada.', 'No es el talento.', 'Es el método.'],
   it: ['Studi per tre ore.', 'Il tuo amico, solo 40 minuti.', 'Il giorno dopo lui ricorda tutto.', 'Tu quasi niente.', 'Non è questione di talento.', 'È questione di metodo.'],
   pt: ['Você estuda três horas.', 'Seu amigo, só 40 minutos.', 'No dia seguinte, ele lembra de tudo.', 'Você, de quase nada.', 'A diferença não é o talento.', 'É o método.'],
   ru: ['Ты учишься три часа.', 'Твой друг — всего 40 минут.', 'На следующий день он помнит всё.', 'Ты — почти ничего.', 'Дело не в таланте.', 'Дело в методе.'],
@@ -36,10 +36,20 @@ export function sampleCues(target: string): CueItem[] {
   }));
 }
 
-// Quiet midpoints at 1.55, 3.15, 4.73, 6.02, 7.53 and 8.68 s in the 24 kHz mono stem.
-const offsets = [0, 37200, 75600, 113520, 144480, 180720, 208320] as const;
+// Each boundary is a sample index in the 24 kHz mono stem, excluding its WAV header.
+const chinese = { file: 'sample-321-dub-zh.wav', offsets: [0, 37200, 75600, 113520, 144480, 180720, 208320] } as const;
+const altair = { voiceModel: 'grok-tts', voiceId: 'altair' } as const;
+export function sampleTrack(target: string) {
+  switch (target) {
+    case 'zh_cn':
+    case 'zh_tw': return chinese;
+    case 'es': return { file: 'sample-321-dub-es.wav', voice: altair, offsets: [0, 35160, 79440, 121560, 151320, 179400, 201840] } as const;
+    case 'ja': return { file: 'sample-321-dub-ja.wav', voice: altair, offsets: [0, 28440, 72240, 118200, 145800, 173040, 198000] } as const;
+  }
+}
+type Track = NonNullable<ReturnType<typeof sampleTrack>>;
 
-export function sampleWavs(bytes: ArrayBuffer) {
+export function sampleWavs(bytes: ArrayBuffer, { offsets }: Track) {
   const header = new DataView(bytes, 0, 44);
   if (header.getUint32(0) !== 0x52494646 || header.getUint32(8) !== 0x57415645 ||
       header.getUint32(36) !== 0x64617461 || header.getUint16(20, true) !== 1 || header.getUint16(22, true) !== 1 ||
@@ -92,9 +102,9 @@ export async function streamSample(target: string, dub: boolean, signal: AbortSi
   }
 }
 
-export async function sampleDubbing(cues: CueItem[], fit: typeof fitDubbingSegment, signal: AbortSignal,
+export async function sampleDubbing(track: Track, cues: CueItem[], fit: typeof fitDubbingSegment, signal: AbortSignal,
   publish: (take: FittedDubbingSegment, done: number) => void) {
-  const wavs = sampleWavs(await asset('sample-321-dub-zh.wav', signal));
+  const wavs = sampleWavs(await asset(track.file, signal), track);
   for (const [i, cue] of cues.entries()) {
     signal.throwIfAborted();
     const nextStartSec = cues[i + 1]?.startSec ?? 10.75;

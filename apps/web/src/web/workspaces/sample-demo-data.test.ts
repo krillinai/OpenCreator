@@ -1,12 +1,12 @@
 import { Blob as NativeBlob, File as NativeFile } from 'node:buffer';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createWebAdapters } from '../adapters/web-adapters.js';
 import * as engine from '../engine/index.js';
-import { sampleCues, sampleWavs } from './sample-demo-data.js';
+import { sampleCues, sampleTrack, sampleWavs } from './sample-demo-data.js';
 import { TranslationSession } from './translation-session.js';
 
-const wav = new Uint8Array(readFileSync('public/dashboard/templates/sample-321-dub-zh.wav'));
+const stem = (language: string) => new Uint8Array(readFileSync(`public/dashboard/templates/sample-321-dub-${language}.wav`));
 const requests: string[] = [];
 let adapters: ReturnType<typeof createWebAdapters>;
 let session: TranslationSession;
@@ -23,7 +23,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     requests.push(url);
     if (url.endsWith('sample-321-10s.mp4')) return new Response('video');
-    if (url.endsWith('sample-321-dub-zh.wav')) return new Response(wav);
+    const language = url.match(/sample-321-dub-(zh|es|ja)\.wav$/)?.[1];
+    if (language) return new Response(stem(language));
     throw new Error(`Unexpected network request: ${url}`);
   }));
   adapters = createWebAdapters();
@@ -35,6 +36,7 @@ beforeEach(() => {
   });
   vi.spyOn(adapters.account, 'getState');
   vi.spyOn(adapters.history.jobStore, 'saveProject');
+  vi.spyOn(adapters.history.jobStore, 'saveWaveform');
   vi.spyOn(adapters.telemetry, 'trackEvent');
   session = new TranslationSession(adapters, vi.fn());
 });
@@ -43,9 +45,10 @@ afterEach(() => {
   session.dispose();
   expect(adapters.account.getState).not.toHaveBeenCalled();
   expect(adapters.history.jobStore.saveProject).not.toHaveBeenCalled();
+  expect(adapters.history.jobStore.saveWaveform).not.toHaveBeenCalled();
   expect(adapters.telemetry.trackEvent).not.toHaveBeenCalled();
   expect(adapters.paywall.getSnapshot()).toBeFalsy();
-  expect(requests.filter(url => url.includes('/v1/'))).toEqual([]);
+  expect(requests.filter(url => /\/v1\/|language-probe/.test(url))).toEqual([]);
   adapters.dispose();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -68,8 +71,15 @@ it('has six timed lines for every language in the Web picker', () => {
   }
 });
 
-it('splits the real stem into valid 24 kHz PCM WAVs without losing any samples', async () => {
-  const clips = sampleWavs(wav.buffer);
+it('keeps obsolete recording notices out of web copy', () => {
+  const obsolete = /pre-?recorded|[预預]\u5f55|預\u9304/i;
+  const files = readdirSync('src/web', { recursive: true, encoding: 'utf8' }).filter(f => /\.(tsx?|css)$/.test(f));
+  expect(files.filter(f => obsolete.test(readFileSync(`src/web/${f}`, 'utf8')))).toEqual([]);
+});
+
+it.each(['zh', 'es', 'ja'])('splits %s into valid 24 kHz PCM WAVs without losing any samples', async language => {
+  const wav = stem(language);
+  const clips = sampleWavs(wav.buffer, sampleTrack(language === 'zh' ? 'zh_cn' : language)!);
   expect(clips).toHaveLength(6);
   const pcm: Buffer[] = [];
   for (const clip of clips) {
@@ -83,10 +93,14 @@ it('splits the real stem into valid 24 kHz PCM WAVs without losing any samples',
   expect(Buffer.concat(pcm).equals(wav.subarray(44))).toBe(true);
 });
 
-it.each([true, false])('streams the six captions and uses only the local stem for Chinese (automatic=%s)', async automatic => {
-  session.change({ dubbing: automatic, targetLanguage: automatic ? 'en' : 'zh_tw' });
+it.each([
+  ['en-US', 'en', 'es', true], ['en-US', 'en', 'es', false], ['zh-CN', 'en', 'zh_cn', true],
+  ['zh-TW', 'en', 'zh_cn', true], ['zh', 'en', 'zh_cn', false], ['zh-CN', 'ja', 'ja', true],
+  ['en-US', 'zh_tw', 'zh_tw', false], ['zh-CN', 'es', 'es', true]
+] as const)('streams %s / %s as %s with six local clips (automatic=%s)', async (sampleLocale, targetLanguage, target, automatic) => {
+  session.change({ dubbing: automatic, targetLanguage });
   const created = vi.fn();
-  const started = session.start(undefined, created);
+  const started = session.start(undefined, created, { sampleLocale });
   await vi.dynamicImportSettled();
   await vi.advanceTimersByTimeAsync(automatic ? 1200 : 1500);
   expect(session.project.cues).toHaveLength(3);
@@ -99,11 +113,17 @@ it.each([true, false])('streams the six captions and uses only the local stem fo
   expect(session.id).toBeUndefined();
   expect(created).not.toHaveBeenCalled();
   expect(session.project.firstAudioPtsSec).toBe(0);
-  expect(session.project.targetLanguage).toBe(automatic ? 'zh_cn' : 'zh_tw');
+  expect(session.project.targetLanguage).toBe(target);
+  expect(session.project.cues).toEqual(sampleCues(target));
   if (!automatic) {
     expect(session.segments.size).toBe(0);
+    expect(requests).toHaveLength(1);
     await finish(session.generateSelected());
   }
+  expect(session.sampleNotice).toBe(false);
+  const language = target.split('_')[0]!;
+  expect(requests[1]).toMatch(`sample-321-dub-${language}.wav`);
+  if (language !== 'zh') expect(session.project).toMatchObject({ voiceModel: 'grok-tts', voiceId: 'altair' });
   expect(session.completed).toBe('dubbing');
   expect(session.segments.size).toBe(6);
   expect([...session.segments.values()].every(t => t.speedFactor === 1 && t.samples.length > 0)).toBe(true);
@@ -122,11 +142,12 @@ it.each([true, false])('streams the six captions and uses only the local stem fo
   expect(requests).toHaveLength(2);
 });
 
-it('shows Japanese subtitles without fetching or attaching the Chinese recording', async () => {
-  session.change({ targetLanguage: 'ja', dubbing: true });
+it('keeps unsupported dubbing silent until explicitly requested', async () => {
+  session.change({ targetLanguage: 'fr', dubbing: true });
   await finish(session.start(undefined, vi.fn()));
   expect(session.completed).toBe('translate');
-  expect(session.project.cues[0]?.targetText).toBe('君は3時間勉強した。');
+  expect(session.project.cues[0]?.targetText).toBe('Tu étudies trois heures.');
+  expect(session.sampleNotice).toBe(false);
   await session.generateSelected();
   expect(session.sampleNotice).toBe(true);
   expect(session.segments.size).toBe(0);

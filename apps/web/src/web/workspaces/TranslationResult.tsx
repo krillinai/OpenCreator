@@ -14,6 +14,15 @@ import { WebWorkflowSteps } from './WebProgressBar.js';
 import { StudioMenu } from './StudioMenu.js';
 import { readSettings, saveSettings, readTimelineLayout, saveTimelineLayout, type SettingsTab } from './studio-preferences.js';
 import { WebSubtitleTimeline } from './WebSubtitleTimeline.js';
+import { useLanguageLabel } from './WebTranslationSettingsPopover.js';
+
+function SampleLabel({ target }: { target: string }) {
+  const l = useLocalizedCopy();
+  const label = useLanguageLabel();
+  const direction = `${label('en')} → ${label(target)}`;
+  const text = l(`免费示例 · ${direction} · 0 积分`, `Free sample · ${direction} · 0 credits`);
+  return <strong className="wt-sample-label" title={text}>{text}</strong>;
+}
 
 function paneLimits(viewport: number, docked: boolean) {
   if (viewport < 1120) return [340, 340, Math.max(340, viewport - 447)] as const;
@@ -109,7 +118,7 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
       <div className="wt-project">
         <button className="wt-button" title={l('返回首页', 'Back home')} onClick={onBack}><ArrowLeft size={16} /></button>
         {session.isSample ? <>
-          <strong className="wt-sample-label">{l('免费示例 · 0 积分', 'Free sample · 0 credits')}</strong>
+          <SampleLabel target={project.targetLanguage} />
           <button type="button" className="wt-button" onClick={onBack}>{l('上传我的视频', 'Translate your video')}</button>
         </> : <strong title={session.title}>{session.title}</strong>}
         <small role="status" data-storage={storage}>{storage === 'pending' ? l('正在保存', 'Saving') : storage === 'saved' ? l('已保存到本机', 'Saved locally') : ''}</small>
@@ -131,10 +140,11 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
       </div>
     </header>
     {notices}
-    {session.isSample && (session.sampleNotice || session.needsRedub || (project.dubbing && !session.sampleHasVoice)) &&
-      <div className="wt-redub-notice" role="status">
-        {!session.sampleHasVoice && l('免费示例配音目前预录为中文。', 'The free sample has prerecorded Chinese dubbing only. ')}
-        {l('免费示例全程 0 积分，上传你自己的视频即可解锁全部 34 种音色与逐句重配。', 'This sample costs 0 credits. Upload your video to unlock all 34 voices and redub individual lines.')}
+    {session.isSample && session.sampleNotice &&
+      <div className="wt-redub-notice wt-row" role="status">
+        {l('上传你自己的视频，即可自由切换全部 34 种音色、支持全语种 AI 配音并逐句重配。',
+          'Upload your own video to customize all 34 voices, dub any language, and re-dub individual lines.')}
+        <button type="button" className="wt-button" onClick={onBack}>{l('上传视频', 'Upload video')}</button>
       </div>}
     {!session.isSample && session.needsRedub && <div className="wt-redub-notice" role="status">
       {l('受影响片段需重新配音，撤销可恢复原配音。', 'Affected clips need redubbing. Undo to restore the original audio.')}

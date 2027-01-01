@@ -1,4 +1,5 @@
 import { Blob as NativeBlob, File as NativeFile } from 'node:buffer';
+import { readFileSync } from 'node:fs';
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -173,6 +174,43 @@ function choose(file: File) {
   fireEvent.change(screen.getByLabelText('Choose local file'), { target: { files: [file] } });
   fireEvent.click(screen.getByText('Start translation'));
 }
+
+it.each([
+  ['en-US', 'es', 'Free sample · English → Spanish · 0 credits'],
+  ['zh-CN', 'zh', '免费示例 · 英语 → 简体中文 · 0 积分']
+] as const)('dubs the %s demo on demand without a persistent banner or voice catalog request', async (locale, stem, title) => {
+  vi.useFakeTimers();
+  const zh = locale === 'zh-CN';
+  const requests: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    requests.push(url);
+    return url.endsWith('.wav') ? new Response(readFileSync(`public/dashboard/templates/sample-321-dub-${stem}.wav`)) : new Response('video');
+  }));
+  adapters.loadEngine = async () => ({ ...engine, inspectMediaFile: inspect,
+    probeWebCodecsSupport: async () => ({ aac: true, avc: true, opus: true }) });
+  const { container } = show(undefined, locale);
+  const sample = zh ? '免费体验 10 秒示例' : 'Try a 10-second sample (Free)';
+  const finish = () => act(async () => {
+    await vi.dynamicImportSettled();
+    await vi.advanceTimersByTimeAsync(5500);
+  });
+  fireEvent.click(screen.getByText(sample));
+  await finish();
+  expect(screen.getByText(title)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: zh ? '设置' : 'Settings' }));
+  fireEvent.click(screen.getByRole('tab', { name: zh ? 'AI 配音' : 'AI dubbing' }));
+  expect(container.querySelector('.wt-dubbing-note, .wt-redub-notice')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: zh ? '生成全部配音 0/6' : 'Generate all dubbing 0/6' }));
+  await finish();
+  expect(screen.getByRole('button', { name: zh ? '重新生成全部配音 6/6' : 'Regenerate all dubbing 6/6' })).toBeEnabled();
+  expect(container.querySelector('.wt-dubbing-note, .wt-redub-notice')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: zh ? '更换音色' : 'Change voice' }));
+  expect(screen.getByText(/34 voices|34 种音色/)).toBeVisible();
+  expect(adapters.ttsPreview.getTtsVoices).not.toHaveBeenCalled();
+  expect(requests).toEqual([expect.stringMatching(/sample-321-10s\.mp4$/), expect.stringContaining(`sample-321-dub-${stem}.wav`)]);
+  fireEvent.click(screen.getByRole('button', { name: zh ? '上传视频' : 'Upload video' }));
+  expect(screen.getByText(sample)).toBeEnabled();
+});
 
 it('opens the same local picker from the empty primary action and prompt without API calls', () => {
   const start = vi.spyOn(TranslationSession.prototype, 'start').mockResolvedValue(undefined);
