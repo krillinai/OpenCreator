@@ -618,9 +618,14 @@
     & .subtitle-preview-control .creator-tool-segmented button { padding-inline: 4px; font-size: 11px; }
     & .subtitle-review-pane-heading :is(.wt-row, .subtitle-preview-selectors) { gap: 3px; }
   }
-  @media (max-width: 1080px) {
+  @media (max-width: 1260px) {
     & .wt-heading .subtitle-workflow-steps { display: none; }
     & .wt-heading { grid-template-columns: minmax(0, 1fr) 0 auto; }
+  }
+  @media (max-width: 900px) {
+    & .wt-heading { display: flex; flex-wrap: wrap; flex-basis: auto; padding-block: 6px; }
+    & :is(.wt-project, .wt-output) { flex-wrap: wrap; }
+    & .wt-output { margin-inline-start: auto; }
   }
   @media (max-width: 760px) {
     & .wt-project small, & .subtitle-editor-column-labels > span:first-child { display: none; }

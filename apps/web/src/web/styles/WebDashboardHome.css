@@ -5,6 +5,7 @@
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
   }
   & .web-home-heading { margin-bottom: 20px; flex-wrap: wrap; }
+  & .web-home-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
   & h1, & h2 { margin: 0; color: var(--text); font: var(--type-h1); overflow-wrap: anywhere; }
   & .web-home-heading a, & .web-home-toolbar button {
     display: inline-flex; align-items: center; justify-content: center; gap: 7px; font: var(--type-sub);

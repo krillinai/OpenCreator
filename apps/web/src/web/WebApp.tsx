@@ -12,6 +12,7 @@ import DashboardGenerationHistory from '../features/dashboard/DashboardGeneratio
 // Standalone generation forms and the subtitle studio still share these base rules.
 import '../features/dashboard/dashboard.css';
 import WebDashboardHome from './WebDashboardHome.js';
+import { WebLanguageToggle } from './WebLanguageToggle.js';
 import { creatorWorkspaceForTemplate, type CreatorWorkspace } from '../features/dashboard/creator-workspace.js';
 import { dashboardGenerationWorkspace, type DashboardGenerationMode } from '../features/dashboard/DashboardGenerationComposer.js';
 import { OpenCreatorSidebar } from '../features/shell/OpenCreatorSidebar.js';
@@ -171,7 +172,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
     mobileSidebarOpen={mobileOpen}
     onOpenMobileSidebar={() => setMobileOpen(true)}
     onCloseMobileSidebar={() => setMobileOpen(false)}
-    sidebar={<OpenCreatorSidebar
+    sidebar={<><OpenCreatorSidebar
       projects={[]} conversations={[]} tasks={[]}
       collapsed={collapsed}
       activeWorkspace={workspace}
@@ -193,6 +194,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
         if (webCapabilities.allowedWorkspaces?.includes(tool)) go({ view: 'workbench', tool }, false, next);
         else dashboard();
       }}
-    />}
+    />
+    <WebLanguageToggle /></>}
   />;
 }

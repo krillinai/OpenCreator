@@ -15,6 +15,7 @@ import { StudioMenu } from './StudioMenu.js';
 import { readSettings, saveSettings, readTimelineLayout, saveTimelineLayout, type SettingsTab } from './studio-preferences.js';
 import { WebSubtitleTimeline } from './WebSubtitleTimeline.js';
 import { useLanguageLabel } from './WebTranslationSettingsPopover.js';
+import { WebLanguageToggle } from '../WebLanguageToggle.js';
 
 function SampleLabel({ target }: { target: string }) {
   const l = useLocalizedCopy();
@@ -136,6 +137,7 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
       </div>
       <WebWorkflowSteps session={session} />
       <div className="wt-output">
+        <WebLanguageToggle />
         {!!project.cues.length && !(session.isSample && step && !completed) && <StudioMenu label={l('下载字幕', 'Download subtitles')}
           options={[['bilingual', l('双语字幕 (.srt)', 'Bilingual subtitles (.srt)')], ['target', l('仅译文字幕 (.srt)', 'Translation only (.srt)')],
             ['source', l('仅原文字幕 (.srt)', 'Source only (.srt)')]] as const} onSelect={variant => session.subtitles(variant)} />}

@@ -5,6 +5,7 @@ import { publicAssetUrl } from '../app/public-asset-url.js';
 import type { DashboardGenerationMode } from '../features/dashboard/DashboardGenerationComposer.js';
 import { useLocalizedCopy } from '../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from './adapters/web-adapters.js';
+import { WebLanguageToggle } from './WebLanguageToggle.js';
 import WebGenerationWorkspace from './workspaces/WebGenerationWorkspace.js';
 import WebVideoTranslationWorkspace from './workspaces/WebVideoTranslationWorkspace.js';
 import './styles/WebDashboardHome.css';
@@ -59,8 +60,11 @@ export default function WebDashboardHome(props: {
     <div className="web-home-inner">
       <header className="web-home-heading">
         <h1>{name ? l(`欢迎回来，${name}`, `Welcome back, ${name}`) : 'OpenCreator Web Studio'}</h1>
-        <a href={l('/zh/#download', '/#download')} target="_blank" rel="noopener noreferrer"
-          onClick={props.adapters.telemetry.trackDesktopDownload}><Download size={15} />{l('下载桌面端', 'Download desktop app')}</a>
+        <div className="web-home-actions">
+          <WebLanguageToggle />
+          <a href={l('/zh/#download', '/#download')} target="_blank" rel="noopener noreferrer"
+            onClick={props.adapters.telemetry.trackDesktopDownload}><Download size={15} />{l('下载桌面端', 'Download desktop app')}</a>
+        </div>
       </header>
       <section ref={composer} className="web-home-composer" aria-label={l('快速生成', 'Quick generation')}>
         <div className="web-home-toolbar">

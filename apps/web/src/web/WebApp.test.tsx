@@ -26,6 +26,39 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('switches display language from the dashboard and account without stale link overrides', async () => {
+  const previous = document.documentElement.dataset.surface;
+  document.documentElement.dataset.surface = 'web';
+  try {
+    window.history.replaceState(null, '', '/app?lang=zh&ref=home#/workbench?tool=video-translation&lang=zh');
+    renderApp();
+    const header = within(document.querySelector<HTMLElement>('.web-home-heading')!);
+    expect(header.getByRole('button', { name: '简体中文', pressed: true })).toBeVisible();
+    expect(screen.getByRole('tab', { name: '视频翻译' })).toBeVisible();
+    fireEvent.click(header.getByRole('button', { name: 'English', pressed: false }));
+    expect(header.getByRole('button', { name: 'English', pressed: true })).toBeVisible();
+    expect(screen.getByRole('tab', { name: 'Video Translation' })).toBeVisible();
+    expect(localStorage.getItem(languagePreferenceStorageKey)).toBe('en-US');
+    expect(document.cookie).toContain('opencreator_language=en');
+    expect(location.search).toBe('?ref=home');
+    expect(location.hash).toBe('#/workbench?tool=video-translation');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Account' }));
+    const sidebar = within(screen.getByRole('complementary'));
+    expect(await screen.findByRole('heading', { name: 'Account' })).toBeVisible();
+    fireEvent.click(sidebar.getByRole('button', { name: '简体中文', pressed: false }));
+    expect(screen.getByRole('heading', { name: '个人中心' })).toBeVisible();
+    expect(sidebar.getByRole('button', { name: '简体中文', pressed: true })).toBeVisible();
+    expect(localStorage.getItem(languagePreferenceStorageKey)).toBe('zh-CN');
+    expect(document.cookie).toContain('opencreator_language=zh');
+    expect(location.hash).toBe('#/account');
+  } finally {
+    document.cookie = 'opencreator_language=; Max-Age=0; Path=/';
+    if (previous === undefined) delete document.documentElement.dataset.surface;
+    else document.documentElement.dataset.surface = previous;
+  }
+});
+
 it('notifies the opener and closes the redirected login popup before mounting', async () => {
   window.history.replaceState(null, '', '/app?auth_popup=1#/workbench?tool=video-translation');
   const postMessage = vi.fn();
