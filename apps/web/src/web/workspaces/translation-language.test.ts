@@ -46,8 +46,46 @@ beforeEach(() => {
 afterEach(() => {
   session.dispose();
   adapters.dispose();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('waits for same-language confirmation and dubs once after resuming the saved transcript', async () => {
+  const queue = vi.spyOn(engine.DubbingQueue.prototype, 'run').mockResolvedValue([]);
+  session.change({ dubbing: true, voiceId: 'eve' });
+  await session.start(file, vi.fn());
+  const id = session.id!;
+  session.dispose();
+  session = new TranslationSession(adapters, vi.fn(), 'zh_cn');
+  await session.restore(id);
+  expect(session.languageConflict).toBe(true);
+  expect(queue).not.toHaveBeenCalled();
+  await session.continueTranslation('zh_cn');
+  expect(session.completed).toBe('dubbing');
+  await session.continueTranslation('zh_cn');
+  await session.resume();
+  await session.resume(true);
+  expect(queue).toHaveBeenCalledOnce();
+  expect(brief).toHaveBeenCalledOnce();
+  expect(transcribe).toHaveBeenCalledOnce();
+});
+
+it('allows one deliberate preview upgrade without rerunning full transcription or dubbing', async () => {
+  const queue = vi.spyOn(engine.DubbingQueue.prototype, 'run').mockResolvedValue([]);
+  session.engine = await adapters.loadEngine();
+  const media = await session.engine.inspectMediaFile(file);
+  vi.spyOn(session.engine, 'inspectMediaFile').mockResolvedValue({ ...media, durationSec: 240 });
+  session.change({ dubbing: true, voiceId: 'eve', clipLimitSec: 180 });
+  await session.start(file, vi.fn(), { confirmSameLanguage: true });
+  expect(session.project.clipLimitSec).toBe(180);
+  expect(queue).toHaveBeenCalledOnce();
+  await session.resume(true);
+  expect(session.project.clipLimitSec).toBeNull();
+  expect(session.completed).toBe('dubbing');
+  await session.resume(true);
+  expect(transcribe).toHaveBeenCalledTimes(2);
+  expect(queue).toHaveBeenCalledTimes(2);
 });
 
 it('skips the ASR reminder only after confirming the matching target in the composer', async () => {

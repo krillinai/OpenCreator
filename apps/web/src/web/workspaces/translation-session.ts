@@ -76,7 +76,6 @@ export class TranslationSession {
   url?: string;
   engine?: Engine;
   caps: Capabilities = { aac: false, avc: false, opus: false };
-  autoDub = false;
   stageProgress?: WebStageProgress;
   workflow: WorkflowPlan = { source: 'media', paired: true };
   get step() { return this.stageProgress?.step; }
@@ -191,7 +190,7 @@ export class TranslationSession {
     const { signal } = controller;
     this.error = this.completed = undefined;
     if (workflow === 'start' || step === 'restore') this.failedDubbingCueIds = [];
-    const autoDub = workflow !== 'standalone' && this.autoDub && this.project.dubbing;
+    const autoDub = workflow !== 'standalone' && !!this.project.dubbing;
     const minimum = workflow === 'resume'
       ? Math.max(this.pausedPercent, resumePercent(this.project) * (autoDub ? 0.72 : 1)) : 0;
     const source = workflow === 'standalone' ? 'standalone' : srt ? 'srt' : 'media';
@@ -640,6 +639,9 @@ export class TranslationSession {
 
   resume(full = false) {
     if (this.languageConflict) return;
+    // Only a confirmed preview upgrade may replace finished subtitles and paid takes.
+    if (full && (!this.project.clipLimitSec || !this.source)) return;
+    if (!full && this.project.cues.length && !this.pending.length) return;
     return this.run('preflight', (engine, signal) => this.translate(engine, signal, full), full ? 'start' : 'resume');
   }
 
@@ -754,9 +756,10 @@ export class TranslationSession {
         }
       }, project.brief);
     }
+    signal.throwIfAborted();
     if (this.step !== 'finalizing') this.status('finalizing');
     telemetry.trackEvent(id, 'web_translate_done', this.isSrt ? 'srt' : 'deepseek-v4_1-flash');
-    if (project.dubbing && this.autoDub) {
+    if (project.dubbing && project.cues.length && !this.pending.length && !this.fullyDubbed) {
       this.status('dubbing', { ratio: 0 });
       await this.dub(engine, signal);
     } else this.completed = 'translate';

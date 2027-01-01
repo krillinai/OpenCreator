@@ -349,7 +349,7 @@ it('shows the bilingual modes and the compact voice dropdown in Chinese', async 
   expect(heading).toContainElement(screen.getByLabelText('语音模型'));
   expect(heading).toContainElement(screen.getByText('免费试听'));
   expect(heading.nextElementSibling).toHaveClass('wt-voice-dropdown');
-  expect(screen.getByLabelText('翻译完成后自动配音（不暂停）')).not.toBeChecked();
+  expect(screen.queryByLabelText('翻译完成后自动配音（不暂停）')).toBeNull();
   expect(screen.queryByLabelText('试听语言')).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: '音色 · Eve' }));
   expect(screen.getByRole('searchbox', { name: '搜索音色' })).toHaveFocus();
@@ -1644,7 +1644,21 @@ it('reports partial dubbing in both languages and retries only the missing line'
   session.dispose();
 });
 
-it('keeps completed takes while an interrupted speech request resumes in the same queue', async () => {
+it('leaves subtitles ready until the user requests dubbing in the studio when AI dubbing is off', async () => {
+  const calls = mockSpeech();
+  show();
+  choose(new File(['1\n00:00:00,000 --> 00:00:02,000\nHello\nHola'], 'lines.srt'));
+  await screen.findByText('Bilingual subtitles ready');
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'AI dubbing' }));
+  const generate = await screen.findByRole('button', { name: /Generate all dubbing/ });
+  expect(calls).toEqual([]);
+  fireEvent.click(generate);
+  await screen.findByText('Dubbing ready');
+  expect(calls).toEqual(['Hello']);
+});
+
+it('automatically dubs, retries only interrupted speech and never replays restored takes', async () => {
   const calls: string[] = [];
   const wav = engine.encodeMonoWav(new Float32Array(24000), 24000);
   vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
@@ -1660,13 +1674,22 @@ it('keeps completed takes while an interrupted speech request resumes in the sam
   show();
   fireEvent.click(screen.getByRole('button', { name: 'Translation settings' }));
   fireEvent.click(screen.getByRole('switch', { name: 'AI dubbing' }));
-  fireEvent.click(screen.getByLabelText('Dub automatically after translation'));
+  expect(screen.queryByLabelText('Dub automatically after translation')).toBeNull();
   choose(new File(['1\n00:00:00,000 --> 00:00:01,000\nOne\nUno\n\n2\n00:00:01,000 --> 00:00:02,000\nTwo\nDos'], 'lines.srt'));
   const verify = await screen.findByRole('button', { name: 'Verify sign-in' });
   await screen.findByText('Generating initial dubbing · 1 / 2 lines');
   fireEvent.click(verify);
   await screen.findByText('Dubbing ready');
   expect(calls.sort()).toEqual(['One', 'Two', 'Two']);
-  const saved = await adapters.history.jobStore.loadProject(created.mock.calls[0]?.[0]);
+  const id = created.mock.calls[0]![0];
+  const saved = await adapters.history.jobStore.loadProject(id);
   expect(saved.audioTakes).toHaveLength(2);
+  const restored = new TranslationSession(adapters, vi.fn(), 'en');
+  await restored.restore(id);
+  expect(restored.fullyDubbed).toBe(true);
+  await restored.resume();
+  await restored.resume(true);
+  await restored.generateSelected();
+  expect(calls).toHaveLength(3);
+  restored.dispose();
 });

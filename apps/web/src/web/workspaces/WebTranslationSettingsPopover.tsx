@@ -169,9 +169,6 @@ export function WebTranslationSettingsPopover({ session, srt, view, setView, che
               <small>{l('免费试听', 'Free preview')}</small>
             </div>
             {voice.dropdown}
-            <label><input type="checkbox" checked={session.autoDub}
-              onChange={event => { session.autoDub = event.target.checked; session.render(); }} />
-              {l('翻译完成后自动配音（不暂停）', 'Dub automatically after translation')}</label>
           </div>}
         </section>
         {!srt && <Segments label={l('翻译范围', 'Translation range')} disabled={checking} choices={[l('全片', 'Full length'), l('体验前 180 秒', 'First 180 seconds')]}

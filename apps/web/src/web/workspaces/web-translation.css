@@ -132,7 +132,6 @@
 .wt-voice { gap: 8px; }
 :root[data-surface="web"] .wt-settings-panel {
   font: var(--type-sub);
-  accent-color: var(--accent);
   box-shadow: var(--shadow-popover) !important;
   & .dashboard-translation-settings-sections {
     grid-template-columns: minmax(0, 1fr); gap: 10px; overscroll-behavior: contain;
@@ -167,8 +166,6 @@
   & .wt-voice-grid {
     display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: end;
     gap: 6px 12px; color: var(--muted); font-size: 12px;
-    & > label { grid-column: 1 / -1; display: flex; align-items: center; gap: 7px; cursor: pointer; }
-    & input { margin: 0; }
     & .wt-voice-header { display: contents; }
     & .wt-voice-header strong { grid-area: 1 / 1; font-weight: 500; gap: 5px; }
     & .wt-voice-header small { grid-area: 1 / 2; justify-self: end; font-size: 12px; }
