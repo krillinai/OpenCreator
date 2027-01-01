@@ -11,6 +11,7 @@ import { gatewayDefaultVoiceId, volcengineTtsUsesApiKey } from '@opencreator/pro
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
 import type { CreatorServicesConfigStore } from '../../creator-services/config-store.js';
 import { createKrillinConfigToml } from './config-bridge.js';
 import {
@@ -842,6 +843,8 @@ async function executePackagedKrillinUtility(input: ExecuteUtilityInput & {
     );
     let stdout = '';
     let stderr = '';
+    const stdoutDecoder = new StringDecoder('utf8');
+    const stderrDecoder = new StringDecoder('utf8');
     let settled = false;
     const timeout = setTimeout(() => {
       child.kill('SIGKILL');
@@ -862,18 +865,22 @@ async function executePackagedKrillinUtility(input: ExecuteUtilityInput & {
     };
     input.signal?.addEventListener('abort', abort, { once: true });
     child.stdout.on('data', chunk => {
-      stdout = appendBounded(stdout, String(chunk));
+      const value = Buffer.isBuffer(chunk) ? stdoutDecoder.write(chunk) : String(chunk);
+      stdout = appendBounded(stdout, value);
     });
     child.stderr.on('data', chunk => {
-      stderr = appendBounded(stderr, String(chunk));
+      const value = Buffer.isBuffer(chunk) ? stderrDecoder.write(chunk) : String(chunk);
+      stderr = appendBounded(stderr, value);
     });
     child.once('error', error => fail(new KrillinTtsServiceError(
       'creator_tts_runtime_unavailable',
       error.message,
       503
     )));
-    child.once('exit', code => {
+    child.once('close', code => {
       if (settled) return;
+      stdout = appendBounded(stdout, stdoutDecoder.end());
+      stderr = appendBounded(stderr, stderrDecoder.end());
       const response = parseLastJsonLine(stdout);
       if (response !== undefined) {
         succeed(response);
@@ -910,14 +917,15 @@ function appendBounded(previous: string, chunk: string): string {
   return next.slice(-MAX_PROCESS_OUTPUT_BYTES);
 }
 
-function parseLastJsonLine(stdout: string): KrillinUtilityResponse | undefined {
+export function parseLastJsonLine(stdout: string): KrillinUtilityResponse | undefined {
   const lines = stdout.trim().split(/\r?\n/).reverse();
   for (const line of lines) {
     try {
       const parsed = JSON.parse(line) as unknown;
-      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
-        return parsed as KrillinUtilityResponse;
-      }
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) continue;
+      const record = parsed as Record<string, unknown>;
+      if (record.type === 'progress' || typeof record.ok !== 'boolean') continue;
+      return record as KrillinUtilityResponse;
     } catch {
       // Progress and log lines are ignored until the final JSON response.
     }

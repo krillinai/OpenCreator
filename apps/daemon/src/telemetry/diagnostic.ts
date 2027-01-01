@@ -125,13 +125,46 @@ export function processFailureDiagnostic(input: {
     const mappedEvidence = evidenceFromUpstreamCode(input.upstreamCode);
     if (mappedEvidence !== undefined) evidenceSet.add(mappedEvidence);
     const evidence = [...evidenceSet].slice(0, 12);
+    const hasStructuredKrillinCode = input.tool === 'krillinai'
+      && typeof input.errorCode === 'string'
+      && input.errorCode.trim().length > 0
+      && input.errorCode !== 'krillin_cli_failed';
     const hasStructuredDiagnosis = Boolean(
       input.httpStatus !== undefined
       || (input.upstreamCode && input.upstreamCode !== input.errorCode)
+      || hasStructuredKrillinCode
     );
-    const isLocalProvider = input.provider === 'dubbing' || input.provider === 'ffmpeg';
     const proxyError = /(?:proxyerror|proxy connection|proxy server|proxyconnect)/i.test(input.output)
       || mappedEvidence === 'proxy_failed';
+    const localOrConfigErrorCode = typeof input.errorCode === 'string' && (
+      input.errorCode === 'usage'
+      || input.errorCode === 'config_not_found'
+      || input.errorCode === 'transcription_config_missing'
+      || input.errorCode === 'tts_config_missing'
+      || input.errorCode === 'llm_config_missing'
+      || input.errorCode === 'subtitle_style_load_failed'
+      || input.errorCode === 'default_subtitle_style_load_failed'
+      || input.errorCode === 'subtitle_roles_invalid'
+      || input.errorCode === 'render_video_failed'
+      || input.errorCode === 'load_manifest_failed'
+      || input.errorCode === 'apply_outputs_failed'
+      || input.errorCode === 'save_manifest_failed'
+      || input.errorCode === 'invalid_subtitle_timeline'
+      || input.errorCode === 'extract_tts_input_failed'
+      || input.errorCode === 'unsupported_command'
+      || /^clip_(?:invalid_request|video_invalid|video_too_short|subtitle_invalid|render_failed|output_failed|manifest_failed|no_candidates)$/.test(input.errorCode)
+    );
+    const isLocalRenderOperation = (input.operation === 'krillinai.render-horizontal' || input.operation === 'krillinai.render-vertical')
+      && input.errorCode !== 'prepare_media_for_render_failed';
+    const isLocalProvider = input.provider === 'dubbing'
+      || input.provider === 'ffmpeg'
+      || (
+        (localOrConfigErrorCode || isLocalRenderOperation)
+        && evidence.length === 0
+        && !proxyError
+        && input.httpStatus === undefined
+        && !input.requestId?.startsWith('ocreq_')
+      );
     const reportedProxy = proxyError
       ? /\b(?:at|to)\s+(https?:\/\/[^\s)]+)/i.exec(input.output)?.[1]
       : undefined;

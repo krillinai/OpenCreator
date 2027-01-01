@@ -1,3 +1,4 @@
+import { StringDecoder } from 'node:string_decoder';
 import {
   spawnCodexProcess,
   spawnCodexProcessSync,
@@ -480,16 +481,35 @@ function runCodexInfoAsync(
       signal?.removeEventListener('abort', abort);
       resolve({ output, warnings });
     };
-    const append = (chunk: Buffer | string) => {
+    const stdoutDecoder = new StringDecoder('utf8');
+    const stderrDecoder = new StringDecoder('utf8');
+    const appendChunk = (chunk: Buffer | string, decoder: StringDecoder) => {
       if (output.length >= 512 * 1024) return;
-      output += chunk.toString().slice(0, 512 * 1024 - output.length);
+      const text = Buffer.isBuffer(chunk) ? decoder.write(chunk) : chunk.toString();
+      output += text.slice(0, 512 * 1024 - output.length);
     };
-    child.stdout.on('data', append);
-    child.stderr.on('data', append);
+    const flushDecoders = () => {
+      for (const decoder of [stdoutDecoder, stderrDecoder]) {
+        const trailing = decoder.end();
+        if (trailing && output.length < 512 * 1024) {
+          output += trailing.slice(0, 512 * 1024 - output.length);
+        }
+      }
+    };
+    child.stdout.on('data', chunk => appendChunk(chunk, stdoutDecoder));
+    child.stderr.on('data', chunk => appendChunk(chunk, stderrDecoder));
     child.once('error', error => {
       finish([`${command} failed: ${error.message}`]);
     });
-    child.once('exit', code => {
+    child.once('exit', () => {
+      if (aborted) {
+        finish([`${command} canceled`]);
+      } else if (timedOut) {
+        finish([`${command} timed out after ${timeoutMs}ms`]);
+      }
+    });
+    child.once('close', code => {
+      flushDecoders();
       if (aborted) {
         finish([`${command} canceled`]);
         return;

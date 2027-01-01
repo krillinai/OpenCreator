@@ -1025,7 +1025,7 @@ func convertToVerticalProgress(ctx context.Context, inputVideo, outputVideo, maj
 		return err
 	}
 
-	fmt.Printf("竖屏视频已保存到: %s\n", outputVideo)
+	log.GetLogger().Info("竖屏视频已保存到", zap.String("outputVideo", outputVideo))
 	return nil
 }
 

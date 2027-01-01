@@ -8,6 +8,7 @@ import type {
 import { imagePromptRequiresReference } from '@opencreator/protocol';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { StringDecoder } from 'node:string_decoder';
 import { gatewayCreatorBinding } from '../../gateway/creator-service-source.js';
 import type { CreatorProviderRequestLedger } from '../provider-requests.js';
 import { join } from 'node:path';
@@ -562,11 +563,30 @@ function runProcess(
       signal
     );
     let stderr = '';
+    const stderrDecoder = new StringDecoder('utf8');
+    let settled = false;
     child.stderr?.on('data', chunk => {
-      stderr += String(chunk);
+      stderr += Buffer.isBuffer(chunk) ? stderrDecoder.write(chunk) : String(chunk);
     });
-    child.once('error', reject);
-    child.once('exit', code => {
+    child.once('error', error => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    });
+    child.once('exit', () => {
+      if (signal.aborted && !settled) {
+        settled = true;
+        reject(new CreatorExecutorError('creator_stage_canceled', 'Creator stage was canceled'));
+      }
+    });
+    child.once('close', code => {
+      if (settled) return;
+      settled = true;
+      stderr += stderrDecoder.end();
+      if (signal.aborted) {
+        reject(new CreatorExecutorError('creator_stage_canceled', 'Creator stage was canceled'));
+        return;
+      }
       if (code === 0) resolve();
       else reject(new Error(stderr.slice(-2_000) || 'Cover image normalization failed'));
     });

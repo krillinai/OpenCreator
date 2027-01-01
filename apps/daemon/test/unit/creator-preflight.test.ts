@@ -608,20 +608,54 @@ describe('creator preflight', () => {
       validateRuntimeAssets: false
     });
 
-    // Local video missing both LLM and ASR -> blocked on llm & transcription, no transcription-language-unknown warning
+    // Local video missing both LLM and ASR -> blocked on llm & transcription-config, no transcription-language-unknown warning
     const localBlocked = await preflight.check(fakeJob('auto-clip', {
       sourceType: 'file',
       sourceArtifactId: null
     }), stage);
-    expect(localBlocked.blocked.map(item => item.id)).toEqual(expect.arrayContaining(['llm', 'transcription']));
+    expect(localBlocked.blocked.map(item => item.id)).toEqual(expect.arrayContaining(['llm', 'transcription-config']));
     expect(localBlocked.warning.map(item => item.id)).not.toContain('transcription-language-unknown');
+    expect(new CreatorPreflightError({
+      ...localBlocked,
+      blocked: localBlocked.blocked.filter(item => item.id === 'transcription-config')
+    }).code).toBe('creator_transcription_config_missing');
 
-    // Non-YouTube URL missing ASR -> blocked on transcription
+    // Non-YouTube URL missing ASR -> blocked on transcription-config
     const bilibiliBlocked = await preflight.check(fakeJob('auto-clip', {
       sourceType: 'url',
       sourceUrl: 'https://www.bilibili.com/video/BV18E421w7bf'
     }), stage);
-    expect(bilibiliBlocked.blocked.map(item => item.id)).toContain('transcription');
+    expect(bilibiliBlocked.blocked.map(item => item.id)).toContain('transcription-config');
+    expect(new CreatorPreflightError({
+      ...bilibiliBlocked,
+      blocked: bilibiliBlocked.blocked.filter(item => item.id === 'transcription-config')
+    }).code).toBe('creator_transcription_config_missing');
+
+    // OpenAI ASR with apiKey set but missing baseUrl or model must still be blocked on transcription-config
+    const partialConfig = createDefaultCreatorServicesConfig();
+    partialConfig.transcription.provider = 'openai';
+    partialConfig.transcription.openai = { baseUrl: '', model: 'whisper-1', apiKey: 'test-key' };
+    const partialPreflight = createCreatorPreflight({
+      configStore: { read: async () => partialConfig },
+      readCapabilities: () => createKrillinCreatorServicesCapabilities('win32', 'x64'),
+      resourceRoot: root,
+      jobsRoot: join(root, 'jobs'),
+      executorIds: ['krillinai'],
+      validateRuntimeAssets: false
+    });
+    const missingBaseUrl = await partialPreflight.check(fakeJob('auto-clip', {
+      sourceType: 'file',
+      sourceArtifactId: null
+    }), stage);
+    expect(missingBaseUrl.blocked.map(item => item.id)).toContain('transcription-config');
+
+    partialConfig.transcription.openai = { baseUrl: 'https://api.openai.com/v1', model: 'whisper-1', apiKey: 'test-key' };
+    const readyOpenAi = await partialPreflight.check(fakeJob('auto-clip', {
+      sourceType: 'file',
+      sourceArtifactId: null
+    }), stage);
+    expect(readyOpenAi.ready.map(item => item.id)).toContain('transcription-config');
+    expect(readyOpenAi.blocked.map(item => item.id)).not.toContain('transcription-config');
 
     // Public YouTube URL preserves canTryPlatformCaptions exemption (not blocked on transcription, still checks llm)
     const youtubeExempt = await preflight.check(fakeJob('auto-clip', {

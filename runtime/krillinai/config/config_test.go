@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/BurntSushi/toml"
@@ -60,5 +61,30 @@ func TestDefaultDubbingConfig(t *testing.T) {
 	}
 	if Conf.Dubbing.Estimator != "statistical" {
 		t.Fatalf("Estimator = %q, want statistical", Conf.Dubbing.Estimator)
+	}
+}
+
+func TestValidateConfigTypedErrors(t *testing.T) {
+	prevTranscribe := Conf.Transcribe
+	prevTTS := Conf.Tts
+	t.Cleanup(func() {
+		Conf.Transcribe = prevTranscribe
+		Conf.Tts = prevTTS
+	})
+
+	Conf.Transcribe.Provider = "openai"
+	Conf.Transcribe.Openai.ApiKey = ""
+	err := ValidateTranscriptionConfig()
+	var transcriptionErr *TranscriptionConfigError
+	if !errors.As(err, &transcriptionErr) {
+		t.Fatalf("ValidateTranscriptionConfig() error = %T (%v), want *TranscriptionConfigError", err, err)
+	}
+
+	Conf.Tts.Provider = "openai"
+	Conf.Tts.Openai.ApiKey = ""
+	err = ValidateTTSConfig()
+	var ttsErr *TTSConfigError
+	if !errors.As(err, &ttsErr) {
+		t.Fatalf("ValidateTTSConfig() error = %T (%v), want *TTSConfigError", err, err)
 	}
 }

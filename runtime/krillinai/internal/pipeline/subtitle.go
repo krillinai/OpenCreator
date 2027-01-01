@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"krillin-ai/config"
 	"krillin-ai/internal/service"
 	subtitlestyle "krillin-ai/internal/subtitle_style"
 	"krillin-ai/internal/types"
@@ -405,6 +406,10 @@ func checkSubtitleTranslationUpstreamFailure(req SubtitleRequest, manifest *Mani
 }
 
 func classifySubtitleFailure(err error, defaultKind ErrorKind, defaultCode string) (ErrorKind, string) {
+	var transcriptionConfigErr *config.TranscriptionConfigError
+	if errors.As(err, &transcriptionConfigErr) {
+		return ErrorKindUsage, "transcription_config_missing"
+	}
 	var classified *whisper.TranscriptionError
 	if errors.As(err, &classified) {
 		code, retryable := classified.Code, classified.Retryable()

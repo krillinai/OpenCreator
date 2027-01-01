@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"krillin-ai/config"
 	"krillin-ai/internal/cli"
 	"krillin-ai/internal/pipeline"
 	"krillin-ai/internal/resourcepath"
+	"krillin-ai/internal/service"
 	"krillin-ai/internal/storage"
+	"krillin-ai/log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -223,4 +226,66 @@ func TestRunSpeechCheckDepsOffline(t *testing.T) {
 			t.Fatalf("expected usage error, got %+v", resp)
 		}
 	})
+}
+
+func TestStructuredConfigErrorResponsesAndNoTranscriberLog(t *testing.T) {
+	prevTranscribe := config.Conf.Transcribe
+	prevTTS := config.Conf.Tts
+	prevLogger := log.Logger
+	t.Cleanup(func() {
+		config.Conf.Transcribe = prevTranscribe
+		config.Conf.Tts = prevTTS
+		log.Logger = prevLogger
+	})
+
+	config.Conf.Transcribe.Provider = "openai"
+	config.Conf.Transcribe.Openai.ApiKey = ""
+	transcriptionResp := errorResponse(config.ValidateTranscriptionConfig(), pipeline.ErrorKindUsage)
+	if transcriptionResp.Error == nil || transcriptionResp.Error.Code != "transcription_config_missing" || transcriptionResp.Error.Kind != pipeline.ErrorKindUsage || pipeline.ExitCodeForError(transcriptionResp.Error) != 1 {
+		t.Fatalf("unexpected transcription errorResponse: %+v", transcriptionResp.Error)
+	}
+
+	config.Conf.Tts.Provider = "openai"
+	config.Conf.Tts.Openai.ApiKey = ""
+	ttsResp := errorResponse(config.ValidateTTSConfig(), pipeline.ErrorKindUsage)
+	if ttsResp.Error == nil || ttsResp.Error.Code != "tts_config_missing" || ttsResp.Error.Kind != pipeline.ErrorKindUsage || pipeline.ExitCodeForError(ttsResp.Error) != 1 {
+		t.Fatalf("unexpected tts errorResponse: %+v", ttsResp.Error)
+	}
+
+	origStderr := os.Stderr
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tempDir := t.TempDir()
+	if err := os.Chdir(tempDir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	t.Setenv("OPENCREATOR_KRILLINAI_CLI", "1")
+	log.InitLogger()
+	svc := service.NewServiceWithOptions(service.ServiceOptions{InitTranscriber: false})
+	_ = log.GetLogger().Sync()
+	_ = w.Close()
+	os.Stderr = origStderr
+	stderrBytes, readErr := io.ReadAll(r)
+	_ = r.Close()
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if svc.Transcriber != nil {
+		t.Fatalf("expected nil Transcriber when InitTranscriber=false, got %T", svc.Transcriber)
+	}
+	if svc.ChatCompleter == nil {
+		t.Fatal("expected ChatCompleter to be initialized")
+	}
+	stderrText := string(stderrBytes)
+	if strings.Contains(stderrText, "当前选择的转录源") || strings.Contains(stderrText, "transcriber") {
+		t.Fatalf("unexpected transcriber log in stderr: %q", stderrText)
+	}
 }

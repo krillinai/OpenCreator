@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss"
 	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss/credentials"
+	"go.uber.org/zap"
 	"krillin-ai/config"
+	"krillin-ai/log"
 	"net"
 	"net/url"
 	"os"
@@ -95,6 +97,9 @@ func (o *OssClient) UploadFile(ctx context.Context, objectKey, filePath, bucket 
 		return fmt.Errorf("failed to upload file to OSS: %v", err)
 	}
 
-	fmt.Printf("File %s uploaded successfully to bucket %s as %s\n", filePath, bucket, objectKey)
+	log.GetLogger().Info("File uploaded successfully to OSS",
+		zap.String("filePath", filePath),
+		zap.String("bucket", bucket),
+		zap.String("objectKey", objectKey))
 	return nil
 }

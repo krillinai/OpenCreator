@@ -2593,14 +2593,16 @@ export default function VideoTranslationWorkspace(props: {
     : undefined;
   const rawStageConfigurationCode = normalizeStageConfigurationError(
     rawStageFailure?.errorCode,
-    rawStageFailure?.errorMessage
+    rawStageFailure?.errorMessage,
+    rawStageFailure?.stageId
   );
   const stageFailure = !dubbing && rawStageConfigurationCode === 'creator_tts_config_missing'
     ? undefined
     : rawStageFailure;
   const stageConfigurationCode = normalizeStageConfigurationError(
     stageFailure?.errorCode,
-    stageFailure?.errorMessage
+    stageFailure?.errorMessage,
+    stageFailure?.stageId
   );
   const rawSessionError = creatorSession?.error ?? null;
   const sessionError = !dubbing && rawSessionError?.code === 'creator_tts_config_missing'
@@ -2612,7 +2614,7 @@ export default function VideoTranslationWorkspace(props: {
     : needsInput !== null
       ? creatorErrorMessage(needsInput, l)
       : stageFailure !== undefined
-        ? stageErrorMessage(stageFailure.errorCode, stageFailure.errorMessage, l)
+        ? stageErrorMessage(stageFailure.errorCode, stageFailure.errorMessage, l, stageFailure.stageId)
         : resumableStage !== undefined
           ? l(
               `任务已终止，可从“${translationStageLabel(resumableStage.stageId, l)}”重新开始`,
@@ -2698,7 +2700,8 @@ export default function VideoTranslationWorkspace(props: {
     sourceType === 'url',
     recoveryCopy.checkProxy,
     l,
-    Boolean(asrConfigResponse?.config.proxy?.trim())
+    Boolean(asrConfigResponse?.config.proxy?.trim()),
+    stageFailure?.stageId ?? taskProgress?.stage?.stageId
   ) : undefined;
   const [componentRetryPending, setComponentRetryPending] = useState(false);
   const [skipPlatformCaptionsPending, setSkipPlatformCaptionsPending] = useState(false);
@@ -6292,7 +6295,7 @@ function stageResumeDescription(
       );
 }
 
-function stageErrorMessage(code: string | null, message: string | null, l: LocalizeCopy): string {
+function stageErrorMessage(code: string | null, message: string | null, l: LocalizeCopy, stageId?: string): string {
   if (code === 'credits_insufficient') return l(
     '积分不足，任务已暂停，充值后可从断点继续。',
     'Not enough credits. The task paused and can resume from the last checkpoint after topping up.',
@@ -6324,7 +6327,7 @@ function stageErrorMessage(code: string | null, message: string | null, l: Local
     '平台字幕请求受限或解析失败，可跳过平台字幕改用语音识别。',
     'Platform captions were rate-limited or failed to parse. Skip platform captions to use speech recognition instead.'
   );
-  const configurationCode = normalizeStageConfigurationError(code, message);
+  const configurationCode = normalizeStageConfigurationError(code, message, stageId);
   if (configurationCode !== null) return creatorErrorMessage({ code: configurationCode }, l);
   if (code === 'dependency_not_packaged') {
     return l('当前安装包缺少所选语音识别能力，请更换服务或重新安装完整运行时。', 'The selected transcription runtime is not packaged. Choose another service or reinstall the full runtime.');
@@ -6332,7 +6335,7 @@ function stageErrorMessage(code: string | null, message: string | null, l: Local
   return l('翻译阶段执行失败，请在 Agent 区域查看诊断和服务配置。', 'The translation stage failed. Review the diagnosis in the Agent panel and service configuration.');
 }
 
-function translationFailureRecovery(code: string | null, message: string | null, urlSource: boolean, checkProxyLabel: string, l: LocalizeCopy, hasConfiguredProxy = false): {
+function translationFailureRecovery(code: string | null, message: string | null, urlSource: boolean, checkProxyLabel: string, l: LocalizeCopy, hasConfiguredProxy = false, stageId?: string): {
   title: string;
   reason: string;
   nextStep: string;
@@ -6451,13 +6454,14 @@ function translationFailureRecovery(code: string | null, message: string | null,
     reason: l('当前下载器尚不支持此平台的请求签名校验。', 'The downloader does not yet support this platform\'s request signature check.', 'Nedladdaren stöder ännu inte plattformens kontroll av begäranssignaturer.'),
     nextStep: l('请改用本地视频文件创建翻译任务。', 'Create a translation task from a local video file instead.', 'Skapa en översättningsuppgift från en lokal videofil i stället.')
   };
-  if (needsCreatorServicesConfiguration(code)) return {
+  const normalizedConfigCode = normalizeStageConfigurationError(code, message, stageId);
+  if (needsCreatorServicesConfiguration(normalizedConfigCode ?? code)) return {
     title: l('服务配置不完整', 'Service configuration required', 'Tjänstkonfiguration krävs'),
     reason: l('当前翻译阶段缺少可用的 AI 服务配置。', 'The current translation stage needs an available AI service.', 'Det aktuella översättningssteget behöver en tillgänglig AI-tjänst.'),
     nextStep: l('检查 AI 服务设置，然后返回此任务重试。', 'Check AI service settings, then return to this task and retry.', 'Kontrollera AI-tjänstens inställningar, återgå sedan till uppgiften och försök igen.'),
     settingsTab: 'ai-services',
-    settingsSection: code === 'creator_tts_config_missing' ? 'tts'
-      : ['creator_transcription_config_missing', 'creator_transcription_language_unsupported', 'creator_transcription_timestamps_unavailable'].includes(code ?? '') ? 'transcription' : 'text',
+    settingsSection: (normalizedConfigCode ?? code) === 'creator_tts_config_missing' ? 'tts'
+      : ['creator_transcription_config_missing', 'creator_transcription_language_unsupported', 'creator_transcription_timestamps_unavailable'].includes(normalizedConfigCode ?? code ?? '') ? 'transcription' : 'text',
     settingsLabel: l('检查 AI 服务', 'Check AI services', 'Kontrollera AI-tjänster')
   };
   return {
@@ -6467,16 +6471,22 @@ function translationFailureRecovery(code: string | null, message: string | null,
   };
 }
 
-function normalizeStageConfigurationError(code: string | null | undefined, message: string | null | undefined): string | null {
+function normalizeStageConfigurationError(code: string | null | undefined, message: string | null | undefined, stageId?: string): string | null {
   if (
     code === 'creator_llm_config_missing'
     || code === 'creator_transcription_config_missing'
     || code === 'creator_tts_config_missing'
   ) return code;
   if (code === 'usage' && typeof message === 'string') {
-    if (/OpenAI.*(?:转录|transcri)|(?:转录|transcri).*OpenAI/i.test(message)) return 'creator_transcription_config_missing';
-    if (/(?:TTS|配音|语音合成)/i.test(message)) return 'creator_tts_config_missing';
-    if (/(?:LLM|大模型|文本翻译)/i.test(message)) return 'creator_llm_config_missing';
+    const allowsTranscription = stageId === undefined || stageId === 'subtitle' || stageId === 'transcription' || stageId === 'clip';
+    const allowsTts = stageId === undefined || stageId === 'tts';
+    const allowsLlm = stageId === undefined || stageId === 'subtitle' || stageId === 'clip';
+    if (
+      allowsTranscription
+      && /(?:使用\s*OpenAI\s*转录服务需要配置|OpenAI.*(?:转录|transcription).*(?:API\s*Key|配置|config|key)|(?:转录|transcription).*(?:API\s*Key|配置|config|key).*OpenAI|使用阿里云语音服务需要配置|使用\s*FunASR\s*需要配置|使用火山引擎语音识别需要配置|不支持的转录提供商|(?:fasterwhisper|whisperkit|whisper\.cpp).*模型选型配置不正确)/i.test(message)
+    ) return 'creator_transcription_config_missing';
+    if (allowsTts && /(?:TTS|配音|语音合成)/i.test(message)) return 'creator_tts_config_missing';
+    if (allowsLlm && /(?:LLM|大模型|文本翻译)/i.test(message)) return 'creator_llm_config_missing';
   }
   return null;
 }

@@ -208,7 +208,8 @@ export function createKrillinExecutor(input: {
           code: error.code,
           kind: error.kind,
           message: error.message,
-          proxyUsed: error.proxyUsed
+          proxyUsed: error.proxyUsed,
+          stageType: resolveKrillinStageContract(stage).stageType
         });
         throw CreatorExecutorError.from(normalized.code, error, normalized.message);
       }
@@ -311,11 +312,26 @@ async function ensureKrillinTranscriptionDependency(
   });
 }
 
-export function normalizeKrillinFailure(error: { code?: string; kind?: string; message?: string; proxyUsed?: boolean } | undefined): {
+export function normalizeKrillinFailure(error: {
+  code?: string;
+  kind?: string;
+  message?: string;
+  proxyUsed?: boolean;
+  stageType?: KrillinStageContract['stageType'];
+} | undefined): {
   code: string;
   message: string;
 } {
   const message = error?.message ?? 'KrillinAI stage failed';
+  if (error?.code === 'transcription_config_missing') {
+    return { code: 'creator_transcription_config_missing', message };
+  }
+  if (error?.code === 'tts_config_missing') {
+    return { code: 'creator_tts_config_missing', message };
+  }
+  if (error?.code === 'llm_config_missing') {
+    return { code: 'creator_llm_config_missing', message };
+  }
   if (/^prepare_(?:media|audio_fallback)_failed$/.test(error?.code ?? '') && /\[Douyin(?:\+[^\]]+)?\]/i.test(message)) {
     if (/Douyin request signature is required/i.test(message)) return { code: 'platform_request_signature_required', message };
     if (/fresh cookies|Douyin browser identity was rejected/i.test(message)) return { code: 'platform_session_required', message };
@@ -342,19 +358,31 @@ export function normalizeKrillinFailure(error: { code?: string; kind?: string; m
   if (
     error?.code === 'subtitle_style_load_failed'
     || error?.code === 'default_subtitle_style_load_failed'
-    || /(?:fontconfig|fontconfig error|could not load font|failed to find.*font|subtitle style)/i.test(message)
+    || (
+      error?.code !== 'krillin_cli_failed'
+      && /(?:fontconfig|fontconfig error|could not load font|failed to find.*font|subtitle style)/i.test(message)
+    )
   ) {
     return { code: 'creator_subtitle_style_unsupported', message };
   }
-  if (/OpenAI.*(?:杞綍|转录|transcri)|(?:杞綍|转录|transcri).*OpenAI/i.test(message)) {
-    return { code: 'creator_transcription_config_missing', message };
-  }
-  if (error?.code === 'usage' || error?.kind === 'usage') {
-    if (/(?:TTS|閰嶉煶|配音|语音合成)/i.test(message)) {
-      return { code: 'creator_tts_config_missing', message };
+  if (error?.code !== 'krillin_cli_failed') {
+    const allowsTranscriptionConfig = error?.stageType === undefined || error.stageType === 'subtitle' || error.stageType === 'clip';
+    const allowsTtsConfig = error?.stageType === undefined || error.stageType === 'tts';
+    const allowsLlmConfig = error?.stageType === undefined || error.stageType === 'subtitle' || error.stageType === 'clip';
+    if (
+      allowsTranscriptionConfig
+      && (error?.code === 'usage' || error?.kind === 'usage' || error?.code === 'audio_transcription_failed')
+      && /(?:使用\s*OpenAI\s*转录服务需要配置|OpenAI.*(?:转录|transcription).*(?:API\s*Key|配置|config|key)|(?:转录|transcription).*(?:API\s*Key|配置|config|key).*OpenAI|使用阿里云语音服务需要配置|使用\s*FunASR\s*需要配置|使用火山引擎语音识别需要配置|不支持的转录提供商|(?:fasterwhisper|whisperkit|whisper\.cpp).*模型选型配置不正确)/i.test(message)
+    ) {
+      return { code: 'creator_transcription_config_missing', message };
     }
-    if (/(?:LLM|澶фā鍨媩鏂囨湰缈昏瘧|大模型|文本翻译)/i.test(message)) {
-      return { code: 'creator_llm_config_missing', message };
+    if (error?.code === 'usage' || error?.kind === 'usage') {
+      if (allowsTtsConfig && /(?:TTS|配音|语音合成)/i.test(message)) {
+        return { code: 'creator_tts_config_missing', message };
+      }
+      if (allowsLlmConfig && /(?:LLM|大模型|文本翻译)/i.test(message)) {
+        return { code: 'creator_llm_config_missing', message };
+      }
     }
   }
   return { code: error?.kind === 'usage' ? 'usage' : error?.code ?? 'krillin_stage_failed', message };

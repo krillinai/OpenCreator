@@ -1,6 +1,7 @@
 import { copyFile, link, mkdir, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import type {
   CreatorJson,
   CreatorServicesConfig
@@ -210,14 +211,16 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
   const dependencyBin = join(input.dependencyRoot, 'bin');
   await rm(launcherRoot, { recursive: true, force: true });
   await mkdir(configDir, { recursive: true });
+  const cliStage = krillinCliStageId(input.stage.stageRun.stageId);
+  const needsTranscriptionRuntime = cliStage === 'subtitle' || cliStage === 'clip';
   const cliResourceRoot = await prepareCliResourceRoot({
     resourceRoot: input.resourceRoot,
     dependencyRoot: input.dependencyRoot,
     launcherRoot,
-    onDemandTranscriptionProvider: isOnDemandTranscriptionProvider(
+    onDemandTranscriptionProvider: needsTranscriptionRuntime && isOnDemandTranscriptionProvider(
       input.config.transcription.provider
     ) ? input.config.transcription.provider : undefined,
-    onDemandTranscriptionModel: input.config.transcription.provider === 'whisper.cpp'
+    onDemandTranscriptionModel: needsTranscriptionRuntime && input.config.transcription.provider === 'whisper.cpp'
       ? input.config.transcription.whisperCpp.model
       : undefined,
     ytDlpRuntime: input.ytDlpRuntime
@@ -233,7 +236,7 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
     || '';
   const cliConfig = stageConfig(
     activeProxy === input.config.proxy ? input.config : { ...input.config, proxy: activeProxy },
-    krillinCliStageId(input.stage.stageRun.stageId),
+    cliStage,
     input.options
   );
   const officialBinding = gatewayCreatorBinding(input.config);
@@ -244,7 +247,7 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
     model.modality === 'text' && gatewayModelIdMatches(model.id, cliConfig.llm.model)
   ));
   const flash = input.stage.job.templateId === 'video-translation'
-    && krillinCliStageId(input.stage.stageRun.stageId) === 'subtitle'
+    && cliStage === 'subtitle'
     ? gatewayTranslationFlashModel(officialBinding?.catalog ?? []) : undefined;
   const llmFallback = officialBinding && flash && !gatewayModelIdMatches(flash.id, cliConfig.llm.model) ? {
     baseUrl: officialBinding.baseUrl, apiKey: officialBinding.apiKey,
@@ -263,7 +266,7 @@ export async function runKrillinCli(input: RunKrillinCliInput): Promise<KrillinR
   if (stylePath !== undefined) {
     await writeFile(stylePath, `${JSON.stringify(style, null, 2)}\n`, { mode: 0o600 });
   }
-  if (krillinCliStageId(input.stage.stageRun.stageId) !== 'subtitle') {
+  if (cliStage !== 'subtitle') {
     await writeInitialManifest(input.stage, input.options);
   }
   if (input.stage.stageRun.stageId === 'tts') {
@@ -636,15 +639,26 @@ function executeCli(input: {
     let stdout = '';
     let stderr = '';
     let pendingStdoutLine = '';
+    const stdoutDecoder = new StringDecoder('utf8');
+    const stderrDecoder = new StringDecoder('utf8');
+    let settled = false;
+    const settle = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      fn();
+    };
     child.stdout?.on('data', chunk => {
-      const value = String(chunk);
+      const value = Buffer.isBuffer(chunk) ? stdoutDecoder.write(chunk) : String(chunk);
       stdout = boundedAppend(stdout, value);
       pendingStdoutLine = consumeProgressLines(
         pendingStdoutLine + value,
         reportProgress
       );
     });
-    child.stderr?.on('data', chunk => { stderr = boundedAppend(stderr, String(chunk)); });
+    child.stderr?.on('data', chunk => {
+      const value = Buffer.isBuffer(chunk) ? stderrDecoder.write(chunk) : String(chunk);
+      stderr = boundedAppend(stderr, value);
+    });
     const diagnostic = (
       output: string,
       exitCode?: number | null,
@@ -666,19 +680,41 @@ function executeCli(input: {
       sourceUrl: input.sourceUrl,
       ...structured
     });
-    child.once('error', error => reject(attachFailureDiagnostic(error, diagnostic(error.message))));
-    child.once('exit', code => {
+    child.once('error', error => settle(() => reject(attachFailureDiagnostic(error, diagnostic(error.message)))));
+    child.once('exit', () => {
+      if (input.signal.aborted) {
+        settle(() => reject(new CreatorExecutorError('creator_stage_canceled', 'Creator stage was canceled')));
+      }
+    });
+    child.once('close', code => {
+      if (settled) return;
+      settled = true;
       if (input.signal.aborted) {
         reject(new CreatorExecutorError('creator_stage_canceled', 'Creator stage was canceled'));
         return;
       }
+      const trailingStdout = stdoutDecoder.end();
+      if (trailingStdout) {
+        stdout = boundedAppend(stdout, trailingStdout);
+        pendingStdoutLine = consumeProgressLines(
+          pendingStdoutLine + trailingStdout,
+          reportProgress
+        );
+      }
+      const trailingStderr = stderrDecoder.end();
+      if (trailingStderr) {
+        stderr = boundedAppend(stderr, trailingStderr);
+      }
       reportProgressLine(pendingStdoutLine, reportProgress);
-      const response = parseResponse(stdout);
+      const response = parseKrillinCliResponse(stdout);
       if (response === undefined) {
         const rawOutput = stderr.trim() || stdout.trim();
+        const message = code === 0
+          ? 'KrillinAI CLI exited with code 0 without emitting a structured JSON response'
+          : redact(rawOutput || `KrillinAI CLI exited with code ${code ?? 'unknown'}`);
         reject(attachFailureDiagnostic(new KrillinCliError(
           'krillin_cli_failed',
-          redact(rawOutput || `KrillinAI CLI exited with code ${code ?? 'unknown'}`)
+          message
         ), diagnostic(rawOutput, code)));
         return;
       }
@@ -1270,9 +1306,27 @@ function runProcess(input: {
       stdio: ['ignore', 'ignore', 'pipe']
     }, input.signal);
     let stderr = '';
-    child.stderr?.on('data', chunk => { stderr = boundedAppend(stderr, String(chunk)); });
-    child.once('error', reject);
-    child.once('exit', code => {
+    const stderrDecoder = new StringDecoder('utf8');
+    let settled = false;
+    child.stderr?.on('data', chunk => {
+      const value = Buffer.isBuffer(chunk) ? stderrDecoder.write(chunk) : String(chunk);
+      stderr = boundedAppend(stderr, value);
+    });
+    child.once('error', error => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    });
+    child.once('exit', () => {
+      if (input.signal.aborted && !settled) {
+        settled = true;
+        reject(new CreatorExecutorError('creator_stage_canceled', 'Creator stage was canceled'));
+      }
+    });
+    child.once('close', code => {
+      if (settled) return;
+      settled = true;
+      stderr = boundedAppend(stderr, stderrDecoder.end());
       if (input.signal.aborted) {
         reject(new CreatorExecutorError('creator_stage_canceled', 'Creator stage was canceled'));
         return;
@@ -1372,13 +1426,16 @@ function isOnDemandTranscriptionProvider(
   return provider === 'whisperkit' || provider === 'whisper.cpp';
 }
 
-function parseResponse(stdout: string): KrillinCliResponse | undefined {
+export function parseKrillinCliResponse(stdout: string): KrillinCliResponse | undefined {
   for (const line of stdout.trim().split(/\r?\n/).reverse()) {
     const value = line.trim();
     if (!value.startsWith('{') || !value.endsWith('}')) continue;
     try {
-      const parsed = JSON.parse(value) as KrillinCliResponse;
-      if (typeof parsed === 'object' && parsed !== null) return parsed;
+      const parsed = JSON.parse(value) as unknown;
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) continue;
+      const record = parsed as Record<string, unknown>;
+      if (record.type === 'progress' || typeof record.ok !== 'boolean') continue;
+      return record as KrillinCliResponse;
     } catch {
       continue;
     }

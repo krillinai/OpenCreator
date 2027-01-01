@@ -821,6 +821,152 @@ describe('KrillinAI CLI runner', () => {
         .toMatchObject({ bilingual: true, subtitlePosition, cues: [{ startMs: 0, endMs: 1000, text: '目标字幕', sourceText: 'Source subtitle' }] });
     }
   });
+
+  it.skipIf(process.platform === 'win32')('drains split multibyte UTF-8 response after 99% progress frame on close and succeeds', async () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), 'creator-krillin-utf8-close-')));
+    const resourceRoot = join(tempDir, 'runtime');
+    const jobsRoot = join(tempDir, 'jobs');
+    const dependencyRoot = join(tempDir, 'dependencies');
+    const workdir = join(jobsRoot, 'job-utf8', '横屏成片');
+    const source = join(jobsRoot, 'job-utf8', 'imports', 'source.mp4');
+    const subtitle = join(jobsRoot, 'job-utf8', 'imports', 'target.srt');
+    const cli = join(resourceRoot, 'bin', 'krillinai-cli');
+    mkdirSync(dirname(cli), { recursive: true });
+    mkdirSync(dirname(source), { recursive: true });
+    mkdirSync(workdir, { recursive: true });
+    writeFileSync(source, 'fixture-video');
+    writeFileSync(subtitle, '1\n00:00:00,000 --> 00:00:01,000\n你好\n');
+    const script = [
+      `#!${process.execPath}`,
+      "const { writeFileSync } = require('node:fs');",
+      "const { join } = require('node:path');",
+      'const args = process.argv.slice(2);',
+      "const workdir = args[args.indexOf('--workdir') + 1];",
+      "const output = join(workdir, '横屏成片-测试.mp4');",
+      "writeFileSync(output, 'video');",
+      "process.stdout.write(JSON.stringify({ type: 'progress', phase: 'collecting_outputs', percent: 99, message: 'done' }) + '\\n');",
+      "const payload = Buffer.from(JSON.stringify({ ok: true, stage: 'render-horizontal', outputs: { horizontal_video: output } }) + '\\n', 'utf8');",
+      "const marker = Buffer.from('横', 'utf8');",
+      'const splitAt = payload.indexOf(marker) + 1;',
+      'process.stdout.write(payload.subarray(0, splitAt), () => {',
+      '  setTimeout(() => {',
+      '    process.stdout.write(payload.subarray(splitAt));',
+      '    process.exit(0);',
+      '  }, 20);',
+      '});'
+    ].join('\n') + '\n';
+    writeFileSync(cli, script, { mode: 0o755 });
+    const manifest: KrillinRuntimeManifest = {
+      version: 1,
+      platform: process.platform,
+      arch: process.arch,
+      resources: [{ path: 'bin/krillinai-cli', sha256: 'a'.repeat(64), kind: 'executable' }]
+    };
+    const progressEvents: Array<Record<string, unknown>> = [];
+    const stage = {
+      stageRun: { id: 'render-utf8', stageId: 'render-horizontal', progress: {} },
+      job: { id: 'job-utf8', templateId: 'video-translation', templateVersion: 2, state: {} },
+      inputArtifacts: [],
+      workdir,
+      signal: new AbortController().signal,
+      reportProgress(progress: Record<string, unknown>) { progressEvents.push(progress); }
+    } as unknown as CreatorExecutorInput;
+
+    const config = createDefaultCreatorServicesConfig();
+    config.transcription.provider = 'whisper.cpp';
+    // Missing whisper.cpp model directory must NOT fail render-horizontal.
+    config.transcription.whisperCpp.model = undefined as never;
+
+    const artifacts = await runKrillinCli({
+      resourceRoot,
+      jobsRoot,
+      dependencyRoot,
+      manifest,
+      stage,
+      config,
+      artifacts: [
+        { id: 'src', kind: 'source_video', path: source },
+        { id: 'sub', kind: 'target_subtitle', path: subtitle }
+      ],
+      options: { bilingual: false, embedSubtitles: true }
+    });
+
+    expect(artifacts).toContainEqual(expect.objectContaining({
+      kind: 'horizontal_video',
+      relativePath: 'job-utf8/横屏成片/横屏成片-测试.mp4'
+    }));
+    expect(progressEvents).toContainEqual(expect.objectContaining({ percent: 99 }));
+    expect(progressEvents).toContainEqual(expect.objectContaining({ percent: 100 }));
+  });
+
+  it.skipIf(process.platform === 'win32')('rejects exit 0 with only 99% progress frame and benign transcriber stderr without misclassifying as transcription config missing', async () => {
+    tempDir = realpathSync(mkdtempSync(join(tmpdir(), 'creator-krillin-no-response-')));
+    const resourceRoot = join(tempDir, 'runtime');
+    const jobsRoot = join(tempDir, 'jobs');
+    const dependencyRoot = join(tempDir, 'dependencies');
+    const workdir = join(jobsRoot, 'job-missing-resp', 'render-horizontal');
+    const source = join(jobsRoot, 'job-missing-resp', 'imports', 'source.mp4');
+    const subtitle = join(jobsRoot, 'job-missing-resp', 'imports', 'target.srt');
+    const cli = join(resourceRoot, 'bin', 'krillinai-cli');
+    mkdirSync(dirname(cli), { recursive: true });
+    mkdirSync(dirname(source), { recursive: true });
+    mkdirSync(workdir, { recursive: true });
+    writeFileSync(source, 'fixture-video');
+    writeFileSync(subtitle, '1\n00:00:00,000 --> 00:00:01,000\nHello\n');
+    const script = [
+      `#!${process.execPath}`,
+      `process.stderr.write('2026-12-31T11:48:59Z\\tINFO\\tservice/init.go:68\\t当前选择的转录源： \\t{"transcriber": "openai"}\\n');`,
+      "process.stdout.write(JSON.stringify({ type: 'progress', phase: 'collecting_outputs', percent: 99, message: '视频编码完成，正在整理输出文件' }) + '\\n');",
+      'process.exit(0);'
+    ].join('\n') + '\n';
+    writeFileSync(cli, script, { mode: 0o755 });
+    const manifest: KrillinRuntimeManifest = {
+      version: 1,
+      platform: process.platform,
+      arch: process.arch,
+      resources: [{ path: 'bin/krillinai-cli', sha256: 'a'.repeat(64), kind: 'executable' }]
+    };
+    const stage = {
+      stageRun: { id: 'render-missing', stageId: 'render-horizontal', progress: {} },
+      job: { id: 'job-missing-resp', templateId: 'video-translation', templateVersion: 2, state: {} },
+      inputArtifacts: [],
+      workdir,
+      signal: new AbortController().signal,
+      reportProgress() {}
+    } as unknown as CreatorExecutorInput;
+
+    let caught: unknown;
+    try {
+      await runKrillinCli({
+        resourceRoot,
+        jobsRoot,
+        dependencyRoot,
+        manifest,
+        stage,
+        config: createDefaultCreatorServicesConfig(),
+        artifacts: [
+          { id: 'src', kind: 'source_video', path: source },
+          { id: 'sub', kind: 'target_subtitle', path: subtitle }
+        ],
+        options: { bilingual: false, embedSubtitles: true }
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(KrillinCliError);
+    const cliError = caught as KrillinCliError;
+    expect(cliError.code).toBe('krillin_cli_failed');
+    expect(cliError.message).toMatch(/without emitting a structured JSON response/i);
+    expect(cliError.message).not.toContain('transcriber');
+    const { normalizeKrillinFailure } = await import('../../src/creator/krillin/adapter.js');
+    expect(normalizeKrillinFailure({
+      code: cliError.code,
+      kind: cliError.kind,
+      message: cliError.message,
+      stageType: 'render-horizontal'
+    } as never).code).toBe('krillin_cli_failed');
+  });
 });
 
 const FAKE_CLI = String.raw`

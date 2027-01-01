@@ -277,6 +277,37 @@ describe('VideoTranslationWorkspace task controls', () => {
     else expect(within(workspace).queryByRole('link')).not.toBeInTheDocument();
   });
 
+  it('does not misclassify render-horizontal usage stderr with transcriber openai as transcription config missing', async () => {
+    const benignStderr = '2026-12-31T11:48:59Z\tINFO\tservice/init.go:68\t当前选择的转录源： \t{"transcriber": "openai"}';
+    const renderFailed = job({ status: 'failed', revision: 1, state: { workspacePhase: 'result' }, stages: [{
+      ...stage({ id: 'render_usage_failure', status: 'failed', dispatchStatus: 'finished', progress: { phase: 'failed', workflow: true } }),
+      stageId: 'render-horizontal',
+      errorCode: 'usage',
+      errorMessage: benignStderr
+    }] });
+    const first = render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={renderFailed}
+      service={{ applyAction: vi.fn(), runAgentTurn: vi.fn() } as never}>
+      <VideoTranslationWorkspace embedded onBack={vi.fn()} />
+    </CreatorSessionProvider></LanguageProvider>);
+    expect(screen.queryByText('服务配置不完整')).not.toBeInTheDocument();
+    expect(screen.queryByText(/当前字幕策略需要配置语音识别服务/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: '检查 AI 服务' })).not.toBeInTheDocument();
+    first.unmount();
+
+    const subtitleFailed = job({ status: 'failed', revision: 2, state: { workspacePhase: 'result' }, stages: [{
+      ...stage({ id: 'subtitle_usage_failure', status: 'failed', dispatchStatus: 'finished', progress: { phase: 'failed', workflow: true } }),
+      stageId: 'subtitle',
+      errorCode: 'usage',
+      errorMessage: '使用OpenAI转录服务需要配置 OpenAI API Key'
+    }] });
+    render(<LanguageProvider initialPreference="zh-CN"><CreatorSessionProvider initialJob={subtitleFailed}
+      service={{ applyAction: vi.fn(), runAgentTurn: vi.fn() } as never}>
+      <VideoTranslationWorkspace embedded onBack={vi.fn()} />
+    </CreatorSessionProvider></LanguageProvider>);
+    expect(screen.getByText('服务配置不完整', { selector: '.creator-collaboration-context strong' })).toBeVisible();
+    expect(screen.getByRole('link', { name: '检查 AI 服务' }).getAttribute('href')).toContain('section=transcription');
+  });
+
   it('links a failed URL download network error to proxy settings and returns to the task', async () => {
     const failed = job({ status: 'failed', revision: 1, state: { workspacePhase: 'result' }, stages: [{
       ...stage({ id: 'network_failure', status: 'failed', dispatchStatus: 'finished', progress: { phase: 'failed', workflow: true } }),

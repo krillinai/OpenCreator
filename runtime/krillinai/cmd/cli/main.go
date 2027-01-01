@@ -127,7 +127,9 @@ func main() {
 			writeAndExit(output, errorResponse(err, pipeline.ErrorKindDependency))
 		}
 	}
-	svc := service.NewService()
+	svc := service.NewServiceWithOptions(service.ServiceOptions{
+		InitTranscriber: cmd.Name == "subtitle" || cmd.Name == "clip",
+	})
 	adapter := pipeline.NewServiceAdapter(svc)
 	writeAndExit(output, cli.Execute(context.Background(), adapter, cmd))
 }
@@ -236,9 +238,17 @@ func requiresTranscriptionAtStart(cmd cli.Command) bool {
 }
 
 func errorResponse(err error, kind pipeline.ErrorKind) pipeline.Response {
+	code := string(kind)
+	var transcriptionConfigErr *config.TranscriptionConfigError
+	var ttsConfigErr *config.TTSConfigError
+	if errors.As(err, &transcriptionConfigErr) {
+		code = "transcription_config_missing"
+	} else if errors.As(err, &ttsConfigErr) {
+		code = "tts_config_missing"
+	}
 	pipelineErr := &pipeline.Error{
 		Kind:      kind,
-		Code:      string(kind),
+		Code:      code,
 		Message:   err.Error(),
 		Retryable: kind == pipeline.ErrorKindRetryable,
 	}

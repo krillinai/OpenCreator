@@ -196,4 +196,69 @@ describe('KrillinAI error mapping', () => {
       upstreamCode: 'timeout'
     });
   });
+
+  it('maps structured config error codes directly and never matches benign transcriber stderr or wrong-stage usage text', async () => {
+    const { parseKrillinCliResponse } = await import('../../src/creator/krillin/cli-runner.js');
+    expect(parseKrillinCliResponse('{"type":"progress","percent":99}')).toBeUndefined();
+    expect(parseKrillinCliResponse('[{"ok":true}]')).toBeUndefined();
+    expect(parseKrillinCliResponse('{"ok":"true"}')).toBeUndefined();
+    expect(parseKrillinCliResponse('{"ok":true,"stage":"render-horizontal"}\n{"type":"progress","percent":99}')).toEqual({
+      ok: true,
+      stage: 'render-horizontal'
+    });
+
+    expect(normalizeKrillinFailure({
+      code: 'transcription_config_missing',
+      kind: 'usage',
+      message: '使用阿里云语音服务需要配置相关密钥',
+      stageType: 'subtitle'
+    } as never).code).toBe('creator_transcription_config_missing');
+    expect(normalizeKrillinFailure({
+      code: 'tts_config_missing',
+      kind: 'usage',
+      message: '使用 OpenAI 配音服务需要配置 API Key',
+      stageType: 'tts'
+    } as never).code).toBe('creator_tts_config_missing');
+    expect(normalizeKrillinFailure({
+      code: 'llm_config_missing',
+      kind: 'usage',
+      message: 'LLM API key missing',
+      stageType: 'subtitle'
+    } as never).code).toBe('creator_llm_config_missing');
+
+    const benignLog = '2026-12-31T11:48:59Z\tINFO\tservice/init.go:68\t当前选择的转录源： \t{"transcriber": "openai"}';
+    for (const stageType of ['render-horizontal', 'render-vertical', 'tts', 'subtitle', 'clip', undefined] as const) {
+      expect(normalizeKrillinFailure({
+        code: 'krillin_cli_failed',
+        message: benignLog,
+        stageType
+      } as never).code).toBe('krillin_cli_failed');
+    }
+
+    expect(normalizeKrillinFailure({
+      code: 'usage',
+      message: '使用OpenAI转录服务需要配置 OpenAI API Key',
+      stageType: 'render-horizontal'
+    } as never).code).toBe('usage');
+    expect(normalizeKrillinFailure({
+      code: 'usage',
+      message: '使用OpenAI转录服务需要配置 OpenAI API Key',
+      stageType: 'tts'
+    } as never).code).toBe('usage');
+    expect(normalizeKrillinFailure({
+      code: 'usage',
+      message: 'TTS 服务配置不完整',
+      stageType: 'render-horizontal'
+    } as never).code).toBe('usage');
+    expect(normalizeKrillinFailure({
+      code: 'usage',
+      message: 'TTS 服务配置不完整',
+      stageType: 'subtitle'
+    } as never).code).toBe('usage');
+    expect(normalizeKrillinFailure({
+      code: 'usage',
+      message: 'LLM 配置不完整',
+      stageType: 'render-horizontal'
+    } as never).code).toBe('usage');
+  });
 });

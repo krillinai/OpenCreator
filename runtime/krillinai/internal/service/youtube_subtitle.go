@@ -1169,29 +1169,26 @@ func (s *YouTubeSubtitleService) groupWordsIntoSentences(words []VttWord) []Sent
 		return nil
 	}
 
-	fmt.Printf("\n========== 开始句子分组 ==========\n")
-	fmt.Printf("总单词数: %d\n", len(words))
-	fmt.Printf("最大句子长度: %d 字符\n\n", config.Conf.App.MaxSentenceLength)
+	log.GetLogger().Debug("开始句子分组",
+		zap.Int("总单词数", len(words)),
+		zap.Int("最大句子长度", config.Conf.App.MaxSentenceLength))
 
 	// 第一步：按整句标点符号分割（句号、问号、感叹号）
 	primarySentences := s.splitByPrimarySentencePunctuation(words)
-	fmt.Printf("=== 第一步：按句号/问号/感叹号分割 ===\n")
-	fmt.Printf("结果: %d 个句子\n\n", len(primarySentences))
 
 	log.GetLogger().Info("第一步：按句号/问号/感叹号分割完成",
 		zap.Int("总单词数", len(words)),
 		zap.Int("句子数", len(primarySentences)))
 
 	// 第二步：对超长的句子按逗号、分号等进行二次分割
-	fmt.Printf("=== 第二步：检查超长句子并按逗号/分号分割 ===\n")
 	var secondarySentences []Sentence
 	superLongCount := 0
 	for _, sentence := range primarySentences {
 		sentenceChars := util.CountEffectiveChars(sentence.Text)
 		if sentenceChars > config.Conf.App.MaxSentenceLength {
 			superLongCount++
-			fmt.Printf("发现超长句子 #%d: %d 字符\n", superLongCount, sentenceChars)
 			log.GetLogger().Info("检测到超长句子，尝试按逗号分割",
+				zap.Int("超长句子序号", superLongCount),
 				zap.String("句子预览", sentence.Text[:min(len(sentence.Text), 80)]+"..."),
 				zap.Int("字符数", sentenceChars))
 			// 超长句子，按逗号等进行二次分割
@@ -1202,9 +1199,8 @@ func (s *YouTubeSubtitleService) groupWordsIntoSentences(words []VttWord) []Sent
 			secondarySentences = append(secondarySentences, sentence)
 		}
 	}
-	fmt.Printf("共处理 %d 个超长句子\n", superLongCount)
-	fmt.Printf("结果: %d 个句子\n\n", len(secondarySentences))
 	log.GetLogger().Info("第二步：按逗号/分号分割完成",
+		zap.Int("超长句子数", superLongCount),
 		zap.Int("句子数", len(secondarySentences)))
 
 	// 第三步：对仍然超长的句子，使用LLM递归拆分（并发处理）
@@ -1220,13 +1216,10 @@ func (s *YouTubeSubtitleService) groupWordsIntoSentences(words []VttWord) []Sent
 	}
 
 	if len(needLLMSplit) > 0 {
-		fmt.Printf("\n=== 第三步：LLM递归拆分 ===\n")
-		fmt.Printf("检测到 %d 个超长句子需要LLM拆分（总共 %d 句）\n", len(needLLMSplit), len(secondarySentences))
-		fmt.Printf("并发限制：3个goroutine\n\n")
-
 		log.GetLogger().Info("检测到需要LLM拆分的超长句子",
 			zap.Int("超长句子数", len(needLLMSplit)),
-			zap.Int("总句子数", len(secondarySentences)))
+			zap.Int("总句子数", len(secondarySentences)),
+			zap.Int("并发限制", 3))
 
 		// 使用并发处理LLM拆分
 		type llmResult struct {
@@ -1258,11 +1251,14 @@ func (s *YouTubeSubtitleService) groupWordsIntoSentences(words []VttWord) []Sent
 		for i := 0; i < len(needLLMSplit); i++ {
 			result := <-resultChan
 			llmResults[result.index] = result.sentences
-			fmt.Printf("进度: %d/%d - 句子#%d 拆分完成，得到 %d 个子句\n",
-				i+1, len(needLLMSplit), result.index, len(result.sentences))
+			log.GetLogger().Debug("LLM递归拆分进度",
+				zap.Int("已完成", i+1),
+				zap.Int("总数", len(needLLMSplit)),
+				zap.Int("句子索引", result.index),
+				zap.Int("子句数", len(result.sentences)))
 		}
 		close(resultChan)
-		fmt.Printf("\n所有LLM拆分任务完成！\n\n")
+		log.GetLogger().Debug("所有LLM拆分任务完成")
 
 		// 按顺序合并结果
 		for i, sentence := range secondarySentences {
@@ -1276,17 +1272,12 @@ func (s *YouTubeSubtitleService) groupWordsIntoSentences(words []VttWord) []Sent
 		llmSplitSentences = secondarySentences
 	}
 
-	fmt.Printf("=== LLM拆分统计 ===\n")
-	fmt.Printf("拆分前: %d 句\n", len(secondarySentences))
-	fmt.Printf("拆分后: %d 句\n\n", len(llmSplitSentences))
-
 	log.GetLogger().Info("第三步：LLM递归拆分完成",
+		zap.Int("拆分前句子数", len(secondarySentences)),
 		zap.Int("句子数", len(llmSplitSentences)))
 
 	// 第四步：清理单独的标点符号和过短的句子
 	finalSentences := s.cleanupPunctuationOnlySentences(llmSplitSentences)
-	fmt.Printf("=== 第四步：清理标点符号句子 ===\n")
-	fmt.Printf("结果: %d 个句子\n\n", len(finalSentences))
 
 	log.GetLogger().Info("第四步：清理标点符号句子完成",
 		zap.Int("最终句子数", len(finalSentences)))
@@ -1309,19 +1300,12 @@ func (s *YouTubeSubtitleService) groupWordsIntoSentences(words []VttWord) []Sent
 		avgChars = avgChars / len(finalSentences)
 	}
 
-	fmt.Printf("========== 句子分组完成 ==========\n")
-	fmt.Printf("总单词数: %d\n", len(words))
-	fmt.Printf("最终句子数: %d\n", len(finalSentences))
-	fmt.Printf("最长句子: %d 字符\n", maxChars)
-	fmt.Printf("平均长度: %d 字符\n", avgChars)
-	fmt.Printf("短句(<3词): %d 个\n", shortSentences)
-	fmt.Printf("================================\n\n")
-
 	log.GetLogger().Info("句子分组完成",
 		zap.Int("总单词数", len(words)),
 		zap.Int("最终句子数", len(finalSentences)),
 		zap.Int("最长句子字符数", maxChars),
-		zap.Int("平均句子字符数", avgChars))
+		zap.Int("平均句子字符数", avgChars),
+		zap.Int("短句数", shortSentences))
 
 	return finalSentences
 }

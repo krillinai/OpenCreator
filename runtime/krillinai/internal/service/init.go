@@ -30,42 +30,52 @@ type Service struct {
 	ImageClient        *pkgimage.OpenAICompatibleClient
 }
 
+type ServiceOptions struct {
+	InitTranscriber bool
+}
+
 func NewService() *Service {
+	return NewServiceWithOptions(ServiceOptions{InitTranscriber: true})
+}
+
+func NewServiceWithOptions(opts ServiceOptions) *Service {
 	var transcriber types.Transcriber
 	var chatCompleter types.ChatCompleter
 	var ttsClient types.Ttser
 
-	switch config.Conf.Transcribe.Provider {
-	case "openai":
-		transcriber = whisper.NewClient(config.Conf.Transcribe.Openai.BaseUrl, config.Conf.Transcribe.Openai.ApiKey, config.Conf.App.Proxy)
-		if model := config.Conf.Transcribe.Openai.OfficialModel; model != "" {
-			transcriber = whisper.NewOfficialClient(config.Conf.Transcribe.Openai.BaseUrl, config.Conf.Transcribe.Openai.ApiKey, config.Conf.App.Proxy, model)
+	if opts.InitTranscriber {
+		switch config.Conf.Transcribe.Provider {
+		case "openai":
+			transcriber = whisper.NewClient(config.Conf.Transcribe.Openai.BaseUrl, config.Conf.Transcribe.Openai.ApiKey, config.Conf.App.Proxy)
+			if model := config.Conf.Transcribe.Openai.OfficialModel; model != "" {
+				transcriber = whisper.NewOfficialClient(config.Conf.Transcribe.Openai.BaseUrl, config.Conf.Transcribe.Openai.ApiKey, config.Conf.App.Proxy, model)
+			}
+		case "funasr":
+			transcriber = funasr.NewClient(config.Conf.Transcribe.FunASR.BaseUrl, config.Conf.Transcribe.FunASR.ApiKey, config.Conf.Transcribe.FunASR.Model, config.Conf.Transcribe.FunASR.TimeoutMs, config.Conf.App.Proxy)
+		case "fasterwhisper":
+			transcriber = fasterwhisper.NewFastwhisperProcessor(config.Conf.Transcribe.Fasterwhisper.Model)
+		case "whispercpp":
+			transcriber = whispercpp.NewWhispercppProcessor(config.Conf.Transcribe.Whispercpp.Model)
+		case "whisperkit":
+			transcriber = whisperkit.NewWhisperKitProcessor(config.Conf.Transcribe.Whisperkit.Model)
+		case "aliyun":
+			cc, err := aliyun.NewAsrClient(config.Conf.Transcribe.Aliyun.Speech.AccessKeyId, config.Conf.Transcribe.Aliyun.Speech.AccessKeySecret, config.Conf.Transcribe.Aliyun.Speech.AppKey, true)
+			if err != nil {
+				log.GetLogger().Error("创建阿里云语音识别客户端失败： ", zap.Error(err))
+				return nil
+			}
+			transcriber = cc
+		case "volcengine":
+			transcriber = volcengine.NewAsrClient(
+				config.Conf.Transcribe.Volcengine.BaseUrl,
+				config.Conf.Transcribe.Volcengine.AppId,
+				config.Conf.Transcribe.Volcengine.AccessToken,
+				config.Conf.Transcribe.Volcengine.ResourceId,
+				config.Conf.App.Proxy,
+			)
 		}
-	case "funasr":
-		transcriber = funasr.NewClient(config.Conf.Transcribe.FunASR.BaseUrl, config.Conf.Transcribe.FunASR.ApiKey, config.Conf.Transcribe.FunASR.Model, config.Conf.Transcribe.FunASR.TimeoutMs, config.Conf.App.Proxy)
-	case "fasterwhisper":
-		transcriber = fasterwhisper.NewFastwhisperProcessor(config.Conf.Transcribe.Fasterwhisper.Model)
-	case "whispercpp":
-		transcriber = whispercpp.NewWhispercppProcessor(config.Conf.Transcribe.Whispercpp.Model)
-	case "whisperkit":
-		transcriber = whisperkit.NewWhisperKitProcessor(config.Conf.Transcribe.Whisperkit.Model)
-	case "aliyun":
-		cc, err := aliyun.NewAsrClient(config.Conf.Transcribe.Aliyun.Speech.AccessKeyId, config.Conf.Transcribe.Aliyun.Speech.AccessKeySecret, config.Conf.Transcribe.Aliyun.Speech.AppKey, true)
-		if err != nil {
-			log.GetLogger().Error("创建阿里云语音识别客户端失败： ", zap.Error(err))
-			return nil
-		}
-		transcriber = cc
-	case "volcengine":
-		transcriber = volcengine.NewAsrClient(
-			config.Conf.Transcribe.Volcengine.BaseUrl,
-			config.Conf.Transcribe.Volcengine.AppId,
-			config.Conf.Transcribe.Volcengine.AccessToken,
-			config.Conf.Transcribe.Volcengine.ResourceId,
-			config.Conf.App.Proxy,
-		)
+		log.GetLogger().Info("当前选择的转录源： ", zap.String("transcriber", config.Conf.Transcribe.Provider))
 	}
-	log.GetLogger().Info("当前选择的转录源： ", zap.String("transcriber", config.Conf.Transcribe.Provider))
 
 	chatCompleter = openai.NewClient(config.Conf.Llm.BaseUrl, config.Conf.Llm.ApiKey, config.Conf.App.Proxy)
 

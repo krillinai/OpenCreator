@@ -1,8 +1,6 @@
 package config
 
 import (
-	"errors"
-	"fmt"
 	"krillin-ai/log"
 	"net"
 	"net/url"
@@ -239,6 +237,33 @@ var Conf = Config{
 	},
 }
 
+// TranscriptionConfigError identifies a missing or invalid speech recognition
+// configuration so CLI callers can classify it without regex matching.
+type TranscriptionConfigError struct {
+	Message string
+}
+
+func (e *TranscriptionConfigError) Error() string {
+	return e.Message
+}
+
+// TTSConfigError identifies a missing or invalid text-to-speech configuration.
+type TTSConfigError struct {
+	Message string
+}
+
+func (e *TTSConfigError) Error() string {
+	return e.Message
+}
+
+func transcriptionConfigError(message string) error {
+	return &TranscriptionConfigError{Message: message}
+}
+
+func ttsConfigError(message string) error {
+	return &TTSConfigError{Message: message}
+}
+
 // ValidateTranscriptionConfig checks the selected transcription provider only
 // when a workflow is about to use speech recognition.
 func ValidateTranscriptionConfig() error {
@@ -246,42 +271,42 @@ func ValidateTranscriptionConfig() error {
 	switch Conf.Transcribe.Provider {
 	case "openai":
 		if Conf.Transcribe.Openai.ApiKey == "" {
-			return errors.New("使用OpenAI转录服务需要配置 OpenAI API Key")
+			return transcriptionConfigError("使用OpenAI转录服务需要配置 OpenAI API Key")
 		}
 	case "fasterwhisper":
 		if Conf.Transcribe.Fasterwhisper.Model != "tiny" && Conf.Transcribe.Fasterwhisper.Model != "medium" && Conf.Transcribe.Fasterwhisper.Model != "large-v2" {
-			return errors.New("检测到开启了fasterwhisper，但模型选型配置不正确，请检查配置")
+			return transcriptionConfigError("检测到开启了fasterwhisper，但模型选型配置不正确，请检查配置")
 		}
 	case "whisperkit":
 		if runtime.GOOS != "darwin" {
 			log.GetLogger().Error("whisperkit只支持macos", zap.String("当前系统", runtime.GOOS))
-			return fmt.Errorf("whisperkit只支持macos")
+			return transcriptionConfigError("whisperkit只支持macos")
 		}
 		if Conf.Transcribe.Whisperkit.Model != "large-v2" {
-			return errors.New("检测到开启了whisperkit，但模型选型配置不正确，请检查配置")
+			return transcriptionConfigError("检测到开启了whisperkit，但模型选型配置不正确，请检查配置")
 		}
 	case "whispercpp":
 		if runtime.GOOS != "windows" { // 当前先仅支持Windows，模型由受控 capability catalog 提供
 			log.GetLogger().Error("whispercpp only support windows", zap.String("current os", runtime.GOOS))
-			return fmt.Errorf("whispercpp only support windows")
+			return transcriptionConfigError("whispercpp only support windows")
 		}
 		if Conf.Transcribe.Whispercpp.Model != "tiny" && Conf.Transcribe.Whispercpp.Model != "medium" && Conf.Transcribe.Whispercpp.Model != "large-v2" && Conf.Transcribe.Whispercpp.Model != "large-v3-turbo" {
-			return errors.New("检测到开启了whisper.cpp，但模型选型配置不正确，请检查配置")
+			return transcriptionConfigError("检测到开启了whisper.cpp，但模型选型配置不正确，请检查配置")
 		}
 	case "aliyun":
 		if Conf.Transcribe.Aliyun.Speech.AccessKeyId == "" || Conf.Transcribe.Aliyun.Speech.AccessKeySecret == "" || Conf.Transcribe.Aliyun.Speech.AppKey == "" {
-			return errors.New("使用阿里云语音服务需要配置相关密钥")
+			return transcriptionConfigError("使用阿里云语音服务需要配置相关密钥")
 		}
 	case "funasr":
 		if Conf.Transcribe.FunASR.BaseUrl == "" || Conf.Transcribe.FunASR.Model == "" {
-			return errors.New("使用 FunASR 需要配置 Base URL 和模型")
+			return transcriptionConfigError("使用 FunASR 需要配置 Base URL 和模型")
 		}
 	case "volcengine":
 		if Conf.Transcribe.Volcengine.AccessToken == "" {
-			return errors.New("使用火山引擎语音识别需要配置 API Key 或 Access Token")
+			return transcriptionConfigError("使用火山引擎语音识别需要配置 API Key 或 Access Token")
 		}
 	default:
-		return errors.New("不支持的转录提供商")
+		return transcriptionConfigError("不支持的转录提供商")
 	}
 
 	return nil
@@ -291,27 +316,27 @@ func ValidateTTSConfig() error {
 	switch Conf.Tts.Provider {
 	case "openai":
 		if Conf.Tts.Openai.ApiKey == "" {
-			return errors.New("使用 OpenAI 配音服务需要配置 API Key")
+			return ttsConfigError("使用 OpenAI 配音服务需要配置 API Key")
 		}
 	case "aliyun":
 		if Conf.Tts.Aliyun.ApiKey == "" {
-			return errors.New("使用阿里云百炼配音服务需要配置 API Key")
+			return ttsConfigError("使用阿里云百炼配音服务需要配置 API Key")
 		}
 	case "minimax":
 		if Conf.Tts.Minimax.ApiKey == "" {
-			return errors.New("使用 MiniMax 配音服务需要配置 API Key")
+			return ttsConfigError("使用 MiniMax 配音服务需要配置 API Key")
 		}
 	case "volcengine":
 		if Conf.Tts.Volcengine.AccessToken == "" {
-			return errors.New("使用火山引擎配音服务需要配置 API Key 或 Access Token")
+			return ttsConfigError("使用火山引擎配音服务需要配置 API Key 或 Access Token")
 		}
 		if !strings.HasPrefix(Conf.Tts.Volcengine.Cluster, "seed-") && Conf.Tts.Volcengine.AppId == "" {
-			return errors.New("使用旧版火山引擎配音服务需要配置 App ID")
+			return ttsConfigError("使用旧版火山引擎配音服务需要配置 App ID")
 		}
 	case "edge-tts":
 		return nil
 	default:
-		return errors.New("不支持的配音提供商")
+		return ttsConfigError("不支持的配音提供商")
 	}
 	return nil
 }

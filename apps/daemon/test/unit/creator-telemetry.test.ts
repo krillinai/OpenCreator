@@ -494,6 +494,44 @@ describe('creator telemetry event safety', () => {
     });
     expect(localOverrun.network).toBeUndefined();
     expect(localOverrun.missing).toBeUndefined();
+
+    for (const errorCode of ['transcription_config_missing', 'tts_config_missing', 'render_video_failed', 'subtitle_style_load_failed', 'usage']) {
+      const structured = processFailureDiagnostic({
+        operation: 'krillinai.render-horizontal',
+        tool: 'krillinai',
+        version: '3.3.10',
+        exitCode: 1,
+        output: 'structured cli error',
+        proxy: '',
+        errorCode,
+        upstreamCode: errorCode
+      });
+      expect(structured.missing).toBeUndefined();
+      expect(structured.network).toBeUndefined();
+    }
+
+    const unrecognized = processFailureDiagnostic({
+      operation: 'krillinai.render-horizontal',
+      tool: 'krillinai',
+      version: '3.3.10',
+      exitCode: 0,
+      output: 'unrecognized raw output',
+      proxy: '',
+      errorCode: 'krillin_cli_failed'
+    });
+    expect(unrecognized.missing).toContain('process_output_unrecognized');
+
+    const renderMediaNetwork = processFailureDiagnostic({
+      operation: 'krillinai.render-horizontal',
+      tool: 'krillinai',
+      version: '3.3.10',
+      exitCode: 2,
+      output: 'connection refused',
+      proxy: '',
+      errorCode: 'prepare_media_for_render_failed',
+      upstreamCode: 'prepare_media_for_render_failed'
+    });
+    expect(renderMediaNetwork.network).toMatchObject({ route: 'direct', peer: 'platform' });
   });
   it('drops arbitrary details and never emits raw error content', () => {
     const sanitized = sanitizeCreatorTelemetryEvent({

@@ -450,8 +450,8 @@ async function checkProviderConfig(
     }, { label: 'Open speech recognition settings', deepLink: '#/settings?tab=ai-services&section=transcription' });
     const provider = capabilities.transcription.providers.find(candidate => candidate.provider === config.transcription.provider);
     if (provider?.available !== true) return;
-    if (config.transcription.provider === 'openai' && !config.transcription.openai.apiKey.trim()) {
-      checkOpenAi(config.transcription.openai, 'transcription', 'Speech recognition', '#/settings?tab=ai-services&section=transcription', add);
+    if (config.transcription.provider === 'openai') {
+      checkOpenAi(config.transcription.openai, 'transcription-config', 'Speech recognition', '#/settings?tab=ai-services&section=transcription', add);
     } else if (config.transcription.provider === 'aliyun' && (!config.transcription.aliyun.speech.accessKeyId.trim() || !config.transcription.aliyun.speech.accessKeySecret.trim() || !config.transcription.aliyun.speech.appKey.trim())) {
       add('blocked', { id: 'transcription-config', title: 'Speech recognition credentials missing', message: 'Complete the Aliyun speech recognition credentials.', executionMode: 'remote' }, { label: 'Open AI service settings', deepLink: '#/settings?tab=ai-services&section=transcription' });
     } else if (config.transcription.provider === 'funasr' && (!config.transcription.funasr.baseUrl.trim() || !config.transcription.funasr.model.trim())) {

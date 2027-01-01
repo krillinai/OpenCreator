@@ -1004,3 +1004,16 @@ func TestGenerateSubtitlesSurfacesUpstreamTranslation524InsteadOfPlaceholders(t 
 		}
 	})
 }
+
+func TestClassifySubtitleFailureWrappedTranscriptionConfigError(t *testing.T) {
+	prevTranscribe := config.Conf.Transcribe
+	t.Cleanup(func() { config.Conf.Transcribe = prevTranscribe })
+
+	config.Conf.Transcribe.Provider = "openai"
+	config.Conf.Transcribe.Openai.ApiKey = ""
+	wrapped := fmt.Errorf("platform caption attempt failed: missing; audio transcription fallback failed: %w", config.ValidateTranscriptionConfig())
+	kind, code := classifySubtitleFailure(wrapped, ErrorKindRetryable, "audio_transcription_failed")
+	if kind != ErrorKindUsage || code != "transcription_config_missing" {
+		t.Fatalf("classifySubtitleFailure() = (%q, %q), want (%q, %q)", kind, code, ErrorKindUsage, "transcription_config_missing")
+	}
+}

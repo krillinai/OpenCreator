@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import type { CreatorServicesConfigStore } from '../../creator-services/config-store.js';
 import { resolveTextModelNames } from '../../creator-services/chat-completion.js';
 import type { CreatorExecutor } from '../executor.js';
@@ -296,8 +297,10 @@ function runProcess(
     const child = spawnCreatorProcess(binary, args, { stdio: ['ignore', 'ignore', 'pipe'] }, signal);
     let stderr = '';
     let progressBuffer = '';
-    child.stderr?.on('data', chunk => {
-      const text = String(chunk);
+    const stderrDecoder = new StringDecoder('utf8');
+    let settled = false;
+    const consumeStderr = (text: string) => {
+      if (!text) return;
       stderr = `${stderr}${text}`.slice(-4000);
       progressBuffer += text;
       const lines = progressBuffer.split(/\r?\n/);
@@ -306,9 +309,38 @@ function runProcess(
         const seconds = parseFfmpegProgressTime(line);
         if (seconds !== null) onProgress?.(seconds);
       }
+    };
+    child.stderr?.on('data', chunk => {
+      const text = Buffer.isBuffer(chunk) ? stderrDecoder.write(chunk) : String(chunk);
+      consumeStderr(text);
     });
-    child.once('error', reject);
-    child.once('exit', code => code === 0 ? resolve() : reject(new Error(stderr.slice(-2000))));
+    child.once('error', error => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    });
+    child.once('exit', () => {
+      if (signal.aborted && !settled) {
+        settled = true;
+        reject(new CreatorExecutorError('creator_stage_canceled', 'Creator stage was canceled'));
+      }
+    });
+    child.once('close', code => {
+      if (settled) return;
+      settled = true;
+      consumeStderr(stderrDecoder.end());
+      if (progressBuffer) {
+        const seconds = parseFfmpegProgressTime(progressBuffer);
+        if (seconds !== null) onProgress?.(seconds);
+        progressBuffer = '';
+      }
+      if (signal.aborted) {
+        reject(new CreatorExecutorError('creator_stage_canceled', 'Creator stage was canceled'));
+        return;
+      }
+      if (code === 0) resolve();
+      else reject(new Error(stderr.slice(-2000)));
+    });
   });
 }
 

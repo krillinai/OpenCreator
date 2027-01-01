@@ -637,6 +637,58 @@ describe('KrillinTtsService', () => {
     expect(result.content.toString('ascii')).toBe('RIFFoffline');
   });
 
+  it('ignores trailing progress frames and drains split UTF-8 stdout on close in runKrillinUtility', async () => {
+    const root = await temporaryRoot();
+    const runtimeRoot = join(root, 'runtime');
+    const binDir = join(runtimeRoot, 'bin');
+    await mkdir(binDir, { recursive: true });
+    const cliPath = join(binDir, 'krillinai-cli');
+    const script = [
+      '#!/usr/bin/env node',
+      "const fs = require('node:fs');",
+      'const args = process.argv.slice(2);',
+      "const out = args[args.indexOf('--output') + 1];",
+      "fs.writeFileSync(out, Buffer.from('RIFFutf8'));",
+      "const payload = Buffer.from(JSON.stringify({ ok: true, outputs: { tts_audio: out }, note: '语音' }) + '\\n', 'utf8');",
+      "const splitAt = payload.indexOf(Buffer.from('语', 'utf8')) + 1;",
+      'process.stdout.write(payload.subarray(0, splitAt), () => {',
+      '  setTimeout(() => {',
+      '    process.stdout.write(payload.subarray(splitAt));',
+      "    process.stdout.write(JSON.stringify({ type: 'progress', percent: 99 }) + '\\n');",
+      '    process.exit(0);',
+      '  }, 20);',
+      '});'
+    ].join('\n') + '\n';
+    const { chmod } = await import('node:fs/promises');
+    const { createHash } = await import('node:crypto');
+    await writeFile(cliPath, script, { mode: 0o755 });
+    await chmod(cliPath, 0o755);
+    const bytes = Buffer.from(script);
+    await writeFile(join(runtimeRoot, 'manifest.json'), JSON.stringify({
+      version: 1,
+      platform: process.platform,
+      arch: process.arch,
+      resources: [{
+        path: 'bin/krillinai-cli',
+        kind: 'executable',
+        sha256: createHash('sha256').update(bytes).digest('hex')
+      }]
+    }));
+
+    const service = createKrillinTtsService({
+      resourceRoot: runtimeRoot,
+      workRoot: join(root, 'work'),
+      configStore: createConfigStore(createDefaultCreatorServicesConfig())
+    });
+    const result = await service.synthesize({
+      text: 'Close drain check',
+      provider: 'edge-tts',
+      voiceId: 'vi-VN-HoaiMyNeural',
+      format: 'wav'
+    });
+    expect(result.content.toString('ascii')).toBe('RIFFutf8');
+  });
+
   async function temporaryRoot() {
     const root = await mkdtemp(join(tmpdir(), 'opencreator-tts-service-'));
     roots.push(root);

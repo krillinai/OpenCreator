@@ -31,11 +31,11 @@ func (pw *progressWriter) Write(p []byte) (int, error) {
 	elapsed := time.Since(pw.StartTime).Seconds()
 	speed := float64(pw.Downloaded) / 1024 / 1024 / elapsed
 
-	fmt.Printf("\r下载进度: %.2f%% (%.2f MB / %.2f MB) | 速度: %.2f MB/s",
-		percent,
-		float64(pw.Downloaded)/1024/1024,
-		float64(pw.Total)/1024/1024,
-		speed)
+	log.GetLogger().Debug("下载进度",
+		zap.Float64("percent", percent),
+		zap.Float64("downloadedMB", float64(pw.Downloaded)/1024/1024),
+		zap.Float64("totalMB", float64(pw.Total)/1024/1024),
+		zap.Float64("speedMBps", speed))
 
 	return n, nil
 }
@@ -68,7 +68,7 @@ func DownloadFile(urlStr, filepath, proxyAddr string) error {
 		_, err = io.Copy(out, resp.Body)
 	} else {
 		size := resp.ContentLength
-		fmt.Printf("文件大小: %.2f MB\n", float64(size)/1024/1024)
+		log.GetLogger().Debug("开始读取下载文件", zap.Float64("sizeMB", float64(size)/1024/1024))
 
 		// 带有进度的 Reader
 		progress := &progressWriter{
@@ -77,9 +77,6 @@ func DownloadFile(urlStr, filepath, proxyAddr string) error {
 		reader := io.TeeReader(resp.Body, progress)
 
 		_, err = io.Copy(out, reader)
-		if err == nil {
-			fmt.Printf("\n") // 进度信息结束，换新行
-		}
 	}
 	closeErr := out.Close()
 	if err == nil {
