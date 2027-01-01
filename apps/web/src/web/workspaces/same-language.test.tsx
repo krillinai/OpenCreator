@@ -13,8 +13,10 @@ const file = new File(['video'], 'clip.mp4');
 const choose = () => fireEvent.change(screen.getByLabelText('Choose local file'), { target: { files: [file] } });
 const start = () => fireEvent.click(screen.getByText('Start translation'));
 const select = (label: string, name: string) => {
+  if (!screen.queryByRole('dialog')) fireEvent.click(screen.getByRole('button', { name: 'Translation settings' }));
   fireEvent.click(screen.getByRole('combobox', { name: label }));
   fireEvent.click(screen.getByRole('option', { name }));
+  fireEvent.pointerDown(document.body);
 };
 
 beforeEach(() => {
@@ -43,6 +45,13 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English', 'Japanese'])(
   'requires confirmation before submitting %s to itself', async language => {
     select('Target language', language);
     select('Source language', language);
+    const settings = screen.getByRole('button', { name: 'Translation settings' });
+    expect(settings).toHaveTextContent('Single language');
+    fireEvent.click(settings);
+    const bilingual = screen.getByRole('switch', { name: 'Bilingual subtitles' });
+    expect(bilingual).toBeDisabled();
+    expect(bilingual).not.toBeChecked();
+    fireEvent.pointerDown(document.body);
     await act(async () => { choose(); });
     expect(screen.queryByRole('alert')).toBeNull();
     start();
@@ -58,6 +67,9 @@ it('opens the target picker and allows explicit Chinese script conversions in ei
   fireEvent.click(screen.getByText('Try a 10-second sample'));
   expect(TranslationSession.prototype.start).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Change target language'));
+  expect(screen.getByRole('dialog')).toBeVisible();
+  expect(screen.getByRole('combobox', { name: 'Target language' })).toHaveAttribute('aria-expanded', 'true');
+  expect(screen.getByRole('searchbox')).toHaveFocus();
   fireEvent.click(screen.getByRole('option', { name: 'Traditional Chinese' }));
   expect(screen.queryByRole('alert')).toBeNull();
   select('Source language', 'Traditional Chinese');

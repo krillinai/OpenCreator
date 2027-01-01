@@ -1,17 +1,15 @@
 import { useEffect, useReducer, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
-import { ArrowRight, Captions, Clock3, FileAudio, FileVideo, Mic2, PlayCircle, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
+import { Captions, FileAudio, FileVideo, PlayCircle, Sparkles, Trash2, TriangleAlert, Upload, X } from 'lucide-react';
 import type { CreatorArtifact } from '@opencreator/protocol';
 import AppSelect from '../../components/forms/Select.js';
-import { useAppLanguage } from '../../i18n/LanguageProvider.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from '../adapters/web-adapters.js';
-import { budgetClipLimitSec } from '../engine/types.js';
 import { formatCompactTime } from '../engine/subtitle/srt.js';
-import { languages, sameLanguage } from '../engine/wasm/translation.js';
+import { sameLanguage } from '../engine/wasm/translation.js';
 import { estimateTranslation } from '../engine/ui/budget-gate.js';
 import { AuthPaywallModals } from './AuthPaywallModals.js';
 import { WebProgressBar } from './WebProgressBar.js';
-import { SpeechModel, WebVoiceDropdown } from './WebVoiceDropdown.js';
+import { WebTranslationSettingsPopover, useLanguageOptions, type SettingsView } from './WebTranslationSettingsPopover.js';
 import { TranslationResult } from './TranslationResult.js';
 import { mediaTypes, TranslationSession } from './translation-session.js';
 import { useLanguageProbe } from './use-language-probe.js';
@@ -116,30 +114,6 @@ function FileDrop({ session, select, file, duration, inputRef, heading, onClear,
   </div>;
 }
 
-function VoiceSettings({ session }: { session: TranslationSession }) {
-  const l = useLocalizedCopy();
-  return <div className="wt-voice-grid">
-    <div className="wt-voice-header">
-      <strong><Mic2 size={15} />{l('配音设置', 'Dubbing settings')}</strong>
-      <SpeechModel session={session} />
-      <small>{l('免费试听', 'Free preview')}</small>
-    </div>
-    <WebVoiceDropdown session={session} />
-    {!session.id && <label><input type="checkbox" checked={session.autoDub} disabled={!!session.step}
-      onChange={event => { session.autoDub = event.target.checked; session.render(); }} />
-      {l('翻译完成后自动配音（不暂停）', 'Dub automatically after translation')}</label>}
-  </div>;
-}
-
-function useLanguageOptions() {
-  const l = useLocalizedCopy();
-  const { language } = useAppLanguage();
-  const names = new Intl.DisplayNames([language], { type: 'language' });
-  const label = (code: string) => code === 'zh_cn' ? l('简体中文', 'Simplified Chinese') :
-    code === 'zh_tw' ? l('繁體中文', 'Traditional Chinese') : names.of(code);
-  return { label, options: languages.map(code => <option key={code} value={code}>{label(code)}</option>) };
-}
-
 function DetectedLanguageNotice({ session }: { session: TranslationSession }) {
   const l = useLocalizedCopy();
   const { options, label } = useLanguageOptions();
@@ -171,8 +145,8 @@ function DesktopDownload({ primary = false }: { primary?: boolean }) {
 
 function Start({ session, created, tabs }: { session: TranslationSession; created(id: string): void; tabs?: ReactNode }) {
   const l = useLocalizedCopy();
-  const { options, label } = useLanguageOptions();
-  const targetLabel = useRef<HTMLLabelElement>(null);
+  const { label } = useLanguageOptions();
+  const [settings, setSettings] = useState<SettingsView>();
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File>();
   const [confirm, setConfirm] = useState<'file' | 'sample'>();
@@ -189,6 +163,7 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
         'This file exceeds 30 minutes and this browser cannot decode a clip. Use the desktop app.') : undefined;
   const detected = project.targetLanguage.startsWith('zh') ? l('中文', 'Chinese') : label(project.targetLanguage);
   function start(kind: 'file' | 'sample') {
+    setSettings(undefined);
     const submit = (language?: string) => {
       if (session.project.targetLanguage !== project.targetLanguage) return;
       if (sameLanguage(language, project.targetLanguage, !project.sourceLanguage)) setConfirm(kind);
@@ -237,31 +212,8 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
             <DesktopDownload primary={!!reason} />
           </div>}
           <div className="image-generation-action-bar wt-controls">
-            <div className="image-generation-settings-trigger wt-languages">
-              <AppSelect aria-label={l('视频原语言', 'Source language')} value={project.sourceLanguage ?? ''} disabled={!!step}
-                onValueChange={value => session.change({ sourceLanguage: value || undefined })}>
-                <option value="">{l('自动检测', 'Auto-detect')}</option>
-                {options}
-              </AppSelect>
-              <ArrowRight size={15} aria-hidden />
-              <label ref={targetLabel}>
-                <AppSelect aria-label={l('目标语言', 'Target language')} value={project.targetLanguage} disabled={!!step}
-                  onValueChange={targetLanguage => session.change({ targetLanguage })}>{options}</AppSelect>
-              </label>
-            </div>
-            <div className="image-generation-settings-trigger wt-params">
-              <AppSelect aria-label={l('输出模式', 'Output mode')} value={project.dubbing ? 'dub' : 'subtitles'} disabled={!!step}
-                renderOptionIcon={value => value === 'dub' ? <Mic2 size={16} /> : <Captions size={16} />}
-                onValueChange={value => session.change({ dubbing: value === 'dub' })}>
-                <option value="subtitles">{l('双语字幕', 'Bilingual subtitles')}</option>
-                <option value="dub">{l('双语字幕 + AI 配音', 'Bilingual subtitles + AI dubbing')}</option>
-              </AppSelect>
-              {!file?.name.toLowerCase().endsWith('.srt') && <AppSelect aria-label={l('翻译范围', 'Translation range')} disabled={!!step || checking}
-                renderOptionIcon={() => <Clock3 size={15} />}
-                value={project.clipLimitSec ?? ''} onValueChange={value => session.change({ clipLimitSec: value ? budgetClipLimitSec : null })}>
-                <option value="">{l('全片', 'Full length')}</option><option value={budgetClipLimitSec}>{l('体验前 180 秒', 'First 180 seconds')}</option>
-              </AppSelect>}
-            </div>
+            <WebTranslationSettingsPopover session={session} srt={/\.srt$/i.test(file?.name ?? '')}
+              view={settings} setView={setSettings} checking={checking} />
             <div className="image-generation-submit-row">
               <small title={costHint}>{cost}{project.dubbing && l('，配音另计', ' + dubbing')}</small>
               <button type="submit" className="creator-tool-primary" disabled={!!step || checking || blocked}>
@@ -280,14 +232,13 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
           `Detected ${detected}, the same as your target language. Double-check your target.`)}</strong>
       <button className="wt-button primary" disabled={!!step} onClick={() => {
         setConfirm(undefined);
-        targetLabel.current?.control?.click();
+        setSettings('target');
       }}>{l('修改目标语言', 'Change target language')}</button>
       <button className="wt-button" disabled={!!step || (confirm === 'file' && blocked)} onClick={() => {
         setConfirm(undefined);
         void session.start(confirm === 'file' ? file : undefined, created, { confirmSameLanguage: true });
       }}>{l('仍要继续', 'Continue anyway')}</button>
     </div>}
-    {project.dubbing && <VoiceSettings session={session} />}
   </>;
 }
 

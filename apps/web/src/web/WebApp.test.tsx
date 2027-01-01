@@ -196,11 +196,11 @@ it('passes Web sidebar voiceover and subtitle modes to translation', async () =>
   window.history.replaceState(null, '', '/app');
   localStorage.setItem(languagePreferenceStorageKey, 'en-US');
   renderApp();
-  for (const [name, mode] of [['Voiceover', 'Bilingual subtitles + AI dubbing'], ['Subtitle Translation', 'Bilingual subtitles']]) {
+  for (const [name, mode] of [['Voiceover', 'AI dubbing'], ['Subtitle Translation', 'Subtitles only']]) {
     fireEvent.mouseEnter(screen.getByRole('button', { name: 'Video' }));
     fireEvent.click(await screen.findByRole('menuitem', { name }));
-    await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Output mode' })).toHaveTextContent(mode!));
-    expect(!!document.querySelector('.wt-voice-grid')).toBe(name === 'Voiceover');
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Translation settings' })).toHaveTextContent(mode!));
+    expect(document.querySelector('.wt-voice-grid')).toBeNull();
   }
 });
 
@@ -288,16 +288,21 @@ it('groups the translation controls and history action in the Web composer', asy
   expect(composer.querySelector('.image-generation-composer-heading')).toContainElement(screen.getByRole('tab', { name: 'Video Translation' }));
   expect(composer.querySelector('.image-generation-editor')).toContainElement(screen.getByText('Try a 10-second sample'));
   const bar = composer.querySelector('.image-generation-action-bar')!;
-  for (const name of ['Source language', 'Target language', 'Output mode', 'Translation range']) {
-    expect(bar).toContainElement(screen.getByRole('combobox', { name }));
-  }
+  const settings = screen.getByRole('button', { name: 'Translation settings' });
+  expect(bar).toContainElement(settings);
+  expect(settings).toHaveTextContent('Auto-detect → Simplified ChineseBilingual · TopSubtitles onlyFull length');
+  expect(bar.querySelectorAll('.image-generation-settings-trigger')).toHaveLength(1);
+  expect(bar.querySelector('[role=combobox]')).toBeNull();
   expect(bar.querySelector('.creator-tool-primary')).toBeEnabled();
-  expect(bar.querySelector('.wt-params')?.querySelectorAll('[role=combobox]')).toHaveLength(2);
   expect(composer.querySelector('.image-generation-prompt-tools')).toContainElement(screen.getByText('Try a 10-second sample'));
   expect(composer.querySelector('select, input[type=url]')).toBeNull();
-  fireEvent.click(screen.getByRole('combobox', { name: 'Output mode' }));
-  fireEvent.click(screen.getByRole('option', { name: 'Bilingual subtitles + AI dubbing' }));
-  expect(card.querySelector('.wt-voice-grid')).toContainElement(screen.getByLabelText('Speech model'));
+  fireEvent.click(settings);
+  const panel = screen.getByRole('dialog', { name: 'Translation settings' });
+  expect(panel.parentElement).toBe(document.body);
+  expect(panel).toHaveStyle({ width: '480px' });
+  fireEvent.click(screen.getByRole('switch', { name: 'AI dubbing' }));
+  expect(panel).toContainElement(screen.getByLabelText('Speech model'));
+  expect(card.querySelector('.wt-voice-grid')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Generation history' }));
   expect(await screen.findByRole('tab', { name: 'Generation history' })).toBeVisible();
 });

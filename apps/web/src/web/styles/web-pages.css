@@ -66,37 +66,7 @@
     }
   }
 
-  & .wt:not(.wt-result) {
-    & .wt-voice-grid {
-      display: grid;
-      align-items: end;
-      grid-template-columns: 220px minmax(0, 1fr) auto;
-      gap: 16px;
-    }
-    & .wt-voice-header {
-      display: grid;
-      gap: 6px;
-      min-width: 0;
-      color: var(--muted);
-      font-size: 12px;
-      grid-template-columns: 1fr auto;
-      & strong { font-weight: 500; }
-      & small { grid-area: 1 / 2; }
-      & .app-select { grid-column: 1 / -1; }
-    }
-    & .wt-voice-grid > label { min-height: var(--control-h-md); }
-    & .wt-voice-field { min-height: var(--control-h-md); }
-    & .wt-voice-trigger { min-height: 32px; }
-    & .wt-voice-dropdown { min-width: 0; }
-    & .app-select-trigger { color: var(--text); }
-    @container composer (width < 840px) {
-      & .wt-voice-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      & .wt-voice-grid > label { grid-column: 1 / -1; }
-    }
-    @container composer (width < 480px) {
-      & .wt-voice-grid { grid-template-columns: minmax(0, 1fr); }
-    }
-  }
+  & .wt:not(.wt-result) .app-select-trigger { color: var(--text); }
 
   & .personal-center__content {
     max-width: 960px;

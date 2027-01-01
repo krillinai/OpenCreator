@@ -203,8 +203,8 @@ it.each([[1024, true], [512, false]] as const)('blocks files over %s MiB before 
   expect(link).toHaveAttribute('href', '/#download');
   expect(link).toHaveAttribute('target', '_blank');
   expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-  fireEvent.click(screen.getByLabelText('Translation range'));
-  fireEvent.click(screen.getByRole('option', { name: 'First 180 seconds' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Translation settings' }));
+  fireEvent.click(screen.getByRole('button', { name: 'First 180 seconds' }));
   expect(screen.getByText('Start translation')).toBeDisabled();
   expect(start).not.toHaveBeenCalled();
   expect(inspect).not.toHaveBeenCalled();
@@ -220,8 +220,8 @@ it.each([true, false])('only unlocks a long file for a decodable 180-second clip
   fireEvent.change(screen.getByLabelText('Choose local file'), { target: { files: [file] } });
   expect(await screen.findByRole('alert')).toHaveTextContent('30 minutes');
   expect(screen.getByText('Start translation')).toBeDisabled();
-  fireEvent.click(screen.getByLabelText('Translation range'));
-  fireEvent.click(screen.getByRole('option', { name: 'First 180 seconds' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Translation settings' }));
+  fireEvent.click(screen.getByRole('button', { name: 'First 180 seconds' }));
   expect(screen.getByText('Start translation')).toHaveProperty('disabled', !canDecode);
   await act(async () => { fireEvent.click(screen.getByText('Start translation')); });
   expect(start).toHaveBeenCalledTimes(canDecode ? 1 : 0);
@@ -277,6 +277,9 @@ it('supports dropping, replacing and removing a local file in the compact compos
   expect(clicked).toHaveBeenCalledOnce();
   fireEvent.change(input, { target: { files: [new File(['text'], 'captions.srt')] } });
   expect(screen.getByText('captions.srt')).toBeVisible();
+  const settings = screen.getByRole('button', { name: 'Translation settings' });
+  expect(settings).not.toHaveTextContent('Full length');
+  fireEvent.click(settings);
   expect(screen.queryByLabelText('Translation range')).toBeNull();
   fireEvent.click(screen.getByLabelText('Remove file'));
   expect(start).toBeEnabled();
@@ -288,19 +291,58 @@ it('supports dropping, replacing and removing a local file in the compact compos
   expect(container.querySelector('select')).toBeNull();
 });
 
+it('keeps the settings portal open while searching languages and closes one layer per Escape', () => {
+  show();
+  const settings = screen.getByRole('button', { name: 'Translation settings' });
+  fireEvent.click(settings);
+  const source = screen.getByRole('combobox', { name: 'Source language' });
+  fireEvent.click(source);
+  const search = screen.getByRole('searchbox');
+  fireEvent.pointerDown(search);
+  fireEvent.change(search, { target: { value: 'English' } });
+  const english = screen.getByRole('option', { name: 'English' });
+  fireEvent.pointerDown(english);
+  fireEvent.click(english);
+  expect(settings).toHaveTextContent('English → Simplified Chinese');
+  fireEvent.click(source);
+  fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
+  expect(source).toHaveFocus();
+  expect(settings).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.keyDown(source, { key: 'Escape' });
+  expect(settings).toHaveFocus();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('keeps translation position through caption toggles and saves it to the studio project', async () => {
+  show();
+  const settings = screen.getByRole('button', { name: 'Translation settings' });
+  fireEvent.click(settings);
+  fireEvent.click(screen.getByRole('button', { name: 'Below' }));
+  expect(settings).toHaveTextContent('Bilingual · Bottom');
+  const toggle = screen.getByRole('switch', { name: 'Bilingual subtitles' });
+  fireEvent.click(toggle);
+  expect(settings).toHaveTextContent('Target only');
+  expect(screen.queryByRole('button', { name: 'Above' })).toBeNull();
+  fireEvent.click(toggle);
+  expect(screen.getByRole('button', { name: 'Below' })).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(settings);
+  choose(new File(['1\n00:00:00,000 --> 00:00:01,000\nHello\nHola'], 'bilingual.srt'));
+  await waitFor(() => expect(created).toHaveBeenCalledOnce());
+  const saved = await adapters.history.jobStore.loadProject(created.mock.calls[0]![0]);
+  expect(saved.project?.style).toMatchObject({ displayMode: 'bilingual', translationPosition: 'bottom', bilingual: true });
+});
+
 it('shows the bilingual modes and the compact voice dropdown in Chinese', async () => {
   show(undefined, 'zh-CN');
   expect(screen.getByText('上传')).toBeVisible();
   expect(screen.getByText('本地文件')).toBeVisible();
-  const mode = screen.getByRole('combobox', { name: '输出模式' });
-  expect(mode).toHaveTextContent('双语字幕');
-  const range = screen.getByRole('combobox', { name: '翻译范围' });
-  fireEvent.click(range);
-  fireEvent.click(screen.getByRole('option', { name: '体验前 180 秒' }));
-  expect(range).toHaveTextContent('体验前 180 秒');
+  const settings = screen.getByRole('button', { name: '翻译设置' });
+  expect(settings).toHaveTextContent('自动检测 → 简体中文双语 · 译文在上仅字幕全片');
+  fireEvent.click(settings);
+  fireEvent.click(screen.getByRole('button', { name: '体验前 180 秒' }));
+  expect(settings).toHaveTextContent('前 180 秒');
   expect(screen.queryByText('配音设置')).toBeNull();
-  fireEvent.click(mode);
-  fireEvent.click(screen.getByRole('option', { name: '双语字幕 + AI 配音' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'AI 配音' }));
   expect(screen.getByText('配音设置')).toBeVisible();
   expect(screen.getByText('免费试听')).toBeVisible();
   const heading = screen.getByText('配音设置').parentElement!;
@@ -312,7 +354,8 @@ it('shows the bilingual modes and the compact voice dropdown in Chinese', async 
   fireEvent.click(await screen.findByRole('button', { name: '音色 · Eve' }));
   expect(screen.getByRole('searchbox', { name: '搜索音色' })).toHaveFocus();
   expect(screen.getByLabelText('试听语言')).toBeVisible();
-  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('dialog', { name: '翻译设置' })).toBeVisible();
+  expect(settings).toHaveTextContent('AI 配音 · Eve');
   expect(adapters.ttsPreview.getTtsVoices).toHaveBeenCalledWith('openai', 'grok-tts');
 });
 
@@ -335,8 +378,8 @@ function voiceCatalog() {
 
 async function startVoice() {
   const view = show();
-  fireEvent.click(screen.getByRole('combobox', { name: 'Output mode' }));
-  fireEvent.click(screen.getByRole('option', { name: 'Bilingual subtitles + AI dubbing' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Translation settings' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'AI dubbing' }));
   const trigger = await screen.findByRole('button', { name: 'Voice · Altair' });
   return { trigger, ...view };
 }
@@ -357,20 +400,23 @@ it('searches, filters and selects voices, returning focus without opening the de
   expect(female).toHaveAttribute('aria-pressed', 'true');
   expect(within(menu).queryByText('Altair')).toBeNull();
   const search = within(menu).getByRole('searchbox');
+  fireEvent.pointerDown(search);
   fireEvent.change(search, { target: { value: 'warm' } });
   expect(within(menu).getAllByRole('listitem')).toHaveLength(1);
   fireEvent.keyDown(search, { key: 'ArrowDown' });
   expect(within(menu).getByRole('button', { name: /Eve Female/ })).toHaveFocus();
   fireEvent.keyDown(search, { key: 'Enter' });
   expect(trigger).toHaveTextContent('Eve');
+  expect(screen.getByRole('button', { name: 'Translation settings' })).toHaveTextContent('AI dubbing · Eve');
   expect(trigger).toHaveFocus();
   expect(menu).not.toBeInTheDocument();
   fireEvent.click(trigger);
   fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByRole('dialog')).toBeVisible();
   fireEvent.click(trigger);
   fireEvent.pointerDown(document.body);
-  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('previews independently of selection, switches audio and stops on selection and unmount', async () => {
@@ -382,6 +428,7 @@ it('previews independently of selection, switches audio and stops on selection a
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
   fireEvent.click(trigger);
   const menu = within(screen.getByRole('group', { name: 'Choose a voice' }));
+  fireEvent.pointerDown(menu.getByLabelText(/Preview Eve for free/));
   fireEvent.click(menu.getByLabelText(/Preview Eve for free/));
   await waitFor(() => expect(play).toHaveBeenCalledTimes(2));
   expect(preview.mock.calls[1]?.[0]).toMatchObject({ voiceId: 'eve', language: 'ja' });
@@ -389,6 +436,7 @@ it('previews independently of selection, switches audio and stops on selection a
   expect(trigger).toHaveAttribute('aria-expanded', 'true');
   expect(within(menu.getByRole('list')).getByRole('button', { pressed: true })).toHaveTextContent('Altair');
   fireEvent.click(menu.getByRole('combobox', { name: 'Preview language' }));
+  fireEvent.pointerDown(screen.getByRole('option', { name: 'English' }));
   fireEvent.click(screen.getByRole('option', { name: 'English' }));
   expect(pause).toHaveBeenCalledTimes(2);
   fireEvent.click(menu.getByLabelText(/Preview Iris for free/));
@@ -1193,6 +1241,7 @@ it('exposes progress snapshots and keeps 30 undoable subtitle edits independent 
 
 it('offers both Chinese scripts and preserves raw recognition checkpoints in older drafts', async () => {
   show();
+  fireEvent.click(screen.getByRole('button', { name: 'Translation settings' }));
   const source = screen.getByLabelText(/Source language/);
   const target = screen.getByLabelText(/Target language/);
   expect(source).toHaveValue('');
@@ -1609,8 +1658,8 @@ it('keeps completed takes while an interrupted speech request resumes in the sam
     return new Response(wav);
   }));
   show();
-  fireEvent.click(screen.getByRole('combobox', { name: 'Output mode' }));
-  fireEvent.click(screen.getByRole('option', { name: 'Bilingual subtitles + AI dubbing' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Translation settings' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'AI dubbing' }));
   fireEvent.click(screen.getByLabelText('Dub automatically after translation'));
   choose(new File(['1\n00:00:00,000 --> 00:00:01,000\nOne\nUno\n\n2\n00:00:01,000 --> 00:00:02,000\nTwo\nDos'], 'lines.srt'));
   const verify = await screen.findByRole('button', { name: 'Verify sign-in' });

@@ -74,20 +74,44 @@ function useVoicePreview(session: TranslationSession) {
 }
 
 export function WebVoiceDropdown({ session }: Props) {
-  const { voiceModel } = session.selectedVoice;
-  const { targetLanguage } = session.project;
-  return <VoiceDropdown key={`${voiceModel}:${targetLanguage}`} session={session} />;
+  return useVoicePicker(session, true).dropdown;
 }
 
-function VoiceDropdown({ session }: Props) {
+// Keep the selected voice and its catalog available while the settings portal is closed.
+export function useVoicePicker(session: TranslationSession, enabled: boolean) {
+  const { voiceId, voiceModel } = session.selectedVoice;
+  const target = session.project.targetLanguage.replace(/^zh_.*/, 'zh');
+  const [catalog, setCatalog] = useState<{ model: string; voices: CreatorTtsVoice[] }>();
+  const [retry, setRetry] = useState(0);
+  const disabled = !enabled || !!session.step || session.refitting;
+  useEffect(() => {
+    if (disabled) return;
+    let active = true;
+    void session.adapters.ttsPreview.getTtsVoices('openai', voiceModel).then(({ voices }) => {
+      if (!active) return;
+      setCatalog({ model: voiceModel, voices });
+      if (session.step || session.selectedVoice.voiceId || session.selectedVoice.voiceModel !== voiceModel) return;
+      const voice = voices.find(v => v.previewLanguages?.includes(target)) ?? voices.find(v => v.recommended) ?? voices[0];
+      if (voice) session.change({ voiceId: voice.id });
+      else if (voiceModel === 'grok-tts') session.change({ voiceModel: 'tts-1' });
+    }).catch(() => { if (active) setCatalog({ model: voiceModel, voices: [] }); });
+    return () => { active = false; };
+  }, [session, disabled, target, voiceModel, retry]);
+  const voices = catalog?.model === voiceModel ? catalog.voices : undefined;
+  return {
+    name: voices?.find(voice => voice.id === voiceId)?.name || voiceId,
+    dropdown: <VoiceDropdown key={`${voiceModel}:${session.project.targetLanguage}`} session={session} voices={voices}
+      reload={() => { setCatalog(undefined); setRetry(value => value + 1); }} />
+  };
+}
+
+function VoiceDropdown({ session, voices, reload }: Props & { voices?: CreatorTtsVoice[]; reload(): void }) {
   const l = useLocalizedCopy();
   const { language } = useAppLanguage();
-  const { voiceId, voiceModel } = session.selectedVoice;
+  const { voiceId } = session.selectedVoice;
   const { targetLanguage } = session.project;
   const target = targetLanguage.replace(/^zh_.*/, 'zh');
   const disabled = !!session.step || session.refitting;
-  const [voices, setVoices] = useState<CreatorTtsVoice[]>();
-  const [retry, setRetry] = useState(0);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [gender, setGender] = useState('');
@@ -106,19 +130,7 @@ function VoiceDropdown({ session }: Props) {
     if (restore) trigger.current?.focus({ preventScroll: true });
   }, [stop]);
 
-  useEffect(() => {
-    if (disabled) return close();
-    let active = true;
-    void session.adapters.ttsPreview.getTtsVoices('openai', voiceModel).then(({ voices }) => {
-      if (!active) return;
-      setVoices(voices);
-      if (session.step || session.selectedVoice.voiceId || session.selectedVoice.voiceModel !== voiceModel) return;
-      const voice = voices.find(v => v.previewLanguages?.includes(target)) ?? voices.find(v => v.recommended) ?? voices[0];
-      if (voice) session.change({ voiceId: voice.id });
-      else if (voiceModel === 'grok-tts') session.change({ voiceModel: 'tts-1' });
-    }).catch(() => { if (active) setVoices([]); });
-    return () => { active = false; };
-  }, [session, disabled, target, voiceModel, retry, close]);
+  useEffect(() => { if (disabled) close(); }, [disabled, close]);
 
   useLayoutEffect(() => {
     const panel = menu.current;
@@ -142,6 +154,7 @@ function VoiceDropdown({ session }: Props) {
       });
     };
     const outside = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('.app-select-menu')) return;
       if (!panel.contains(event.target as Node) && !field.contains(event.target as Node)) close();
     };
     place();
@@ -246,9 +259,7 @@ function VoiceDropdown({ session }: Props) {
       </button>
       {selected && previewButton(selected)}
     </div>
-    {voices?.length === 0 && <button type="button" className="wt-button" onClick={() => {
-      setVoices(undefined); setRetry(value => value + 1);
-    }}>{l('重新加载音色', 'Reload voices')}</button>}
+    {voices?.length === 0 && <button type="button" className="wt-button" onClick={reload}>{l('重新加载音色', 'Reload voices')}</button>}
     {!open && error}
     {open && createPortal(<div className="wt-voice-menu" id={id} role="group" aria-label={l('选择音色', 'Choose a voice')} ref={menu}>
       <div className="wt-voice-search"><Search size={15} />
