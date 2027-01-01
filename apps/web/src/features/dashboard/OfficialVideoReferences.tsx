@@ -1,7 +1,9 @@
 import { LoaderCircle, Plus, X } from 'lucide-react';
 import { useState } from 'react';
-import type { GatewayModel, VideoGenerationReference } from '@opencreator/protocol';
+import { isPublicErrorFacts, sanitizePublicErrorFacts, type GatewayModel, type PublicErrorFacts, type VideoGenerationReference } from '@opencreator/protocol';
+import type { LocalizeCopy } from '../../i18n/localized-copy.js';
 import { useLocalizedCopy } from '../../i18n/useLocalizedCopy.js';
+import { officialGatewayWorkspaceError } from '../issues/issue-catalog.js';
 import { useOptionalCreatorSession } from './creator-session-store.js';
 
 export function readVideoReferences(value: unknown): VideoGenerationReference[] {
@@ -77,7 +79,9 @@ export default function OfficialVideoReferences(props: {
         session.updateDraft({ videoReferences: next }, { semantic: true });
       }
     } catch (error) {
-      session.captureCreatorFailure('video-generation.upload-reference', error, l('参考素材上传失败，请重试', 'Reference upload failed. Retry.'), 'upload');
+      const message = formatReferenceUploadError(error, l);
+      props.onError(message);
+      session.captureCreatorFailure('video-generation.upload-reference', error, message, 'upload');
     } finally { setUploading(false); props.onBusyChange(false); }
   }
 
@@ -107,4 +111,42 @@ export default function OfficialVideoReferences(props: {
       </div>)}
     </div>
   </div>;
+}
+
+function formatReferenceUploadError(error: unknown, l: LocalizeCopy): string {
+  const record = typeof error === 'object' && error !== null
+    ? error as { code?: unknown; status?: unknown; publicFacts?: unknown }
+    : undefined;
+  const rawFacts = record?.publicFacts;
+  const suppliedFacts = typeof rawFacts === 'object' && rawFacts !== null
+    ? sanitizePublicErrorFacts(rawFacts as PublicErrorFacts)
+    : undefined;
+  if (suppliedFacts && isPublicErrorFacts(suppliedFacts)) {
+    const gatewayMessage = officialGatewayWorkspaceError(suppliedFacts, l);
+    if (gatewayMessage !== undefined) return gatewayMessage;
+  }
+  const code = typeof record?.code === 'string' ? record.code : '';
+  const status = typeof record?.status === 'number' ? record.status : undefined;
+  if (code === 'GATEWAY_AUTH_REQUIRED' || code === 'VIDEO_GENERATION_CONFIG_REQUIRED' || status === 401 || status === 403) {
+    return l(
+      '请先登录官方服务后再上传参考素材',
+      'Sign in to the official service before uploading references.',
+      'Logga in på den officiella tjänsten innan du laddar upp referenser.'
+    );
+  }
+  if (code === 'ATTACHMENT_TOO_LARGE' || code === 'RUNTIME_PAYLOAD_TOO_LARGE' || status === 413) {
+    return l(
+      '参考素材超过上传大小限制，请更换较小的文件后重试',
+      'The reference file exceeds the upload size limit. Choose a smaller file and retry.',
+      'Referensfilen överskrider storleksgränsen för uppladdning. Välj en mindre fil och försök igen.'
+    );
+  }
+  if (code === 'VALIDATION_FAILED' || status === 400) {
+    return l(
+      '参考素材格式或内容无效，请更换文件后重试',
+      'The reference file format or content is invalid. Choose another file and retry.',
+      'Referensfilens format eller innehåll är ogiltigt. Välj en annan fil och försök igen.'
+    );
+  }
+  return l('参考素材上传失败，请重试', 'Reference upload failed. Retry.', 'Referensuppladdningen misslyckades. Försök igen.');
 }

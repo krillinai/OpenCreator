@@ -82,6 +82,51 @@ describe('Desktop protocol network lifecycle', () => {
     await response.text();
   });
 
+  it('allows video reference uploads above 10 MiB up to 100 MB and rejects larger payloads', async () => {
+    network.fetch.mockResolvedValue(new Response('{"assetId":"ocasset_test","expiresAt":"2030-01-01T00:00:00.000Z"}', {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    }));
+    const fixture = await setup();
+    const elevenMiB = new Uint8Array(11 * 1024 * 1024);
+    elevenMiB[0] = 0x1a;
+    elevenMiB[elevenMiB.length - 1] = 0x2b;
+
+    const response = await fixture.handle(new Request(
+      runtimeUrl('/video-generation/assets?mime=video%2Fmp4'),
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/vnd.opencreator.video-reference',
+          'Content-Length': String(elevenMiB.byteLength)
+        },
+        body: elevenMiB
+      }
+    ));
+    expect(response.status).toBe(200);
+    expect(network.fetch).toHaveBeenCalledTimes(1);
+    const forwardedBody = network.fetch.mock.calls[0]![1]?.body as ArrayBuffer;
+    expect(forwardedBody.byteLength).toBe(elevenMiB.byteLength);
+    expect(new Uint8Array(forwardedBody)[0]).toBe(0x1a);
+    expect(new Uint8Array(forwardedBody)[elevenMiB.byteLength - 1]).toBe(0x2b);
+
+    network.fetch.mockClear();
+    const oversized = await fixture.handle(new Request(
+      runtimeUrl('/video-generation/assets?mime=video%2Fmp4'),
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/vnd.opencreator.video-reference',
+          'Content-Length': '100000001'
+        },
+        body: new Uint8Array([1])
+      }
+    ));
+    expect(oversized.status).toBe(413);
+    expect(await oversized.json()).toMatchObject({ error: { code: 'RUNTIME_PAYLOAD_TOO_LARGE' } });
+    expect(network.fetch).not.toHaveBeenCalled();
+  });
+
   it('aborts pending requests and rejects new requests until Runtime resumes', async () => {
     network.fetch.mockImplementation(async (_url, init) => await new Promise<Response>(
       (_resolve, reject) => init?.signal?.addEventListener('abort', () => {

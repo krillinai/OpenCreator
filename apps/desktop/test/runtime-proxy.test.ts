@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_RUNTIME_REQUEST_BODY_BYTES,
+  MAX_VIDEO_REFERENCE_UPLOAD_BYTES,
   createRuntimeProxyTarget,
   isStreamingRuntimeUploadRequest,
   isRuntimeRequestUrl,
   readBoundedRequestBody,
-  runtimeProxyErrorDetails
+  runtimeProxyErrorDetails,
+  runtimeRequestBodyLimit
 } from '../src/main/runtime-proxy.js';
 
 describe('Desktop Runtime proxy', () => {
@@ -182,5 +184,69 @@ describe('Desktop Runtime proxy', () => {
         headers: new Headers({ 'content-type': input.contentType })
       })).toBe(false);
     }
+  });
+
+  it('allows up to 100 MB only for the exact video reference asset upload route', async () => {
+    const target = new URL('http://127.0.0.1:60764/video-generation/assets?mime=video%2Fmp4');
+    const request = {
+      method: 'POST',
+      headers: new Headers({
+        'content-type': 'application/vnd.opencreator.video-reference; charset=binary'
+      })
+    };
+    expect(MAX_VIDEO_REFERENCE_UPLOAD_BYTES).toBe(100_000_000);
+    expect(runtimeRequestBodyLimit(target, request)).toBe(100_000_000);
+
+    for (const input of [
+      {
+        target,
+        method: 'PUT',
+        contentType: 'application/vnd.opencreator.video-reference'
+      },
+      {
+        target: new URL('http://127.0.0.1:60764/video-generation/assets/other'),
+        method: 'POST',
+        contentType: 'application/vnd.opencreator.video-reference'
+      },
+      {
+        target,
+        method: 'POST',
+        contentType: 'application/octet-stream'
+      }
+    ]) {
+      expect(runtimeRequestBodyLimit(input.target, {
+        method: input.method,
+        headers: new Headers({ 'content-type': input.contentType })
+      })).toBe(MAX_RUNTIME_REQUEST_BODY_BYTES);
+    }
+
+    const elevenMiB = 11 * 1024 * 1024;
+    const payload = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(elevenMiB));
+        controller.close();
+      }
+    });
+    const buffered = await readBoundedRequestBody({
+      headers: new Headers({ 'Content-Length': String(elevenMiB) }),
+      body: payload as unknown as Request['body']
+    }, runtimeRequestBodyLimit(target, request));
+    expect(buffered?.byteLength).toBe(elevenMiB);
+
+    let pulled = false;
+    const oversized = {
+      getReader() {
+        pulled = true;
+        throw new Error('body should not be consumed');
+      }
+    } as unknown as ReadableStream<Uint8Array>;
+    await expect(readBoundedRequestBody({
+      headers: new Headers({ 'Content-Length': String(MAX_VIDEO_REFERENCE_UPLOAD_BYTES + 1) }),
+      body: oversized as unknown as Request['body']
+    }, runtimeRequestBodyLimit(target, request))).rejects.toMatchObject({
+      status: 413,
+      code: 'RUNTIME_PAYLOAD_TOO_LARGE'
+    });
+    expect(pulled).toBe(false);
   });
 });

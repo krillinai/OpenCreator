@@ -140,3 +140,60 @@ it('keeps embedded multi-image video references compact and reserves 1fr height 
   expect(workspaceCss).not.toMatch(/\.video-generation-editor\s+\.official-video-references\s*\{[^}]*margin:\s*0 18px 16px;/);
   expect(officialCss).toMatch(/\.official-video-reference-field li button\s*\{[^}]*var\(--text-muted,\s*var\(--muted\)\)/);
 });
+
+it.each([
+  {
+    language: 'zh-CN' as const,
+    error: { code: 'VIDEO_GENERATION_UPSTREAM_ERROR', publicFacts: { kind: 'http-rejected', provider: 'opencreator-gateway-video', httpStatus: 502 } },
+    expected: '官方服务暂时不可用，请稍后重试。',
+    uploadLabel: '上传参考图片'
+  },
+  {
+    language: 'en-US' as const,
+    error: { code: 'VIDEO_GENERATION_UPSTREAM_ERROR', publicFacts: { kind: 'http-rejected', provider: 'opencreator-gateway-video', httpStatus: 502 } },
+    expected: 'The official service is temporarily unavailable. Try again later.',
+    uploadLabel: 'Upload reference images'
+  },
+  {
+    language: 'zh-CN' as const,
+    error: { code: 'RUNTIME_PAYLOAD_TOO_LARGE', status: 413 },
+    expected: '参考素材超过上传大小限制，请更换较小的文件后重试',
+    uploadLabel: '上传参考图片'
+  },
+  {
+    language: 'en-US' as const,
+    error: { code: 'RUNTIME_PAYLOAD_TOO_LARGE', status: 413 },
+    expected: 'The reference file exceeds the upload size limit. Choose a smaller file and retry.',
+    uploadLabel: 'Upload reference images'
+  },
+  {
+    language: 'zh-CN' as const,
+    error: new Error('Route POST:/video-generation/assets not found'),
+    expected: '参考素材上传失败，请重试',
+    uploadLabel: '上传参考图片'
+  },
+  {
+    language: 'en-US' as const,
+    error: new Error('Route POST:/video-generation/assets not found'),
+    expected: 'Reference upload failed. Retry.',
+    uploadLabel: 'Upload reference images'
+  }
+])('reports localized upload error inline without leaking raw text ($language, $expected)', async ({ language, error, expected, uploadLabel }) => {
+  mock.uploadVideoReference.mockRejectedValueOnce(error);
+  const onError = vi.fn();
+  const onBusyChange = vi.fn();
+  render(
+    <LanguageProvider initialPreference={language}>
+      <OfficialVideoReferences model={model()} references={[]} disabled={false} onError={onError} onBusyChange={onBusyChange} />
+    </LanguageProvider>
+  );
+
+  fireEvent.change(screen.getByLabelText(uploadLabel), { target: { files: [new File(['png'], 'reference.png', { type: 'image/png' })] } });
+
+  await waitFor(() => expect(mock.captureCreatorFailure).toHaveBeenCalledWith('video-generation.upload-reference', error, expected, 'upload'));
+  expect(onError).toHaveBeenCalledWith('');
+  expect(onError).toHaveBeenCalledWith(expected);
+  expect(onError.mock.calls.flat().join(' ')).not.toContain('Route POST:');
+  expect(onBusyChange.mock.calls.map(([value]) => value)).toEqual([true, false]);
+  expect(mock.updateDraft).not.toHaveBeenCalled();
+});

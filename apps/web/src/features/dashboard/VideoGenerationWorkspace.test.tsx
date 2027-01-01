@@ -499,6 +499,39 @@ describe('VideoGenerationWorkspace', () => {
     expect(screen.getByRole('button', { name: '移除 b.png' })).toBeInTheDocument();
   });
 
+  it.each([
+    { language: 'zh-CN' as const, embedded: false, uploadLabel: '上传参考图片', expected: '官方服务暂时不可用，请稍后重试。' },
+    { language: 'en-US' as const, embedded: false, uploadLabel: 'Upload reference images', expected: 'The official service is temporarily unavailable. Try again later.' },
+    { language: 'zh-CN' as const, embedded: true, uploadLabel: '上传参考图片', expected: '官方服务暂时不可用，请稍后重试。' },
+    { language: 'en-US' as const, embedded: true, uploadLabel: 'Upload reference images', expected: 'The official service is temporarily unavailable. Try again later.' }
+  ])('shows and clears an inline alert for reference upload failures (embedded=$embedded, $language)', async ({ language, embedded, uploadLabel, expected }) => {
+    const uploadVideoReference = vi.fn()
+      .mockRejectedValueOnce({
+        code: 'VIDEO_GENERATION_UPSTREAM_ERROR',
+        publicFacts: { kind: 'http-rejected', provider: 'opencreator-gateway-video', httpStatus: 502 }
+      })
+      .mockResolvedValueOnce({
+        assetId: `ocasset_${'f'.repeat(48)}`,
+        expiresAt: '2030-01-01T00:00:00Z'
+      });
+    renderWorkspace(creatorJob({ state: { prompt: 'Unboxing', videoServiceSource: 'gateway' } }), {
+      language,
+      embedded,
+      gatewayState: { ...readyWanGatewayState(), selectedModels: { video: 'wan3.0-video' } },
+      uploadVideoReference
+    });
+    const upload = await screen.findByLabelText(uploadLabel);
+    changeControl(upload, { target: { files: [new File(['image'], 'fail.png', { type: 'image/png' })] } });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(expected);
+    expect(screen.getByText('0/10')).toBeInTheDocument();
+
+    changeControl(upload, { target: { files: [new File(['image'], 'ok.png', { type: 'image/png' })] } });
+    expect(await screen.findByText('1/10')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('keeps the single-image slot when uploadVideoReference is unavailable even with saved images', () => {
     const image = { role: 'image', fileName: 'saved.png', assetId: `ocasset_${'a'.repeat(48)}` };
     renderWorkspace(creatorJob({ state: { prompt: 'A city', size: '720p@16:9', duration: 5, videoServiceSource: 'gateway',
@@ -1920,6 +1953,7 @@ function renderWorkspace(
     uploadReferenceImage?: (jobId: string, input: { file: File; expectedRevision: number }) => Promise<unknown>;
     creatorServicesService?: { getConfig(): Promise<CreatorServicesConfigResponse> };
     language?: 'zh-CN' | 'en-US' | 'sv-SE';
+    embedded?: boolean;
     children?: ReactNode;
     gatewayState?: GatewayAccountState | null;
     gatewayAccountService?: unknown;
@@ -1954,11 +1988,12 @@ function renderWorkspace(
       >
         {options.accessGate ? <DashboardGenerationAccess gatewayState={options.gatewayState} gatewayAccountService={options.gatewayAccountService as never} onGatewayStateChange={options.onGatewayStateChange}>
           <OfficialServicesContext.Provider value={options.gatewayState}>
-            <VideoGenerationWorkspace creatorServicesService={(options.creatorServicesService ?? defaultVideoServices) as never} gatewayAccountService={options.gatewayAccountService as never} onGatewayStateChange={options.onGatewayStateChange} onBack={vi.fn()} />
+            <VideoGenerationWorkspace embedded={options.embedded} creatorServicesService={(options.creatorServicesService ?? defaultVideoServices) as never} gatewayAccountService={options.gatewayAccountService as never} onGatewayStateChange={options.onGatewayStateChange} onBack={vi.fn()} />
             {options.children}
           </OfficialServicesContext.Provider>
         </DashboardGenerationAccess> : <OfficialServicesContext.Provider value={options.gatewayState}>
         <VideoGenerationWorkspace
+          embedded={options.embedded}
           creatorServicesService={(options.creatorServicesService ?? defaultVideoServices) as never}
           gatewayAccountService={options.gatewayAccountService as never}
           onGatewayStateChange={options.onGatewayStateChange}

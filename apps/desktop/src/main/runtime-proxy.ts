@@ -3,8 +3,12 @@ const CREATOR_SOURCE_UPLOAD_CONTENT_TYPE =
   'application/vnd.opencreator.creator-source';
 const CREATOR_SOURCE_UPLOAD_PATH =
   /^\/creator\/jobs\/creator_job_[A-Za-z0-9_-]+\/source-video$/;
+const VIDEO_REFERENCE_UPLOAD_CONTENT_TYPE =
+  'application/vnd.opencreator.video-reference';
+const VIDEO_REFERENCE_UPLOAD_PATH = '/video-generation/assets';
 
 export const MAX_RUNTIME_REQUEST_BODY_BYTES = 10 * 1024 * 1024;
+export const MAX_VIDEO_REFERENCE_UPLOAD_BYTES = 100_000_000;
 
 export type RuntimeProxyErrorDetail = {
   name?: string;
@@ -101,7 +105,7 @@ export async function readBoundedRequestBody(
 ): Promise<ArrayBuffer | undefined> {
   const declaredLength = request.headers.get('content-length');
   if (/^\d+$/.test(declaredLength ?? '') && Number(declaredLength) > limit) {
-    throw payloadTooLarge();
+    throw payloadTooLarge(limit);
   }
   if (request.body === null) return undefined;
 
@@ -115,7 +119,7 @@ export async function readBoundedRequestBody(
       total += value.byteLength;
       if (total > limit) {
         await reader.cancel().catch(() => undefined);
-        throw payloadTooLarge();
+        throw payloadTooLarge(limit);
       }
       chunks.push(value);
     }
@@ -148,6 +152,21 @@ export function createRuntimeProxyHeaders(
   }
   headers.set('Authorization', `Bearer ${token}`);
   return headers;
+}
+
+export function runtimeRequestBodyLimit(
+  target: Pick<URL, 'pathname'>,
+  request: Pick<Request, 'method' | 'headers'>
+): number {
+  const contentType = request.headers.get('content-type')
+    ?.split(';', 1)[0]
+    ?.trim()
+    .toLowerCase();
+  return request.method.toUpperCase() === 'POST'
+    && target.pathname === VIDEO_REFERENCE_UPLOAD_PATH
+    && contentType === VIDEO_REFERENCE_UPLOAD_CONTENT_TYPE
+    ? MAX_VIDEO_REFERENCE_UPLOAD_BYTES
+    : MAX_RUNTIME_REQUEST_BODY_BYTES;
 }
 
 export function isStreamingRuntimeUploadRequest(
@@ -202,10 +221,15 @@ function invalidPath(): RuntimeProxyError {
   );
 }
 
-function payloadTooLarge(): RuntimeProxyError {
+function payloadTooLarge(limit = MAX_RUNTIME_REQUEST_BODY_BYTES): RuntimeProxyError {
+  const limitLabel = limit === MAX_RUNTIME_REQUEST_BODY_BYTES
+    ? '10 MiB'
+    : limit === MAX_VIDEO_REFERENCE_UPLOAD_BYTES
+      ? '100 MB'
+      : `${limit} bytes`;
   return new RuntimeProxyError(
     413,
     'RUNTIME_PAYLOAD_TOO_LARGE',
-    'Runtime request body exceeds the 10 MiB limit'
+    `Runtime request body exceeds the ${limitLabel} limit`
   );
 }

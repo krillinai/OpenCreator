@@ -11,7 +11,8 @@ import {
   isStreamingRuntimeUploadRequest,
   isRuntimeRequestUrl,
   readBoundedRequestBody,
-  runtimeProxyErrorDetails
+  runtimeProxyErrorDetails,
+  runtimeRequestBodyLimit
 } from './runtime-proxy.js';
 
 export function registerPrivilegedSchemes(): void {
@@ -118,7 +119,7 @@ async function proxyRuntimeRequest(
       ? undefined
       : streamsUpload
         ? request.body ?? undefined
-        : await readBoundedRequestBody(request);
+        : await readBoundedRequestBody(request, runtimeRequestBodyLimit(target, request));
     const upstreamRequest: RequestInit & { duplex?: 'half' } = {
       method: request.method,
       headers,

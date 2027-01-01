@@ -1123,7 +1123,10 @@ export default function VideoGenerationWorkspace(props: {
                   references={videoImageReferences}
                   disabled={busy}
                   onBusyChange={setUploadingReferences}
-                  onError={setError}
+                  onError={message => {
+                    setSubmissionErrorIsCredits(false);
+                    setError(message);
+                  }}
                 />
               ) : <div className="video-generation-reference" data-loaded={Boolean(currentReferenceName)}>
                   <label className="video-generation-reference-upload" title={!referenceSupported ? l('当前模型不支持参考图', 'The selected model does not support reference images') : currentReferenceName ? l('更换参考图', 'Replace reference') : l('添加参考图', 'Add reference image')}>

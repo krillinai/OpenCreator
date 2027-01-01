@@ -261,6 +261,7 @@ import { registerSkillRoutes } from './routes.skills.js';
 import { registerSmartDubbingRoutes } from './routes.smart-dubbing.js';
 import { registerTaskRoutes } from './routes.tasks.js';
 import { registerThreadRoutes } from './routes.threads.js';
+import { registerVideoGenerationAssetRoutes } from './routes.video-generation.js';
 import { registerWorkspaceFileRoutes } from './routes.workspace-files.js';
 import { registerVideoMetadataRoutes } from './routes.video-metadata.js';
 import { PlatformConnectionService } from '../platform-connections/service.js';
@@ -1643,6 +1644,7 @@ export async function buildServer(input: BuildServerInput) {
     readConfig: () => creatorServicesConfigStore.read()
   });
   await registerImageGenerationRoutes(server, imageGenerationService);
+  await registerVideoGenerationAssetRoutes(server, videoGenerationService);
   registerCreatorDubbingRoutes(server, creatorService.getJob, dubbingSegments, async (context, signal) => {
     const { jobId } = context;
     const owner = creatorService.getJob(jobId)?.stages.find(stage =>
