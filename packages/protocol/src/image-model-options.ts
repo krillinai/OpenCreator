@@ -22,7 +22,8 @@ export function migrateOpenAiImageModel(model: string): string {
 
 /** Manual provider contracts. Official services must use their own catalog metadata.
  * Sources: ai.google.dev/gemini-api/docs/image-generation, openai/openai-openapi,
- * volcengine.com/docs/82379/1541523, app.klingai.com/global/dev/document-api.
+ * volcengine.com/docs/82379/1541523, app.klingai.com/global/dev/document-api,
+ * docs.imagine.art (image generation aspect ratios per model).
  * Unknown model IDs deliberately receive no inferred controls.
  */
 export function imageModelOptions(provider: ImageGenerationProvider, model = ''): ImageModelOptions {
@@ -37,6 +38,12 @@ export function imageModelOptions(provider: ImageGenerationProvider, model = '')
   }
   if (provider === 'jimeng' && /seedream-4[-.]/.test(id)) {
     return { aspectRatios: [...standardRatios, '21:9'], resolutions: ['2K', '4K'] };
+  }
+  if (provider === 'imagineart') {
+    if (id === 'imagineart-2.0') return { aspectRatios: [...standardRatios, '21:9'] };
+    if (id === 'imagineart-1.5-pro' || id === 'imagineart-1.5') {
+      return { aspectRatios: [...standardRatios.filter(ratio => ratio !== '4:5' && ratio !== '5:4'), '1:3', '3:1'] };
+    }
   }
   if (provider === 'kling' && /^kling-v(?:1|1-5|2|2-new|2-1)(?:$|-)/.test(id)) {
     return { aspectRatios: standardRatios.filter(ratio => ratio !== '4:5' && ratio !== '5:4') };
