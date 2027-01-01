@@ -85,6 +85,7 @@ export class TranslationSession {
   private track: ReturnType<typeof dubbingTrack>;
   // The persisted project always owns the audible track. A picker selection can be provisional.
   private pendingVoice?: Voice;
+  private automaticVoice = false;
   get selectedVoice(): Voice { return this.pendingVoice ?? this.project; }
   get switchingVoice() { return !!this.pendingVoice; }
   get fullyDubbed() {
@@ -131,13 +132,16 @@ export class TranslationSession {
   private past: CueItem[][] = [];
   private future: CueItem[][] = [];
 
-  constructor(readonly adapters: WebAdapters, readonly render: () => void, language: string, dub = false) {
+  constructor(readonly adapters: WebAdapters, readonly render: () => void, language = 'en', dub = false) {
     this.project = createProject('', language);
     this.track = dubbingTrack(this.project);
     this.project.dubbing = dub;
   }
 
   get title() { return this.project.fingerprintKey.replace(/:\d+:\d+$/, ''); }
+  get sampleTargetLanguage() {
+    return this.project.targetLanguage === 'en' ? 'zh_cn' : this.project.targetLanguage;
+  }
   get isSrt() { return /\.srt$/i.test(this.title); }
   get pending() {
     const captions = this.project.voiceCaptions?.[voiceKey(this.project)];
@@ -261,8 +265,17 @@ export class TranslationSession {
     return this.saveTimer !== undefined ? this.save() : this.saves;
   };
 
+  setDefaultVoice(voiceId: string) {
+    this.change({ voiceId });
+    this.automaticVoice = !this.id;
+  }
+
   change(patch: Partial<Pick<ProjectState, 'voiceModel' | 'voiceId' | 'dubbing' | 'targetLanguage' | 'sourceLanguage' |
     'style' | 'clipLimitSec' | 'cues'>>) {
+    if (patch.voiceId !== undefined || patch.voiceModel !== undefined) this.automaticVoice = false;
+    if (this.automaticVoice && patch.targetLanguage && patch.targetLanguage !== this.project.targetLanguage) {
+      patch = { ...patch, voiceId: '' };
+    }
     if (patch.cues && patch.cues !== this.project.cues) {
       // Edits replace the array and only the changed rows. Never snapshot audio.
       const before = new Map(this.project.cues.map(c => [c.id, c.targetText]));
@@ -581,6 +594,11 @@ export class TranslationSession {
           ({ id, startSec, endSec, sourceText: secondary || primary, targetText: secondary ? primary : '' }));
       } else await this.attach(file, engine, signal);
       signal.throwIfAborted();
+      // Only the built-in English clip gets this override, never uploads or restored drafts.
+      if (!original && this.project.targetLanguage !== this.sampleTargetLanguage) {
+        this.project.targetLanguage = this.sampleTargetLanguage;
+        if (this.automaticVoice) this.project.voiceId = '';
+      }
       if (srt || (this.media?.durationSec ?? 0) <= budgetClipLimitSec) this.project.clipLimitSec = null;
       this.project.fingerprintKey = fingerprintKey(file);
       if (confirmSameLanguage) this.project.confirmedTarget = this.project.targetLanguage;

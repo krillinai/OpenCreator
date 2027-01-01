@@ -51,6 +51,40 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function mockEnglishSample() {
+  const sample = new NativeFile(['demo'], 'sample-10s.mp4', { lastModified: 0 }) as unknown as File;
+  const load = adapters.loadEngine;
+  adapters.loadEngine = async () => ({ ...await load(), sampleVideo: async () => sample });
+  transcribe.mockResolvedValueOnce({ ...chunk, language: 'english', text: 'Hello', segments: [{ start: 0, end: 2, text: 'Hello' }] });
+}
+
+it.each([['en', 'zh_cn'], ['ja', 'ja']])('translates the built-in English sample with target %s as %s', async (target, expected) => {
+  mockEnglishSample();
+  session.change({ targetLanguage: target });
+  await session.start(undefined, vi.fn());
+  expect(session.error).toBeUndefined();
+  expect(session.languageConflict).toBe(false);
+  expect(session.completed).toBe('translate');
+  expect(session.project.cues[0]?.targetText).toBe(expected);
+  const saved = await adapters.history.jobStore.loadProject(session.id!);
+  expect(saved.project?.targetLanguage).toBe(expected);
+});
+
+it.each([false, true])('matches the sample voice to Chinese unless manually selected (manual=%s)', async manual => {
+  mockEnglishSample();
+  const queue = vi.spyOn(engine.DubbingQueue.prototype, 'run').mockResolvedValue([]);
+  adapters.ttsPreview.getTtsVoices = async () => ({ provider: 'openai', model: 'grok-tts', voices: [
+    { id: 'eve', name: 'Eve', provider: 'openai', previewLanguages: ['en'] },
+    { id: 'iris', name: 'Iris', provider: 'openai', previewLanguages: ['zh'] }
+  ] });
+  session.change({ targetLanguage: 'en', dubbing: true });
+  session.setDefaultVoice('eve');
+  if (manual) session.change({ voiceId: 'atlas' });
+  await session.start(undefined, vi.fn());
+  expect(queue).toHaveBeenCalledOnce();
+  expect(session.project).toMatchObject({ targetLanguage: 'zh_cn', voiceId: manual ? 'atlas' : 'iris' });
+});
+
 it('waits for same-language confirmation and dubs once after resuming the saved transcript', async () => {
   const queue = vi.spyOn(engine.DubbingQueue.prototype, 'run').mockResolvedValue([]);
   session.change({ dubbing: true, voiceId: 'eve' });

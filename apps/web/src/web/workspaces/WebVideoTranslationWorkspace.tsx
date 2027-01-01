@@ -166,7 +166,8 @@ function Start({ session, created, tabs }: { session: TranslationSession; create
     setSettings(undefined);
     const submit = (language?: string) => {
       if (session.project.targetLanguage !== project.targetLanguage) return;
-      if (sameLanguage(language, project.targetLanguage, !project.sourceLanguage)) setConfirm(kind);
+      const target = kind === 'sample' ? session.sampleTargetLanguage : project.targetLanguage;
+      if (sameLanguage(language, target, !project.sourceLanguage)) setConfirm(kind);
       else void session.start(kind === 'file' ? file : undefined, created);
     };
     if (kind === 'file' && !project.sourceLanguage) check(submit);
@@ -247,11 +248,11 @@ export default function WebVideoTranslationWorkspace(props: WebVideoTranslationW
   const { adapters, jobId, initialDubbing } = props;
   const dialog = useSyncExternalStore(adapters.paywall.subscribe, adapters.paywall.getSnapshot);
   const [, render] = useReducer(value => value + 1, 0);
-  const [session, setSession] = useState(() => new TranslationSession(adapters, render, 'zh_cn', initialDubbing));
+  const [session, setSession] = useState(() => new TranslationSession(adapters, render, undefined, initialDubbing));
   const lastJob = useRef(jobId);
   useEffect(() => {
     if (lastJob.current !== jobId && session.id !== jobId) {
-      setSession(new TranslationSession(adapters, render, 'zh_cn', initialDubbing));
+      setSession(new TranslationSession(adapters, render, undefined, initialDubbing));
     }
     lastJob.current = jobId;
     if (!session.id && jobId) void session.restore(jobId);

@@ -303,7 +303,7 @@ it('keeps the settings portal open while searching languages and closes one laye
   const english = screen.getByRole('option', { name: 'English' });
   fireEvent.pointerDown(english);
   fireEvent.click(english);
-  expect(settings).toHaveTextContent('English → Simplified Chinese');
+  expect(settings).toHaveTextContent('English → English');
   fireEvent.click(source);
   fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Escape' });
   expect(source).toHaveFocus();
@@ -337,7 +337,7 @@ it('shows the bilingual modes and the compact voice dropdown in Chinese', async 
   expect(screen.getByText('上传')).toBeVisible();
   expect(screen.getByText('本地文件')).toBeVisible();
   const settings = screen.getByRole('button', { name: '翻译设置' });
-  expect(settings).toHaveTextContent('自动检测 → 简体中文双语 · 译文在上仅字幕全片');
+  expect(settings).toHaveTextContent('自动检测 → 英语双语 · 译文在上仅字幕全片');
   fireEvent.click(settings);
   fireEvent.click(screen.getByRole('button', { name: '体验前 180 秒' }));
   expect(settings).toHaveTextContent('前 180 秒');
@@ -424,7 +424,7 @@ it('previews independently of selection, switches audio and stops on selection a
   const { trigger, unmount } = await startVoice();
   fireEvent.click(screen.getByLabelText(/Preview Altair for free/));
   await waitFor(() => expect(play).toHaveBeenCalledOnce());
-  expect(preview.mock.calls[0]?.[0]).toMatchObject({ voiceId: 'altair', language: 'zh' });
+  expect(preview.mock.calls[0]?.[0]).toMatchObject({ voiceId: 'altair', language: 'en' });
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
   fireEvent.click(trigger);
   const menu = within(screen.getByRole('group', { name: 'Choose a voice' }));
@@ -436,12 +436,12 @@ it('previews independently of selection, switches audio and stops on selection a
   expect(trigger).toHaveAttribute('aria-expanded', 'true');
   expect(within(menu.getByRole('list')).getByRole('button', { pressed: true })).toHaveTextContent('Altair');
   fireEvent.click(menu.getByRole('combobox', { name: 'Preview language' }));
-  fireEvent.pointerDown(screen.getByRole('option', { name: 'English' }));
-  fireEvent.click(screen.getByRole('option', { name: 'English' }));
+  fireEvent.pointerDown(screen.getByRole('option', { name: 'Chinese' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Chinese' }));
   expect(pause).toHaveBeenCalledTimes(2);
   fireEvent.click(menu.getByLabelText(/Preview Iris for free/));
   await waitFor(() => expect(play).toHaveBeenCalledTimes(3));
-  expect(preview.mock.calls[2]?.[0]).toMatchObject({ voiceId: 'iris', language: 'en' });
+  expect(preview.mock.calls[2]?.[0]).toMatchObject({ voiceId: 'iris', language: 'zh' });
   fireEvent.click(menu.getByText('Iris'));
   expect(pause).toHaveBeenCalledTimes(3);
   expect(trigger).toHaveTextContent('Iris');
@@ -1245,7 +1245,7 @@ it('offers both Chinese scripts and preserves raw recognition checkpoints in old
   const source = screen.getByLabelText(/Source language/);
   const target = screen.getByLabelText(/Target language/);
   expect(source).toHaveValue('');
-  expect(target).toHaveValue('zh_cn');
+  expect(target).toHaveValue('en');
   fireEvent.keyDown(source, { key: 'ArrowDown' });
   const search = screen.getByRole('searchbox', { name: 'Search options' });
   fireEvent.change(search, { target: { value: 'traditional' } });
@@ -1253,8 +1253,8 @@ it('offers both Chinese scripts and preserves raw recognition checkpoints in old
   expect(source).toHaveFocus();
   expect(source).toHaveValue('zh_tw');
   fireEvent.click(target);
-  fireEvent.click(screen.getByRole('option', { name: 'English' }));
-  expect(target).toHaveValue('en');
+  fireEvent.click(screen.getByRole('option', { name: 'Simplified Chinese' }));
+  expect(target).toHaveValue('zh_cn');
   const project = engine.createProject('old', 'zh');
   project.sourceLanguage = 'zh_tw';
   project.transcript = { portrait: true, chunks: [{ chunkStartSec: 0, language: 'chinese',
@@ -1451,6 +1451,7 @@ it('reconstructs built-in samples from the template without charging for transcr
   const session = new TranslationSession(adapters, vi.fn(), 'en');
   await session.restore('demo');
   expect(session.source?.name).toBe('sample-10s.mp4');
+  expect(session.project.targetLanguage).toBe('en');
   expect(fetch).toHaveBeenCalledOnce();
   expect(fetch).toHaveBeenCalledWith(expect.stringContaining('video-translation-demo.mp4'), expect.anything());
   session.dispose();

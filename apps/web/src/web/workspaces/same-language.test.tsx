@@ -63,6 +63,7 @@ it.each(['Simplified Chinese', 'Traditional Chinese', 'English', 'Japanese'])(
   });
 
 it('opens the target picker and allows explicit Chinese script conversions in either direction', () => {
+  select('Target language', 'Simplified Chinese');
   select('Source language', 'Simplified Chinese');
   fireEvent.click(screen.getByText('Try a 10-second sample'));
   expect(TranslationSession.prototype.start).not.toHaveBeenCalled();
@@ -80,6 +81,7 @@ it('opens the target picker and allows explicit Chinese script conversions in ei
 });
 
 it('checks recognizable monolingual SRT text locally before starting', async () => {
+  select('Target language', 'Simplified Chinese');
   const file = new NativeFile(['1\n00:00:00,000 --> 00:00:01,000\n你好世界'], 'clip.srt');
   fireEvent.change(screen.getByLabelText('Choose local file'), { target: { files: [file] } });
   expect(screen.queryByRole('alert')).toBeNull();
@@ -90,6 +92,7 @@ it('checks recognizable monolingual SRT text locally before starting', async () 
 });
 
 it('uses a completed probe synchronously, only on submit, and reuses it when the target changes', async () => {
+  select('Target language', 'Simplified Chinese');
   probe.mockResolvedValue('zh');
   await act(async () => { choose(); });
   expect(screen.queryByRole('alert')).toBeNull();
@@ -108,13 +111,32 @@ it('uses a completed probe synchronously, only on submit, and reuses it when the
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it('waits for a pending match and passes explicit approval to the session', async () => {
+it('starts the English sample without a same-language warning even with an explicit English source', () => {
+  select('Source language', 'English');
+  fireEvent.click(screen.getByText('Try a 10-second sample'));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(TranslationSession.prototype.start).toHaveBeenCalledWith(undefined, expect.any(Function));
+});
+
+it('keeps English and requires confirmation for a dropped English video with the sample filename', async () => {
+  probe.mockResolvedValue('en');
+  const local = new File(['local'], 'sample-10s.mp4');
+  await act(async () => {
+    fireEvent.drop(screen.getByLabelText('Choose local file'), { dataTransfer: { files: [local] } });
+  });
+  start();
+  expect(screen.getByRole('alert')).toHaveTextContent('Detected English');
+  expect(screen.getByRole('button', { name: 'Translation settings' })).toHaveTextContent('Auto-detect → English');
+  expect(TranslationSession.prototype.start).not.toHaveBeenCalled();
+});
+
+it('waits for a pending English match and passes explicit approval to the session', async () => {
   let resolve!: (language: string) => void;
   probe.mockReturnValue(new Promise<string>(done => { resolve = done; }));
   await act(async () => { choose(); });
   start();
   expect(screen.getByText('Checking...')).toBeDisabled();
-  await act(async () => { resolve('zh'); });
+  await act(async () => { resolve('en'); });
   fireEvent.click(await screen.findByText('Continue anyway'));
   expect(TranslationSession.prototype.start).toHaveBeenCalledWith(file, expect.any(Function), { confirmSameLanguage: true });
 });
@@ -130,7 +152,7 @@ it('aborts after 1500 ms and ignores late replies', async () => {
   act(() => { vi.advanceTimersByTime(1); });
   expect(probe.mock.calls[0]?.[1].aborted).toBe(true);
   expect(TranslationSession.prototype.start).toHaveBeenCalledWith(file, expect.any(Function));
-  await act(async () => { resolve('zh'); });
+  await act(async () => { resolve('en'); });
   expect(TranslationSession.prototype.start).toHaveBeenCalledOnce();
   expect(screen.queryByRole('alert')).toBeNull();
 });

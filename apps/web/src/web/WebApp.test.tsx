@@ -290,7 +290,7 @@ it('groups the translation controls and history action in the Web composer', asy
   const bar = composer.querySelector('.image-generation-action-bar')!;
   const settings = screen.getByRole('button', { name: 'Translation settings' });
   expect(bar).toContainElement(settings);
-  expect(settings).toHaveTextContent('Auto-detect → Simplified ChineseBilingual · TopSubtitles onlyFull length');
+  expect(settings).toHaveTextContent('Auto-detect → EnglishBilingual · TopSubtitles onlyFull length');
   expect(bar.querySelectorAll('.image-generation-settings-trigger')).toHaveLength(1);
   expect(bar.querySelector('[role=combobox]')).toBeNull();
   expect(bar.querySelector('.creator-tool-primary')).toBeEnabled();

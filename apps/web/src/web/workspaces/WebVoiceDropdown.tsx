@@ -92,7 +92,7 @@ export function useVoicePicker(session: TranslationSession, enabled: boolean) {
       setCatalog({ model: voiceModel, voices });
       if (session.step || session.selectedVoice.voiceId || session.selectedVoice.voiceModel !== voiceModel) return;
       const voice = voices.find(v => v.previewLanguages?.includes(target)) ?? voices.find(v => v.recommended) ?? voices[0];
-      if (voice) session.change({ voiceId: voice.id });
+      if (voice) session.setDefaultVoice(voice.id);
       else if (voiceModel === 'grok-tts') session.change({ voiceModel: 'tts-1' });
     }).catch(() => { if (active) setCatalog({ model: voiceModel, voices: [] }); });
     return () => { active = false; };
