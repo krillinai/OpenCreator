@@ -1,7 +1,19 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { trackEvent, trackPageView } from './telemetry.js';
+import { trackDesktopDownload, trackEvent, trackPageView, trackSampleRun } from './telemetry.js';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('counts each sample step once without suppressing desktop download clicks', () => {
+  const fetch = vi.fn().mockResolvedValue(new Response());
+  vi.stubGlobal('fetch', fetch);
+  const steps = ['start', 'dub_complete', 'export', 'convert_real'] as const;
+  for (const step of steps) { trackSampleRun(step); trackSampleRun(step); }
+  trackDesktopDownload();
+  expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+    ...steps.map(target => ({ event: 'web_sample_run', page: '/app', target })),
+    { event: 'cta_click', page: '/app', target: 'download' }
+  ]);
+});
 
 it('sends a single page view and workspace exposures without cookies, file names or task ids', () => {
   const fetch = vi.fn().mockResolvedValue(new Response());

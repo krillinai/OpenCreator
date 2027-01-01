@@ -86,22 +86,26 @@
   height: auto;
   max-height: none;
   & .image-generation-fields { height: auto; grid-template-rows: minmax(187px, auto) auto; }
-  & .wt-upload[data-drag=true] { outline: 2px dashed var(--accent); outline-offset: -6px; }
-  & .image-generation-reference { grid-row: 2 / 4; }
+  & .wt-upload.image-generation-editor { display: flex; flex-direction: column; overflow: visible; }
+  & .wt-dropzone {
+    display: flex; flex: 1; align-items: center; justify-content: center; flex-direction: column; gap: 16px;
+    padding: 16px; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--surface-input);
+    &[data-loaded=true] { flex-direction: row; }
+    &:has(.wt-file-picker:hover) { border-color: var(--muted); }
+  }
+  & .wt-upload[data-drag=true] .wt-dropzone { border-color: var(--accent); background: var(--surface-active); }
+  & .image-generation-reference { flex: none; width: 104px; height: 104px; }
+  & .image-generation-reference[hidden] { display: none; }
   & .image-generation-reference-thumbnail video { width: 100%; height: 100%; object-fit: cover; }
   & .wt-file-picker {
-    align-self: stretch;
-    background: transparent;
-    border: 0;
-    cursor: pointer;
-    color: var(--text);
-    text-align: start;
-    font: inherit;
-    font-size: 14px;
-    line-height: 1.75;
-    & > span { padding: 10px 12px; }
+    display: flex; align-items: center; justify-content: center; gap: 9px; flex-direction: column;
+    min-width: 0; background: transparent; border: 0; cursor: pointer; color: var(--text); font: var(--type-h3);
+    & svg { color: var(--muted); }
+    & strong { font-weight: 500; }
   }
-  & .wt-file-hint { color: var(--subtle); }
+  & .wt-dropzone[data-loaded=false] .wt-file-picker { width: 100%; }
+  & .wt-formats { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; }
+  & .wt-formats span { border-radius: 4px; background: var(--surface-3); color: var(--muted); font: var(--type-meta); font-size: 10px; padding: 2px 6px; }
   & .wt-file-info {
     display: grid; min-width: 0; gap: 5px;
     & strong { font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -109,9 +113,14 @@
     & small span { padding: 0 6px; border-radius: 4px; background: var(--surface-active); font-size: 11px; }
   }
   & .wt-sample {
-    display: inline-flex; width: auto; align-items: center; gap: 6px;
-    padding-inline: 6px; font-size: 12px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 4px 12px 4px 5px;
+    color: var(--success); border: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
+    background: var(--status-success-bg); font: var(--type-meta); cursor: pointer; border-radius: 22px;
+    & img { border-radius: 16px; }
+    & span { padding-inline-start: 8px; border-inline-start: 1px solid var(--border-strong); }
+    &:hover { border-color: var(--success); }
   }
+  & .wt-choose { min-height: 36px; padding-inline: 15px; border: 1px solid var(--border-strong); font: var(--type-sub); }
   & .wt-controls {
     display: flex;
     flex-wrap: wrap;

@@ -114,7 +114,8 @@ function webResourcesPlugin(): Plugin {
     'skill-market/examples/nano-banana-pro-product-visual.png',
     ...[
       'video-translation-example.png', 'image-generation-cover.png', 'animated-story.jpg',
-      'digital-presenter.jpg', 'seedance-2.5-demo.mp4', 'video-translation-demo.mp4',
+      'digital-presenter.jpg', 'video-translation-demo.mp4',
+      'web-card-translation-v1.webp', 'web-card-image-v1.webp', 'web-card-video-v1.webp', 'sample-321-thumb-v1.webp',
       'sample-321-10s.mp4', 'sample-321-dub-zh.wav', 'sample-321-dub-es.wav', 'sample-321-dub-ja.wav',
       'image-generation-project-cover.png', 'video-translation-project-cover.png', 'video-download-project-cover.png',
       'seedream-showcase.webp', 'retrofuturism.webp', 'nb21-mountain-hut.webp', 'nb21-wheat-field.webp',

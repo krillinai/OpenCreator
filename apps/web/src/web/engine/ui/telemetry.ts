@@ -22,12 +22,23 @@ type Targets = {
   web_paywall_resume_ok: 'starter' | 'creator' | 'studio';
 };
 
-function send(event: keyof Targets | 'page_view', target: string) {
+function send(event: keyof Targets | 'page_view' | 'web_sample_run' | 'cta_click', target: string) {
   void fetch('/api/v1/site-events', {
     method: 'POST', mode: 'same-origin', credentials: 'omit', cache: 'no-store', keepalive: true,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ event, page: '/app', target })
   }).catch(() => undefined);
+}
+
+const sampleSteps = new Set<string>();
+export function trackSampleRun(target: 'start' | 'dub_complete' | 'export' | 'convert_real') {
+  if (sampleSteps.has(target)) return;
+  sampleSteps.add(target);
+  send('web_sample_run', target);
+}
+
+export function trackDesktopDownload() {
+  send('cta_click', 'download');
 }
 
 let viewed = false;

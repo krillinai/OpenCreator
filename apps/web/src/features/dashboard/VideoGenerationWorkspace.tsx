@@ -108,6 +108,7 @@ export default function VideoGenerationWorkspace(props: {
   onBack(): void;
   promptHint?: string;
   requireReference?: boolean;
+  initialReferenceFile?: File;
   embedded?: boolean;
   embeddedTabs?: ReactNode;
   forceComposer?: boolean;
@@ -130,7 +131,8 @@ export default function VideoGenerationWorkspace(props: {
   const mediaPreviewJobId = session?.job.id;
   const canOpenMediaPreview = session?.openArtifact !== undefined;
   const [prompt, setPrompt] = useState(() => readString(session?.state.prompt));
-  const [referenceImageFile, setReferenceImageFile] = useState<File>();
+  const [referenceImageFile, setReferenceImageFile] = useState<File | undefined>(props.initialReferenceFile);
+  const initialReference = !!referenceImageFile && referenceImageFile === props.initialReferenceFile;
   const [referenceImageUrl, setReferenceImageUrl] = useState('');
   const initialProvider = readProvider(session?.state.provider);
   const settingsRevision = useRef(0);
@@ -232,6 +234,8 @@ export default function VideoGenerationWorkspace(props: {
   const hasReferenceImage = !!referenceImageFile || (session?.job.artifacts ?? []).some(artifact => artifact.id === session?.state.referenceImageArtifactId && artifact.kind === 'reference_image') || videoImageReferences.length > 0;
   const referenceSupported = !usingOfficial || !!official.model && (gatewayOnly
     ? supportsWebReference(official.model) : official.model.capabilities.includes('image_to_video'));
+  const retainedReference = initialReference && (!referenceSupported || !official.model?.capabilities.includes('image_to_video')
+    || official.model.videoOptions?.maxImages === 0);
   const durations = usingOfficial ? (official.model?.durations ?? []).filter(value => !referenceDuration || !hasReferenceImage || value === referenceDuration) : providerDurations[provider];
   const serviceReady = (usingOfficial
     ? official.ready && availableSizes.length > 0 && durations.length > 0 : localConfigured);
@@ -483,7 +487,7 @@ export default function VideoGenerationWorkspace(props: {
     if (!reconciled.adjusted && !stateSizeDiffers && !stateDurationDiffers) return;
     if (reconciled.size !== size) setSize(reconciled.size);
     if (reconciled.duration !== duration) setDuration(reconciled.duration);
-    if (reconciled.clearReferenceImage) {
+    if (reconciled.clearReferenceImage && !initialReference) {
       setReferenceImageFile(undefined);
       setReferenceImageUrl('');
     }
@@ -708,7 +712,7 @@ export default function VideoGenerationWorkspace(props: {
       });
       setSize(reconciled.size);
       setDuration(reconciled.duration);
-      if (reconciled.clearReferenceImage) {
+      if (reconciled.clearReferenceImage && !initialReference) {
         setReferenceImageFile(undefined);
         setReferenceImageUrl('');
       }
@@ -775,7 +779,7 @@ export default function VideoGenerationWorkspace(props: {
   }
 
   async function generate(recoverLegacyPriceRejection = false) {
-    if (busy || (needsRecovery && !recoverLegacyPriceRejection)) return;
+    if (busy || retainedReference || (needsRecovery && !recoverLegacyPriceRejection)) return;
     if (!requireGenerationAccess(!usingOfficial && !pendingModelId)) return;
     if (usingOfficial && official.ready && (!availableSizes.length || !durations.length)) {
       setError(l('当前模型缺少画幅或时长配置，请更换模型', 'The selected model has no available format or duration. Select another model.'));
@@ -1254,7 +1258,7 @@ export default function VideoGenerationWorkspace(props: {
               />
               <div className="video-generation-submit-row">
                 {quote !== undefined && <small>{l(`${quote} 积分`, `${quote} credits`)}</small>}
-                {!needsRecovery ? <button className="creator-tool-primary" type="submit" disabled={busy || taskControlPending !== undefined}>
+                {!needsRecovery ? <button className="creator-tool-primary" type="submit" disabled={busy || retainedReference || taskControlPending !== undefined}>
                   {busy ? <LoaderCircle className="smart-dubbing-spinner" size={16} /> : selectedResult || latestStage ? <RotateCcw size={16} /> : <Sparkles size={16} />}
                   {generationLabel}
                 </button> : null}
@@ -1263,6 +1267,8 @@ export default function VideoGenerationWorkspace(props: {
           </fieldset>
         </form>
 
+        {retainedReference && <p className="creator-tool-notice" role="status">{l(
+          '已保留首帧图，请选择支持首帧的模型或移除图片。', 'First frame saved in this tab. Choose a compatible model or remove the image.')}</p>}
         {needsRecovery ? <p className="video-generation-recovery" role="status">
           <LoaderCircle className="smart-dubbing-spinner" size={16} />
           {l('正在确认视频结果', 'Checking the video result', 'Kontrollerar videoresultatet')}

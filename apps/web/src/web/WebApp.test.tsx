@@ -7,6 +7,7 @@ import { languagePreferenceStorageKey } from '../i18n/language.js';
 import { createWebAdapters, finishAuthPopup, type WebAdapters } from './adapters/web-adapters.js';
 import { webCapabilities } from './capabilities.js';
 import { WebApp } from './WebApp.js';
+import { TranslationSession } from './workspaces/translation-session.js';
 
 let adapters: WebAdapters | undefined;
 function renderApp() {
@@ -48,7 +49,7 @@ it('keeps disabled tools out of stored modes, deep links, tabs and navigation', 
   window.history.replaceState(null, '', '/app#/workbench?tool=video-download');
   sessionStorage.setItem('opencreator.dashboard-generation-mode', 'download');
   renderApp();
-  expect(screen.getByText('本地文件')).toBeVisible();
+  expect(screen.getByText('选择文件')).toBeVisible();
   expect(screen.queryByText('视频下载')).toBeNull();
   expect(screen.queryByText('视频切片')).toBeNull();
   expect(screen.queryByText('定时任务')).toBeNull();
@@ -57,7 +58,7 @@ it('keeps disabled tools out of stored modes, deep links, tabs and navigation', 
   expect(menu.queryByText('处理')).toBeNull();
   expect(menu.queryByText('视频下载')).toBeNull();
   fireEvent.click(menu.getByRole('menuitem', { name: '视频翻译' }));
-  expect(await screen.findByText('本地文件')).toBeVisible();
+  expect(await screen.findByText('选择文件')).toBeVisible();
   expect(location.hash).toBe('#/workbench?tool=video-translation');
   expect(screen.queryByRole('tab', { name: /视频切片|视频转录|视频下载/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '生成记录' }));
@@ -78,13 +79,15 @@ it.each([
   expect(filters[2]).toHaveAttribute('aria-pressed', 'true');
 });
 
-it('keeps the translation shortcut on the dashboard and opens the dedicated tool from its card', async () => {
+it('starts the free sample once from its dashboard card', async () => {
   window.history.replaceState(null, '', '/app');
+  const start = vi.spyOn(TranslationSession.prototype, 'start').mockResolvedValue(undefined);
   renderApp();
   expect(screen.getByRole('tab', { name: '视频翻译' })).toHaveAttribute('aria-selected', 'true');
   fireEvent.click(screen.getByRole('button', { name: /^视频翻译/ }));
-  await vi.waitFor(() => expect(location.hash).toBe('#/workbench?tool=video-translation'));
-  expect(screen.getByText('本地文件')).toBeVisible();
+  expect(start).toHaveBeenCalledOnce();
+  expect(start).toHaveBeenCalledWith(undefined, expect.any(Function), { sampleLocale: 'zh-CN' });
+  expect(screen.getByText('选择文件')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '工作台' }));
   await vi.waitFor(() => expect(location.hash).toBe('#/dashboard'));
   expect(screen.getByRole('tab', { name: '图像生成' })).toBeVisible();
@@ -92,8 +95,8 @@ it('keeps the translation shortcut on the dashboard and opens the dedicated tool
 });
 
 it.each([
-  ['zh-CN', '视频翻译', '本地文件', '图像生成', '视频生成'],
-  ['en-US', 'Video Translation', 'Local file', 'Image Generation', 'Video Generation']
+  ['zh-CN', '视频翻译', '选择文件', '图像生成', '视频生成'],
+  ['en-US', 'Video Translation', 'Choose file', 'Image Generation', 'Video Generation']
 ] as const)('defaults to translation and opens the %s generation forms', async (language, translation, choose, image, video) => {
   window.history.replaceState(null, '', '/app#/dashboard');
   localStorage.setItem(languagePreferenceStorageKey, language);
@@ -282,20 +285,20 @@ it('groups the translation controls and history action in the Web composer', asy
   localStorage.setItem(languagePreferenceStorageKey, 'en-US');
   window.history.replaceState(null, '', '/app#/dashboard');
   renderApp();
-  const card = document.querySelector('.dashboard-generation')!;
-  expect(card.querySelector(':scope > .dashboard-generation-history-trigger')).toHaveTextContent('Generation history');
+  const card = document.querySelector('.web-home-composer')!;
+  expect(card.querySelector('.web-home-toolbar > button')).toHaveTextContent('History');
   const composer = card.querySelector('.creator-tool-embedded .image-generation-composer')!;
-  expect(composer.querySelector('.image-generation-composer-heading')).toContainElement(screen.getByRole('tab', { name: 'Video Translation' }));
-  expect(composer.querySelector('.image-generation-editor')).toContainElement(screen.getByText('Try a 10-second sample (Free)'));
-  expect(composer).toHaveTextContent('Free sample · 0 credits');
+  expect(card.querySelector('.web-home-toolbar')).toContainElement(screen.getByRole('tab', { name: 'Video Translation' }));
+  expect(composer.querySelector('.wt-dropzone')).toContainElement(screen.getByText('Try 10s sample'));
+  expect(composer).toHaveTextContent('Free · 0 credits');
   const bar = composer.querySelector('.image-generation-action-bar')!;
   const settings = screen.getByRole('button', { name: 'Translation settings' });
   expect(bar).toContainElement(settings);
   expect(settings).toHaveTextContent('Auto-detect → EnglishBilingual · TopSubtitles onlyFull length');
   expect(bar.querySelectorAll('.image-generation-settings-trigger')).toHaveLength(1);
   expect(bar.querySelector('[role=combobox]')).toBeNull();
-  expect(bar.querySelector('.creator-tool-primary')).toBeEnabled();
-  expect(composer.querySelector('.image-generation-prompt-tools')).toContainElement(screen.getByText('Try a 10-second sample (Free)'));
+  expect(bar.querySelector('.wt-choose')).toBeEnabled();
+  expect(bar).not.toHaveTextContent('0 credits');
   expect(composer.querySelector('select, input[type=url]')).toBeNull();
   fireEvent.click(settings);
   const panel = screen.getByRole('dialog', { name: 'Translation settings' });
@@ -304,7 +307,7 @@ it('groups the translation controls and history action in the Web composer', asy
   fireEvent.click(screen.getByRole('switch', { name: 'AI dubbing' }));
   expect(panel).toContainElement(screen.getByLabelText('Speech model'));
   expect(card.querySelector('.wt-voice-grid')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Generation history' }));
+  fireEvent.click(screen.getByRole('button', { name: 'History' }));
   expect(await screen.findByRole('tab', { name: 'Generation history' })).toBeVisible();
 });
 

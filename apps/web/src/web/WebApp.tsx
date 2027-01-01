@@ -9,7 +9,9 @@ import PersonalCenterPage from '../features/account/PersonalCenterPage.js';
 import { BillingRechargeProvider } from '../features/account/billing-recharge.js';
 import type { ExternalNavigation } from '../host/bridge.js';
 import DashboardGenerationHistory from '../features/dashboard/DashboardGenerationHistory.js';
-import DashboardPage from '../features/dashboard/DashboardPage.js';
+// Standalone generation forms and the subtitle studio still share these base rules.
+import '../features/dashboard/dashboard.css';
+import WebDashboardHome from './WebDashboardHome.js';
 import { creatorWorkspaceForTemplate, type CreatorWorkspace } from '../features/dashboard/creator-workspace.js';
 import { dashboardGenerationWorkspace, type DashboardGenerationMode } from '../features/dashboard/DashboardGenerationComposer.js';
 import { OpenCreatorSidebar } from '../features/shell/OpenCreatorSidebar.js';
@@ -17,7 +19,6 @@ import { useLocalizedCopy } from '../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from './adapters/web-adapters.js';
 import { billingReturnUrl } from './adapters/web-billing.js';
 import { webCapabilities } from './capabilities.js';
-import WebVideoTranslationWorkspace from './workspaces/WebVideoTranslationWorkspace.js';
 import WebGenerationWorkspace from './workspaces/WebGenerationWorkspace.js';
 import { AuthPaywallModals } from './workspaces/AuthPaywallModals.js';
 
@@ -66,7 +67,8 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
   }, [jobId]);
 
   const dashboardVisible = route.view === 'dashboard' || (route.view === 'workbench' && !route.tool);
-  const visibleWorkspace = workspace ?? (dashboardVisible && mode ? dashboardGenerationWorkspace(mode) : undefined);
+  const visibleWorkspace = (dashboardVisible || (workspace === 'video-translation' && !jobId)) && mode
+    ? dashboardGenerationWorkspace(mode) : workspace;
   useEffect(() => {
     if (!dashboardVisible && !workspace) setMode(undefined);
   }, [dashboardVisible, workspace]);
@@ -147,32 +149,15 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
           onGenerated={id => openWorkspace(workspace, id, { replace: true })} />;
         break;
       }
-      main = <DashboardPage
+      main = <WebDashboardHome
         key={composerWorkspace ?? 'home'}
-        workspace={composerWorkspace}
-        jobId={jobId}
-        gatewayState={accountState}
-        gatewayAccountService={account}
-        onGatewayStateChange={setAccountState}
-        onOpenGenerationHistory={openHistory}
-        onWorkspaceNavigate={openWorkspace}
-        onGenerationModeChange={setMode}
-        renderStandaloneWorkspace={(tool, tabs, activeMode) => tool === 'video-translation'
-          ? <WebVideoTranslationWorkspace
-              adapters={adapters}
-              embeddedTabs={tabs}
-              jobId={workspace === tool ? jobId : undefined}
-              initialDubbing={(shortcut ?? activeMode) === 'voiceover' ? true : (shortcut ?? activeMode) === 'translation-subtitles' ? false : undefined}
-              onBack={dashboard}
-              onJobCreated={id => {
-                inlineJob.current = { id, workspace: composerWorkspace };
-                openWorkspace(tool, id, { replace: true });
-              }}
-            />
-          : tool === 'image-generation' || tool === 'video-generation'
-            ? <WebGenerationWorkspace key={tool} adapters={adapters} tool={tool} tabs={tabs}
-                state={accountState} onStateChange={setAccountState} onBack={dashboard} onGenerated={id => openWorkspace(tool, id)} />
-            : null}
+        adapters={adapters} account={accountState} jobId={jobId} shortcut={shortcut}
+        onStateChange={setAccountState} onHistory={openHistory} onModeChange={setMode} onBack={dashboard}
+        onGenerated={openWorkspace}
+        onJobCreated={id => {
+          inlineJob.current = { id, workspace: composerWorkspace };
+          openWorkspace('video-translation', id, { replace: true });
+        }}
       />;
   }
 

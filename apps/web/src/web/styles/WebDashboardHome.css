@@ -1,0 +1,76 @@
+:root[data-surface="web"] .web-home {
+  height: 100%; overflow: auto; background: var(--surface-page); color: var(--text);
+  & .web-home-inner { width: min(1080px, 92%); margin-inline: auto; padding-block: 44px 56px; }
+  & .web-home-heading, & .web-home-toolbar, & [role=tablist], & .web-home-examples strong {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  & .web-home-heading { margin-bottom: 20px; flex-wrap: wrap; }
+  & h1, & h2 { margin: 0; color: var(--text); font: var(--type-h1); overflow-wrap: anywhere; }
+  & .web-home-heading a, & .web-home-toolbar button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px; font: var(--type-sub);
+    color: var(--muted); background: none; border: 0; text-decoration: none; cursor: pointer; white-space: nowrap;
+    min-height: 34px; padding: 0 10px; border-radius: 7px;
+    &:hover { color: var(--text); background: var(--surface-active); }
+  }
+  & .web-home-heading a { border: 1px solid var(--border); }
+  & .web-home-composer {
+    border: 1px solid var(--border); background: var(--surface); border-radius: 14px; min-width: 0;
+  }
+  & .web-home-toolbar { padding: 12px 16px 0; flex-wrap: wrap; }
+  & [role=tablist] { gap: 4px; flex-wrap: wrap; justify-content: start; }
+  & [role=tab] { font: var(--type-h3); font-weight: 500; padding-inline: 13px; min-height: 38px; }
+  & [role=tab][aria-selected=true] {
+    background: var(--surface-3); color: var(--text);
+    & svg { color: var(--accent); }
+  }
+  & .creator-tool-embedded:not(.wt-result) {
+    container: composer / inline-size; padding: 0; border: 0; background: none; box-shadow: none;
+    & :is(.image-generation-composer, .video-generation-composer) {
+      height: auto; min-height: 0; max-height: none; border: 0; background: transparent; box-shadow: none;
+    }
+    & :is(.image-generation-fields, .video-generation-fields) { height: auto; grid-template-rows: auto; }
+    & :is(.image-generation-editor, .video-generation-editor) {
+      background: transparent; min-height: 216px; box-sizing: border-box; padding: 16px 20px; grid-template-rows: 0 1fr auto;
+    }
+    & :is(.image-generation-composer-heading, .video-generation-composer-heading) {
+      grid-row: 1; height: 0; min-height: 0; padding: 0; overflow: hidden; border: 0;
+    }
+    & .wt-upload .image-generation-composer-heading { display: none; }
+    & :is(.image-generation-action-bar, .video-generation-action-bar) {
+      padding: 12px 20px 16px; background: none; border: 0; min-height: 66px;
+    }
+    & .image-generation-model-row > .creator-tool-field > span:first-child:not(.official-model-select) { display: none; }
+    & .creator-tool-primary {
+      display: inline-flex; justify-content: center; align-items: center; gap: 7px; padding-inline: 17px;
+      &:enabled { background: #f4d914; color: #101214; box-shadow: none; }
+    }
+    & .wt-desktop-hint { margin: 12px 20px 0; }
+  }
+  & .web-home-examples {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 34px;
+    & h2 { grid-column: 1 / -1; font: var(--type-h2); }
+    & button {
+      display: flex; flex-direction: column; min-width: 0; padding: 0 0 16px; border-radius: 12px;
+      border: 1px solid var(--border); background: var(--surface); text-align: start; cursor: pointer; overflow: hidden;
+      &:hover { border-color: var(--border-strong); background: var(--surface-2); }
+      &:hover svg { color: var(--accent); }
+    }
+    & img { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-bottom: 1px solid var(--border-hairline); }
+    & strong { align-self: stretch; margin: 14px 16px 5px; color: var(--text); font: var(--type-h3); }
+    & svg { color: var(--muted); }
+    & span { margin-inline: 16px; color: var(--muted); font: var(--type-meta); }
+  }
+  @media (max-width: 1000px) {
+    & .web-home-inner { padding-block: 24px; }
+    & .web-home-toolbar { gap: 6px; }
+    & .web-home-toolbar button { padding-inline: 7px; }
+  }
+  @media (max-width: 760px) {
+    & .web-home-examples { grid-template-columns: minmax(0, 1fr); }
+    & [role=tablist] { width: 100%; }
+    & .web-home-toolbar > button { margin-inline-start: auto; }
+  }
+}
+:root[data-surface="web"] .web-handoff-message {
+  color: var(--muted); font: var(--type-sub); margin: 12px auto; max-width: 1080px;
+}

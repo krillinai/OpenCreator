@@ -114,7 +114,7 @@ it('uses a completed probe synchronously, only on submit, and reuses it when the
 
 it('starts the English sample without a same-language warning even with an explicit English source', () => {
   select('Source language', 'English');
-  fireEvent.click(screen.getByText('Try a 10-second sample (Free)'));
+  fireEvent.click(screen.getByText('Try 10s sample'));
   expect(screen.queryByRole('alert')).toBeNull();
   expect(TranslationSession.prototype.start).toHaveBeenCalledWith(undefined, expect.any(Function), { sampleLocale: 'en-US' });
 });

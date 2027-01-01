@@ -592,6 +592,7 @@ export class TranslationSession {
 
   private startSample(locale: string) {
     this.isSample = true;
+    this.adapters.telemetry.trackSampleRun('start');
     const project = this.project;
     project.sourceLanguage = 'en';
     if (project.targetLanguage === 'en') project.targetLanguage = /^zh(?:-|$)/i.test(locale) ? 'zh_cn' : 'es';
@@ -634,6 +635,7 @@ export class TranslationSession {
       this.segments = new Map(this.segments).set(take.cueId, take);
       this.status('dubbing', { ratio: done / cues.length, totalItems: cues.length, completedItems: done });
     });
+    this.adapters.telemetry.trackSampleRun('dub_complete');
     this.completed = 'dubbing';
   }
 
@@ -1127,6 +1129,7 @@ export class TranslationSession {
     download(url, `${this.basename}-${variant}.srt`);
     window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
     if (this.id) this.adapters.telemetry.trackEvent(this.id, 'web_export_srt', variant);
+    if (this.isSample) this.adapters.telemetry.trackSampleRun('export');
   }
 
   container(mode: ExportMode): Container {
@@ -1183,6 +1186,7 @@ export class TranslationSession {
           this.downloadExport();
         }
         this.completed = 'export';
+        if (this.isSample) this.adapters.telemetry.trackSampleRun('export');
       } catch (error) {
         if (id && !signal.aborted && (error as Error)?.name !== 'AbortError') trackEvent(id, 'web_export_mp4', 'failed');
         throw error;

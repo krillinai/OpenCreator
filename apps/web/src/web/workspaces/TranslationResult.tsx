@@ -38,6 +38,10 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
 }) {
   const l = useLocalizedCopy();
   const { engine, url, project, segments, step, previewDubbed, storage, completed } = session;
+  const convert = () => {
+    session.adapters.telemetry.trackSampleRun('convert_real');
+    onBack?.();
+  };
   const { firstAudioPtsSec } = project;
   const layout = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -119,7 +123,7 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
         <button className="wt-button" title={l('返回首页', 'Back home')} onClick={onBack}><ArrowLeft size={16} /></button>
         {session.isSample ? <>
           <SampleLabel target={project.targetLanguage} />
-          <button type="button" className="wt-button" onClick={onBack}>{l('上传我的视频', 'Translate your video')}</button>
+          <button type="button" className="wt-button" onClick={convert}>{l('上传我的视频', 'Translate your video')}</button>
         </> : <strong title={session.title}>{session.title}</strong>}
         <small role="status" data-storage={storage}>{storage === 'pending' ? l('正在保存', 'Saving') : storage === 'saved' ? l('已保存到本机', 'Saved locally') : ''}</small>
         {completed && completed !== 'export' && <small className="wt-sr" role="status">{completed === 'translate'
@@ -144,7 +148,7 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
       <div className="wt-redub-notice wt-row" role="status">
         {l('上传你自己的视频，即可自由切换全部 34 种音色、支持全语种 AI 配音并逐句重配。',
           'Upload your own video to customize all 34 voices, dub any language, and re-dub individual lines.')}
-        <button type="button" className="wt-button" onClick={onBack}>{l('上传视频', 'Upload video')}</button>
+        <button type="button" className="wt-button" onClick={convert}>{l('上传视频', 'Upload video')}</button>
       </div>}
     {!session.isSample && session.needsRedub && <div className="wt-redub-notice" role="status">
       {l('受影响片段需重新配音，撤销可恢复原配音。', 'Affected clips need redubbing. Undo to restore the original audio.')}

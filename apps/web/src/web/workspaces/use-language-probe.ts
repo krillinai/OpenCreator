@@ -19,12 +19,13 @@ async function probe(file: File, adapters: WebAdapters, signal: AbortSignal) {
 
 type Probe = {
   controller: AbortController;
+  begin?: () => void;
   language?: string;
   pending?: Promise<void>;
   timer?: number;
 };
 
-export function useLanguageProbe(file: File | undefined, adapters: WebAdapters) {
+export function useLanguageProbe(file: File | undefined, adapters: WebAdapters, { deferUntilSubmit = false } = {}) {
   const cache = useRef(new Map<string, string>());
   const current = useRef<Probe | undefined>(undefined);
   const [checking, setChecking] = useState(false);
@@ -35,7 +36,8 @@ export function useLanguageProbe(file: File | undefined, adapters: WebAdapters) 
     const entry: Probe = { controller: new AbortController(), language: cache.current.get(key) };
     current.current = entry;
     const { signal } = entry.controller;
-    if (!entry.language) {
+    if (!entry.language) entry.begin = () => {
+      entry.begin = undefined;
       entry.pending = probe(file, adapters, signal).catch(() => undefined).then(language => {
         if (!signal.aborted && language) {
           entry.language = language;
@@ -43,16 +45,18 @@ export function useLanguageProbe(file: File | undefined, adapters: WebAdapters) 
         }
         entry.pending = undefined;
       });
-    }
+    };
+    if (!deferUntilSubmit) entry.begin?.();
     return () => {
       clearTimeout(entry.timer);
       current.current = undefined;
       entry.controller.abort();
     };
-  }, [file, adapters]);
+  }, [file, adapters, deferUntilSubmit]);
 
   function check(ready: (language?: string) => void) {
     const entry = current.current;
+    entry?.begin?.();
     if (!entry?.pending) return ready(entry?.language);
     if (entry.timer !== undefined) return;
     setChecking(true);

@@ -54,20 +54,41 @@ export const appLanguageOptions: ReadonlyArray<AppLanguageOption> = ([
 export const languagePreferenceStorageKey = 'opencreator.preferences.language';
 export const defaultLanguagePreference: AppLanguagePreference = 'en-US';
 
+function webSurface() {
+  return typeof document !== 'undefined' && document.documentElement.dataset.surface === 'web';
+}
+function siteLanguage(value?: string | null) {
+  return value === 'zh' ? 'zh-CN' : value === 'en' ? 'en-US' : undefined;
+}
 export function readLanguagePreference(): AppLanguagePreference {
+  if (webSurface()) {
+    const url = siteLanguage(new URLSearchParams(location.search).get('lang'))
+      ?? siteLanguage(new URLSearchParams(location.hash.split('?')[1]).get('lang'));
+    if (url) return url;
+  }
   try {
     const value = window.localStorage.getItem(languagePreferenceStorageKey);
-    return isLanguagePreference(value) ? value : defaultLanguagePreference;
-  } catch {
-    return defaultLanguagePreference;
+    if (isLanguagePreference(value)) return value;
+  } catch { /* Storage may be disabled separately from cookies. */ }
+  if (webSurface()) {
+    try {
+      const site = siteLanguage(document.cookie.match(/(?:^|;\s*)opencreator_language=(zh|en)(?:;|$)/)?.[1]);
+      if (site) return site;
+    } catch { /* Use the browser language. */ }
+    return resolveSystemLanguage().startsWith('zh') ? 'zh-CN' : 'en-US';
   }
+  return defaultLanguagePreference;
 }
 
 export function writeLanguagePreference(preference: AppLanguagePreference): void {
   try {
     window.localStorage.setItem(languagePreferenceStorageKey, preference);
-  } catch {
-    return;
+  } catch { /* Cookie sync remains available without local storage. */ }
+  if (webSurface()) {
+    try {
+      const lang = resolveAppLanguage(preference).startsWith('zh') ? 'zh' : 'en';
+      document.cookie = `opencreator_language=${lang}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    } catch { /* The in-memory selection still applies. */ }
   }
 }
 

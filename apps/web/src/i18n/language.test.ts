@@ -12,6 +12,29 @@ import {
 } from './language.js';
 
 describe('display language preference', () => {
+  it('uses query, fragment, storage and cookie in order only on the Web surface', () => {
+    try {
+      document.documentElement.dataset.surface = 'web';
+      document.cookie = 'opencreator_language=zh; Path=/';
+      expect(readLanguagePreference()).toBe('zh-CN');
+      localStorage.setItem(languagePreferenceStorageKey, 'en-US');
+      expect(readLanguagePreference()).toBe('en-US');
+      history.replaceState(null, '', '/app#/workbench?lang=zh');
+      expect(readLanguagePreference()).toBe('zh-CN');
+      history.replaceState(null, '', '/app?lang=en#/workbench?lang=zh');
+      expect(readLanguagePreference()).toBe('en-US');
+      writeLanguagePreference('en-US');
+      expect(document.cookie).toContain('opencreator_language=en');
+      delete document.documentElement.dataset.surface;
+      writeLanguagePreference('zh-CN');
+      expect(document.cookie).toContain('opencreator_language=en');
+      expect(readLanguagePreference()).toBe('zh-CN');
+    } finally {
+      delete document.documentElement.dataset.surface;
+      document.cookie = 'opencreator_language=; Max-Age=0; Path=/';
+      history.replaceState(null, '', '/');
+    }
+  });
   it('offers every supported language exactly once', () => {
     expect(appLanguageOptions.map(option => option.value).sort()).toEqual([...openCreatorLanguages].sort());
   });

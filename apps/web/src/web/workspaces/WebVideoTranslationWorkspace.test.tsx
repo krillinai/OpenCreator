@@ -15,6 +15,7 @@ import { AuthPaywallModals } from './AuthPaywallModals.js';
 import { WebProgressBar, WebWorkflowSteps } from './WebProgressBar.js';
 import { TranslationResult } from './TranslationResult.js';
 import { TranslationSession, type WebStageProgress } from './translation-session.js';
+import * as handoff from './web-handoff-consumer.js';
 
 let adapters: WebAdapters;
 const created = vi.fn();
@@ -175,6 +176,35 @@ function choose(file: File) {
   fireEvent.click(screen.getByText('Start translation'));
 }
 
+it.each(['', 'ja'])('keeps transferred media local until submit with source "%s"', async sourceLanguage => {
+  const probe = vi.fn(async () => 'es');
+  adapters.loadEngine = async () => ({ ...engine, inspectMediaFile: inspect, languageProbeInput: probe });
+  const start = vi.spyOn(TranslationSession.prototype, 'start').mockResolvedValue(undefined);
+  vi.spyOn(handoff, 'consumeHandoffIntent').mockReturnValueOnce({
+    tool: 'video-translation', autoStart: false, file: original,
+    translation: { sourceLanguage, targetLanguage: 'fr', bilingual: true, translationPosition: 'bottom', clipLimitSec: 180 }
+  });
+  show();
+  await screen.findByText(/00:06/);
+  expect(screen.getByRole('button', { name: 'Translation settings' })).toHaveTextContent('FrenchBilingual · BottomSubtitles onlyFirst 180s');
+  expect(probe).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Start translation'));
+  await waitFor(() => expect(start).toHaveBeenCalledWith(original, expect.any(Function)));
+  expect(probe).toHaveBeenCalledTimes(sourceLanguage ? 0 : 1);
+});
+
+it('restores safe settings and waits for a new file after a failed transfer', () => {
+  const start = vi.spyOn(TranslationSession.prototype, 'start').mockResolvedValue(undefined);
+  vi.spyOn(handoff, 'consumeHandoffIntent').mockReturnValueOnce({
+    tool: 'video-translation', autoStart: false, reselect: true, translation: { targetLanguage: 'es', bilingual: false }
+  });
+  show();
+  expect(screen.getByText(/Please choose it again/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Translation settings' })).toHaveTextContent('SpanishTarget only');
+  expect(start).not.toHaveBeenCalled();
+});
+
 it.each([
   ['en-US', 'es', 'Free sample · English → Spanish · 0 credits'],
   ['zh-CN', 'zh', '免费示例 · 英语 → 简体中文 · 0 积分']
@@ -189,7 +219,8 @@ it.each([
   adapters.loadEngine = async () => ({ ...engine, inspectMediaFile: inspect,
     probeWebCodecsSupport: async () => ({ aac: true, avc: true, opus: true }) });
   const { container } = show(undefined, locale);
-  const sample = zh ? '免费体验 10 秒示例' : 'Try a 10-second sample (Free)';
+  const sample = zh ? '体验 10 秒示例' : 'Try 10s sample';
+  const track = vi.spyOn(adapters.telemetry, 'trackSampleRun').mockImplementation(() => undefined);
   const finish = () => act(async () => {
     await vi.dynamicImportSettled();
     await vi.advanceTimersByTimeAsync(5500);
@@ -209,6 +240,7 @@ it.each([
   expect(adapters.ttsPreview.getTtsVoices).not.toHaveBeenCalled();
   expect(requests).toEqual([expect.stringMatching(/sample-321-10s\.mp4$/), expect.stringContaining(`sample-321-dub-${stem}.wav`)]);
   fireEvent.click(screen.getByRole('button', { name: zh ? '上传视频' : 'Upload video' }));
+  expect(track.mock.calls).toEqual([['start'], ['dub_complete'], ['convert_real']]);
   expect(screen.getByText(sample)).toBeEnabled();
 });
 
@@ -217,13 +249,13 @@ it('opens the same local picker from the empty primary action and prompt without
   const { container } = show();
   const input = screen.getByLabelText('Choose local file');
   const picker = vi.spyOn(input, 'click');
-  const submit = screen.getByRole('button', { name: 'Start translation' });
+  const submit = screen.getByRole('button', { name: 'Choose file' });
   expect(submit).toBeEnabled();
-  expect(container.querySelector('.image-generation-reference-copy')).toHaveTextContent('UploadLocal file');
+  expect(container.querySelector('.wt-formats')).toHaveTextContent('MP4MOVWebMMP3M4AWAVSRT');
   vi.mocked(fetch).mockClear();
   fireEvent.click(submit);
   expect(picker).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByText('Drop a video, audio or subtitle file here — MP4, MOV, WebM, MP3, M4A, WAV or SRT'));
+  fireEvent.click(screen.getByText(/Drop a video, audio or subtitle file here/));
   expect(picker).toHaveBeenCalledTimes(2);
   expect(start).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
@@ -281,7 +313,7 @@ it.each(['zh-CN', 'en-US'] as const)('requires fresh MP4 export consent before s
   expect(submit).toBeDisabled();
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent(zh ? '带字幕的 MP4' : 'subtitled MP4');
-  expect(within(alert).getByRole('link')).toHaveAttribute('href', zh ? '/?lang=zh#download' : '/#download');
+  expect(within(alert).getByRole('link')).toHaveAttribute('href', zh ? '/zh/#download' : '/#download');
   expect(caps).toHaveBeenCalledWith(media.target.width, media.target.height);
   fireEvent.submit(submit.closest('form')!);
   expect(start).not.toHaveBeenCalled();
@@ -297,7 +329,7 @@ it.each(['zh-CN', 'en-US'] as const)('requires fresh MP4 export consent before s
 it('supports dropping, replacing and removing a local file in the compact composer', async () => {
   const { container } = show();
   const drop = container.querySelector('.wt-upload')!;
-  const start = screen.getByRole('button', { name: 'Start translation' });
+  const start = screen.getByRole('button', { name: 'Choose file' });
   expect(start).toBeEnabled();
   expect(screen.getByLabelText('Choose local file')).toHaveAttribute('accept', '.mp4,.mov,.webm,.mp3,.m4a,.wav,.srt');
   fireEvent.dragOver(drop);
@@ -325,7 +357,7 @@ it('supports dropping, replacing and removing a local file in the compact compos
   fireEvent.change(input, { target: { files: [new File(['text'], 'captions.srt')] } });
   fireEvent.click(screen.getByLabelText('Clear file'));
   expect(screen.getByLabelText('Choose local file')).toBeInTheDocument();
-  expect(screen.getByText('Try a 10-second sample (Free)')).toBeEnabled();
+  expect(screen.getByText('Try 10s sample')).toBeEnabled();
   expect(container.querySelector('select')).toBeNull();
 });
 
@@ -372,10 +404,9 @@ it('keeps translation position through caption toggles and saves it to the studi
 
 it('shows the bilingual modes and the compact voice dropdown in Chinese', async () => {
   show(undefined, 'zh-CN');
-  expect(screen.getByText('上传')).toBeVisible();
-  expect(screen.getByText('本地文件')).toBeVisible();
-  expect(screen.getByText('免费体验 10 秒示例')).toBeEnabled();
-  expect(screen.getByText('免费示例 · 0 积分')).toBeVisible();
+  expect(screen.getByText('选择文件')).toBeVisible();
+  expect(screen.getByText('体验 10 秒示例')).toBeEnabled();
+  expect(screen.getByText('免费 · 0 积分')).toBeVisible();
   const settings = screen.getByRole('button', { name: '翻译设置' });
   expect(settings).toHaveTextContent('自动检测 → 英语双语 · 译文在上仅字幕全片');
   fireEvent.click(settings);

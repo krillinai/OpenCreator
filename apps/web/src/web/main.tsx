@@ -3,6 +3,7 @@ document.documentElement.dataset.surface = 'web';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createWebAdapters, finishAuthPopup } from './adapters/web-adapters.js';
+import { claimHandoffOnce } from './workspaces/web-handoff-consumer.js';
 import { applyAccentColor, readAccentColorPreference, readCustomAccentColorPreference } from '../styles/accent-color.js';
 import { applyColorMode, readColorModePreference } from '../styles/color-mode.js';
 import { installAutoHidingScrollbars } from '../styles/scrollbar-visibility.js';
@@ -17,7 +18,7 @@ if (!finishAuthPopup()) {
   applyAccentColor(readAccentColorPreference(), readCustomAccentColorPreference());
   installAutoHidingScrollbars();
   installWindowResizeStability();
-  void import('./WebApp.js').then(({ WebApp }) => {
+  void Promise.all([import('./WebApp.js'), claimHandoffOnce()]).then(([{ WebApp }]) => {
     const adapters = createWebAdapters();
     adapters.telemetry.trackPageView();
     createRoot(document.getElementById('root')!).render(<StrictMode><WebApp adapters={adapters} /></StrictMode>);

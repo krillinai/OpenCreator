@@ -99,6 +99,7 @@ export default function ImageGenerationWorkspace(props: {
   onBack(): void;
   promptHint?: string;
   requireReference?: boolean;
+  initialReferenceFile?: File;
   embedded?: boolean;
   embeddedTabs?: ReactNode;
   forceComposer?: boolean;
@@ -175,7 +176,7 @@ export default function ImageGenerationWorkspace(props: {
     return () => { active = false; };
   }, [props.creatorServicesService, official.official]);
   useEffect(() => {
-    if (!imageOptions || official.taskRunning) return;
+    if (!imageOptions || official.taskRunning || (gatewayOnly && !official.model && session?.state.aspectRatio)) return;
     const inheritedRatio = aspectRatio || imageSizeAspectRatio(size);
     const inheritedQuality = activeQuality || quality;
     const nextRatio = imageOptions.aspectRatios?.includes(inheritedRatio) ? inheritedRatio : imageOptions.aspectRatios?.[0] ?? '';
@@ -192,7 +193,7 @@ export default function ImageGenerationWorkspace(props: {
       );
     }
   }, [imageOptions, official.taskRunning, official.official, aspectRatio, resolution, activeQuality, count, size, quality]);
-  const [referenceFile, setReferenceFile] = useState<File | null>(null);
+  const [referenceFile, setReferenceFile] = useState<File | null>(props.initialReferenceFile ?? null);
   const [referencePreview, setReferencePreview] = useState('');
   const resultVersion = session?.job.state.resultVersion;
   const [imageUrls, setImageUrls] = useState<Record<string, string>>({});
@@ -318,13 +319,14 @@ export default function ImageGenerationWorkspace(props: {
     activeReferenceArtifact?.version, activeReferenceArtifact?.sha256, activeReferenceArtifact?.path]);
   const currentReferenceName = referenceFile?.name
     ?? readArtifactString(activeReferenceArtifact, 'fileName');
+  const retainedReference = !!referenceFile && referenceFile === props.initialReferenceFile && !supportsReferenceImage;
   useEffect(() => {
-    if (supportsReferenceImage || official.taskRunning || busy) return;
+    if (supportsReferenceImage || official.taskRunning || busy || retainedReference) return;
     if (referenceFile !== null) setReferenceFile(null);
     if (activeReferenceArtifact !== undefined) {
       session?.updateDraft({ referenceImageArtifactId: null }, { semantic: true });
     }
-  }, [supportsReferenceImage, official.taskRunning, busy, referenceFile, activeReferenceArtifact?.id, session?.updateDraft]);
+  }, [supportsReferenceImage, official.taskRunning, busy, retainedReference, referenceFile, activeReferenceArtifact?.id, session?.updateDraft]);
   const shouldLoadDefaultProvider = session !== null
     && (
       session.state.provider === undefined
@@ -586,7 +588,7 @@ export default function ImageGenerationWorkspace(props: {
   }
 
   async function generate() {
-    if (busy) return;
+    if (busy || retainedReference) return;
     if (!requireGenerationAccess(!official.official && !pendingModelId)) return;
     if (official.official && !official.ready) { setError(l('官方图片服务暂不可用，请在账户页面检查连接状态', 'Official image service is unavailable. Check the connection in your account.')); return; }
     if (session === null) {
@@ -858,7 +860,7 @@ export default function ImageGenerationWorkspace(props: {
                 {!props.embedded ? <span>{gatewayOnly && (currentReferenceName || props.requireReference) ? l('图生图', 'Image to image')
                   : l('文字生成图像', 'Text to image', 'Text till bild')}</span> : null}
               </div>
-              {supportsReferenceImage ? (
+              {supportsReferenceImage || retainedReference ? (
                 <div className="image-generation-reference" data-loaded={Boolean(currentReferenceName)}>
                   <label className="image-generation-reference-upload" title={currentReferenceName ? l('更换参考图', 'Replace reference') : l('添加参考图', 'Add reference image')}>
                     <input
@@ -924,7 +926,7 @@ export default function ImageGenerationWorkspace(props: {
                 hideHeader={props.embedded}
               />
               <div className="image-generation-submit-row">
-                <button className="creator-tool-primary" type="submit" disabled={busy}>
+                <button className="creator-tool-primary" type="submit" disabled={busy || retainedReference}>
                   {busy ? <LoaderCircle className="smart-dubbing-spinner" size={16} /> : selectedResult ? <RotateCcw size={16} /> : <Sparkles size={16} />}
                   {busy ? l('正在生成', 'Generating') : selectedResult ? l('重新生成', 'Regenerate') : l('开始生成', 'Generate')}
                 </button>
@@ -932,6 +934,8 @@ export default function ImageGenerationWorkspace(props: {
             </div>
           </fieldset>
         </form>
+        {retainedReference && <p className="creator-tool-notice" role="status">{l(
+          '已保留参考图，请选择支持参考图的模型或移除图片。', 'Reference saved in this tab. Choose a compatible model or remove the image.')}</p>}
 
         {!props.embedded && (selectedResult || generating) ? (
           <section className="image-generation-output media-generation-output-panel" aria-labelledby="image-output-title">

@@ -38,6 +38,7 @@ beforeEach(() => {
   vi.spyOn(adapters.history.jobStore, 'saveProject');
   vi.spyOn(adapters.history.jobStore, 'saveWaveform');
   vi.spyOn(adapters.telemetry, 'trackEvent');
+  vi.spyOn(adapters.telemetry, 'trackSampleRun').mockImplementation(() => undefined);
   session = new TranslationSession(adapters, vi.fn());
 });
 
@@ -125,6 +126,7 @@ it.each([
   expect(requests[1]).toMatch(`sample-321-dub-${language}.wav`);
   if (language !== 'zh') expect(session.project).toMatchObject({ voiceModel: 'grok-tts', voiceId: 'altair' });
   expect(session.completed).toBe('dubbing');
+  expect(vi.mocked(adapters.telemetry.trackSampleRun).mock.calls).toEqual([['start'], ['dub_complete']]);
   expect(session.segments.size).toBe(6);
   expect([...session.segments.values()].every(t => t.speedFactor === 1 && t.samples.length > 0)).toBe(true);
   const cue = session.project.cues[0]!;
