@@ -33,7 +33,8 @@ export function DubbingControls({ session }: { session: TranslationSession }) {
       {isSample ? <div className="wt-voice-field">
         <button type="button" className="wt-voice-trigger" disabled={busy}
           aria-label={l('更换音色', 'Change voice')} onClick={() => session.showSampleNotice()}>
-          <strong>{active || l('默认音色', 'Default voice')}</strong><ChevronDown size={15} />
+          <strong>{session.sampleCast ? [...new Set(session.sampleCast)].map(voiceName).join(' & ') :
+            l('默认音色', 'Default voice')}</strong><ChevronDown size={15} />
         </button>
       </div> : <WebVoiceDropdown session={session} />}
     </div>

@@ -63,13 +63,15 @@ it.each(['expired', 'mismatch', 'autoStart', 'oversize', 'missing'])('fails clos
   expect(consumeHandoffIntent(tool)).toEqual({ tool, reselect: true, autoStart: false });
   expect(location.hash).not.toMatch(/handoff|sample/);
 });
-it.each(['sample=321', 'fallback=reselect', 'handoff=missing&sample=321'])('accepts only safe public settings for %s', async params => {
+it.each(['sample=sintel', 'sample=321', 'fallback=reselect', 'handoff=missing&sample=321', 'handoff=missing&sample=sintel'])('accepts only safe public settings for %s', async params => {
   history.replaceState(null, '', `/app#/workbench?tool=video-translation&${params}&lang=zh&target=ja&bilingual=bottom&dubbing=1`);
   const { claimHandoffOnce, consumeHandoffIntent } = await import('./web-handoff-consumer.js');
   await claimHandoffOnce();
   expect(consumeHandoffIntent('video-translation')).toMatchObject({
-    autoStart: params === 'sample=321', translation: { targetLanguage: 'ja', bilingual: true, translationPosition: 'bottom', dubbing: true }
+    ...(params.startsWith('sample=') ? { autoStart: true, sample: 'sintel' } : { autoStart: false, reselect: true }),
+    translation: { targetLanguage: 'ja', bilingual: true, translationPosition: 'bottom', dubbing: true }
   });
+  expect(consumeHandoffIntent('video-translation')).toBeUndefined();
   expect(location.hash).not.toMatch(/handoff|fallback|sample/);
 });
 it('does not claim over a restored job', async () => {

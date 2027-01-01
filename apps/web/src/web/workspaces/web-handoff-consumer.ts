@@ -12,7 +12,7 @@ type Translation = {
 export type HandoffIntent = {
   tool: HandoffTool;
   translation?: Partial<Translation>;
-} & ({ autoStart: true; tool: 'video-translation'; sample: 321 } | {
+} & ({ autoStart: true; tool: 'video-translation'; sample: 'sintel' } | {
   autoStart: false;
   file?: File;
   generation?: { prompt: string; aspectRatio?: string; duration?: 5 | 10 };
@@ -132,8 +132,8 @@ async function claimFromLocation() {
           || pointer.expiresAt <= Date.now() || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) return;
       pending = decode(await take(id), tool, id, pointer.expiresAt) ?? pending;
     } catch { /* Private browsing and missing records keep the reselect state. */ }
-  } else if (tool === 'video-translation' && sample === '321') {
-    pending = { tool, sample: 321, autoStart: true, translation: settings };
+  } else if (tool === 'video-translation' && (sample === 'sintel' || sample === '321')) {
+    pending = { tool, sample: 'sintel', autoStart: true, translation: settings };
   }
 }
 

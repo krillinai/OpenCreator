@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { GatewayAccountState } from '@opencreator/protocol';
+import { Download, History, Image, Video } from 'lucide-react';
 import { publicAssetUrl } from '../app/public-asset-url.js';
 import type { DashboardGenerationMode } from '../features/dashboard/DashboardGenerationComposer.js';
 import { useLocalizedCopy } from '../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from './adapters/web-adapters.js';
 import WebGenerationWorkspace from './workspaces/WebGenerationWorkspace.js';
 import WebVideoTranslationWorkspace from './workspaces/WebVideoTranslationWorkspace.js';
+import { SintelCredit } from './workspaces/SintelCredit.js';
 import './styles/WebDashboardHome.css';
 
 type Tab = 'translation' | 'image' | 'video';
@@ -35,9 +37,9 @@ export default function WebDashboardHome(props: {
   useEffect(() => { props.onModeChange(tab); }, [tab, props.onModeChange]);
   const items = [
     { key: 'translation', label: l('视频翻译', 'Video Translation'),
-      alt: l('学习法双语字幕片段', 'Bilingual study method clip'),
-      caption: l('翻译字幕并为视频配音', 'Translate and dub a clip'),
-      detail: l('19 种语言、Grok 配音与硬字幕导出', '19 languages, Grok voices, burned-in subtitles') },
+      alt: l('火光中的 Sintel', 'Sintel in firelight'),
+      caption: l('《Sintel》10 秒电影示例', 'Sintel — 10-second cinema sample'),
+      detail: l('19 种语言，Grok 双角色配音', '19 languages, two Grok voices') },
     { key: 'image', label: l('图像生成', 'Image Generation'),
       alt: l('太空城的全景插画', 'Illustrated panorama of a space colony'),
       caption: l('用文字或参考图创作', 'Start with text or a reference'),
@@ -60,6 +62,7 @@ export default function WebDashboardHome(props: {
       if (prompt || !drafts[key]) setDrafts({ ...drafts, [key]: { prompt, revision: (drafts[key]?.revision ?? 0) + 1 } });
     }
     setTab(key);
+    if (prompt) composer.current?.querySelector<HTMLButtonElement>(`[data-tab="${key}"]`)?.focus();
   }
   function focusTab(key: Tab) {
     select(key);
@@ -70,9 +73,9 @@ export default function WebDashboardHome(props: {
       <header className="web-home-heading">
         <h1 className="ts-title">{name ? l(`欢迎回来，${name}`, `Welcome back, ${name}`) : 'OpenCreator Web Studio'}</h1>
         <div className="web-home-actions">
-          <button type="button" onClick={props.onHistory}>{l('生成记录', 'History')}</button>
+          <button type="button" onClick={props.onHistory}><History size={16} />{l('生成记录', 'History')}</button>
           <a href={l('/zh/#download', '/#download')} target="_blank" rel="noopener noreferrer"
-            onClick={props.adapters.telemetry.trackDesktopDownload}>{l('下载桌面端', 'Download desktop app')}</a>
+            onClick={props.adapters.telemetry.trackDesktopDownload}><Download size={16} />{l('下载桌面端', 'Download desktop app')}</a>
           {props.preferences}
         </div>
       </header>
@@ -105,28 +108,36 @@ export default function WebDashboardHome(props: {
         })}
       </section>
       <aside className="web-specimen" aria-label={l('样片', 'Sample')}>
-        <h2>{l('样片', 'Sample')}</h2>
-        <figure>
-          <div className="web-film">
-            <img key={tab} alt={active.alt} src={publicAssetUrl(`/dashboard/templates/web-card-${tab}-v1.webp`)} />
-            {tab === 'translation' && <div className="web-caption">
-              <strong>{l('你埋头苦学了三个小时，', 'Estudias tres horas.')}</strong>
-              <span lang="en">You study for three hours.</span>
-            </div>}
-          </div>
-          <figcaption>{active.detail}</figcaption>
-        </figure>
-        {active.key === 'translation' ? <div className="web-specimen-actions" ref={setSampleSlot} /> :
-          <div className="web-specimen-actions">
-            <button type="button" onClick={() => select(active.key, active.prompt)}>{l('载入示例提示词', 'Load sample prompt')}</button>
+        <div className="web-film">
+          <img key={tab} alt={active.alt} src={publicAssetUrl(`/dashboard/templates/${tab === 'translation'
+            ? 'sintel-hero-frame' : `web-card-${tab}-v1`}.webp`)} />
+          {tab === 'translation' && <div className="web-caption">
+            <strong>{l('我在找一个人。', 'Estoy buscando a alguien.')}</strong>
+            <span lang="en">I’m searching for someone.</span>
           </div>}
-        <div className="web-tool-index">
-          {items.filter(item => item.key !== tab).map(item => <button type="button" key={item.key}
-            onClick={() => focusTab(item.key)}>
-            <strong>{item.label}</strong><span>{item.caption}</span>
-          </button>)}
         </div>
+        <div className="web-monitor-controls">
+          <div><h2>{active.caption}</h2><span>{active.detail}</span></div>
+          {active.key === 'translation' ? <div className="web-specimen-actions" ref={setSampleSlot} /> :
+            <div className="web-specimen-actions">
+              <button type="button" onClick={() => select(active.key, active.prompt)}>{l('载入示例提示词', 'Load sample prompt')}</button>
+            </div>}
+        </div>
+        {tab === 'translation' && <SintelCredit />}
       </aside>
+      <div className="web-quick-start">
+        {items.map(item => item.key !== 'translation' && <section key={item.key} aria-labelledby={`quick-${item.key}`}>
+          <header>
+            <h2 id={`quick-${item.key}`}>{item.key === 'image' ? <Image size={18} /> : <Video size={18} />}
+              {l(`${item.label}快速起稿`, `Quick start: ${item.label}`)}</h2>
+            <span>{item.detail}</span>
+          </header>
+          <div>
+            <p>{item.prompt}</p>
+            <button type="button" onClick={() => select(item.key, item.prompt)}>{l('载入提示词', 'Load prompt')}</button>
+          </div>
+        </section>)}
+      </div>
     </div>
   </div>;
 }

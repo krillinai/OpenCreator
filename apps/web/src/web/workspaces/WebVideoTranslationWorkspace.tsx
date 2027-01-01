@@ -160,13 +160,17 @@ function Start({ session, created, tabs, sampleSlot }: {
   useEffect(() => {
     const intent = consumeHandoffIntent('video-translation');
     if (!intent) return;
-    const { bilingual, translationPosition, ...settings } = intent.translation ?? {};
-    session.change({ ...settings, style: { ...session.project.style,
-      ...(translationPosition && { translationPosition }),
-      ...(bilingual !== undefined && { bilingual, displayMode: bilingual ? 'bilingual' : 'target' }) } });
     if (!intent.autoStart) setFile(intent.file);
     setHandoff(intent);
   }, [session]);
+  // Commit the handoff first so an intervening portal render cannot enable the voice catalog for a sample.
+  useEffect(() => {
+    if (!handoff?.translation) return;
+    const { bilingual, translationPosition, ...settings } = handoff.translation;
+    session.change({ ...settings, style: { ...session.project.style,
+      ...(translationPosition && { translationPosition }),
+      ...(bilingual !== undefined && { bilingual, displayMode: bilingual ? 'bilingual' : 'target' }) } });
+  }, [handoff, session]);
   const [confirm, setConfirm] = useState(false);
   const { project, step } = session;
   const preflight = useTranslationPreflight(file, project.clipLimitSec, session.adapters);
@@ -195,6 +199,7 @@ function Start({ session, created, tabs, sampleSlot }: {
     else submit(project.sourceLanguage);
   }
   useEffect(() => { setConfirm(false); }, [file, project.sourceLanguage, project.targetLanguage, project.clipLimitSec]);
+  if (handoff?.autoStart) return null;
   const seconds = Math.min(duration ?? 10, project.clipLimitSec ?? Infinity);
   const estimated = Math.ceil(estimateTranslation(undefined, seconds).total);
   const cost = duration ? l(`约 ${estimated} 积分`, `≈ ${estimated} credits`) : l('按量计费', 'Usage-based');
@@ -221,7 +226,7 @@ function Start({ session, created, tabs, sampleSlot }: {
           <FileDrop session={session} select={selected => { setHandoff(undefined); setFile(selected); }}
             file={file} duration={duration} inputRef={input} onClear={() => { setHandoff(undefined); setFile(undefined); }}
             heading={tabs ?? <h2><FileVideo size={17} />{l('视频翻译', 'Video Translation')}</h2>} />
-          {handoff && !handoff.autoStart && handoff.reselect && <small className="wt-checking" role="status">
+          {handoff?.reselect && <small className="wt-checking" role="status">
             {l('未能带入本地文件，请重新选择文件。', 'Your file could not be transferred. Please choose it again.')}</small>}
           {preflight.pending && <small className="wt-checking" role="status">{l('正在检查文件与导出能力…', 'Checking file and export support…')}</small>}
           {(reason || noMp4) && <div className="wt-preflight" role="alert">

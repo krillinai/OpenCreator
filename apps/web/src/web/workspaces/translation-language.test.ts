@@ -61,7 +61,9 @@ it('keeps the free demo outside the paid pipeline and history', async () => {
   expect(session.error).toBeUndefined();
   for (const spy of [created, account, save, events, transcribe]) expect.soft(spy).not.toHaveBeenCalled();
   expect(session.project.targetLanguage).toBe('es');
-  expect(session.project.cues).toHaveLength(6);
+  expect(session.project.cues.map(cue => cue.sourceText)).toEqual([
+    'I’m searching for someone.', 'Someone very dear?', 'A kindred spirit?', 'A dragon.'
+  ]);
   expect(session.completed).toBe('translate');
 }, 8000);
 

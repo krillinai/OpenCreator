@@ -16,6 +16,7 @@ import { readSettings, saveSettings, readTimelineLayout, saveTimelineLayout, typ
 import { WebSubtitleTimeline } from './WebSubtitleTimeline.js';
 import { useLanguageLabel } from './WebTranslationSettingsPopover.js';
 import { WebLanguageToggle } from '../WebLanguageToggle.js';
+import { SintelCredit } from './SintelCredit.js';
 
 function SampleLabel({ target }: { target: string }) {
   const l = useLocalizedCopy();
@@ -144,6 +145,7 @@ export function TranslationResult({ session, recovery, onBack, notices }: {
           <Download size={15} />{l('导出视频', 'Export video')}</button>
       </div>
     </header>
+    {session.isSample && <SintelCredit />}
     {notices}
     {session.isSample && session.sampleNotice &&
       <div className="wt-redub-notice wt-row" role="status">

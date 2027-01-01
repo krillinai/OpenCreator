@@ -1,34 +1,38 @@
 :root[data-surface="web"],
 :root[data-surface="web"][data-theme="dark"] {
   color-scheme: dark;
-  --oc-paper: #0a0b0d;
-  --oc-tray: #131519;
-  --oc-ink: #f2f3f5;
-  --oc-muted: #959ca6;
-  --oc-rule: #22252b;
-  --oc-mark: #f4d914;
-  --oc-film: #0d0f12;
-  --surface-page: var(--oc-paper);
-  --surface-sidebar: var(--oc-paper);
-  --surface: var(--oc-tray);
-  --surface-2: #191b20;
-  --surface-3: #23262c;
-  --surface-active: #202329;
-  --surface-stage: var(--oc-film);
-  --surface-input: var(--oc-paper);
-  --surface-popover: #191b20;
-  --border-hairline: var(--oc-rule);
-  --border: var(--oc-rule);
-  --border-strong: rgba(235, 242, 248, 0.24);
+  --oc-bg: #0c0a08;
+  --oc-stage: #14110e;
+  --oc-surface: #1b1713;
+  --oc-well: #231e19;
+  --oc-line: #2c2620;
+  --oc-ink: #f3efe6;
+  --oc-muted: #a89f93;
+  --oc-accent: #f2b84b;
+  --oc-darkroom: #0e0d0b;
+  --oc-film-ink: #f2ede4;
+  --surface-page: var(--oc-bg);
+  --surface-sidebar: var(--oc-stage);
+  --surface: var(--oc-surface);
+  --surface-2: var(--oc-stage);
+  --surface-3: var(--oc-well);
+  --surface-active: color-mix(in srgb, var(--oc-ink) 9%, var(--oc-surface));
+  --surface-stage: var(--oc-darkroom);
+  --surface-input: var(--oc-well);
+  --surface-popover: var(--oc-well);
+  --border-hairline: var(--oc-line);
+  --border: var(--oc-line);
+  --border-strong: color-mix(in srgb, var(--oc-ink) 20%, var(--oc-line));
   --text: var(--oc-ink);
   --muted: var(--oc-muted);
-  --subtle: #6b7680;
-  --accent: #f4d914;
-  --accent-hover: #fae342;
-  --accent-strong: #ffe95a;
-  --on-accent: #101214;
-  --accent-ring: rgba(244, 217, 20, 0.45);
-  --accent-soft: rgba(235, 242, 248, 0.07);
+  --text-secondary: var(--oc-muted);
+  --subtle: var(--oc-muted);
+  --accent: var(--oc-accent);
+  --accent-hover: #ffca67;
+  --accent-strong: #ffda94;
+  --on-accent: #120e09;
+  --accent-ring: color-mix(in srgb, var(--oc-accent) 60%, transparent);
+  --accent-soft: color-mix(in srgb, var(--oc-accent) 10%, transparent);
   --accent-glow: var(--accent-soft);
   --status-success: #34d399;
   --status-success-bg: rgba(52, 211, 153, 0.12);
@@ -43,9 +47,9 @@
   --danger: var(--status-danger);
   --warning: var(--status-warning);
   --success: var(--status-success);
-  --control-disabled-bg: #232930;
-  --control-disabled-border: rgba(235, 242, 248, 0.08);
-  --control-disabled-text: #6b7680;
+  --control-disabled-bg: var(--oc-stage);
+  --control-disabled-border: var(--oc-line);
+  --control-disabled-text: var(--oc-muted);
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
@@ -66,29 +70,19 @@
 
 :root[data-surface="web"][data-theme="light"] {
   color-scheme: light;
-  --oc-paper: #f7f7f5;
-  --oc-tray: #eeeeea;
-  --oc-ink: #121316;
-  --oc-muted: #5a606a;
-  --oc-rule: #dddfe3;
-  --oc-mark: #e5c700;
-  --surface: #fff;
-  --surface-2: var(--oc-tray);
-  --surface-3: #e6e6e1;
-  --surface-active: #e6e6e1;
-  --surface-input: #fff;
-  --surface-popover: #fff;
-  --border-strong: rgba(15, 23, 32, 0.26);
-  --subtle: #7c8b96;
-  --accent: #14181b;
-  --accent-hover: #2b333a;
-  --accent-strong: #14181b;
-  --on-accent: #f8fafc;
-  --accent-ring: rgba(20, 24, 27, 0.45);
-  --accent-soft: rgba(20, 24, 27, 0.07);
-  --control-disabled-bg: #e8ecef;
-  --control-disabled-border: var(--border-hairline);
-  --control-disabled-text: #8c99a3;
+  --oc-bg: #ddd5c7;
+  --oc-stage: #d5ccb9;
+  --oc-surface: #cfc6b5;
+  --oc-well: #e6dfd3;
+  --oc-line: #b8ae9c;
+  --oc-ink: #181512;
+  --oc-muted: #575047;
+  --oc-accent: #b98617;
+  --surface-sidebar: var(--oc-surface);
+  --accent: var(--oc-ink);
+  --accent-hover: #362d24;
+  --accent-strong: var(--oc-ink);
+  --on-accent: var(--oc-film-ink);
   --status-success: #047857;
   --status-warning: #92400e;
   --status-danger: #b91c1c;
@@ -97,9 +91,18 @@
   --shadow-drawer: -12px 0 36px rgba(15, 23, 32, 0.12);
 }
 
-:root[data-surface="web"] body {
+:root[data-surface="web"], :root[data-surface="web"] body {
+  background: var(--oc-bg);
+  color: var(--oc-ink);
   font: var(--type-body);
   font-variant-numeric: tabular-nums;
+}
+:root[data-surface="web"] .web-sintel-credit {
+  display: block; color: var(--oc-muted); font: 440 12px/1.45 var(--font);
+  & a { color: inherit; text-underline-offset: 2px; }
+}
+:root[data-surface="web"] .wt-result > .web-sintel-credit {
+  text-align: center; padding: 4px 12px; background: var(--oc-stage); border-bottom: 1px solid var(--oc-line);
 }
 :root[data-surface="web"] :is(.creator-tools-page-header, .personal-center__heading) h1 { font: var(--type-h1); }
 :root[data-surface="web"] :is(.subtitle-editor-settings, .dashboard-generation-history-date, .wt-dialog) h2 { font: var(--type-h2); }

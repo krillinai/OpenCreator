@@ -54,7 +54,7 @@
   justify-content: center;
   text-align: center;
   padding: 25px 12px;
-  background: var(--oc-tray);
+  background: var(--oc-well);
   border-radius: 8px;
   background: var(--surface-2);
   gap: 7px;
@@ -89,11 +89,11 @@
   & .wt-upload.image-generation-editor { display: flex; flex-direction: column; overflow: visible; }
   & .wt-dropzone {
     display: flex; flex: 1; align-items: center; justify-content: center; flex-direction: column; gap: 16px;
-    padding: 16px; background: var(--oc-tray);
+    padding: 16px; background: var(--oc-well); border-radius: inherit;
     &[data-loaded=true] { flex-direction: row; }
     &:has(.wt-file-picker:focus-visible) { outline: 2px solid var(--oc-ink); }
   }
-  & .wt-upload[data-drag=true] .wt-dropzone { outline: 2px solid var(--oc-mark); outline-offset: -2px; }
+  & .wt-upload[data-drag=true] .wt-dropzone { outline: 2px solid var(--oc-accent); outline-offset: -2px; }
   & .image-generation-reference { flex: none; align-self: center; margin: 0; width: 104px; height: 104px; }
   & .image-generation-reference-upload { min-height: 100%; padding: 0; }
   & .image-generation-reference[hidden] { display: none; }
@@ -406,11 +406,11 @@
     position: relative; overflow: hidden; margin: 8px; border-radius: 8px; border: 1px solid var(--border);
     background: var(--surface-2);
     &[data-current=true] {
-      border-color: color-mix(in srgb, #f4d914 38%, var(--border));
-      &::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: #f4d914; pointer-events: none; }
+      border-color: color-mix(in srgb, var(--oc-accent) 38%, var(--border));
+      &::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--oc-accent); pointer-events: none; }
     }
     & .video-subtitle-cue { padding: 8px 5px; min-height: 60px; }
-    & .video-subtitle-cue[data-focused=true] { background: color-mix(in srgb, #f4d914 8%, var(--surface-2)); }
+    & .video-subtitle-cue[data-focused=true] { background: color-mix(in srgb, var(--oc-accent) 8%, var(--surface-2)); }
     & .video-subtitle-cue + .video-subtitle-cue { border-top: 1px solid var(--border-hairline); }
     & .wt-review, & .wt-silent {
       display: block; background: color-mix(in srgb, var(--surface-3) 65%, var(--surface-2));
@@ -449,11 +449,11 @@
     position: absolute; cursor: grab; touch-action: none; user-select: none;
     border-radius: 4px; box-sizing: border-box;
     &:hover, &:focus-visible { outline: 1px dashed rgba(244, 217, 20, .55); }
-    &[data-dragging=true] { cursor: grabbing; outline: 1.5px solid #f4d914; }
+    &[data-dragging=true] { cursor: grabbing; outline: 1.5px solid var(--oc-accent); }
   }
   & .wt-snap-guide {
-    position: absolute; pointer-events: none; border-left: 1px dashed #f4d914;
-    &.horizontal { border-left: 0; border-top: 1px dashed #f4d914; }
+    position: absolute; pointer-events: none; border-left: 1px dashed var(--oc-accent);
+    &.horizontal { border-left: 0; border-top: 1px dashed var(--oc-accent); }
   }
   & .wt-exit-fullscreen { position: absolute; top: 12px; inset-inline-end: 12px; z-index: 2; }
   & .wt-transport {
@@ -475,7 +475,7 @@
   & .wt-transport [role=menu] { top: auto; bottom: calc(100% + 6px); min-width: 94px; }
   & .wt-volume { display: flex; width: 78px; }
   & .wt-slider {
-    --track: linear-gradient(to right, #f4d914 var(--fill), var(--surface-3) var(--fill));
+    --track: linear-gradient(to right, var(--oc-accent) var(--fill), var(--surface-3) var(--fill));
     appearance: none; margin: 0; padding: 0; border: 0; min-width: 0; width: 100%; height: 24px;
     background: var(--track) center / 100% 4px no-repeat; cursor: pointer;
   }
@@ -560,7 +560,7 @@
     background: var(--surface-2); color: var(--muted); padding: 3px; border: 1px solid var(--border);
     border-radius: 7px; font: 500 11px/1.2 var(--font);
     &:hover { color: var(--text); border-color: var(--border-strong); }
-    &[aria-pressed=true] { outline: 2px solid #f4d914; outline-offset: -2px; background: var(--surface-active); color: var(--text); }
+    &[aria-pressed=true] { outline: 2px solid var(--oc-accent); outline-offset: -2px; background: var(--surface-active); color: var(--text); }
     & > span:first-child {
       display: flex; align-items: center; justify-content: center; height: 100%; min-width: 0; line-height: 1.15;
       border-radius: 4px; background: linear-gradient(125deg, #303c48, #192127); paint-order: stroke fill;

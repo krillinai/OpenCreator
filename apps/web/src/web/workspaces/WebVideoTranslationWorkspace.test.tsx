@@ -176,6 +176,16 @@ function choose(file: File) {
   fireEvent.click(screen.getByText('Start translation'));
 }
 
+it('starts a dubbed Sintel handoff once without fetching the voice catalog', () => {
+  const start = vi.spyOn(TranslationSession.prototype, 'start').mockResolvedValue(undefined);
+  vi.spyOn(handoff, 'consumeHandoffIntent').mockReturnValueOnce({
+    tool: 'video-translation', autoStart: true, sample: 'sintel', translation: { targetLanguage: 'es', dubbing: true }
+  });
+  show();
+  expect(start).toHaveBeenCalledOnce();
+  expect(adapters.ttsPreview.getTtsVoices).not.toHaveBeenCalled();
+});
+
 it.each(['', 'ja'])('keeps transferred media local until submit with source "%s"', async sourceLanguage => {
   const probe = vi.fn(async () => 'es');
   adapters.loadEngine = async () => ({ ...engine, inspectMediaFile: inspect, languageProbeInput: probe });
@@ -214,7 +224,7 @@ it.each([
   const requests: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     requests.push(url);
-    return url.endsWith('.wav') ? new Response(readFileSync(`public/dashboard/templates/sample-321-dub-${stem}.wav`)) : new Response('video');
+    return url.endsWith('.wav') ? new Response(readFileSync(`public/dashboard/templates/sample-sintel-dub-${stem}.wav`)) : new Response('video');
   }));
   adapters.loadEngine = async () => ({ ...engine, inspectMediaFile: inspect,
     probeWebCodecsSupport: async () => ({ aac: true, avc: true, opus: true }) });
@@ -231,14 +241,16 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: zh ? '设置' : 'Settings' }));
   fireEvent.click(screen.getByRole('tab', { name: zh ? 'AI 配音' : 'AI dubbing' }));
   expect(container.querySelector('.wt-dubbing-note, .wt-redub-notice')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: zh ? '生成全部配音 0/6' : 'Generate all dubbing 0/6' }));
+  expect(screen.getByText(/Blender Foundation/)).toBeVisible();
+  expect(screen.getByText('Liora & Orion')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: zh ? '生成全部配音 0/4' : 'Generate all dubbing 0/4' }));
   await finish();
-  expect(screen.getByRole('button', { name: zh ? '重新生成全部配音 6/6' : 'Regenerate all dubbing 6/6' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: zh ? '重新生成全部配音 4/4' : 'Regenerate all dubbing 4/4' })).toBeEnabled();
   expect(container.querySelector('.wt-dubbing-note, .wt-redub-notice')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: zh ? '更换音色' : 'Change voice' }));
   expect(screen.getByText(/34 voices|34 种音色/)).toBeVisible();
   expect(adapters.ttsPreview.getTtsVoices).not.toHaveBeenCalled();
-  expect(requests).toEqual([expect.stringMatching(/sample-321-10s\.mp4$/), expect.stringContaining(`sample-321-dub-${stem}.wav`)]);
+  expect(requests).toEqual([expect.stringMatching(/sample-sintel-10s\.mp4$/), expect.stringContaining(`sample-sintel-dub-${stem}.wav`)]);
   fireEvent.click(screen.getByRole('button', { name: zh ? '上传视频' : 'Upload video' }));
   expect(track.mock.calls).toEqual([['start'], ['dub_complete'], ['convert_real']]);
   expect(screen.getByText(sample)).toBeEnabled();

@@ -6,7 +6,7 @@ import * as engine from '../engine/index.js';
 import { sampleCues, sampleTrack, sampleWavs } from './sample-demo-data.js';
 import { TranslationSession } from './translation-session.js';
 
-const stem = (language: string) => new Uint8Array(readFileSync(`public/dashboard/templates/sample-321-dub-${language}.wav`));
+const stem = (language: string) => new Uint8Array(readFileSync(`public/dashboard/templates/sample-sintel-dub-${language}.wav`));
 const requests: string[] = [];
 let adapters: ReturnType<typeof createWebAdapters>;
 let session: TranslationSession;
@@ -22,15 +22,15 @@ beforeEach(() => {
   requests.length = 0;
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     requests.push(url);
-    if (url.endsWith('sample-321-10s.mp4')) return new Response('video');
-    const language = url.match(/sample-321-dub-(zh|es|ja)\.wav$/)?.[1];
+    if (url.endsWith('sample-sintel-10s.mp4')) return new Response('video');
+    const language = url.match(/sample-sintel-dub-(zh|es|ja)\.wav$/)?.[1];
     if (language) return new Response(stem(language));
     throw new Error(`Unexpected network request: ${url}`);
   }));
   adapters = createWebAdapters();
   adapters.loadEngine = async () => ({
     ...engine, inspectMediaFile: async () => ({ hasAudio: true, hasVideo: true, firstAudioPtsSec: -.02133,
-      durationSec: 10.75, estimatedFps: 24, target: engine.computeTargetDimensions({}),
+      durationSec: 10.6, estimatedFps: 24, target: engine.computeTargetDimensions({}),
       videoCodec: undefined, decoderCodec: undefined, hdr: false }),
     probeWebCodecsSupport: async () => ({ aac: true, avc: true, opus: true })
   });
@@ -63,12 +63,13 @@ async function finish(work: Promise<void> | void) {
   expect(session.error).toBeUndefined();
 }
 
-it('has six timed lines for every language in the Web picker', () => {
+it('has four timed lines for every language in the Web picker', () => {
+  expect(engine.languages).toHaveLength(19);
   for (const target of engine.languages) {
     const cues = sampleCues(target);
-    expect(cues).toHaveLength(6);
+    expect(cues).toHaveLength(4);
     expect(cues.every(c => c.targetText.trim() && (target === 'en' || c.targetText !== c.sourceText))).toBe(true);
-    expect(cues.map(c => c.startSec)).toEqual([0, 1.75, 3.83, 6.09, 7.71, 9.54]);
+    expect(cues.map(c => [c.startSec, c.endSec])).toEqual([[.3, 2.42], [2.86, 4.64], [5.08, 7.16], [8.56, 10.36]]);
   }
 });
 
@@ -78,10 +79,17 @@ it('keeps obsolete recording notices out of web copy', () => {
   expect(files.filter(f => obsolete.test(readFileSync(`src/web/${f}`, 'utf8')))).toEqual([]);
 });
 
-it.each(['zh', 'es', 'ja'])('splits %s into valid 24 kHz PCM WAVs without losing any samples', async language => {
+it.each([
+  ['zh', [0, 27840, 68040, 92760, 112920]],
+  ['es', [0, 38280, 63000, 89640, 113160]],
+  ['ja', [0, 35760, 72840, 116400, 135360]]
+] as const)('splits %s into valid 24 kHz PCM WAVs without losing any samples', async (language, offsets) => {
   const wav = stem(language);
-  const clips = sampleWavs(wav.buffer, sampleTrack(language === 'zh' ? 'zh_cn' : language)!);
-  expect(clips).toHaveLength(6);
+  const track = sampleTrack(language === 'zh' ? 'zh_cn' : language)!;
+  expect(track.offsets).toEqual(offsets);
+  expect(track.offsets[track.offsets.length - 1]! * 2 + 44).toBe(wav.byteLength);
+  const clips = sampleWavs(wav.buffer, track);
+  expect(clips).toHaveLength(4);
   const pcm: Buffer[] = [];
   for (const clip of clips) {
     const data = await clip.arrayBuffer();
@@ -98,17 +106,17 @@ it.each([
   ['en-US', 'en', 'es', true], ['en-US', 'en', 'es', false], ['zh-CN', 'en', 'zh_cn', true],
   ['zh-TW', 'en', 'zh_cn', true], ['zh', 'en', 'zh_cn', false], ['zh-CN', 'ja', 'ja', true],
   ['en-US', 'zh_tw', 'zh_tw', false], ['zh-CN', 'es', 'es', true]
-] as const)('streams %s / %s as %s with six local clips (automatic=%s)', async (sampleLocale, targetLanguage, target, automatic) => {
+] as const)('streams %s / %s as %s with four local clips (automatic=%s)', async (sampleLocale, targetLanguage, target, automatic) => {
   session.change({ dubbing: automatic, targetLanguage });
   const created = vi.fn();
   const started = session.start(undefined, created, { sampleLocale });
   await vi.dynamicImportSettled();
   await vi.advanceTimersByTimeAsync(automatic ? 1200 : 1500);
-  expect(session.project.cues).toHaveLength(3);
-  expect(session.pending).toHaveLength(3);
+  expect(session.project.cues).toHaveLength(2);
+  expect(session.pending).toHaveLength(2);
   await vi.advanceTimersByTimeAsync(automatic ? 1300 : 2100);
-  expect(session.project.cues).toHaveLength(6);
-  expect(session.pending).toHaveLength(3);
+  expect(session.project.cues).toHaveLength(4);
+  expect(session.pending).toHaveLength(2);
   await finish(started);
   expect(session.isSample).toBe(true);
   expect(session.id).toBeUndefined();
@@ -123,11 +131,12 @@ it.each([
   }
   expect(session.sampleNotice).toBe(false);
   const language = target.split('_')[0]!;
-  expect(requests[1]).toMatch(`sample-321-dub-${language}.wav`);
-  if (language !== 'zh') expect(session.project).toMatchObject({ voiceModel: 'grok-tts', voiceId: 'altair' });
+  expect(requests[1]).toMatch(`sample-sintel-dub-${language}.wav`);
+  expect(session.project).toMatchObject({ voiceModel: 'grok-tts', durationSec: 10.6 });
+  expect(session.sampleCast).toEqual(['liora', 'orion', 'orion', 'liora']);
   expect(session.completed).toBe('dubbing');
   expect(vi.mocked(adapters.telemetry.trackSampleRun).mock.calls).toEqual([['start'], ['dub_complete']]);
-  expect(session.segments.size).toBe(6);
+  expect(session.segments.size).toBe(4);
   expect([...session.segments.values()].every(t => t.speedFactor === 1 && t.samples.length > 0)).toBe(true);
   const cue = session.project.cues[0]!;
   for (const custom of [() => session.generate(cue), () => session.generate(cue, true),
@@ -138,9 +147,9 @@ it.each([
   }
   session.change({ cues: session.project.cues.map(c => c === cue ? { ...c, targetText: 'Edit' } : c) });
   await session.flush();
-  expect(session.segments.size).toBe(5);
+  expect(session.segments.size).toBe(3);
   session.undo();
-  expect(session.segments.size).toBe(6);
+  expect(session.segments.size).toBe(4);
   expect(requests).toHaveLength(2);
 });
 
@@ -148,7 +157,7 @@ it('keeps unsupported dubbing silent until explicitly requested', async () => {
   session.change({ targetLanguage: 'fr', dubbing: true });
   await finish(session.start(undefined, vi.fn()));
   expect(session.completed).toBe('translate');
-  expect(session.project.cues[0]?.targetText).toBe('Tu étudies trois heures.');
+  expect(session.project.cues[0]?.targetText).toBe('Je cherche quelqu’un.');
   expect(session.sampleNotice).toBe(false);
   await session.generateSelected();
   expect(session.sampleNotice).toBe(true);
@@ -165,5 +174,5 @@ it('aborts the streaming timer on leaving the studio', async () => {
   expect(vi.getTimerCount()).toBe(0);
   expect(session.completed).toBeUndefined();
   expect(session.project.cues.length).toBeGreaterThan(0);
-  expect(session.project.cues.length).toBeLessThan(6);
+  expect(session.project.cues.length).toBeLessThan(4);
 });

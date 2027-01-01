@@ -1,7 +1,7 @@
 :root[data-surface="web"] {
   @media (min-width: 921px) {
     & .opencreator-shell:not(.is-immersive):not(:has(.wt-result)) {
-      grid-template-columns: 224px minmax(0, 1fr);
+      grid-template-columns: 208px minmax(0, 1fr);
       &.sidebar-collapsed { grid-template-columns: 64px minmax(0, 1fr); }
     }
     & .opencreator-sidebar[data-collapsed="false"] {
@@ -14,23 +14,23 @@
     }
   }
   & .opencreator-sidebar-pane {
-    display: flex; flex-direction: column; background: var(--oc-paper);
-    border-inline-end: 1px solid var(--oc-rule);
-    & .opencreator-sidebar { flex: 1; border: 0; }
-    & .sidebar-brand { border-bottom: 1px solid var(--oc-rule); padding-bottom: 14px; }
+    display: flex; flex-direction: column; background: var(--surface-sidebar);
+    border-inline-end: 1px solid var(--oc-line);
+    & .opencreator-sidebar { flex: 1; border: 0; background: inherit; }
+    & .sidebar-brand { border-bottom: 1px solid var(--oc-line); padding-bottom: 14px; }
     & .sidebar-logo-word { font: 680 19px/1.2 var(--font); letter-spacing: normal; }
     & .sidebar-primary { grid-template-columns: minmax(0, 1fr); }
     & :is(.sidebar-row, .sidebar-account) {
       border: 0; border-radius: 0; background: none; color: var(--oc-muted);
       font: 470 15px/1.4 var(--font);
-      &:hover { color: var(--oc-ink); background: var(--oc-tray); }
+      &:hover { color: var(--oc-ink); background: var(--oc-well); }
       &[aria-current=page] {
-        color: var(--oc-ink); font-weight: 620; background: transparent;
-        box-shadow: inset 3px 0 var(--oc-mark) !important;
+        color: var(--oc-ink); font-weight: 620; background: var(--oc-well); border-radius: 5px;
+        box-shadow: inset 3px 0 var(--oc-accent) !important;
       }
     }
     & .sidebar-row-label, & .sidebar-nav-icon { font: inherit; color: inherit; }
-    & .sidebar-bottom { border-top: 1px solid var(--oc-rule); }
+    & .sidebar-bottom { border-top: 1px solid var(--oc-line); }
   }
 
   & .creator-tools-page-inner:not(:has(.wt-result)) { max-width: 1080px; margin-inline: auto; }
@@ -38,10 +38,6 @@
   &[data-theme="light"] .creator-tool-embedded {
     & :is(.image-generation-composer, .video-generation-composer) { background: var(--surface-2); }
     & :is(.image-generation-action-bar, .video-generation-action-bar) { background: var(--surface); }
-    & :is(.image-generation-submit-row, .video-generation-submit-row) .creator-tool-primary:enabled {
-      --accent: #f4d914;
-      --on-accent: var(--text);
-    }
   }
   & .video-generation-submit-row {
     align-items: center;

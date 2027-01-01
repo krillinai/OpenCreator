@@ -72,6 +72,7 @@ export class TranslationSession {
   isSample = false;
   sampleNotice = false;
   private sampleTrack?: ReturnType<typeof import('./sample-demo-data.js').sampleTrack>;
+  get sampleCast() { return this.sampleTrack?.cast; }
   showSampleNotice() {
     this.sampleNotice = true;
     this.render();
@@ -603,13 +604,17 @@ export class TranslationSession {
       const demo = await import('./sample-demo-data.js');
       signal.throwIfAborted();
       const track = this.sampleTrack = demo.sampleTrack(project.targetLanguage);
-      if (track && 'voice' in track) Object.assign(project, track.voice);
+      if (track) {
+        project.voiceModel = 'grok-tts';
+        project.voiceId = track.cast[0];
+      }
       this.track = dubbingTrack(project);
       const dub = !!project.dubbing && !!track;
       this.status('reading', { ratio: 0, autoDub: dub });
       const media = await demo.sampleMedia(signal);
       await this.attach(media, engine, signal);
-      // The supplied SRT is already on the video timeline, including AAC priming.
+      // Use the film timeline, independent of container rounding and AAC priming.
+      project.durationSec = demo.durationSec;
       project.firstAudioPtsSec = 0;
       project.fingerprintKey = fingerprintKey(media);
       await demo.streamSample(project.targetLanguage, dub, signal, (cues, progress) => {
