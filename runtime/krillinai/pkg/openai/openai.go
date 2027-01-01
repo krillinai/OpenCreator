@@ -291,9 +291,15 @@ func (c *Client) chatCompletionContextWithSystemAndMaxTokens(ctx context.Context
 				Content: query,
 			},
 		},
-		MaxTokens:      maxTokens,
 		Stream:         true,
 		ResponseFormat: responseFormat,
+	}
+	// OpenAI 推理模型（o1/o3/o4/gpt-5）拒绝 max_tokens，必须使用 max_completion_tokens；
+	// 其他兼容供应商（DeepSeek、Qwen、本地模型等）仍使用 max_tokens。
+	if usesMaxCompletionTokens(req.Model) {
+		req.MaxCompletionTokens = maxTokens
+	} else {
+		req.MaxTokens = maxTokens
 	}
 	modelNames := []string{req.Model, config.Conf.Llm.ModelName}
 	// DeepSeek V4 保持较低温度减少结构与分段抖动。
@@ -327,6 +333,16 @@ func (c *Client) chatCompletionContextWithSystemAndMaxTokens(ctx context.Context
 		return "", fmt.Errorf("llm_translation_empty_response: response %s has no content", result.id)
 	}
 	return result.content, nil
+}
+
+func usesMaxCompletionTokens(model string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(model))
+	for _, prefix := range []string{"o1", "o3", "o4", "gpt-5"} {
+		if strings.HasPrefix(normalized, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Client) executeChatCompletion(ctx context.Context, req openai.ChatCompletionRequest, reqID *responseRequestID) (chatCompletionResult, error) {
