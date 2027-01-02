@@ -7,6 +7,7 @@ type Catalog = GatewayModelCatalog & { defaults?: Partial<Record<GatewayModelPur
 type State = GatewayAccountState;
 type Listener = (state: State, reason?: 'auth' | 'billing') => void;
 export type WebGatewayAccountService = GatewayAccountSettingsService & {
+  getShellState(): Promise<State>;
   subscribe(listener: Listener): () => void;
   dispose(): void;
 };
@@ -26,6 +27,7 @@ function loadTaskModels(accountId: string): State['taskModels'] {
 export function createWebGatewayAccount(): WebGatewayAccountService {
   let cached: { state: State; time: number } | undefined;
   let pending: Promise<State> | undefined;
+  let shellPending: Promise<State> | undefined;
   let catalog: Catalog | undefined;
   let loading: Promise<Catalog> | undefined;
   let generation = 0;
@@ -37,7 +39,7 @@ export function createWebGatewayAccount(): WebGatewayAccountService {
 
   function invalidate() {
     generation++;
-    cached = pending = summary = undefined;
+    cached = pending = shellPending = summary = undefined;
   }
 
   function readCatalog(refresh = false) {
@@ -72,6 +74,23 @@ export function createWebGatewayAccount(): WebGatewayAccountService {
       if (error instanceof GatewayError && error.status === 401) return null;
       throw error;
     }
+  }
+
+  // The dashboard and local sample only need identity. Never cache this partial
+  // state as a full model list when the user switches to a generation tool.
+  function getShellState(): Promise<State> {
+    if (pending) return pending;
+    if (cached && Date.now() - cached.time < 30_000) return Promise.resolve(cached.state);
+    const expected = generation;
+    return shellPending ??= profile().then((account): State | Promise<State> => {
+      if (expected !== generation) return getShellState();
+      if (account) popup = null;
+      return {
+        source: 'gateway', transport: 'gateway', account, bindingVersion: null,
+        authState: account ? 'signed_in' : popup && !popup.closed ? 'authorizing' : 'signed_out',
+        activationState: 'inactive', activationError: null, models: []
+      };
+    }).finally(() => { if (expected === generation) shellPending = undefined; });
   }
 
   function getState(options?: { checkAuthorization?: boolean; refreshModels?: boolean }): Promise<State> {
@@ -142,7 +161,7 @@ export function createWebGatewayAccount(): WebGatewayAccountService {
   }
 
   return {
-    getState, getSummary,
+    getState, getShellState, getSummary,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     dispose() { channels.forEach(channel => channel.close()); listeners.clear(); },
     async getAvatar(accountId) {

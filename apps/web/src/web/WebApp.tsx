@@ -86,6 +86,8 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
   const dashboardVisible = route.view === 'dashboard' || (route.view === 'workbench' && !route.tool);
   const visibleWorkspace = (dashboardVisible || (workspace === 'video-translation' && !jobId)) && mode
     ? dashboardGenerationWorkspace(mode) : workspace;
+  const identityOnly = (dashboardVisible || route.view === 'workbench') &&
+    (!visibleWorkspace || visibleWorkspace === 'video-translation');
   useEffect(() => {
     if (!dashboardVisible && !workspace) setMode(undefined);
   }, [dashboardVisible, workspace]);
@@ -102,7 +104,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
       setAccountState(state);
       if (reason === 'billing') setBillingRevision(value => value + 1);
     });
-    void account.getState().then(state => {
+    void (identityOnly ? account.getShellState() : account.getState()).then(state => {
       if (active) setAccountState(state);
     }).catch(() => {
       if (active) setAccountState(undefined);
@@ -111,7 +113,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
       active = false;
       unsubscribe();
     };
-  }, [account]);
+  }, [account, identityOnly]);
 
   function go(destination: AppRoute, replace = false, shortcut?: DashboardGenerationMode) {
     setMobileOpen(false);

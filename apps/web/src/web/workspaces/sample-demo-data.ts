@@ -1,30 +1,31 @@
 import type { CueItem, FittedDubbingSegment } from '../engine/types.js';
 import type { fitDubbingSegment } from '../engine/media/audio-fit.js';
 import type { WebStageProgress } from './translation-progress.js';
+import { openingLine } from './sample-preview.js';
 
-export const durationSec = 10.6;
-const times = [[300, 2420], [2860, 4640], [5080, 7160], [8560, 10360]] as const;
-type Lines = [string, string, string, string];
+export const durationSec = 10.027;
+const times = [[1000, 4920], [5820, 9800]] as const;
+type Lines = [string, string];
 const lines: Record<string, Lines> = {
-  en: ['I’m searching for someone.', 'Someone very dear?', 'A kindred spirit?', 'A dragon.'],
-  zh_cn: ['我在找一个人。', '一个对你很重要的人？', '一位知己？', '一条龙。'],
-  zh_tw: ['我在找一個人。', '一個對你很重要的人？', '一位知己？', '一條龍。'],
-  ja: ['ある人を探しているの。', 'とても大切な人か？', '心を通わせる相手か？', 'ドラゴンよ。'],
-  ko: ['누군가를 찾고 있어요.', '아주 소중한 사람인가?', '마음이 통하는 친구?', '용이에요.'],
-  fr: ['Je cherche quelqu’un.', 'Quelqu’un qui t’est cher ?', 'Une âme sœur ?', 'Un dragon.'],
-  de: ['Ich suche jemanden.', 'Jemanden, der dir viel bedeutet?', 'Eine verwandte Seele?', 'Einen Drachen.'],
-  es: ['Estoy buscando a alguien.', '¿Alguien muy querido?', '¿Un alma gemela?', 'Es un dragón.'],
-  it: ['Sto cercando qualcuno.', 'Qualcuno che ti è molto caro?', 'Un’anima affine?', 'Un drago.'],
-  pt: ['Estou procurando alguém.', 'Alguém muito querido?', 'Uma alma gêmea?', 'Um dragão.'],
-  ru: ['Я кое-кого ищу.', 'Кого-то очень дорогого?', 'Родственную душу?', 'Дракона.'],
-  ar: ['أبحث عن أحدهم.', 'شخص عزيز عليكِ جدًا؟', 'توأم روحكِ؟', 'تنين.'],
-  hi: ['मैं किसी को ढूँढ़ रही हूँ।', 'कोई बहुत अपना?', 'कोई हमख़याल?', 'एक ड्रैगन।'],
-  th: ['ฉันกำลังตามหาใครบางคน', 'คนที่สำคัญกับเจ้ามากหรือ', 'เพื่อนรู้ใจหรือ', 'มังกรตัวหนึ่ง'],
-  vi: ['Tôi đang tìm một người.', 'Một người rất thân thiết ư?', 'Một người tri kỷ?', 'Một con rồng.'],
-  id: ['Aku sedang mencari seseorang.', 'Orang yang sangat kau sayangi?', 'Seorang belahan jiwa?', 'Seekor naga.'],
-  tr: ['Birini arıyorum.', 'Çok sevdiğin biri mi?', 'Ruh eşin mi?', 'Bir ejderha.'],
-  nl: ['Ik zoek iemand.', 'Iemand die je erg dierbaar is?', 'Een zielsverwant?', 'Een draak.'],
-  pl: ['Szukam kogoś.', 'Kogoś bardzo ci bliskiego?', 'Bratniej duszy?', 'Smoka.']
+  en: [openingLine.en, 'Yet across seven thousand languages, we still wait to hear each other.'],
+  zh_cn: [openingLine.zh_cn, '在七千种语言之间，我们仍在等待彼此听懂。'],
+  zh_tw: ['從太空俯瞰，沒有國界，只有一道金色晨光。', '在七千種語言之間，我們仍在等待彼此聽懂。'],
+  ja: ['軌道上に国境はなく、一条の黄金の光だけだ。', 'それでも七千の言語を越え、私たちは響き合う時を待っている。'],
+  ko: ['우주에서 보면 국경은 없고 한 줄기 황금빛만 보입니다.', '하지만 칠천 개의 언어 사이에서 우리는 여전히 서로의 목소리를 기다립니다.'],
+  fr: ['Depuis l’orbite, aucune frontière, juste un ruban de lumière dorée.', 'Pourtant, en sept mille langues, on attend encore de s’entendre.'],
+  de: ['Aus dem All sieht man keine Grenzen, nur ein Band aus goldenem Licht.', 'Doch in siebentausend Sprachen warten wir noch darauf, einander zu verstehen.'],
+  es: [openingLine.es, 'Pero entre siete mil idiomas, aún esperamos escucharnos.'],
+  it: ['Dall’orbita non si vedono confini, solo un nastro di luce dorata.', 'Eppure, tra settemila lingue, aspettiamo ancora di capirci.'],
+  pt: ['Da órbita, não se veem fronteiras, só uma faixa de luz dourada.', 'Mas, entre sete mil línguas, ainda esperamos ouvir uns aos outros.'],
+  ru: ['С орбиты не видно границ, лишь лента золотого света.', 'Но среди семи тысяч языков мы всё ещё ждём, когда услышим друг друга.'],
+  ar: ['من المدار لا نرى حدودًا، بل شريطًا واحدًا من نور ذهبي.', 'ومع سبعة آلاف لغة، ما زلنا ننتظر أن نسمع بعضنا بعضًا.'],
+  hi: ['अंतरिक्ष से कोई सरहद नहीं दिखती, बस सुनहरी रोशनी की एक लकीर।', 'फिर भी सात हज़ार भाषाओं के बीच हम एक-दूसरे को सुनने की राह देख रहे हैं।'],
+  th: ['มองจากวงโคจร ไม่มีพรมแดน มีเพียงแถบแสงสีทอง', 'แต่ท่ามกลางเจ็ดพันภาษา เรายังรอวันที่จะได้ยินเสียงกันและกัน'],
+  vi: ['Từ quỹ đạo, không thấy biên giới, chỉ một dải sáng vàng.', 'Vậy mà giữa bảy nghìn ngôn ngữ, ta vẫn chờ ngày nghe được tiếng nhau.'],
+  id: ['Dari orbit, tak tampak perbatasan, hanya seutas pita cahaya keemasan.', 'Namun di antara tujuh ribu bahasa, kita masih menanti untuk saling mendengar.'],
+  tr: ['Yörüngeden bakınca sınırlar yok, yalnızca altın bir ışık şeridi var.', 'Yine de yedi bin dil arasında hâlâ birbirimizi duymayı bekliyoruz.'],
+  nl: ['Vanuit de ruimte zie je geen grenzen, alleen een lint van goud licht.', 'Toch wachten we in zevenduizend talen nog altijd tot we elkaar verstaan.'],
+  pl: ['Z orbity nie widać granic, tylko wstęgę złotego światła.', 'A jednak wśród siedmiu tysięcy języków wciąż czekamy, aż się usłyszymy.']
 };
 
 export function sampleCues(target: string): CueItem[] {
@@ -36,14 +37,13 @@ export function sampleCues(target: string): CueItem[] {
   }));
 }
 
-// All three stems use the same cast, with 24 kHz sample indices excluding the header.
-const cast = ['liora', 'orion', 'orion', 'liora'] as const;
+// 24 kHz sample indices exclude the 44-byte PCM header.
 export function sampleTrack(target: string) {
   switch (target) {
     case 'zh_cn':
-    case 'zh_tw': return { file: 'sample-sintel-dub-zh.wav', cast, offsets: [0, 27840, 68040, 92760, 112920] } as const;
-    case 'es': return { file: 'sample-sintel-dub-es.wav', cast, offsets: [0, 38280, 63000, 89640, 113160] } as const;
-    case 'ja': return { file: 'sample-sintel-dub-ja.wav', cast, offsets: [0, 35760, 72840, 116400, 135360] } as const;
+    case 'zh_tw': return { file: 'sample-orbital-dawn-dub-zh.wav', offsets: [0, 104040, 196680] } as const;
+    case 'es': return { file: 'sample-orbital-dawn-dub-es.wav', offsets: [0, 91800, 178080] } as const;
+    case 'ja': return { file: 'sample-orbital-dawn-dub-ja.wav', offsets: [0, 99600, 206880] } as const;
   }
 }
 type Track = NonNullable<ReturnType<typeof sampleTrack>>;
@@ -81,7 +81,7 @@ function pause(ms: number, signal: AbortSignal) {
 }
 
 export async function sampleMedia(signal: AbortSignal) {
-  const name = 'sample-sintel-10s.mp4';
+  const name = 'sample-orbital-dawn-10s.mp4';
   return new File([await asset(name, signal)], name, { type: 'video/mp4', lastModified: 0 });
 }
 

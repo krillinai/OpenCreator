@@ -30,10 +30,10 @@ it('pairs each tool with a still and keeps both quick starts available without a
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('OpenCreator Web Studio');
   expect(screen.getAllByRole('tab').map(n => n.textContent)).toEqual(['Video Translation', 'Image Generation', 'Video Generation']);
   const rail = within(screen.getByRole('complementary', { name: 'Sample' }));
-  expect(rail.getByRole('img')).toHaveAttribute('src', expect.stringContaining('sintel-hero-frame.webp'));
-  expect(rail.getByText('I’m searching for someone.')).toBeVisible();
-  expect(rail.getByText(/Blender Foundation/)).toBeVisible();
-  expect(rail.getByText('Sintel — 10-second cinema sample')).toBeVisible();
+  expect(rail.getByRole('img')).toHaveAttribute('src', expect.stringContaining('orbital-dawn-poster.webp'));
+  expect(rail.getByText('From orbit, there are no borders—only one ribbon of golden light.')).toBeVisible();
+  expect(rail.getByText('Orbital Dawn')).toBeVisible();
+  expect(rail.getByText(/10\.027 seconds/)).toBeVisible();
   expect(rail.getByText('Free, no sign-in')).toBeVisible();
   expect(rail.getAllByRole('button')).toHaveLength(1);
   const quick = screen.getAllByRole('button', { name: 'Load prompt' });
@@ -64,12 +64,12 @@ it('moves focus and the sample together when navigating the tools with a keyboar
   }
 });
 
-function openSintel() {
-  window.history.replaceState(null, '', '/app#/workbench?tool=video-translation&sample=sintel');
+function openDemo() {
+  window.history.replaceState(null, '', '/app#/workbench?sample=orbital-dawn');
   document.documentElement.dataset.surface = 'web';
   initializeWebTheme();
   vi.spyOn(handoff, 'consumeHandoffIntent').mockReturnValueOnce({
-    tool: 'video-translation', autoStart: true, sample: 'sintel'
+    tool: 'video-translation', autoStart: true, sample: 'orbital-dawn'
   });
   vi.spyOn(TranslationSession.prototype, 'start').mockImplementation(function (this: TranslationSession) {
     this.isSample = true;
@@ -80,19 +80,19 @@ function openSintel() {
   return within(container.querySelector<HTMLElement>('.wt-heading')!);
 }
 
-it.each([false, true])('cold starts Sintel in Obsidian on a light system (legacy light key: %s)', legacy => {
+it.each([false, true])('cold starts Orbital Dawn in dark mode on a light system (legacy light key: %s)', legacy => {
   localStorage.clear();
   if (legacy) localStorage.setItem('opencreator.preferences.colorMode', 'light');
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query === '(prefers-color-scheme: light)', addEventListener: vi.fn(), removeEventListener: vi.fn()
   }));
-  const studio = openSintel();
+  const studio = openDemo();
   expect(document.documentElement.dataset.theme).toBe('dark');
   expect(studio.getByRole('button', { name: 'Switch to Stone' })).toBeVisible();
   expect(localStorage.getItem('opencreator.web.colorMode')).toBeNull();
 });
 
-it('restores an explicit Stone choice on reload into Sintel and switches back from the studio', () => {
+it('restores an explicit Stone choice on reload into Orbital Dawn and switches back from the studio', () => {
   document.documentElement.dataset.surface = 'web';
   initializeWebTheme();
   const home = mount();
@@ -101,7 +101,7 @@ it('restores an explicit Stone choice on reload into Sintel and switches back fr
   home.unmount();
   adapters.dispose();
   document.documentElement.dataset.theme = 'dark';
-  const studio = openSintel();
+  const studio = openDemo();
   expect(document.documentElement.dataset.theme).toBe('light');
   fireEvent.click(studio.getByRole('button', { name: 'Switch to Obsidian' }));
   expect(document.documentElement.dataset.theme).toBe('dark');

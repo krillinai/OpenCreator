@@ -119,7 +119,8 @@ it('starts the free sample once from the specimen rail', async () => {
   expect(screen.getByRole('tab', { name: '视频翻译' })).toHaveAttribute('aria-selected', 'true');
   fireEvent.click(screen.getByRole('button', { name: '体验 10 秒示例' }));
   expect(start).toHaveBeenCalledOnce();
-  expect(start).toHaveBeenCalledWith(undefined, expect.any(Function), { sampleLocale: 'zh-CN' });
+  expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).not.toContain('/api/v1/models/catalog?sizeLabels=1');
+  expect(start).toHaveBeenCalledWith(undefined, expect.any(Function), { sampleLocale: 'zh-CN', sampleDubbing: true });
   expect(screen.getByText('选择文件')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '工作台' }));
   await vi.waitFor(() => expect(location.hash).toBe('#/dashboard'));

@@ -63,12 +63,28 @@ it.each(['expired', 'mismatch', 'autoStart', 'oversize', 'missing'])('fails clos
   expect(consumeHandoffIntent(tool)).toEqual({ tool, reselect: true, autoStart: false });
   expect(location.hash).not.toMatch(/handoff|sample/);
 });
-it.each(['sample=sintel', 'sample=321', 'fallback=reselect', 'handoff=missing&sample=321', 'handoff=missing&sample=sintel'])('accepts only safe public settings for %s', async params => {
+it.each(['orbital-dawn', 'sintel', '321', '1'])('normalizes a tool-free sample link %s once', async alias => {
+  history.replaceState(null, '', `/app#/workbench?sample=${alias}`);
+  const { claimHandoffOnce, consumeHandoffIntent } = await import('./web-handoff-consumer.js');
+  await claimHandoffOnce();
+  expect(consumeHandoffIntent('video-translation')).toEqual({
+    tool: 'video-translation', sample: 'orbital-dawn', autoStart: true, translation: { dubbing: true }
+  });
+  expect(consumeHandoffIntent('video-translation')).toBeUndefined();
+  expect(location.hash).toBe('#/workbench');
+});
+it('respects an explicit target and subtitles-only mode', async () => {
+  history.replaceState(null, '', '/app#/workbench?sample=orbital-dawn&target=en&dubbing=0');
+  const { claimHandoffOnce, consumeHandoffIntent } = await import('./web-handoff-consumer.js');
+  await claimHandoffOnce();
+  expect(consumeHandoffIntent('video-translation')?.translation).toEqual({ targetLanguage: 'en', dubbing: false });
+});
+it.each(['sample=orbital-dawn', 'sample=321', 'fallback=reselect', 'handoff=missing&sample=321', 'handoff=missing&sample=orbital-dawn'])('accepts only safe public settings for %s', async params => {
   history.replaceState(null, '', `/app#/workbench?tool=video-translation&${params}&lang=zh&target=ja&bilingual=bottom&dubbing=1`);
   const { claimHandoffOnce, consumeHandoffIntent } = await import('./web-handoff-consumer.js');
   await claimHandoffOnce();
   expect(consumeHandoffIntent('video-translation')).toMatchObject({
-    ...(params.startsWith('sample=') ? { autoStart: true, sample: 'sintel' } : { autoStart: false, reselect: true }),
+    ...(params.startsWith('sample=') ? { autoStart: true, sample: 'orbital-dawn' } : { autoStart: false, reselect: true }),
     translation: { targetLanguage: 'ja', bilingual: true, translationPosition: 'bottom', dubbing: true }
   });
   expect(consumeHandoffIntent('video-translation')).toBeUndefined();

@@ -179,7 +179,9 @@ function Start({ session, created, tabs, sampleSlot }: {
   const { checking, check } = useLanguageProbe(project.sourceLanguage || step || preflight.restricted ? undefined : file, session.adapters,
     { deferUntilSubmit: !!handoff && !handoff.autoStart && !!file && file === handoff.file });
   useEffect(() => {
-    if (handoff?.autoStart && !file && !step) void session.start(undefined, created, { sampleLocale: language });
+    if (handoff?.autoStart && !file && !step) {
+      void session.start(undefined, created, { sampleLocale: language, sampleTarget: handoff.translation?.targetLanguage });
+    }
   }, [handoff, session, file, step, language, created]);
   const reason = limit ? l(`文件超过当前浏览器的 ${limit} 上限，请使用桌面端翻译。`,
     `This file exceeds the ${limit} limit for this browser. Use the desktop app to translate it.`)
@@ -207,7 +209,7 @@ function Start({ session, created, tabs, sampleSlot }: {
   const costHint = l('转写与翻译预估费用，配音另计。', 'Estimated transcription and translation cost. Dubbing costs extra.');
   const sample = <>
     <button type="button" disabled={!!file || !!step || checking}
-      onClick={() => void session.start(undefined, created, { sampleLocale: language })}>
+      onClick={() => void session.start(undefined, created, { sampleLocale: language, sampleDubbing: true })}>
       {l('体验 10 秒示例', 'Try 10-second sample')}</button>
     <span>{file ? l('移除文件后可体验示例', 'Remove your file to try the sample') : l('免费，无需登录', 'Free, no sign-in')}</span>
   </>;

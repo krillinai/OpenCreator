@@ -115,8 +115,8 @@ function webResourcesPlugin(): Plugin {
     ...[
       'video-translation-example.png', 'image-generation-cover.png', 'animated-story.jpg',
       'digital-presenter.jpg', 'video-translation-demo.mp4',
-      'sintel-hero-frame.webp', 'web-card-image-v1.webp', 'web-card-video-v1.webp',
-      'sample-sintel-10s.mp4', 'sample-sintel-dub-zh.wav', 'sample-sintel-dub-es.wav', 'sample-sintel-dub-ja.wav',
+      'orbital-dawn-poster.webp', 'web-card-image-v1.webp', 'web-card-video-v1.webp',
+      'sample-orbital-dawn-10s.mp4', 'sample-orbital-dawn-dub-zh.wav', 'sample-orbital-dawn-dub-es.wav', 'sample-orbital-dawn-dub-ja.wav',
       'image-generation-project-cover.png', 'video-translation-project-cover.png', 'video-download-project-cover.png',
       'seedream-showcase.webp', 'retrofuturism.webp', 'nb21-mountain-hut.webp', 'nb21-wheat-field.webp',
       'image-generation/gpt-image.webp', 'image-generation/seedream-local.webp', 'image-generation/nano-local.webp',

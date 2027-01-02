@@ -1,16 +1,16 @@
 :root[data-surface="web"],
 :root[data-surface="web"][data-theme="dark"] {
   color-scheme: dark;
-  --oc-bg: #0c0a08;
-  --oc-stage: #14110e;
-  --oc-surface: #1b1713;
-  --oc-well: #231e19;
-  --oc-line: #2c2620;
-  --oc-ink: #f3efe6;
-  --oc-muted: #a89f93;
-  --oc-accent: #f2b84b;
-  --oc-darkroom: #0e0d0b;
-  --oc-film-ink: #f2ede4;
+  --oc-bg: #111416;
+  --oc-stage: #16191d;
+  --oc-surface: #181c20;
+  --oc-well: #1c2024;
+  --oc-line: #262b30;
+  --oc-ink: #f7f8f9;
+  --oc-muted: #aeb4b5;
+  --oc-accent: #f4d914;
+  --oc-darkroom: #111416;
+  --oc-film-ink: #f7f8f9;
   --surface-page: var(--oc-bg);
   --surface-sidebar: var(--oc-stage);
   --surface: var(--oc-surface);
@@ -20,17 +20,17 @@
   --surface-stage: var(--oc-darkroom);
   --surface-input: var(--oc-well);
   --surface-popover: var(--oc-well);
-  --border-hairline: var(--oc-line);
+  --border-hairline: #1e2327;
   --border: var(--oc-line);
-  --border-strong: color-mix(in srgb, var(--oc-ink) 20%, var(--oc-line));
+  --border-strong: #30373d;
   --text: var(--oc-ink);
   --muted: var(--oc-muted);
   --text-secondary: var(--oc-muted);
-  --subtle: var(--oc-muted);
+  --subtle: #7e8789;
   --accent: var(--oc-accent);
-  --accent-hover: #ffca67;
-  --accent-strong: #ffda94;
-  --on-accent: #120e09;
+  --accent-hover: #ffe629;
+  --accent-strong: var(--oc-accent);
+  --on-accent: #111416;
   --accent-ring: color-mix(in srgb, var(--oc-accent) 60%, transparent);
   --accent-soft: color-mix(in srgb, var(--oc-accent) 10%, transparent);
   --accent-glow: var(--accent-soft);
@@ -78,6 +78,11 @@
   --oc-ink: #181512;
   --oc-muted: #575047;
   --oc-accent: #b98617;
+  --oc-darkroom: #0e0d0b;
+  --oc-film-ink: #f2ede4;
+  --border-hairline: var(--oc-line);
+  --border-strong: color-mix(in srgb, var(--oc-ink) 20%, var(--oc-line));
+  --subtle: var(--oc-muted);
   --surface-sidebar: var(--oc-surface);
   --accent: var(--oc-ink);
   --accent-hover: #362d24;
@@ -111,13 +116,6 @@ html[data-surface="web"] .video-translation-switch[aria-checked=true] span { bac
   color: var(--oc-ink);
   font: var(--type-body);
   font-variant-numeric: tabular-nums;
-}
-:root[data-surface="web"] .web-sintel-credit {
-  display: block; color: var(--oc-muted); font: 440 12px/1.45 var(--font);
-  & a { color: inherit; text-underline-offset: 2px; }
-}
-:root[data-surface="web"] .wt-result > .web-sintel-credit {
-  text-align: center; padding: 4px 12px; background: var(--oc-stage); border-bottom: 1px solid var(--oc-line);
 }
 :root[data-surface="web"] :is(.creator-tools-page-header, .personal-center__heading) h1 { font: var(--type-h1); }
 :root[data-surface="web"] :is(.subtitle-editor-settings, .dashboard-generation-history-date, .wt-dialog) h2 { font: var(--type-h2); }

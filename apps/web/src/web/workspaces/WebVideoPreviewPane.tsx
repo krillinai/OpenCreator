@@ -8,6 +8,7 @@ import { SpeechModel, WebVoiceDropdown } from './WebVoiceDropdown.js';
 import { WebVideoTransportBar } from './WebVideoTransportBar.js';
 import { WebSubtitleStylePanel } from './WebSubtitleStylePanel.js';
 import type { SettingsTab } from './studio-preferences.js';
+import { narrator } from './sample-preview.js';
 
 const voiceName = (id: string) => id.charAt(0).toUpperCase() + id.slice(1);
 
@@ -32,9 +33,10 @@ export function DubbingControls({ session }: { session: TranslationSession }) {
       <div className="wt-row wt-voice-header"><strong>{l('音色', 'Voice')}</strong>{!isSample && <small>{l('免费试听', 'Free preview')}</small>}</div>
       {isSample ? <div className="wt-voice-field">
         <button type="button" className="wt-voice-trigger" disabled={busy}
+          title={project.voiceId === narrator.voiceId ? l('男声，醇厚、富有电影感、共鸣饱满',
+            `${voiceName(narrator.gender)}, ${narrator.traits.join(', ')}`) : undefined}
           aria-label={l('更换音色', 'Change voice')} onClick={() => session.showSampleNotice()}>
-          <strong>{session.sampleCast ? [...new Set(session.sampleCast)].map(voiceName).join(' & ') :
-            l('默认音色', 'Default voice')}</strong><ChevronDown size={15} />
+          <strong>{active || l('默认音色', 'Default voice')}</strong><ChevronDown size={15} />
         </button>
       </div> : <WebVoiceDropdown session={session} />}
     </div>

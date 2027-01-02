@@ -12,7 +12,7 @@ type Translation = {
 export type HandoffIntent = {
   tool: HandoffTool;
   translation?: Partial<Translation>;
-} & ({ autoStart: true; tool: 'video-translation'; sample: 'sintel' } | {
+} & ({ autoStart: true; tool: 'video-translation'; sample: 'orbital-dawn' } | {
   autoStart: false;
   file?: File;
   generation?: { prompt: string; aspectRatio?: string; duration?: 5 | 10 };
@@ -105,13 +105,14 @@ async function claimFromLocation() {
   const [path, query] = location.hash.split('?');
   if (path !== '#/workbench') return;
   const params = new URLSearchParams(query);
-  const tool = params.get('tool');
   const id = params.get('handoff');
   const sample = params.get('sample');
   const fallback = params.get('fallback');
+  const demo = sample !== null && ['orbital-dawn', 'sintel', '321', '1'].includes(sample);
+  const tool = params.get('tool') ?? (demo && id === null && !fallback ? 'video-translation' : null);
   if (id === null && sample === null && fallback === null) return;
   for (const key of ['handoff', 'sample', 'fallback']) params.delete(key);
-  history.replaceState(history.state, '', `${path}?${params}`);
+  history.replaceState(history.state, '', params.size ? `${path}?${params}` : path);
   if (params.has('jobId') || (tool !== 'video-translation' && tool !== 'image-generation' && tool !== 'video-generation')) return;
   const target = params.get('target');
   const bilingual = params.get('bilingual');
@@ -132,8 +133,8 @@ async function claimFromLocation() {
           || pointer.expiresAt <= Date.now() || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id)) return;
       pending = decode(await take(id), tool, id, pointer.expiresAt) ?? pending;
     } catch { /* Private browsing and missing records keep the reselect state. */ }
-  } else if (tool === 'video-translation' && (sample === 'sintel' || sample === '321')) {
-    pending = { tool, sample: 'sintel', autoStart: true, translation: settings };
+  } else if (tool === 'video-translation' && demo) {
+    pending = { tool, sample: 'orbital-dawn', autoStart: true, translation: { dubbing: true, ...settings } };
   }
 }
 

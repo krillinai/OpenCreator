@@ -41,6 +41,18 @@ function setup() {
   };
 }
 
+it('loads the signed-in shell without a catalog and still resolves generation models on demand', async () => {
+  const { service, fetch, login } = setup();
+  login();
+  const [shell] = await Promise.all([service.getShellState(), service.getShellState()]);
+  expect(shell).toMatchObject({ authState: 'signed_in', account: { id: 'id' }, activationState: 'inactive' });
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/v1/me']);
+  const state = await service.getState();
+  expect(state.models).toMatchObject([{ id: 'public' }]);
+  expect(await service.getShellState()).toBe(state);
+  service.dispose();
+});
+
 it('coalesces concurrent reads and serves signed-out 3s polls for 30s with only the public catalog', async () => {
   const { service, fetch, requests } = setup();
   const clock = vi.spyOn(Date, 'now').mockReturnValue(0);

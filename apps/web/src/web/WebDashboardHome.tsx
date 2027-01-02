@@ -7,7 +7,7 @@ import { useLocalizedCopy } from '../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from './adapters/web-adapters.js';
 import WebGenerationWorkspace from './workspaces/WebGenerationWorkspace.js';
 import WebVideoTranslationWorkspace from './workspaces/WebVideoTranslationWorkspace.js';
-import { SintelCredit } from './workspaces/SintelCredit.js';
+import { openingLine } from './workspaces/sample-preview.js';
 import './styles/WebDashboardHome.css';
 
 type Tab = 'translation' | 'image' | 'video';
@@ -37,9 +37,9 @@ export default function WebDashboardHome(props: {
   useEffect(() => { props.onModeChange(tab); }, [tab, props.onModeChange]);
   const items = [
     { key: 'translation', label: l('视频翻译', 'Video Translation'),
-      alt: l('火光中的 Sintel', 'Sintel in firelight'),
-      caption: l('《Sintel》10 秒电影示例', 'Sintel — 10-second cinema sample'),
-      detail: l('19 种语言，Grok 双角色配音', '19 languages, two Grok voices') },
+      alt: l('从轨道上看到的地球日出', 'Sunrise over Earth from orbit'),
+      caption: 'Orbital Dawn',
+      detail: l('10.027 秒，19 种语言，Orion 旁白', '10.027 seconds, 19 languages, Orion narration') },
     { key: 'image', label: l('图像生成', 'Image Generation'),
       alt: l('太空城的全景插画', 'Illustrated panorama of a space colony'),
       caption: l('用文字或参考图创作', 'Start with text or a reference'),
@@ -110,10 +110,10 @@ export default function WebDashboardHome(props: {
       <aside className="web-specimen" aria-label={l('样片', 'Sample')}>
         <div className="web-film">
           <img key={tab} alt={active.alt} src={publicAssetUrl(`/dashboard/templates/${tab === 'translation'
-            ? 'sintel-hero-frame' : `web-card-${tab}-v1`}.webp`)} />
+            ? 'orbital-dawn-poster' : `web-card-${tab}-v1`}.webp`)} />
           {tab === 'translation' && <div className="web-caption">
-            <strong>{l('我在找一个人。', 'Estoy buscando a alguien.')}</strong>
-            <span lang="en">I’m searching for someone.</span>
+            <strong lang={l('zh-CN', 'es')}>{l(openingLine.zh_cn, openingLine.es)}</strong>
+            <span lang="en">{openingLine.en}</span>
           </div>}
         </div>
         <div className="web-monitor-controls">
@@ -123,7 +123,6 @@ export default function WebDashboardHome(props: {
               <button type="button" onClick={() => select(active.key, active.prompt)}>{l('载入示例提示词', 'Load sample prompt')}</button>
             </div>}
         </div>
-        {tab === 'translation' && <SintelCredit />}
       </aside>
       <div className="web-quick-start">
         {items.map(item => item.key !== 'translation' && <section key={item.key} aria-labelledby={`quick-${item.key}`}>

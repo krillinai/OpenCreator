@@ -3,6 +3,7 @@ import type { LocalizeCopy } from '../../i18n/useLocalizedCopy.js';
 import type { WebAdapters } from '../adapters/web-adapters.js';
 import type { PricingReference } from '../adapters/web-billing.js';
 import { chatJson, sha256Hex } from '../adapters/web-gateway-http.js';
+import { narrator } from './sample-preview.js';
 import { captionHash, fingerprintKey, makeAudioTake, withWakeLock, type AudioTake, type CachedWaveform, type SaveResult } from '../adapters/web-job-store.js';
 import type { PaywallOptions, Stage } from '../adapters/web-paywall-bridge.js';
 import type { SourceMediaInfo, Capabilities, Container } from '../engine/media/exporter.js';
@@ -72,7 +73,6 @@ export class TranslationSession {
   isSample = false;
   sampleNotice = false;
   private sampleTrack?: ReturnType<typeof import('./sample-demo-data.js').sampleTrack>;
-  get sampleCast() { return this.sampleTrack?.cast; }
   showSampleNotice() {
     this.sampleNotice = true;
     this.render();
@@ -591,12 +591,14 @@ export class TranslationSession {
     });
   }
 
-  private startSample(locale: string) {
+  private startSample(locale: string, target: string, dubbing: boolean) {
     this.isSample = true;
     this.adapters.telemetry.trackSampleRun('start');
     const project = this.project;
+    project.dubbing = dubbing;
     project.sourceLanguage = 'en';
-    if (project.targetLanguage === 'en') project.targetLanguage = /^zh(?:-|$)/i.test(locale) ? 'zh_cn' : 'es';
+    if (target) project.targetLanguage = target;
+    else if (project.targetLanguage === 'en') project.targetLanguage = /^zh(?:-|$)/i.test(locale) ? 'zh_cn' : 'es';
     project.clipLimitSec = null;
     project.voiceId = '';
     this.pendingVoice = undefined;
@@ -605,8 +607,8 @@ export class TranslationSession {
       signal.throwIfAborted();
       const track = this.sampleTrack = demo.sampleTrack(project.targetLanguage);
       if (track) {
-        project.voiceModel = 'grok-tts';
-        project.voiceId = track.cast[0];
+        project.voiceModel = narrator.voiceModel;
+        project.voiceId = narrator.voiceId;
       }
       this.track = dubbingTrack(project);
       const dub = !!project.dubbing && !!track;
@@ -644,10 +646,12 @@ export class TranslationSession {
     this.completed = 'dubbing';
   }
 
-  start(file: File | undefined, created: (id: string) => void, { confirmSameLanguage = false, sampleLocale = 'en' } = {}) {
+  start(file: File | undefined, created: (id: string) => void, {
+    confirmSameLanguage = false, sampleLocale = 'en', sampleTarget = '', sampleDubbing = !!this.project.dubbing
+  } = {}) {
     if (this.isSample || this.step) return;
     if (!file && this.id) return;
-    if (!file) return this.startSample(sampleLocale);
+    if (!file) return this.startSample(sampleLocale, sampleTarget, sampleDubbing);
     const srt = /\.srt$/i.test(file.name);
     return this.run('reading', async (engine, signal) => {
       if (srt) {
