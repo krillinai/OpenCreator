@@ -30,7 +30,8 @@ describe('image generation API', () => {
     { provider: 'gemini' as const, model: 'gemini-2.5-flash-image', aspectRatio: '21:9', resolution: undefined, modelQuality: undefined, expected: { generationConfig: { imageConfig: { aspectRatio: '21:9' } } } },
     { provider: 'openai' as const, model: 'gpt-image-2', aspectRatio: '16:9', resolution: '2K', modelQuality: 'auto', expected: { size: '2048x1152', quality: 'auto' } },
     { provider: 'openai' as const, model: 'gpt-image-2.5-flare', aspectRatio: '9:16', resolution: '2K', modelQuality: 'xhigh', expected: { size: '1152x2048', quality: 'xhigh' } },
-    { provider: 'jimeng' as const, model: 'doubao-seedream-4-0-250828', aspectRatio: '16:9', resolution: '2K', modelQuality: undefined, expected: { size: '2736x1536' } }
+    { provider: 'jimeng' as const, model: 'doubao-seedream-4-0-250828', aspectRatio: '16:9', resolution: '2K', modelQuality: undefined, expected: { size: '2736x1536' } },
+    { provider: 'genmagic' as const, model: 'google/gemini-nano-banana-3', aspectRatio: '16:9', resolution: undefined, modelQuality: undefined, expected: { model: 'google/gemini-nano-banana-3' } }
   ])('serializes model-specific parameters for $model', async ({ provider, model, aspectRatio, resolution, modelQuality, expected }) => {
     const config = createDefaultCreatorServicesConfig();
     Object.assign(config.image[provider], { model, apiKey: 'test-key' });

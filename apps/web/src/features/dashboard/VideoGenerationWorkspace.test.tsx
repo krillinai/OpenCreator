@@ -2164,6 +2164,7 @@ function createVideoConfig() {
       jimeng: { baseUrl: '', apiKey: '', model: '' },
       kling: { baseUrl: '', accessKey: '', secretKey: '', model: '' },
       gemini: { baseUrl: '', apiKey: '', model: '' },
+      genmagic: { baseUrl: '', apiKey: '', model: '' },
       codexNative: {}
     },
     video: {

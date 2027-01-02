@@ -119,6 +119,27 @@ describe('CreatorServicesConfigStore', () => {
     expect(saved).toBeNull();
   });
 
+  it('redacts and retains GenMagic image API keys and supplies defaults for legacy configs', () => {
+    const config = createDefaultCreatorServicesConfig();
+    config.image.provider = 'genmagic';
+    config.image.genmagic.apiKey = 'gm_live_secret';
+
+    const presented = presentCreatorServicesConfig(config);
+    expect(presented.config.image.genmagic.apiKey).toBe('');
+    expect(presented.configuredCredentials).toContain('image.genmagic.apiKey');
+
+    const retained = retainCreatorServicesCredentials(presented.config, config);
+    expect(retained.image.genmagic.apiKey).toBe('gm_live_secret');
+
+    const { genmagic: _omitted, ...legacyImage } = config.image;
+    const parsed = parseCreatorServicesConfig({ ...config, image: { ...legacyImage, provider: 'openai' } });
+    expect(parsed.image.genmagic).toEqual({
+      baseUrl: 'https://genmagic.co/api/v1',
+      apiKey: '',
+      model: 'google/gemini-nano-banana-3'
+    });
+  });
+
   it('persists all provider settings in a local JSON configuration file', async () => {
     root = mkdtempSync(join(tmpdir(), 'opencreator-creator-services-'));
     const path = join(root, 'config', 'creator-services.json');
