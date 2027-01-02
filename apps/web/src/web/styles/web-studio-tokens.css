@@ -2,31 +2,31 @@
 :root[data-surface="web"][data-theme="dark"] {
   color-scheme: dark;
   --oc-bg: #111416;
-  --oc-stage: #16191d;
-  --oc-surface: #181c20;
-  --oc-well: #1c2024;
-  --oc-line: #262b30;
-  --oc-ink: #f7f8f9;
-  --oc-muted: #aeb4b5;
+  --oc-stage: #111416;
+  --oc-surface: #111416;
+  --oc-well: #171b20;
+  --oc-line: rgba(255, 255, 255, 0.07);
+  --oc-ink: #f2f4f6;
+  --oc-muted: #939ca6;
   --oc-accent: #f4d914;
-  --oc-darkroom: #111416;
+  --oc-darkroom: #0b0d0f;
   --oc-film-ink: #f7f8f9;
   --surface-page: var(--oc-bg);
   --surface-sidebar: var(--oc-stage);
   --surface: var(--oc-surface);
-  --surface-2: var(--oc-stage);
+  --surface-2: #14181c;
   --surface-3: var(--oc-well);
-  --surface-active: color-mix(in srgb, var(--oc-ink) 9%, var(--oc-surface));
+  --surface-active: color-mix(in srgb, var(--oc-ink) 8%, var(--oc-well));
   --surface-stage: var(--oc-darkroom);
   --surface-input: var(--oc-well);
   --surface-popover: var(--oc-well);
-  --border-hairline: #1e2327;
-  --border: var(--oc-line);
-  --border-strong: #30373d;
+  --border-hairline: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.13);
   --text: var(--oc-ink);
   --muted: var(--oc-muted);
   --text-secondary: var(--oc-muted);
-  --subtle: #7e8789;
+  --subtle: #7c858f;
   --accent: var(--oc-accent);
   --accent-hover: #ffe629;
   --accent-strong: var(--oc-accent);
@@ -47,9 +47,47 @@
   --danger: var(--status-danger);
   --warning: var(--status-warning);
   --success: var(--status-success);
-  --control-disabled-bg: var(--oc-stage);
+  --control-disabled-bg: #14181c;
   --control-disabled-border: var(--oc-line);
-  --control-disabled-text: var(--oc-muted);
+  --control-disabled-text: #7c858f;
+  --wt-card-bg: rgba(255, 255, 255, 0.025);
+  --wt-card-active-bg: rgba(244, 217, 20, 0.045);
+  --wt-card-active-bar: #f4d914;
+  --wt-hairline: rgba(255, 255, 255, 0.06);
+  --wt-hairline-strong: rgba(255, 255, 255, 0.10);
+  --wt-stage-bg: #07090b;
+  --wt-transport-bg: #0b0d0f;
+  --wt-timeline-bg: #111416;
+  --wt-timeline-lane-bg: rgba(255, 255, 255, 0.025);
+  --wt-clip-sub-bg: rgba(244, 217, 20, 0.16);
+  --wt-clip-sub-bg-focus: rgba(244, 217, 20, 0.23);
+  --wt-clip-sub-bar: #f4d914;
+  --wt-clip-sub-ink: #f6e780;
+  --wt-clip-dub-bg: rgba(86, 178, 194, 0.16);
+  --wt-clip-dub-bg-focus: rgba(86, 178, 194, 0.24);
+  --wt-clip-dub-bar: #56b2c2;
+  --wt-clip-dub-ink: #a9e0ea;
+  --wt-pill-sample-bg: rgba(244, 217, 20, 0.09);
+  --wt-pill-sample-ink: #e2d166;
+  --wt-pill-sample-border: rgba(244, 217, 20, 0.18);
+  --wt-ratio-bg: rgba(255, 255, 255, 0.06);
+  --wt-ratio-ink: #b7c2cc;
+  --wt-metal-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.04) 100%);
+  --wt-metal-bg-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.07) 100%);
+  --wt-metal-border: rgba(255, 255, 255, 0.14);
+  --wt-metal-ink: #eef1f4;
+  --wt-dub-cta-bg: rgba(244, 217, 20, 0.11);
+  --wt-dub-cta-border: rgba(244, 217, 20, 0.34);
+  --wt-dub-cta-ink: #f4d914;
+  --wt-seg-bg: rgba(255, 255, 255, 0.035);
+  --wt-seg-active-bg: rgba(255, 255, 255, 0.11);
+  --wt-volume-fill: #d8dee4;
+  --wt-volume-track: rgba(255, 255, 255, 0.16);
+  --wt-input-bg: rgba(0, 0, 0, 0.28);
+  --wt-dash-glow: radial-gradient(70% 42% at 50% 0%, rgba(244, 217, 20, 0.07) 0%, transparent 72%);
+  --wt-step-done-ink: #d8dde2;
+  --wt-step-now-ink: #f4d914;
+  --wt-wave-ink: rgba(255, 255, 255, 0.26);
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
@@ -57,6 +95,7 @@
   --control-h-md: 34px;
   --control-h-lg: 40px;
   --font: "Instrument Sans", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif;
+  --font-display: "Instrument Serif", "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
   --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   --type-h1: 600 24px/1.25 var(--font);
   --type-h2: 600 16px/1.35 var(--font);
@@ -80,18 +119,67 @@
   --oc-accent: #b98617;
   --oc-darkroom: #0e0d0b;
   --oc-film-ink: #f2ede4;
-  --border-hairline: var(--oc-line);
-  --border-strong: color-mix(in srgb, var(--oc-ink) 20%, var(--oc-line));
-  --subtle: var(--oc-muted);
+  --surface-page: var(--oc-bg);
   --surface-sidebar: var(--oc-surface);
+  --surface: var(--oc-surface);
+  --surface-2: var(--oc-stage);
+  --surface-3: var(--oc-well);
+  --surface-active: #c8beac;
+  --surface-input: var(--oc-well);
+  --surface-popover: var(--oc-well);
+  --border-hairline: rgba(24, 21, 18, 0.08);
+  --border: rgba(24, 21, 18, 0.12);
+  --border-strong: rgba(24, 21, 18, 0.22);
+  --subtle: var(--oc-muted);
   --accent: var(--oc-ink);
   --accent-hover: #362d24;
   --accent-strong: var(--oc-ink);
   --on-accent: var(--oc-film-ink);
+  --control-disabled-bg: var(--oc-stage);
+  --control-disabled-border: var(--oc-line);
+  --control-disabled-text: var(--oc-muted);
   --status-success: #047857;
   --status-warning: #92400e;
   --status-danger: #b91c1c;
   --status-info: #1d4ed8;
+  --wt-card-bg: #d6cebf;
+  --wt-card-active-bg: #e2dacb;
+  --wt-card-active-bar: #a4730c;
+  --wt-hairline: rgba(24, 21, 18, 0.09);
+  --wt-hairline-strong: rgba(24, 21, 18, 0.16);
+  --wt-stage-bg: #11100d;
+  --wt-transport-bg: #cbc2b1;
+  --wt-timeline-bg: #d2c9b8;
+  --wt-timeline-lane-bg: rgba(24, 21, 18, 0.05);
+  --wt-clip-sub-bg: rgba(185, 134, 23, 0.20);
+  --wt-clip-sub-bg-focus: rgba(185, 134, 23, 0.30);
+  --wt-clip-sub-bar: #9a6c0b;
+  --wt-clip-sub-ink: #443106;
+  --wt-clip-dub-bg: rgba(34, 114, 128, 0.18);
+  --wt-clip-dub-bg-focus: rgba(34, 114, 128, 0.28);
+  --wt-clip-dub-bar: #227280;
+  --wt-clip-dub-ink: #12424b;
+  --wt-pill-sample-bg: rgba(185, 134, 23, 0.13);
+  --wt-pill-sample-ink: #5f4207;
+  --wt-pill-sample-border: rgba(185, 134, 23, 0.28);
+  --wt-ratio-bg: rgba(24, 21, 18, 0.07);
+  --wt-ratio-ink: #4f483f;
+  --wt-metal-bg: linear-gradient(180deg, #e5decf 0%, #d4cab7 100%);
+  --wt-metal-bg-hover: linear-gradient(180deg, #ece6d9 0%, #dbd2c1 100%);
+  --wt-metal-border: rgba(24, 21, 18, 0.18);
+  --wt-metal-ink: #181512;
+  --wt-dub-cta-bg: rgba(185, 134, 23, 0.15);
+  --wt-dub-cta-border: rgba(154, 108, 11, 0.38);
+  --wt-dub-cta-ink: #4f3605;
+  --wt-seg-bg: rgba(24, 21, 18, 0.055);
+  --wt-seg-active-bg: #e6dfd3;
+  --wt-volume-fill: #3d362e;
+  --wt-volume-track: rgba(24, 21, 18, 0.18);
+  --wt-input-bg: #e6dfd3;
+  --wt-dash-glow: radial-gradient(70% 42% at 50% 0%, rgba(185, 134, 23, 0.08) 0%, transparent 72%);
+  --wt-step-done-ink: #4f483f;
+  --wt-step-now-ink: #7c5606;
+  --wt-wave-ink: rgba(24, 21, 18, 0.28);
   --shadow-popover: 0 12px 32px rgba(15, 23, 32, 0.14);
   --shadow-drawer: -12px 0 36px rgba(15, 23, 32, 0.12);
 }
@@ -99,13 +187,17 @@
 /* The shared immersive editor sets its own light surfaces directly on the page. */
 html[data-surface="web"][data-theme="light"] .video-translation-page[data-subtitle-immersive="true"] {
   --surface: var(--oc-surface);
-  --surface-2: var(--oc-well);
-  --surface-3: var(--oc-stage);
-  --border: var(--oc-line);
-  --border-strong: inherit;
+  --surface-2: var(--oc-stage);
+  --surface-3: var(--oc-well);
+  --surface-input: var(--oc-well);
+  --surface-popover: var(--oc-well);
+  --surface-active: #c8beac;
+  --border: var(--wt-hairline-strong);
+  --border-hairline: var(--wt-hairline);
+  --border-strong: rgba(24, 21, 18, 0.22);
 }
 html[data-surface="web"] .wt-result {
-  --subtitle-preview-surface: var(--oc-darkroom);
+  --subtitle-preview-surface: var(--wt-stage-bg);
   & .video-result-output-column { background: var(--oc-surface); }
 }
 html[data-surface="web"] .video-translation-switch span { background: var(--oc-film-ink); }
@@ -120,17 +212,17 @@ html[data-surface="web"] .video-translation-switch[aria-checked=true] span { bac
 :root[data-surface="web"] :is(.creator-tools-page-header, .personal-center__heading) h1 { font: var(--type-h1); }
 :root[data-surface="web"] :is(.subtitle-editor-settings, .dashboard-generation-history-date, .wt-dialog) h2 { font: var(--type-h2); }
 :root[data-surface="web"] :is(.wt-heading > strong, .subtitle-review-pane-heading h3, .dashboard-app-card strong) { font: var(--type-h3); }
-:root[data-surface="web"] .wt .video-subtitle-cue-pair .video-subtitle-cue-translation { font: var(--type-body); color: var(--text); }
-:root[data-surface="web"] .wt .video-subtitle-cue-pair .video-subtitle-cue-source { font: var(--type-sub); color: var(--muted); }
+:root[data-surface="web"] .wt .video-subtitle-cue-pair .video-subtitle-cue-translation { font: 500 13px/1.45 var(--font); color: var(--text); }
+:root[data-surface="web"] .wt .video-subtitle-cue-pair .video-subtitle-cue-source { font: 400 11.5px/1.4 var(--font); color: var(--muted); }
 :root[data-surface="web"] .wt .subtitle-editor-column-labels { font: var(--type-meta); }
 :root[data-surface="web"] :is(.video-subtitle-cue-time, .subtitle-dubbing-ratio, .wt-range,
   .creator-task-progress-bar-percent, .creator-task-progress-bar-timing, .account-credits__value, .account-credits__breakdown dd) {
-  font-family: var(--font);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-weight: 500;
 }
-:root[data-surface="web"] .wt .video-subtitle-cue-time small { font-size: 12px; }
-:root[data-surface="web"] .wt .subtitle-review-player-fit { background: var(--surface-stage); }
+:root[data-surface="web"] .wt .video-subtitle-cue-time small { font-size: 10.5px; }
+:root[data-surface="web"] .wt .subtitle-review-player-fit { background: var(--wt-stage-bg); }
 
 :root[data-surface="web"] .app-select > .app-select-trigger,
 :root[data-surface="web"] :is(.wt-button, .wt-dialog button, .subtitle-editor-settings-tabs button) {
@@ -145,7 +237,7 @@ html[data-surface="web"] .video-translation-switch[aria-checked=true] span { bac
   height: var(--control-h-md);
   padding-inline: 10px;
   border: 1px solid var(--border);
-  background: var(--surface-input);
+  background: var(--wt-input-bg);
 }
 :root[data-surface="web"] .app-select-trigger:is(:hover:enabled, [aria-expanded="true"]) { border-color: var(--border-strong); }
 :root[data-surface="web"] .app-select-menu {
@@ -165,7 +257,7 @@ html[data-surface="web"] .video-translation-switch[aria-checked=true] span { bac
   border-radius: var(--radius-sm);
 }
 :root[data-surface="web"] .app-select-option.is-active { border-color: var(--border-strong); }
-:root[data-surface="web"] .wt-voice-field { min-height: var(--control-h-lg); border-radius: var(--radius-md); }
+:root[data-surface="web"] .wt-voice-field { min-height: var(--control-h-lg); border-radius: var(--radius-md); background: var(--wt-input-bg); }
 :root[data-surface="web"] .wt-review .subtitle-review-list-actions button { min-height: var(--control-h-sm); }
 
 :root[data-surface="web"] button:is(.primary, .credit-primary, .creator-task-progress-bar-recharge) { font-weight: 600; }
@@ -193,15 +285,14 @@ html[data-surface="web"] .video-translation-switch[aria-checked=true] span { bac
   color: var(--text);
 }
 :root[data-surface="web"] .wt .video-subtitle-cue[data-focused="true"] {
-  background: var(--surface-active);
-  box-shadow: inset 2px 0 var(--accent) !important;
+  background: var(--wt-card-active-bg);
+  box-shadow: none !important;
 }
-:root[data-surface="web"] .subtitle-editor-settings-tabs button[aria-selected="true"],
 :root[data-surface="web"] .wt-button[aria-pressed="true"] { box-shadow: inset 0 -2px var(--accent) !important; }
 :root[data-surface="web"] .wt .creator-task-progress-bar { background: var(--surface-2); }
 :root[data-surface="web"] .wt :is(.creator-task-progress-bar-icon, .creator-task-progress-bar-track,
   .creator-task-progress-bar-stages li[aria-current="step"] > span) { background: var(--surface-3); }
-:root[data-surface="web"] .wt .creator-task-progress-bar-stages [data-completed="true"] { color: var(--success); }
+:root[data-surface="web"] .wt .creator-task-progress-bar-stages [data-completed="true"] { color: var(--wt-step-done-ink); }
 :root[data-surface="web"] .wt .wt-issues,
 :root[data-surface="web"] .wt-dialog .wt-export-warning {
   color: var(--text);
@@ -209,7 +300,6 @@ html[data-surface="web"] .video-translation-switch[aria-checked=true] span { bac
   border: 1px solid var(--status-warning-border);
 }
 :root[data-surface="web"] :is(.wt-issues, .wt-export-warning) > svg { color: var(--warning); }
-:root[data-surface="web"] .wt-review .subtitle-dubbing-ratio[data-tone="normal"] { color: var(--success); }
 :root[data-surface="web"] .wt-review .subtitle-dubbing-ratio[data-tone="danger"] { color: var(--danger); }
 
 /* The bundled translation placeholder has a solid white background. */

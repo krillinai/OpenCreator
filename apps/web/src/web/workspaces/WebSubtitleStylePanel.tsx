@@ -76,7 +76,9 @@ function Templates({ style, change }: { style: NormalizedStyle; change(s: Normal
         return <div key={item.id} className="wt-preset">
           <button className="wt-preset-tile" aria-label={name} title={name} aria-pressed={style.presetId === item.id}
             onClick={() => change(applySubtitlePreset(style, item))}>
-            <span style={subtitleStyleThumbnailCss(item.style)} aria-hidden data-pill={item.style.backdropMode === 'pill'}>
+            <span style={subtitleStyleThumbnailCss(item.style)} aria-hidden
+              data-pill={item.style.backdropMode === 'pill'}
+              data-scrim={item.style.backdropMode === 'scrim'}>
               <span>{l('你好，世界', 'Hello world')}</span>
               <span style={{ color: item.style.secondaryColor }}>{l('Hello world', '你好，世界')}</span>
             </span>
@@ -128,7 +130,7 @@ export function WebSubtitleStylePanel({ session }: { session: TranslationSession
         </AppSelect>
         <AppSelect aria-label={l('字重', 'Font weight')} value={s.fontWeight} onValueChange={value => patch({ fontWeight: value as typeof s.fontWeight })}>
           <option value="regular">{l('常规', 'Regular')}</option><option value="medium">{l('中等', 'Medium')}</option>
-          <option value="bold">{l('粗体', 'Bold')}</option>
+          <option value="semibold">{l('半粗', 'Semibold')}</option><option value="bold">{l('粗体', 'Bold')}</option>
         </AppSelect>
       </div>
       <div className="creator-tool-segmented wt-size-presets">
@@ -152,7 +154,8 @@ export function WebSubtitleStylePanel({ session }: { session: TranslationSession
     <section>
       <h3>{l('描边与背景', 'Outline and background')}</h3>
       <AppSelect aria-label={l('底框模式', 'Backdrop')} value={s.backdropMode}
-        onValueChange={value => patch({ backdropMode: value === 'pill' ? 'pill' : 'none' })}>
+        onValueChange={value => patch({ backdropMode: value === 'pill' ? 'pill' : value === 'scrim' ? 'scrim' : 'none' })}>
+        <option value="scrim">{l('底部柔暗渐变', 'Soft scrim')}</option>
         <option value="none">{l('无底框', 'No backdrop')}</option><option value="pill">{l('半透明底框', 'Translucent backdrop')}</option>
       </AppSelect>
       <Swatches label={l('描边颜色', 'Outline color')} value={s.outlineColor} change={outlineColor => patch({ outlineColor })} />

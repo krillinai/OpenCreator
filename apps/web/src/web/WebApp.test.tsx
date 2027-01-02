@@ -33,10 +33,14 @@ it('switches display language from the dashboard and account without stale link 
     window.history.replaceState(null, '', '/app?lang=zh&ref=home#/workbench?tool=video-translation&lang=zh');
     renderApp();
     const header = within(document.querySelector<HTMLElement>('.web-home-heading')!);
-    expect(header.getByRole('button', { name: '简体中文', pressed: true })).toBeVisible();
+    expect(header.queryByRole('button', { name: '简体中文' })).toBeNull();
+    expect(header.queryByRole('button', { name: 'English' })).toBeNull();
+    expect(header.queryByRole('button', { name: /Stone|暖陶石/ })).toBeNull();
+    const sidebar = within(document.querySelector<HTMLElement>('.opencreator-sidebar-pane')!);
+    expect(sidebar.getByRole('button', { name: '简体中文', pressed: true })).toBeVisible();
     expect(screen.getByRole('tab', { name: '视频翻译' })).toBeVisible();
-    fireEvent.click(header.getByRole('button', { name: 'English', pressed: false }));
-    expect(header.getByRole('button', { name: 'English', pressed: true })).toBeVisible();
+    fireEvent.click(sidebar.getByRole('button', { name: 'English', pressed: false }));
+    expect(sidebar.getByRole('button', { name: 'English', pressed: true })).toBeVisible();
     expect(screen.getByRole('tab', { name: 'Video Translation' })).toBeVisible();
     expect(localStorage.getItem(languagePreferenceStorageKey)).toBe('en-US');
     expect(document.cookie).toContain('opencreator_language=en');
@@ -44,7 +48,6 @@ it('switches display language from the dashboard and account without stale link 
     expect(location.hash).toBe('#/workbench?tool=video-translation');
 
     fireEvent.click(screen.getByRole('button', { name: 'Account' }));
-    const sidebar = within(screen.getByRole('complementary'));
     expect(await screen.findByRole('heading', { name: 'Account' })).toBeVisible();
     fireEvent.click(sidebar.getByRole('button', { name: '简体中文', pressed: false }));
     expect(screen.getByRole('heading', { name: '个人中心' })).toBeVisible();

@@ -416,7 +416,7 @@ it('shows the bilingual modes and the compact voice dropdown in Chinese', async 
   show(undefined, 'zh-CN');
   expect(screen.getByText('选择文件')).toBeVisible();
   expect(screen.getByText('体验 10 秒示例')).toBeEnabled();
-  expect(screen.getByText('免费，无需登录')).toBeVisible();
+  expect(screen.queryByText('免费，无需登录')).toBeNull();
   const settings = screen.getByRole('button', { name: '翻译设置' });
   expect(settings).toHaveTextContent('自动检测译为英语双语，译文在上仅字幕全片');
   fireEvent.click(settings);

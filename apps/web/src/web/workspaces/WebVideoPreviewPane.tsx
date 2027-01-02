@@ -53,7 +53,8 @@ export function DubbingControls({ session }: { session: TranslationSession }) {
       </div>
     </div> : <>
       <small>{isSample ? l('0 积分', '0 credits') : l(`预计 ${credits} 积分`, `About ${credits} credits`)}</small>
-      <button className="wt-button primary" disabled={busy || (switchingVoice && !target)}
+      <button className={fullyDubbed ? 'wt-button wt-button-metal' : 'wt-button wt-button-dub-cta'}
+        disabled={busy || (switchingVoice && !target)}
         onClick={() => fullyDubbed && !isSample ? setConfirmation(project) : void session.generateSelected(fullyDubbed)}>
         <Mic2 size={15} />{fullyDubbed ? l('重新生成全部配音', 'Regenerate all dubbing') + (isSample ? ` ${count}` : '') :
           switchingVoice ? selected ? l(`使用 ${selected} 生成配音`, `Generate with ${selected}`) : l('请选择音色', 'Select a voice') :

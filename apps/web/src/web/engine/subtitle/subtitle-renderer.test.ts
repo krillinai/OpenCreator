@@ -1,11 +1,13 @@
 import { expect, it, vi } from 'vitest';
-import { DEFAULT_SUBTITLE_STYLE, drawSubtitleCue, layoutSubtitleCue } from './subtitle-renderer.js';
+import { classic } from './subtitle-presets.js';
+import { DEFAULT_SUBTITLE_STYLE, drawSubtitleCue, layoutSubtitleCue, wrapSubtitleLines } from './subtitle-renderer.js';
 import { getContainedVideoRect } from './video-geometry.js';
 
 const cue = { id: 'one', startSec: 0, endSec: 1, primary: 'The long way home', secondary: '回家' };
 function context() {
   const ctx = { save: vi.fn(), restore: vi.fn(), measureText: (s: string) => ({ width: s.length * 24 }),
-    strokeText: vi.fn(), fillText: vi.fn() };
+    strokeText: vi.fn(), fillText: vi.fn(), fillRect: vi.fn(),
+    createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })) };
   return ctx as typeof ctx & CanvasRenderingContext2D;
 }
 
@@ -31,9 +33,29 @@ it('skips zero strokes, flips the translation and does not double the shadow', (
   expect(ctx.fillText.mock.calls.map(call => call[0])).toEqual(['回家', cue.primary]);
   ctx.strokeText.mockImplementation(() => expect(ctx.shadowColor).not.toBe('transparent'));
   ctx.fillText.mockImplementation(() => expect(ctx.shadowColor).toBe('transparent'));
-  drawSubtitleCue(ctx, cue, 1280, 720);
+  drawSubtitleCue(ctx, cue, 1280, 720, classic);
   expect(ctx.strokeText).toHaveBeenCalledTimes(2);
   expect(ctx.fillText.mock.calls.slice(2).map(call => call[0])).toEqual([cue.primary, '回家']);
+});
+
+it('draws cinema bilingual default with soft scrim, zero stroke and balanced wrap without orphans', () => {
+  const ctx = context();
+  const colors: string[] = [];
+  const origFill = ctx.fillText;
+  ctx.fillText = vi.fn((text: string, x: number, y: number) => {
+    colors.push(String(ctx.fillStyle));
+    origFill(text, x, y);
+  });
+  drawSubtitleCue(ctx, cue, 1280, 720);
+  expect(ctx.createLinearGradient).toHaveBeenCalledOnce();
+  expect(ctx.fillRect).toHaveBeenCalledOnce();
+  expect(ctx.strokeText).not.toHaveBeenCalled();
+  expect(colors).toEqual(['#F4D914', 'rgba(242, 244, 246, 0.90)']);
+  const spanish = 'Desde la órbita no hay fronteras: solo una cinta de luz dorada.';
+  const lines = wrapSubtitleLines(spanish, 58, s => s.length);
+  expect(lines).toHaveLength(2);
+  expect(lines[1]).not.toBe('dorada.');
+  expect(lines[1]!.split(' ').length).toBeGreaterThanOrEqual(4);
 });
 
 it('excludes both kinds of black bars', () => {

@@ -211,7 +211,7 @@ function Start({ session, created, tabs, sampleSlot }: {
     <button type="button" disabled={!!file || !!step || checking}
       onClick={() => void session.start(undefined, created, { sampleLocale: language, sampleDubbing: true })}>
       {l('体验 10 秒示例', 'Try 10-second sample')}</button>
-    <span>{file ? l('移除文件后可体验示例', 'Remove your file to try the sample') : l('免费，无需登录', 'Free, no sign-in')}</span>
+    {file && <span>{l('移除文件后可体验示例', 'Remove your file to try the sample')}</span>}
   </>;
   return <>
     {sampleSlot ? createPortal(sample, sampleSlot) : sampleSlot === undefined && <div className="web-specimen-actions">{sample}</div>}

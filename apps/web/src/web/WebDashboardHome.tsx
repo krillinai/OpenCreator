@@ -39,7 +39,7 @@ export default function WebDashboardHome(props: {
     { key: 'translation', label: l('视频翻译', 'Video Translation'),
       alt: l('从轨道上看到的地球日出', 'Sunrise over Earth from orbit'),
       caption: 'Orbital Dawn',
-      detail: l('10.027 秒，19 种语言，Orion 旁白', '10.027 seconds, 19 languages, Orion narration') },
+      detail: l('10 秒 · 19 种语言 · Orion 旁白', '10s · 19 languages · Orion voice') },
     { key: 'image', label: l('图像生成', 'Image Generation'),
       alt: l('太空城的全景插画', 'Illustrated panorama of a space colony'),
       caption: l('用文字或参考图创作', 'Start with text or a reference'),
@@ -76,7 +76,6 @@ export default function WebDashboardHome(props: {
           <button type="button" onClick={props.onHistory}><History size={16} />{l('生成记录', 'History')}</button>
           <a href={l('/zh/#download', '/#download')} target="_blank" rel="noopener noreferrer"
             onClick={props.adapters.telemetry.trackDesktopDownload}><Download size={16} />{l('下载桌面端', 'Download desktop app')}</a>
-          {props.preferences}
         </div>
       </header>
       <section ref={composer} className="web-home-composer" aria-label={l('快速生成', 'Quick generation')}>
@@ -111,10 +110,13 @@ export default function WebDashboardHome(props: {
         <div className="web-film">
           <img key={tab} alt={active.alt} src={publicAssetUrl(`/dashboard/templates/${tab === 'translation'
             ? 'orbital-dawn-poster' : `web-card-${tab}-v1`}.webp`)} />
-          {tab === 'translation' && <div className="web-caption">
-            <strong lang={l('zh-CN', 'es')}>{l(openingLine.zh_cn, openingLine.es)}</strong>
-            <span lang="en">{openingLine.en}</span>
-          </div>}
+          {tab === 'translation' && <>
+            <span className="web-sample-badge">{l('0 积分 · 免费', '0 credits · Free')}</span>
+            <div className="web-caption">
+              <strong lang={l('zh-CN', 'es')}>{l(openingLine.zh_cn, openingLine.es)}</strong>
+              <span lang="en">{openingLine.en}</span>
+            </div>
+          </>}
         </div>
         <div className="web-monitor-controls">
           <div><h2>{active.caption}</h2><span>{active.detail}</span></div>
@@ -126,12 +128,14 @@ export default function WebDashboardHome(props: {
       </aside>
       <div className="web-quick-start">
         {items.map(item => item.key !== 'translation' && <section key={item.key} aria-labelledby={`quick-${item.key}`}>
-          <header>
-            <h2 id={`quick-${item.key}`}>{item.key === 'image' ? <Image size={18} /> : <Video size={18} />}
-              {l(`${item.label}快速起稿`, `Quick start: ${item.label}`)}</h2>
-            <span>{item.detail}</span>
-          </header>
-          <div>
+          <img className="web-quick-thumb" alt={item.alt}
+            src={publicAssetUrl(`/dashboard/templates/web-card-${item.key}-v1.webp`)} />
+          <div className="web-quick-body">
+            <header>
+              <h2 id={`quick-${item.key}`}>{item.key === 'image' ? <Image size={16} /> : <Video size={16} />}
+                {l(`${item.label}快速起稿`, `Quick start: ${item.label}`)}</h2>
+              <span>{item.detail}</span>
+            </header>
             <p>{item.prompt}</p>
             <button type="button" onClick={() => select(item.key, item.prompt)}>{l('载入提示词', 'Load prompt')}</button>
           </div>

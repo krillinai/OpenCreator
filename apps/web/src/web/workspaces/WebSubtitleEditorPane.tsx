@@ -152,8 +152,6 @@ export function WebSubtitleEditorPane({ session, activeId, selected, seek, revie
         return !next || next === searchable[index] ? cue :
           { ...cue, sourceText: next.sourceText ?? cue.sourceText, targetText: next.text };
       }) })} /></div>}
-    <div className="subtitle-editor-column-labels"><span>{l('时间', 'Time')}</span>
-      <span>{l('原文', 'Source')}</span><span>{l('译文', 'Translation')}</span></div>
     <div ref={list} className="video-subtitle-editor" role="list">
       {groups.map(({ rows, start, segment }) => {
         const cue = rows[0]!;

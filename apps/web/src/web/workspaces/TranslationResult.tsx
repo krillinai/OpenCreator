@@ -121,10 +121,7 @@ export function TranslationResult({ session, recovery, onBack, notices, preferen
     <header className="wt-heading">
       <div className="wt-project">
         <button className="wt-button" title={l('返回首页', 'Back home')} onClick={onBack}><ArrowLeft size={16} /></button>
-        {session.isSample ? <>
-          <SampleLabel target={project.targetLanguage} />
-          <button type="button" className="wt-button" onClick={convert}>{l('上传我的视频', 'Translate your video')}</button>
-        </> : <strong title={session.title}>{session.title}</strong>}
+        {session.isSample ? <SampleLabel target={project.targetLanguage} /> : <strong title={session.title}>{session.title}</strong>}
         <small role="status" data-storage={storage}>{storage === 'pending' ? l('正在保存', 'Saving') : storage === 'saved' ? l('已保存到本机', 'Saved locally') : ''}</small>
         {completed && completed !== 'export' && <small className="wt-sr" role="status">{completed === 'translate'
           ? l('双语字幕已就绪', 'Bilingual subtitles ready') : l('配音已就绪', 'Dubbing ready')}</small>}

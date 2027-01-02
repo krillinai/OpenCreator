@@ -1,9 +1,9 @@
 import type { SubtitleCue } from './srt.js';
 import type { CaptionMode } from '../types/subtitle.js';
 
-import { classic, normalizeSubtitleStyle, subtitleFonts, subtitleWeights, subtitleSizes } from './subtitle-presets.js';
+import { webCinemaDefault, normalizeSubtitleStyle, subtitleFonts, subtitleWeights, subtitleSizes } from './subtitle-presets.js';
 
-export type BackdropMode = 'none' | 'stroke' | 'pill';
+export type BackdropMode = 'none' | 'stroke' | 'pill' | 'scrim';
 
 export interface SubtitleStyle {
   bilingual: boolean;
@@ -30,7 +30,7 @@ export interface SubtitleStyle {
   posY?: number;
 }
 
-export const DEFAULT_SUBTITLE_STYLE = classic;
+export const DEFAULT_SUBTITLE_STYLE = webCinemaDefault;
 export const SUBTITLE_FONT_FAMILY = subtitleFonts.sans;
 
 // Characters forbidden at the start of a wrapped line (Chinese & Latin kinsoku).
@@ -170,8 +170,61 @@ function hardBreakCluster(cluster: string, maxWidth: number, measureText: TextMe
   return parts;
 }
 
+function greedyWrapClusters(clusters: string[], maxWidth: number, measureText: TextMeasurer): string[] {
+  const lines: string[] = [];
+  let currentLine = '';
+
+  for (let i = 0; i < clusters.length; i++) {
+    const cluster = clusters[i];
+    if (!cluster) continue;
+    if (cluster === ' ') {
+      if (!currentLine) continue;
+      // Peek ahead: only append space if next cluster fits or we decide later
+      const next = clusters[i + 1];
+      if (!next) continue;
+      const candidateWithNext = currentLine + ' ' + next;
+      if (measureText(candidateWithNext) <= maxWidth) {
+        currentLine += ' ';
+      } else {
+        lines.push(currentLine.trimEnd());
+        currentLine = '';
+      }
+      continue;
+    }
+
+    const candidate = currentLine + cluster;
+    if (!currentLine) {
+      if (measureText(cluster) <= maxWidth) {
+        currentLine = cluster;
+      } else {
+        const broken = hardBreakCluster(cluster, maxWidth, measureText);
+        lines.push(...broken.slice(0, -1));
+        currentLine = broken[broken.length - 1] ?? '';
+      }
+    } else if (measureText(candidate) <= maxWidth) {
+      currentLine = candidate;
+    } else {
+      lines.push(currentLine.trimEnd());
+      if (measureText(cluster) <= maxWidth) {
+        currentLine = cluster;
+      } else {
+        const broken = hardBreakCluster(cluster, maxWidth, measureText);
+        lines.push(...broken.slice(0, -1));
+        currentLine = broken[broken.length - 1] ?? '';
+      }
+    }
+  }
+
+  if (currentLine.trim()) {
+    lines.push(currentLine.trimEnd());
+  }
+
+  return lines;
+}
+
 /**
- * Deterministic mixed CJK/Latin line wrapper with Chinese kinsoku protection.
+ * Deterministic mixed CJK/Latin line wrapper with Chinese kinsoku protection
+ * and balanced wrapping for short 2–3 line subtitles to avoid trailing orphans.
  */
 export function wrapSubtitleLines(
   text: string,
@@ -186,52 +239,30 @@ export function wrapSubtitleLines(
     if (tokens.length === 0) continue;
 
     const clusters = buildKinsokuClusters(tokens);
-    let currentLine = '';
-
-    for (let i = 0; i < clusters.length; i++) {
-      const cluster = clusters[i];
-      if (!cluster) continue;
-      if (cluster === ' ') {
-        if (!currentLine) continue;
-        // Peek ahead: only append space if next cluster fits or we decide later
-        const next = clusters[i + 1];
-        if (!next) continue;
-        const candidateWithNext = currentLine + ' ' + next;
-        if (measureText(candidateWithNext) <= maxWidth) {
-          currentLine += ' ';
-        } else {
-          allLines.push(currentLine.trimEnd());
-          currentLine = '';
+    let lines = greedyWrapClusters(clusters, maxWidth, measureText);
+    const maxClusterWidth = clusters.reduce((max, c) => c === ' ' ? max : Math.max(max, measureText(c)), 0);
+    if ((lines.length === 2 || lines.length === 3) && maxClusterWidth <= maxWidth) {
+      const targetLines = lines.length;
+      const totalWidth = measureText(clusters.join(''));
+      let low = Math.max(maxClusterWidth, totalWidth / targetLines);
+      let high = maxWidth;
+      if (low < high) {
+        let best = lines;
+        for (let step = 0; step < 8; step++) {
+          const mid = (low + high) / 2;
+          const candidate = greedyWrapClusters(clusters, mid, measureText);
+          if (candidate.length <= targetLines) {
+            best = candidate;
+            high = mid;
+          } else {
+            low = mid;
+          }
         }
-        continue;
-      }
-
-      const candidate = currentLine + cluster;
-      if (!currentLine) {
-        if (measureText(cluster) <= maxWidth) {
-          currentLine = cluster;
-        } else {
-          const broken = hardBreakCluster(cluster, maxWidth, measureText);
-          allLines.push(...broken.slice(0, -1));
-          currentLine = broken[broken.length - 1] ?? '';
-        }
-      } else if (measureText(candidate) <= maxWidth) {
-        currentLine = candidate;
-      } else {
-        allLines.push(currentLine.trimEnd());
-        if (measureText(cluster) <= maxWidth) {
-          currentLine = cluster;
-        } else {
-          const broken = hardBreakCluster(cluster, maxWidth, measureText);
-          allLines.push(...broken.slice(0, -1));
-          currentLine = broken[broken.length - 1] ?? '';
-        }
+        lines = best;
       }
     }
 
-    if (currentLine.trim()) {
-      allLines.push(currentLine.trimEnd());
-    }
+    allLines.push(...lines);
   }
 
   return allLines;
@@ -259,13 +290,13 @@ export function computeSubtitleMetrics(
 ): SubtitleLayoutMetrics {
   const shortSide = Math.max(160, Math.min(width, height));
   const scale = Math.min(1.6, Math.max(0.6, style.fontScale));
-  const outline = style.outlineWidth ?? 2.5;
+  const outline = style.outlineWidth ?? 0;
   const stroke = outline > 0 ? Math.max(.5, outline * 1.45 * shortSide / 720) : 0;
   const isPortrait = height > width;
 
-  // Slightly compact relative ratio on portrait so bilingual lines wrap gracefully within narrow width.
-  const basePrimaryRatio = isPortrait ? 0.048 : 0.052;
-  const baseSecondaryRatio = isPortrait ? 0.034 : 0.036;
+  // Balanced cinema sizing (~25% smaller than desktop defaults) keeps bilingual lines clean without orphans.
+  const basePrimaryRatio = isPortrait ? 0.036 : 0.039;
+  const baseSecondaryRatio = isPortrait ? 0.0255 : 0.027;
 
   const primaryFontSize = Math.round(shortSide * basePrimaryRatio * scale);
   const secondaryFontSize = Math.round(shortSide * baseSecondaryRatio * scale);
@@ -273,13 +304,13 @@ export function computeSubtitleMetrics(
   return {
     primaryFontSize,
     secondaryFontSize,
-    primaryLineHeight: Math.round(primaryFontSize * 1.28),
-    secondaryLineHeight: Math.round(secondaryFontSize * 1.3),
+    primaryLineHeight: Math.round(primaryFontSize * 1.3),
+    secondaryLineHeight: Math.round(secondaryFontSize * 1.32),
     primaryStrokeWidth: stroke,
     secondaryStrokeWidth: stroke,
     maxTextWidth: Math.max(120, Math.round(width * (isPortrait ? 0.88 : 0.86))),
     bottomMarginPx: Math.round(height * (Math.min(95, Math.max(2, style.bottomMarginPct)) / 100)),
-    gapBetweenTracks: Math.round(primaryFontSize * 0.22),
+    gapBetweenTracks: Math.round(primaryFontSize * 0.2),
     pillPadX: Math.round(primaryFontSize * 0.56),
     pillPadY: Math.round(primaryFontSize * 0.34),
     pillRadius: Math.round(primaryFontSize * 0.3)
@@ -340,7 +371,8 @@ export function layoutSubtitleCue(ctx: DrawingContext, cue: SubtitleCue | null, 
   ctx.save();
   const tracks = [
     track(primaryText, metrics.primaryFontSize, metrics.primaryLineHeight, weight, style.primaryColor),
-    track(secondaryText, metrics.secondaryFontSize, metrics.secondaryLineHeight, weight === 700 ? 600 : 400, style.secondaryColor)
+    track(secondaryText, metrics.secondaryFontSize, metrics.secondaryLineHeight,
+      weight >= 700 ? 600 : weight === 600 ? 450 : 400, style.secondaryColor)
   ].filter(t => t.lines.length);
   ctx.restore();
   if (!tracks.length) return;
@@ -382,6 +414,26 @@ export function drawSubtitleCue(ctx: DrawingContext, cue: SubtitleCue | null, wi
     ctx.fillStyle = 'rgba(11, 14, 18, 0.74)';
     drawRoundedRect(ctx, boxRect.x, boxRect.y, boxRect.width, boxRect.height, metrics.pillRadius);
     ctx.fill();
+  } else if (style.backdropMode === 'scrim' && typeof ctx.createLinearGradient === 'function') {
+    if (boxRect.y + boxRect.height >= height * 0.68) {
+      const scrimTop = Math.max(0, boxRect.y - Math.max(metrics.primaryFontSize * 1.6, height * 0.09));
+      const gradient = ctx.createLinearGradient(0, height, 0, scrimTop);
+      gradient.addColorStop(0, 'rgba(6, 8, 10, 0.84)');
+      gradient.addColorStop(0.52, 'rgba(6, 8, 10, 0.42)');
+      gradient.addColorStop(1, 'rgba(6, 8, 10, 0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, scrimTop, width, height - scrimTop);
+    } else {
+      const padX = Math.round(metrics.primaryFontSize * 0.55);
+      const padY = Math.round(metrics.primaryFontSize * 0.3);
+      const bgX = Math.max(0, boxRect.x - padX);
+      const bgY = Math.max(0, boxRect.y - padY);
+      const bgW = Math.min(width - bgX, boxRect.width + padX * 2);
+      const bgH = Math.min(height - bgY, boxRect.height + padY * 2);
+      ctx.fillStyle = 'rgba(6, 8, 10, 0.62)';
+      drawRoundedRect(ctx, bgX, bgY, bgW, bgH, metrics.pillRadius);
+      ctx.fill();
+    }
   }
   if (scale < 1) ctx.scale(scale, scale);
   const center = (boxRect.x + boxRect.width / 2) / scale;
@@ -391,9 +443,14 @@ export function drawSubtitleCue(ctx: DrawingContext, cue: SubtitleCue | null, wi
   ctx.shadowBlur = style.shadowBlur * 1.5 * refScale * scale;
   ctx.shadowOffsetX = style.shadowOffsetX * refScale * scale;
   ctx.shadowOffsetY = style.shadowOffsetY * refScale * scale;
-  for (const track of tracks) {
+  for (let i = 0; i < tracks.length; i++) {
+    const track = tracks[i]!;
     ctx.font = track.font;
-    ctx.fillStyle = track.color;
+    const isSecondaryTrack = tracks.length > 1 &&
+      (style.translationPosition === 'bottom' ? i === 0 : i === tracks.length - 1);
+    ctx.fillStyle = style.backdropMode === 'scrim' && isSecondaryTrack && track.color.toUpperCase() === '#F2F4F6'
+      ? 'rgba(242, 244, 246, 0.90)'
+      : track.color;
     for (const line of track.lines) {
       const y = top + track.lineHeight / 2;
       ctx.shadowColor = shadow;
