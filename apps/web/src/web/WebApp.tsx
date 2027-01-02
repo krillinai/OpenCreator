@@ -13,6 +13,7 @@ import DashboardGenerationHistory from '../features/dashboard/DashboardGeneratio
 // Standalone generation forms and the subtitle studio still share these base rules.
 import '../features/dashboard/dashboard.css';
 import WebDashboardHome from './WebDashboardHome.js';
+import { WebBrandLinks } from './WebBrandHomeLink.js';
 import { WebLanguageToggle } from './WebLanguageToggle.js';
 import { readWebTheme, selectWebTheme } from './web-theme.js';
 import { creatorWorkspaceForTemplate, type CreatorWorkspace } from '../features/dashboard/creator-workspace.js';
@@ -214,6 +215,7 @@ function WebShell({ adapters }: { adapters: WebAdapters }) {
         else dashboard();
       }}
     />
-    {preferences}</>}
+    {preferences}
+    <WebBrandLinks collapsed={collapsed} /></>}
   />;
 }

@@ -384,3 +384,56 @@ it('forbids the collaboration panel even when a result explicitly requests it', 
   expect(container.querySelector('.creator-workspace-layout')).toBeNull();
   expect(screen.queryByText('Ask agent')).toBeNull();
 });
+
+it('links the Web OpenCreator wordmark to the localized homepage in a new tab across sidebar, collapsed, and mobile views', () => {
+  window.history.replaceState(null, '', '/app#/dashboard');
+  localStorage.setItem(languagePreferenceStorageKey, 'en-US');
+  renderApp();
+
+  const enLabel = 'Open OpenCreator homepage in a new tab';
+  const zhLabel = '在新标签页打开 OpenCreator 官网首页';
+  const sidebarLink = document.querySelector<HTMLAnchorElement>('.opencreator-sidebar .sidebar-logo-lockup a.web-brand-home-link')!;
+  const staticWord = document.querySelector<HTMLElement>('.opencreator-sidebar .sidebar-logo-lockup > span.sidebar-logo-word')!;
+  const mobileLink = document.querySelector<HTMLAnchorElement>('.mobile-navigation-toolbar a.web-mobile-brand-link')!;
+  expect(sidebarLink).toHaveTextContent('OpenCreator');
+  expect(staticWord.hidden).toBe(true);
+  expect(staticWord).toHaveAttribute('aria-hidden', 'true');
+
+  for (const link of [sidebarLink, mobileLink]) {
+    expect(link).toHaveAttribute('href', '/');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAttribute('title', enLabel);
+    expect(link).toHaveAttribute('aria-label', enLabel);
+  }
+  expect(mobileLink).toHaveTextContent('OpenCreator');
+
+  const sidebar = within(document.querySelector<HTMLElement>('.opencreator-sidebar-pane')!);
+  fireEvent.click(sidebar.getByRole('button', { name: '简体中文', pressed: false }));
+  for (const link of [sidebarLink, mobileLink]) {
+    expect(link).toHaveAttribute('href', '/zh/');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(link).toHaveAttribute('title', zhLabel);
+    expect(link).toHaveAttribute('aria-label', zhLabel);
+  }
+
+  fireEvent.click(sidebar.getByRole('button', { name: 'English', pressed: false }));
+  for (const link of [sidebarLink, mobileLink]) {
+    expect(link).toHaveAttribute('href', '/');
+    expect(link).toHaveAttribute('title', enLabel);
+    expect(link).toHaveAttribute('aria-label', enLabel);
+  }
+
+  fireEvent.click(sidebar.getByRole('button', { name: 'Collapse sidebar' }));
+  const collapsedLink = document.querySelector<HTMLAnchorElement>('.opencreator-sidebar[data-collapsed="true"] .sidebar-brand a.web-brand-home-link--collapsed')!;
+  expect(collapsedLink).toHaveAttribute('href', '/');
+  expect(collapsedLink).toHaveAttribute('target', '_blank');
+  expect(collapsedLink).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(collapsedLink).toHaveAttribute('title', enLabel);
+  expect(collapsedLink).toHaveAttribute('aria-label', enLabel);
+  const expandButton = sidebar.getByRole('button', { name: 'Expand sidebar' });
+  expect(expandButton).toBeEnabled();
+  fireEvent.click(expandButton);
+  expect(document.querySelector<HTMLAnchorElement>('.opencreator-sidebar .sidebar-logo-lockup a.web-brand-home-link')).toHaveAttribute('href', '/');
+});

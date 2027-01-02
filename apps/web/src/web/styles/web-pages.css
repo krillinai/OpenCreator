@@ -13,12 +13,30 @@
       & .sidebar-account { padding: 10px; }
     }
   }
+  & .web-brand-home-link {
+    display: inline-flex; align-items: center; gap: 6px;
+    color: var(--oc-ink); text-decoration: none; cursor: pointer; border-radius: 6px;
+    transition: color 150ms ease, background-color 150ms ease;
+    &:hover { color: color-mix(in srgb, var(--oc-ink) 74%, var(--oc-accent)); }
+    &:focus-visible { outline: 2px solid var(--oc-accent); outline-offset: 3px; }
+  }
   & .opencreator-sidebar-pane {
     display: flex; flex-direction: column; background: var(--surface-sidebar);
     border-inline-end: 1px solid var(--wt-hairline);
     & .opencreator-sidebar { flex: 1; border: 0; background: inherit; }
     & .sidebar-brand { border-bottom: 1px solid var(--wt-hairline); padding-bottom: 14px; }
+    & .sidebar-logo-lockup > span.sidebar-logo-word { display: none; }
     & .sidebar-logo-word { font: 680 19px/1.2 var(--font); letter-spacing: normal; }
+    & .opencreator-sidebar[data-collapsed="true"] .sidebar-brand {
+      flex-direction: column; align-items: center; gap: 6px; padding-bottom: 10px;
+      & .web-brand-home-link--collapsed {
+        order: -1; width: 38px; height: 38px; justify-content: center; border-radius: 8px;
+        &:hover { background: var(--wt-seg-bg); color: color-mix(in srgb, var(--oc-ink) 74%, var(--oc-accent)); }
+        & .sidebar-logo-image { width: 26px; height: 26px; color: inherit; }
+      }
+      & .sidebar-expand-button .sidebar-logo-image { display: none; }
+      & .sidebar-expand-button .sidebar-expand-icon { opacity: 1; transform: none; }
+    }
     & .sidebar-primary { grid-template-columns: minmax(0, 1fr); }
     & :is(.sidebar-row, .sidebar-account) {
       border: 0; border-radius: 6px; background: none; color: var(--oc-muted);
@@ -31,6 +49,12 @@
     }
     & .sidebar-row-label, & .sidebar-nav-icon { font: inherit; color: inherit; }
     & .sidebar-bottom { border-top: 1px solid var(--wt-hairline); }
+  }
+  & .mobile-navigation-toolbar {
+    gap: 12px;
+    background: var(--surface-sidebar);
+    border-bottom-color: var(--wt-hairline);
+    & .web-mobile-brand-link { font: 680 18px/1.2 var(--font); letter-spacing: normal; padding: 4px 2px; }
   }
 
   & .creator-tools-page-inner:not(:has(.wt-result)) { max-width: 1080px; margin-inline: auto; }
