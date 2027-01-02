@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { StrictMode } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -169,4 +171,107 @@ it('does not start a sample over a local file', () => {
   fireEvent.click(sample);
   expect(start).not.toHaveBeenCalled();
   expect(screen.getByText('local.srt')).toBeVisible();
+});
+
+it('fetches the catalog lazily and keeps image and video composers interactive while loading', async () => {
+  let resolveCatalog!: (value: Response) => void;
+  const catalogPromise = new Promise<Response>(resolve => { resolveCatalog = resolve; });
+  localStorage.setItem('opencreator.preferences.language', 'en-US');
+  const fetchMock = vi.fn((url: string) => {
+    if (url === '/api/v1/models/catalog?sizeLabels=1') return catalogPromise;
+    if (url === '/api/v1/me') return Promise.resolve(new Response(null, { status: 401 }));
+    return Promise.resolve(Response.json({}));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  adapters = createWebAdapters();
+  render(<StrictMode><WebApp adapters={adapters} /></StrictMode>);
+  expect(fetchMock.mock.calls.map(([url]) => url)).not.toContain('/api/v1/models/catalog?sizeLabels=1');
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Image Generation' }));
+  expect(fetchMock.mock.calls.map(([url]) => url)).toContain('/api/v1/models/catalog?sizeLabels=1');
+  const imagePanel = document.querySelector<HTMLElement>('[data-tool="image"]')!;
+  expect(imagePanel.querySelector('#image-prompt-input')).toBeVisible();
+  expect(within(imagePanel).getByLabelText('Upload an image generation reference')).toBeInTheDocument();
+  expect(within(imagePanel).getByRole('combobox', { name: 'Image model' })).toBeVisible();
+  expect(within(imagePanel).getByRole('button', { name: 'Image settings' })).toBeVisible();
+  expect(within(imagePanel).getByRole('button', { name: 'Generate' })).toBeEnabled();
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Video Generation' }));
+  const videoPanel = document.querySelector<HTMLElement>('[data-tool="video"]')!;
+  expect(videoPanel.querySelector('#video-prompt-input')).toBeVisible();
+  expect(within(videoPanel).getByLabelText('Upload video reference image')).toBeInTheDocument();
+  expect(within(videoPanel).getByRole('combobox', { name: 'Model' })).toBeVisible();
+  expect(within(videoPanel).getByRole('button', { name: 'Video settings' })).toBeVisible();
+  expect(within(videoPanel).getByRole('button', { name: 'Generate' })).toBeEnabled();
+
+  resolveCatalog(Response.json({ models: [] }));
+  await vi.waitFor(() => expect(within(videoPanel).getByRole('button', { name: 'Generate' })).toBeEnabled());
+});
+
+it.each(['signed_in', 'signed_out'] as const)('renders populated image and video composers when %s', async auth => {
+  localStorage.setItem('opencreator.preferences.language', 'en-US');
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/v1/me') {
+      return auth === 'signed_in'
+        ? Response.json({ account: { id: 'u1', email: 'qa@example.invalid' } })
+        : new Response(null, { status: 401 });
+    }
+    if (url === '/api/v1/models/catalog?sizeLabels=1') {
+      return Response.json({
+        models: [
+          { id: 'img-1', name: 'Test Image Model', modality: 'image', capabilities: ['generate', 'edit'], status: 'ready' },
+          { id: 'img-2', name: 'Test Image Model 2', modality: 'image', capabilities: ['generate', 'edit'], status: 'ready' },
+          { id: 'vid-1', name: 'Test Video Model', modality: 'video', capabilities: ['generate'], status: 'ready',
+            sizes: ['720p@16:9'], durations: [5], videoOptions: { maxImages: 1 } },
+          { id: 'vid-2', name: 'Test Video Model 2', modality: 'video', capabilities: ['generate'], status: 'ready',
+            sizes: ['720p@16:9'], durations: [5], videoOptions: { maxImages: 1 } }
+        ]
+      });
+    }
+    return Response.json({});
+  }));
+  adapters = createWebAdapters();
+  render(<StrictMode><WebApp adapters={adapters} /></StrictMode>);
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Image Generation' }));
+  const imagePanel = document.querySelector<HTMLElement>('[data-tool="image"]')!;
+  await vi.waitFor(() => expect(within(imagePanel).getByRole('combobox', { name: 'Image model' })).toHaveValue('Test Image Model'));
+  expect(imagePanel.querySelector('#image-prompt-input')).toBeVisible();
+  expect(within(imagePanel).getByRole('button', { name: 'Image settings' })).toBeVisible();
+  expect(within(imagePanel).getByRole('button', { name: 'Generate' })).toBeEnabled();
+  expect(screen.queryByText(/Local image service|本地生图服务/)).toBeNull();
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Video Generation' }));
+  const videoPanel = document.querySelector<HTMLElement>('[data-tool="video"]')!;
+  await vi.waitFor(() => expect(within(videoPanel).getByRole('combobox', { name: 'Model' })).toHaveValue('Test Video Model'));
+  expect(videoPanel.querySelector('#video-prompt-input')).toBeVisible();
+  expect(within(videoPanel).getByRole('button', { name: 'Video settings' })).toBeVisible();
+  expect(within(videoPanel).getByRole('button', { name: 'Generate' })).toBeEnabled();
+  expect(screen.queryByText(/Local video service|本地视频服务/)).toBeNull();
+});
+
+it.each([
+  ['Image', 'image', '#image-prompt-input'],
+  ['Video', 'video', '#video-prompt-input']
+] as const)('loads the %s sample prompt from both quick start and sample card', (type, key, selector) => {
+  mount();
+  const quick = within(screen.getByRole('region', { name: `Quick start: ${type} Generation` }));
+  fireEvent.click(quick.getByRole('button', { name: 'Load prompt' }));
+  expect(screen.getByRole('tab', { name: `${type} Generation`, selected: true })).toBeVisible();
+  const panel = document.querySelector<HTMLElement>(`[data-tool="${key}"]`)!;
+  const field = panel.querySelector<HTMLTextAreaElement>(selector)!;
+  const loaded = field.value;
+  expect(loaded.length).toBeGreaterThan(20);
+
+  fireEvent.change(field, { target: { value: '' } });
+  expect(field).toHaveValue('');
+  fireEvent.click(screen.getByRole('button', { name: 'Load sample prompt' }));
+  expect(panel.querySelector<HTMLTextAreaElement>(selector)).toHaveValue(loaded);
+});
+
+it('guards WebDashboardHome.css against studio width collapse and grid row mismatch', () => {
+  const css = readFileSync(resolve(process.cwd(), 'src/web/styles/WebDashboardHome.css'), 'utf8');
+  expect(css).toMatch(/& > :is\(\.image-generation-studio, \.video-generation-studio\)\s*\{[^}]*width:\s*100%;[^}]*margin:\s*0;/s);
+  expect(css).toMatch(/:is\(\.image-generation-editor, \.video-generation-editor\):not\(\.wt-upload\)\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)\s*auto;/s);
+  expect(css).toMatch(/\.video-generation-editor:has\(\.official-video-references\)\s*\{[^}]*grid-template-rows:\s*auto\s*minmax\(0,\s*1fr\)\s*auto;/s);
 });

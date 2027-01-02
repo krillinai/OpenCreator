@@ -39,6 +39,9 @@
     & :is(.image-generation-composer, .video-generation-composer) { background: var(--surface-2); }
     & :is(.image-generation-action-bar, .video-generation-action-bar) { background: var(--surface); }
   }
+  &[data-theme="light"] :is(.image-generation-workspace-page, .video-generation-workspace-page) {
+    & :is(.image-generation-composer, .video-generation-composer) { background: var(--surface-2); box-shadow: none; }
+  }
   & .video-generation-submit-row {
     align-items: center;
     gap: 12px;
